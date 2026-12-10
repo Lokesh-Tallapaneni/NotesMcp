@@ -98,7 +98,7 @@
     r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
     state.items = pager.items; render();
   }
-  var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint });
+  var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint, what: kind });
   var load = refresh.load;
 
   // Like the Tasks and Tags searches: wait for a pause in typing, then ask; the old list dims in place.

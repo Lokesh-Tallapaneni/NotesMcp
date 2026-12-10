@@ -272,3 +272,52 @@ async def test_j_and_k_move_between_rows_on_every_list_page(seeded: Seeded, path
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk_with_j_and_k(seeded, path))
     assert out["rows"] >= 2, out
     assert (out["first"], out["second"], out["back"]) == (0, 1, 0), out
+
+
+_PAGES_THAT_LOAD = ["/today", "/inbox", "/review", "/tasks", "/upcoming", "/archive", "/activity",
+                    "/projects", "/tags", "/agents", "/tree", "/map"]  # fmt: skip
+
+
+def _a_failed_page(seeded: Seeded, path: str) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+        fail = {"on": True}
+
+        def maybe_fail(route: Any) -> None:
+            reads = route.request.method == "GET" and "/api/v1/nav" not in route.request.url
+            if fail["on"] and reads:
+                route.fulfill(
+                    status=500, content_type="application/json", body='{"message": "down"}'
+                )
+            else:
+                route.continue_()
+
+        page.route("**/api/**", maybe_fail)
+        page.goto(f"{seeded.base_url}{path}")
+        page.get_by_role("button", name="Retry").first.wait_for(timeout=10_000)
+        page.wait_for_timeout(300)
+        main = page.locator("main")
+        out: dict[str, Any] = {
+            "loading": main.get_by_text("Loading…", exact=True).count(),
+            "sub": page.locator(".page-sub").first.inner_text()
+            if page.locator(".page-sub").count()
+            else "",
+            "message": page.locator(".load-failed").first.inner_text(),
+        }
+        fail["on"] = False
+        page.get_by_role("button", name="Retry").first.click()
+        page.wait_for_function("() => !document.querySelector('.load-failed')", timeout=10_000)
+        out["recovered"] = True
+        browser.close()
+        return out
+
+
+@pytest.mark.parametrize("path", _PAGES_THAT_LOAD)
+async def test_a_failed_load_says_so_once_and_retry_recovers(seeded: Seeded, path: str) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _a_failed_page(seeded, path))
+    assert out["loading"] == 0, out
+    assert out["sub"] != "Loading…", out
+    assert out["message"].startswith("Could not load"), out
+    assert out["recovered"] is True
+

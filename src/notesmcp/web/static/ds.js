@@ -117,6 +117,9 @@
   };
   NM.loadFailed = function (host, err, retry, what) {
     host.innerHTML = NM.loadFailedHtml(err, what);
+    // The page head must not go on saying it is loading once the load has failed.
+    var sub = document.getElementById("sub");
+    if (sub && sub.textContent.trim() === "Loading…") sub.textContent = "";
     var block = host.querySelector(".load-failed");
     if (block) block.__nmRetry = retry;
   };

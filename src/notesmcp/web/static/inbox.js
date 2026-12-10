@@ -198,7 +198,7 @@
     host: function () { return host; },
     load: review ? fetchReview : fetchInbox,
     render: review ? paintReview : paintInbox,
-    failed: fail,
+    what: review ? "changes to review" : "your inbox",
   });
   var load = refresh.load;
   NM.wireLoadMore(review ? reviewPager : inboxPager, function () {

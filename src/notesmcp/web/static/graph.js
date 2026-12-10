@@ -275,7 +275,7 @@
       else if (r) paintTree(r);
       document.getElementById("err").textContent = "";
     },
-    failed: function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; },
+    failed: function (e, retry) { NM.loadFailed(host, e, retry, kind === "tree" ? "the tree" : "the map"); },
   });
   var load = refresh.load;
   // "More" on the tree reloads through the wrapper too, so an older answer can never draw over a newer one.

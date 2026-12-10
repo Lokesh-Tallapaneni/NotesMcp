@@ -227,10 +227,10 @@
   var FETCH = { projects: fetchProjects, tags: fetchTags, activity: fetchActivity, sources: fetchSources };
   var PAINT = { projects: paintProjects, tags: paintTags, activity: paintActivity, sources: paintSources };
   var refresh = NM.page({
-    host: function () { return $("err"); },
+    host: function () { return host; },
     load: function (arg) { return FETCH[kind](arg); },
     render: PAINT[kind],
-    failed: fail,
+    what: kind,
     when: function () { return !state.editing && !state.confirm && !state.moving; },
   });
   var load = refresh.load;

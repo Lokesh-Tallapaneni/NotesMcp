@@ -5,7 +5,6 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  var fail = NM.showError;
 
   var SCOPE = { read: "Read only", write: "Read and write", admin: "Admin" };
   function kpi(label, value, sub) {
