@@ -90,7 +90,7 @@
     dlg.innerHTML = '<h2 class="h2 u-text-18">Revoke ' + NM.esc(label) + "'s key?</h2>" +
       '<p class="meta u-my-8-12">Its next call fails straight away. Anything still using <span class="mono">' + NM.esc(prefix) + '</span> stops until it gets a new key. This cannot be undone.</p>' +
       '<label class="s-fae00db"><span>Type <b>' + NM.esc(label) + '</b> to confirm</span><input class="field" id="revoke-type" autocomplete="off"></label>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" disabled>Revoke key</button></div>';
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" data-label="' + NM.esc(label) + '" disabled>Revoke key</button></div>';
     $("revoke-type").addEventListener("input", function () { dlg.querySelector("[data-revoke-go]").disabled = this.value.trim() !== label; });
     dlg.showModal();
     $("revoke-type").focus();
@@ -154,7 +154,7 @@
     keyData = d;
     var html = "";
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
-    if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono s-0466783" readonly value="' + NM.esc(minted.token) + '" aria-label="New API key"></div>';
+    if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
     html += '<form id="mint-form" class="panel s-bfac220">' +
       '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
       '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
@@ -244,8 +244,16 @@
       var on = b.getAttribute("data-tab") === t;
       b.setAttribute("aria-selected", on ? "true" : "false");
       b.tabIndex = on ? 0 : -1; // roving tabindex: one Tab stop, arrow keys move between tabs
-      if (on) pane.setAttribute("aria-labelledby", b.id);
+      if (on) {
+        pane.setAttribute("aria-labelledby", b.id);
+        // On a phone the strip scrolls sideways; the chosen tab is brought into it, with no smooth scroll.
+        b.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
     });
+    // The URL names the tab, so a reload or a shared link opens it again.
+    var url = new URL(location.href);
+    url.searchParams.set("tab", t);
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
     return load();
   }
@@ -278,9 +286,11 @@
   document.addEventListener("change", function (e) {
     if (e.target.id !== "rem-lead") return;
     NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });
-    say("Saved.");
+    NM.toast("Saved: reminder time");
   });
   document.addEventListener("click", function (e) {
+    var copyKey = e.target.closest("[data-key-copy]");
+    if (copyKey) { NM.copyText(pane.querySelector(".key-token").value, "Copied: key for " + copyKey.getAttribute("data-label")); return; }
     var clear = e.target.closest("[data-clear]");
     if (clear) {
       // Marks the saved value for removal (or keeps it again); the form's save sends it.
@@ -339,7 +349,7 @@
     if (e.target.closest("[data-revoke-go]")) {
       var go = e.target.closest("[data-revoke-go]");
       go.disabled = true;
-      NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
+      NM.server.settings.revokeApiKey(go.getAttribute("data-prefix")).then(function () { dlg.close(); return keys(); }).then(function () { NM.toast("Revoked: " + go.getAttribute("data-label")); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
       return;
     }
     if (e.target.closest("[data-sign-out-all]")) { confirmSignOutAll(); return; }
@@ -402,10 +412,10 @@
       Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
       var name = f.getAttribute("data-source");
       var clear = Array.prototype.map.call(f.querySelectorAll('[data-clear][aria-pressed="true"]'), function (b) { return b.getAttribute("data-clear"); });
-      NM.server.settings.connectSource(name, values, clear).then(function (r) { say([name + " connected (" + r.latency_ms + " ms). Source rebuilt."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); return sources(); }).catch(fail);
+      NM.server.settings.connectSource(name, values, clear).then(function (r) { NM.toast(["Connected: " + NM.srcName(name) + " (" + r.latency_ms + " ms)."].concat(NM.saveNotes(r)).join(" ")); NM.refreshNav(); return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
-      NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { say("Saved."); }).catch(fail);
+      NM.server.settings.saveSecurity({ allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked }).then(function () { NM.toast("Saved: who can open NotesMCP"); }).catch(fail);
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       var body = { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days };
@@ -414,7 +424,7 @@
     } else if (f.id === "limits-form") {
       var save = f.querySelector('[type="submit"]');
       save.disabled = true;
-      NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), readLimits(f)).then(function (k) { $("limits-dialog").close(); say("Limits saved for " + k.label + "."); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
+      NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), readLimits(f)).then(function (k) { $("limits-dialog").close(); NM.toast("Limits saved: " + k.label); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
     } else if (f.id === "password-form") {
       var current = f.elements.current ? f.elements.current.value : "";
       NM.server.settings.setSignInPassword({ current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value })

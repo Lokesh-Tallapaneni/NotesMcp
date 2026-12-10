@@ -51,7 +51,7 @@ def _flow(server: Server) -> dict[str, object]:
         out["dialog_project"] = dialog.locator("[data-limit-project] option:checked").inner_text()
         dialog.get_by_label("Only some actions").uncheck()
         dialog.get_by_role("button", name="Save limits").click()
-        page.locator("#ok", has_text="Limits saved for fenced-bot").wait_for()
+        page.locator(".toast", has_text="Limits saved: fenced-bot").wait_for()
         out["reach_after"] = page.locator("tr", has_text="fenced-bot").locator(".meta").inner_text()
         browser.close()
     return out

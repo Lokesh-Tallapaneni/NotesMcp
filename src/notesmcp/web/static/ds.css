@@ -1610,6 +1610,14 @@ body.v3 :focus-visible {
 .mono {
   font: var(--type-mono-strong);
 }
+/* A new API key is read and copied whole: a code font where I, l and 1 differ, wrapped, never cut off. */
+body.v3 .field.key-token {
+  width: 100%;
+  font: var(--type-code);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  resize: none;
+}
 body.v3 .nums {
   font-variant-numeric: tabular-nums;
 }
