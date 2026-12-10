@@ -2400,9 +2400,11 @@ a.title {
   min-width: 0;
   min-height: 32px;
 }
+/* One line whatever the face: a wider palette font grows the label instead of wrapping it. */
 .chain-rel {
   flex: none;
-  width: 52px;
+  min-width: 52px;
+  white-space: nowrap;
   color: var(--ink-3);
   font: var(--type-caption-prose);
 }

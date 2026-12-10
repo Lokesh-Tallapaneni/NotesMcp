@@ -60,3 +60,17 @@ async def test_console_keeps_sentence_captions_in_the_interface_face(seeded: See
     assert "Mono" not in out["rel_face"]
     assert "Mono" not in out["names_face"]
     assert "Mono" not in out["activity_names_face"]
+
+
+async def test_console_waits_on_stays_on_one_line(seeded: Seeded) -> None:
+    svc = seeded.svc
+    a = await svc.add_item(title="Sign the lease", is_task=True)
+    b = await svc.add_item(title="Order the desks", is_task=True)
+    c = await svc.add_item(title="Move in", is_task=True)
+    await svc.add_dependency(a.id, b.id)
+    await svc.add_dependency(b.id, c.id)
+    for n in range(6):
+        await svc.add_item(title=f"Box {n}")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _today_captions(seeded))
+    # "waits on" broke onto two lines (32 px instead of 16) and the chain rows looked uneven.
+    assert max(out["rel_heights"]) <= 16, out["rel_heights"]
