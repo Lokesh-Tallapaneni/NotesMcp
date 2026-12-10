@@ -4433,8 +4433,16 @@ h2.palette-head {
   border-color: var(--accent);
   background: var(--selected);
 }
+/* Connect, step 1: the whole row picks its source. */
+.connect-row {
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
 @media (hover: hover) {
   .kind-card:not(:has(input:checked)):not(:has(input:disabled)):hover {
+    background: var(--hover);
+  }
+  .connect-row:hover {
     background: var(--hover);
   }
   .rec-table tbody tr.selectable:hover {
