@@ -21,6 +21,7 @@ import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
@@ -29,6 +30,7 @@ import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.AppearanceRepository
 import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.DefaultSearchRepository
@@ -106,6 +108,8 @@ class AppContainer(context: Context) {
         RecordsModule(apiClient, database.snapshotDao(), clock, dispatchers.default, sessionRepository, connectivity)
     }
     val records: RecordsRepository get() = recordsModule.repository
+
+    val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings) }
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)

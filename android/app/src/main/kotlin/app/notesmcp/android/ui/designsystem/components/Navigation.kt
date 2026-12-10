@@ -155,7 +155,7 @@ fun TabStrip(
                         }
                     }
                 }
-                TabIndicator(slots[selectedKey], origin, colors.ink)
+                TabIndicator(slots[selectedKey], origin, colors.accent)
             }
         }
         Divider()

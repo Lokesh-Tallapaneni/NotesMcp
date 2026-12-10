@@ -22,6 +22,8 @@
   function tableUrl(project, type) { return "/records/" + enc(project) + "/" + enc(type); }
   function recordUrl(id) { return "/record/" + enc(id); }
   var human = NM.humanName;
+  /* A type name inside a sentence ("New review deal"); a leading acronym ("CRM contact") keeps its capitals. */
+  function midSentence(name) { var h = human(name); return /^[A-Z][A-Z0-9]/.test(h) ? h : h.charAt(0).toLowerCase() + h.slice(1); }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   // The words the Android app uses for records that break their type's rules.
   function breaking(n) { return plural(n, "record") + (n === 1 ? " breaks a rule" : " break a rule"); }
@@ -131,7 +133,7 @@
       body.innerHTML = projects.map(function (p) {
         return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid stack-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
-            return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(t.name) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + NM.cellLabel("Records") + t.records + "</td><td>" + NM.cellLabel("Mode") + esc(t.mode) + "</td><td>" +
+            return '<tr data-type="' + esc(t.name) + '"><td><a data-type-link="' + esc(t.name) + '" href="' + tableUrl(p.id, t.name) + '">' + esc(human(t.name)) + "</a></td><td>" + esc(t.purpose) + '</td><td class="num">' + NM.cellLabel("Records") + t.records + "</td><td>" + NM.cellLabel("Mode") + esc(t.mode) + "</td><td>" +
               (t.violations ? '<a href="' + tableUrl(p.id, t.name) + '">' + breaking(t.violations) + "</a>" : "") + "</td></tr>";
           }).join("") + "</tbody></table></div>";
       }).join("");
@@ -154,8 +156,8 @@
       tab.view.dropped += tab.view.filters.length - offered.length;
       tab.view.filters = offered;
       if (tab.view.sort && def.sortable.indexOf(tab.view.sort.field) < 0) { tab.view.sort = null; tab.view.dropped++; }
-      titleEl.textContent = def.name;
-      actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(def.name.toLowerCase()) + '" aria-label="Search records" autocomplete="off">' +
+      titleEl.textContent = human(def.name);
+      actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(midSentence(def.name)) + '" aria-label="Search records" autocomplete="off">' +
         '<span id="rec-layout"></span><button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
       $("rec-q").value = tab.view.q;
       $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
@@ -644,7 +646,7 @@
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
       var chosen = ((ctx.refs && ctx.refs[f.name]) || []).map(function (r) { return chipHtml(r.id, r.title); }).join("");
-      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-menu" placeholder="Find ' + esc(refTarget(f)) + '" aria-label="Find ' + esc(refTarget(f)) + '"><div class="menu" id="' + id + '-menu" role="listbox" aria-label="' + esc(refTarget(f)) + '" data-ref-menu="' + esc(f.name) + '" hidden></div>';
+      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-menu" placeholder="Find ' + esc(midSentence(refTarget(f))) + '" aria-label="Find ' + esc(midSentence(refTarget(f))) + '"><div class="menu" id="' + id + '-menu" role="listbox" aria-label="' + esc(refTarget(f)) + '" data-ref-menu="' + esc(f.name) + '" hidden></div>';
     } else if (f.kind === "object") {
       input = '<fieldset class="u-mb-8">' + (f.fields || []).map(function (sub) { return '<div class="u-mb-8">' + labelHtml(sub, "f-" + name.replace(/\./g, "-") + "-" + sub.name) + inputHtml(sub, v && typeof v === "object" ? v[sub.name] : undefined, ctx, name) + "</div>"; }).join("") + "</fieldset>";
     } else {
@@ -656,7 +658,7 @@
   function openForm(def, record, ctx) {
     form = { def: def, record: record, ctx: ctx, refSeq: 0 };
     var data = record || {};
-    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(def.name) + "</h2>" +
+    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(midSentence(def.name)) + "</h2>" +
       (def.fields || []).map(function (f) {
         var wrap = f.kind === "boolean" ? "" : labelHtml(f, "f-" + f.name);
         return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
@@ -765,7 +767,7 @@
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
       dlg.close();
-      var said = (form.record ? "Saved " : "Added ") + def.name + ": " + titleOf(def, r.record);
+      var said = (form.record ? "Saved " : "Added ") + human(def.name) + ": " + titleOf(def, r.record);
       // A record stored with broken rules (report mode) says so, and offers the page that shows them.
       if (r.violations.length) NM.toast(said + " · " + breaks(r.violations.length), r.record.id === recordId ? null : function () { location.assign(recordUrl(r.record.id)); }, "Open");
       else NM.toast(said);
@@ -884,7 +886,7 @@
     NM.server.records.get(recordId).then(function (page) {
       rec.page = page;
       titleEl.textContent = page.title;
-      sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(page.type.name) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
+      sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
       actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
       // Each broken rule sits under its field; a broken field shows even when it is empty.
       var notes = {}, loose = [];
@@ -899,7 +901,7 @@
       }).join("");
       var out = page.violations.length ? '<p class="due-over u-pad-16" data-section="violations">This record ' + breaks(page.violations.length) + "." + (loose.length ? " " + esc(loose.join(" ")) : "") + "</p>" : "";
       out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
-      if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(g.type) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
+      if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(human(g.type)) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
       body.innerHTML = out + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
       recordThread(page);
@@ -943,7 +945,7 @@
       // The records that still point here, as links, so each can be opened and changed.
       var users = (err.details && err.details.referrers) || [];
       $("record-form-error").innerHTML = esc(err.message || "Could not delete.") + (users.length ? '<ul class="u-my-8-12">' + users.map(function (r) {
-        return '<li><a href="' + recordUrl(r.id) + '">' + NM.title(r.title) + "</a> <span class=\"meta\">" + esc(r.type) + "</span></li>";
+        return '<li><a href="' + recordUrl(r.id) + '">' + NM.title(r.title) + "</a> <span class=\"meta\">" + esc(human(r.type)) + "</span></li>";
       }).join("") + "</ul>" : "");
     });
   });
@@ -965,7 +967,7 @@
     if (f.kind === "money") return '<input class="field" type="text" name="currency" maxlength="3" size="4" placeholder="Any" title="Currency: leave empty to allow any" aria-label="Currency (leave empty for any)" value="' + esc(f.currency || "") + '"><input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '">';
     if (f.kind === "percent") return '<select class="field" name="precision" aria-label="Decimals shown">' + [0, 1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + ((f.precision === undefined ? 2 : f.precision) === n ? " selected" : "") + ">" + plural(n, "decimal") + "</option>"; }).join("") + "</select>";
     if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
-    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(t) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
+    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(human(t)) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
     if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
     if (f.kind === "object") return '<span class="meta">Nested fields are edited over the API.</span>';
     return "";
@@ -1016,7 +1018,7 @@
 
   function paintSchema() {
     var d = schema.def, isNew = !schema.typeId;
-    titleEl.textContent = isNew ? "New record type" : d.name;
+    titleEl.textContent = isNew ? "New record type" : human(d.name);
     sub.innerHTML = isNew ? "Describe the fields once; the web, the API and agents all use it." : '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version;
     body.innerHTML = '<form id="schema-form" class="u-pad-16" novalidate>' +
       '<div class="u-mb-12"><label class="meta" for="schema-name">Name</label><input class="field" id="schema-name" value="' + esc(d.name || "") + '"' + (isNew ? "" : " readonly") + ' autocomplete="off"></div>' +
@@ -1058,7 +1060,7 @@
     save.disabled = true;
     var request = schema.typeId ? NM.server.records.editType(schema.typeId, definition, confirmed) : NM.server.records.defineType(projectId, definition);
     request.then(function () {
-      NM.toast("Saved " + definition.name);
+      NM.toast("Saved type: " + human(definition.name));
       if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
       save.disabled = false;
       return NM.server.records.type(projectId, definition.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });

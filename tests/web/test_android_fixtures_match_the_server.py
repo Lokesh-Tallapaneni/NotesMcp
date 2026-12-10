@@ -37,6 +37,7 @@ CASES = [
     ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
     ("inbox_changes", "/api/v1/inbox/changes"),
     ("activity_feed", "/api/v1/activity/feed"),
+    ("settings_appearance", "/api/v1/settings/appearance"),
 ]
 
 # Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.
@@ -155,6 +156,77 @@ def test_the_recorded_record_views_have_only_fields_the_server_still_sends(
     r = client.get(f"/api/v1/saved-views?scope={scope}", headers=H)
     assert r.status_code == 200, r.text[:200]
     gone = _missing(recorded, r.json(), "saved_views_record")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+# A report-mode type keeps records that break its rules, so finds and writes report them.
+PIPELINE = {
+    "name": "pipeline_deal",
+    "mode": "report",
+    "fields": [
+        {"name": "name", "kind": "text", "required": True},
+        {"name": "stage", "kind": "enum", "options": ["new", "won"], "required": True},
+    ],
+}
+
+
+def test_the_recorded_rule_breaks_have_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": PIPELINE}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    written = client.post(
+        "/api/v1/records",
+        json={
+            "project_id": project,
+            "type_name": "pipeline_deal",
+            "values": {"name": "Echo", "stage": "maybe"},
+        },
+        headers=H,
+    )
+    assert written.status_code in (200, 201), written.text[:200]
+    recorded = json.loads((FIXTURES / "record_write_violations.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, written.json(), "record_write_violations")
+
+    found = client.post(
+        "/api/v1/records/find",
+        json={"project_id": project, "type_name": "pipeline_deal", "include": ["violations"]},
+        headers=H,
+    )
+    assert found.status_code == 200, found.text[:200]
+    recorded = json.loads((FIXTURES / "records_find_violations.json").read_text(encoding="utf-8"))
+    live = found.json()
+    # The violations are keyed by record id: compare one record's errors with one live record's.
+    gone += _missing(
+        {k: v for k, v in recorded.items() if k != "violations"}, live, "records_find_violations"
+    )
+    gone += _missing(
+        next(iter(recorded["violations"].values())),
+        next(iter(live["violations"].values())),
+        "records_find_violations.violations{}",
+    )
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.post("/api/v1/projects", json={"name": "Dated"}, headers=H).json()["id"]
+    client.post(
+        "/api/v1/items",
+        json={"title": "Late", "is_task": True, "project_id": project, "due": "2020-01-02"},
+        headers=H,
+    )
+    live = client.get("/api/v1/tasks/by-project", headers=H).json()
+    recorded = json.loads((FIXTURES / "tasks_by_project.json").read_text(encoding="utf-8"))
+    # "projects" and "health" are keyed by project id; one recorded project is held against Dated.
+    one = next(iter(recorded["projects"].values()))
+    assert one["next_due"] is not None
+    gone = _missing({**recorded, "projects": {}, "health": {}}, live, "tasks_by_project")
+    gone += _missing(one, live["projects"][project], "tasks_by_project.projects[]")
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 

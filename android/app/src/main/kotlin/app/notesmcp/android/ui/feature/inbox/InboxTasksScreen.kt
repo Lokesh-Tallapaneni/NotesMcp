@@ -61,7 +61,7 @@ internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> 
                 stringResource(R.string.inbox_zero),
                 body = stringResource(R.string.inbox_zero_body),
                 actionLabel = stringResource(R.string.empty_add_task),
-                onAction = LocalQuickAdd.current
+                onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = true) } }
             )
         }
         return

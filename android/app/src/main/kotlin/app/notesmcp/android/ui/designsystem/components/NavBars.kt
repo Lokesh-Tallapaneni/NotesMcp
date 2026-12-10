@@ -86,6 +86,12 @@ fun BottomNavBar(
                         Motion.feedback(Motion.FAST),
                         label = "navTint"
                     )
+                    // As on the web, the current place's icon takes the palette's accent; its label stays ink.
+                    val iconTint by animateColorAsState(
+                        if (selected) colors.accent else colors.ink2,
+                        Motion.feedback(Motion.FAST),
+                        label = "navIconTint"
+                    )
                     TouchTarget(
                         onClick = { onSelect(entry.key) },
                         role = Role.Tab,
@@ -108,7 +114,7 @@ fun BottomNavBar(
                                         .onGloballyPositioned { slots[entry.key] = it.boundsInWindow() }
                                         .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
                                 ) {
-                                    AppIcon(entry.iconRes, tint = tint, size = BAR_ICON)
+                                    AppIcon(entry.iconRes, tint = iconTint, size = BAR_ICON)
                                 }
                                 CountBadge(
                                     entry.count,
@@ -177,7 +183,7 @@ fun NavRail(
                             ) {
                                 AppIcon(
                                     entry.iconRes,
-                                    tint = if (selected) colors.ink else colors.ink2,
+                                    tint = if (selected) colors.accent else colors.ink2,
                                     size = BAR_ICON
                                 )
                             }

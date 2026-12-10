@@ -423,9 +423,9 @@ class ItemRowsMixin(CacheHost):
         phrase = 'body : "' + " ".join(words) + '"'
         # Offered only from what the lists show (the shared visibility rule).
         hidden, hidden_params = visible_items_sql("i.", fence=self._fence)
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "
+        async with self._require_conn().execute(
+            "SELECT i.id, i.title, i.is_task, i.done "
+            "FROM items_search s JOIN items i ON i.rowid = s.rowid "
             f"WHERE items_search MATCH ? AND {' AND '.join(hidden)} AND i.id != ? "
             "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
             "ORDER BY i.updated_at DESC LIMIT ?",

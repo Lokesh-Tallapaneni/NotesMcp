@@ -48,6 +48,7 @@ import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.Progress
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectLoad
+import app.notesmcp.android.domain.model.ProjectNextDue
 import app.notesmcp.android.domain.model.ProjectStat
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.ProjectUpdate
@@ -110,7 +111,8 @@ fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
 
 private fun RelatedDto.toRelated() = RelatedItem(id, Markdown.plainTitle(title), done, source, statusOf(status))
 
-private fun LinkDto.toLink() = LinkInfo(itemId, Markdown.plainTitle(itemTitle), linkType, itemSource)
+private fun LinkDto.toLink() =
+    LinkInfo(itemId, Markdown.plainTitle(itemTitle), linkType, itemSource, itemIsTask, itemDone)
 
 fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     id = item.id,
@@ -151,7 +153,11 @@ fun ProjectListDto.toSummaries(): List<ProjectSummary> =
 
 /** With counts, a project the server left out of `tasks/by-project` has no open task (0); without, unknown (null). */
 fun ProjectsWithCountsDto.toSummaries(): List<ProjectSummary> = projects.toSummaries().map { project ->
-    project.copy(openTasks = counts?.let { it.projects[project.id]?.open ?: 0 })
+    val figures = counts?.projects?.get(project.id)
+    project.copy(
+        openTasks = counts?.let { figures?.open ?: 0 },
+        nextDue = figures?.nextDue?.let { ProjectNextDue(it.id, it.title, it.dueAt, it.daysOverdue) }
+    )
 }
 
 fun ProjectViewDto.toDetail(): ProjectDetail = ProjectDetail(

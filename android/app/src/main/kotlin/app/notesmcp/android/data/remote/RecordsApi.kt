@@ -35,7 +35,8 @@ class RecordsApi(private val client: ApiClient) {
         cursor: String? = null,
         text: String = "",
         fields: List<String>? = null,
-        limit: Int = ROWS_PAGE
+        limit: Int = ROWS_PAGE,
+        withViolations: Boolean = false
     ): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
@@ -43,6 +44,7 @@ class RecordsApi(private val client: ApiClient) {
             put("limit", limit)
             fields?.let { put("fields", JsonArray(it.map(::JsonPrimitive))) }
             put("fit", true)
+            if (withViolations) put("include", JsonArray(listOf(JsonPrimitive("violations"))))
             cursor?.let { put("cursor", it) }
             if (text.isNotBlank()) put("q", text.trim())
             orderBy?.let {

@@ -129,7 +129,7 @@ fun TodayScreen(
                             title = stringResource(R.string.today_empty_all_title),
                             body = stringResource(R.string.today_empty_all_body),
                             actionLabel = stringResource(R.string.empty_add_task),
-                            onAction = LocalQuickAdd.current
+                            onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = true) } }
                         )
                     }
                     item { FreshnessFooter(state.freshness) }

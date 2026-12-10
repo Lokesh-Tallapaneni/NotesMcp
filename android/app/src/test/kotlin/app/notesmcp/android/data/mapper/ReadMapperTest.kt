@@ -73,6 +73,19 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a link says whether it points at a task or a note, and whether that is done`() {
+        val detail = parse("item_view_note", ItemViewDto.serializer()).toDetail()
+        val runbook = detail.links.single()
+        assertEquals(true to false, runbook.isTask to runbook.done)
+        assertEquals(false, detail.backlinks.single().isTask)
+        val gone = ApiClient.defaultJson.decodeFromString(
+            ItemViewDto.serializer(),
+            Fixtures.load("item_view_note").replace("\"item_is_task\": true", "\"item_is_task\": null")
+        ).toDetail().links.single()
+        assertNull(gone.isTask)
+    }
+
+    @Test
     fun `a repeating task carries the server's phrase for its repeat`() {
         val json = Fixtures.load("item_view_overdue").trimEnd().removeSuffix("}") +
             ""","repeat": {"rule": "weeks:1", "label": "Weekly"}}"""
@@ -307,6 +320,28 @@ class ReadMapperTest {
         val counts = TasksByProjectDto(mapOf("p1" to ProjectTaskFiguresDto(open = 7)))
         assertEquals(listOf(7, 0), ProjectsWithCountsDto(list, counts).toSummaries().map { it.openTasks })
         assertEquals(listOf(null, null), ProjectsWithCountsDto(list).toSummaries().map { it.openTasks })
+    }
+
+    @Test
+    fun `a project carries its next due task and how late it is, from by-project`() {
+        val counts = parse("tasks_by_project", TasksByProjectDto.serializer())
+        val list = ProjectListDto(
+            listOf(
+                ProjectDto(
+                    "01M9GF0QH08PESN5HBYZHT829C",
+                    "Payments",
+                    createdAt = "2026-01-01T00:00:00Z",
+                    updatedAt = "2026-01-01T00:00:00Z"
+                ),
+                ProjectDto("p2", "Empty", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z")
+            )
+        )
+        val (payments, empty) = ProjectsWithCountsDto(list, counts).toSummaries()
+        val next = checkNotNull(payments.nextDue)
+        assertEquals("Reconcile failed refunds from last sprint", next.title)
+        assertEquals(7, next.daysOverdue)
+        assertEquals("2026-12-04T17:00:00+05:30", next.dueAt)
+        assertNull(empty.nextDue)
     }
 
     @Test

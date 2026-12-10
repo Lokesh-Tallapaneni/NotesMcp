@@ -12,6 +12,7 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordBatchAction
 import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordBoardCard
 import app.notesmcp.android.domain.record.RecordBoardColumn
 import app.notesmcp.android.domain.record.RecordColumnRead
@@ -53,7 +54,13 @@ class RecordBoardViewModelTest {
             column: RecordColumnRead
         ): AppResult<RecordBoardColumn> {
             reads += column.filters
-            val key = column.filters.last().let { if (it.second == "is_empty") "" else it.third as String }
+            val key = column.filters.last().let {
+                when (it.second) {
+                    "is_empty" -> RecordBoard.NO_VALUE
+                    "ne" -> RecordBoard.OTHER
+                    else -> it.third as String
+                }
+            }
             val cards = columns[key].orEmpty()
             return AppResult.Success(RecordBoardColumn(cards.size, cards, null))
         }
@@ -102,9 +109,9 @@ class RecordBoardViewModelTest {
     @Test
     fun `each column is read with the table's filters plus its own value`() {
         shown(RecordTableQuery(filters = listOf(RecordFilter("title", "contains", "ac"))))
-        assertEquals(3, editor.reads.size)
+        assertEquals(4, editor.reads.size)
         assertTrue(editor.reads.all { it.first() == Triple("title", "contains", "ac") })
-        assertEquals(listOf("eq", "eq", "is_empty"), editor.reads.map { it.last().second })
+        assertEquals(listOf("eq", "eq", "is_empty", "ne"), editor.reads.map { it.last().second })
     }
 
     @Test
@@ -127,7 +134,7 @@ class RecordBoardViewModelTest {
         editor.answer = AppResult.Failure(AppError.Conflict("changed"))
         model.move("r1", "")
         assertTrue(model.state.value.notice is RecordBoardNotice.Stale)
-        assertEquals(6, editor.reads.size)
+        assertEquals(8, editor.reads.size)
         assertEquals("r1", model.state.value.columns.getValue("Lead").cards.single().id)
     }
 
@@ -139,5 +146,37 @@ class RecordBoardViewModelTest {
         assertTrue(model.state.value.notice is RecordBoardNotice.Failed)
         assertEquals(1, model.state.value.columns.getValue("Lead").total)
         assertTrue(model.state.value.columns.getValue("Won").cards.isEmpty())
+    }
+
+    @Test
+    fun `a record outside the options shows in Other values and Undo puts its own value back`() {
+        val stray = RecordBoardCard("r2", "Beta", null, "v1", value = "Lost")
+        val blank = RecordBoardCard("r3", "Gamma", null, "v1", value = null)
+        editor.columns = mapOf(
+            "Lead" to listOf(RecordBoardCard("r1", "Acme", null, "v1", value = "Lead")),
+            RecordBoard.NO_VALUE to listOf(blank),
+            RecordBoard.OTHER to listOf(stray, blank)
+        )
+        val model = shown()
+        assertEquals(listOf("Lead", "Won", RecordBoard.NO_VALUE, RecordBoard.OTHER), model.state.value.shown)
+        assertEquals(setOf("Lead", "Won", RecordBoard.NO_VALUE), model.state.value.targets)
+        assertEquals(listOf(stray), model.state.value.columns.getValue(RecordBoard.OTHER).cards)
+        assertEquals(1, model.state.value.columns.getValue(RecordBoard.OTHER).total)
+
+        model.move("r2", "Won")
+        val moved = model.state.value.notice as RecordBoardNotice.Moved
+        model.undo(moved.id)
+        assertEquals(Triple("r2", "Lost", "v2"), editor.writes.last())
+    }
+
+    @Test
+    fun `a move into Other values is refused before it is sent`() {
+        val model = shown()
+        assertEquals(listOf("Lead", "Won", RecordBoard.NO_VALUE), model.state.value.shown)
+        model.move("r1", RecordBoard.OTHER)
+        assertTrue(editor.writes.isEmpty())
+        val refused = model.state.value.notice as RecordBoardNotice.Refused
+        assertEquals(RecordBoard.Refusal.PICK_AN_OPTION, refused.why)
+        assertEquals("r1", model.state.value.columns.getValue("Lead").cards.single().id)
     }
 }

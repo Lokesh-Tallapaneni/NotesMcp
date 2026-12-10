@@ -10,6 +10,7 @@ import app.notesmcp.android.ui.common.Board
 import app.notesmcp.android.ui.common.BoardCard
 import app.notesmcp.android.ui.common.BoardLane
 import app.notesmcp.android.ui.common.BoardMore
+import app.notesmcp.android.ui.common.BoardMoves
 import app.notesmcp.android.ui.common.LANE_SHOWN
 import app.notesmcp.android.ui.common.toRowContent
 
@@ -17,6 +18,7 @@ import app.notesmcp.android.ui.common.toRowContent
 @Composable
 internal fun TaskBoardView(
     state: TasksUiState.Content,
+    moves: BoardMoves,
     onEvent: (TasksUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
     onBatch: (BatchEvent) -> Unit
@@ -39,7 +41,7 @@ internal fun TaskBoardView(
             limit = if (done) TaskBoard.DONE_SHOWN else LANE_SHOWN
         )
     }
-    Board(lanes, onOpenItem) { card, to ->
+    Board(lanes, moves, onOpenItem) { card, to ->
         val task = state.rows.firstOrNull { it.id == card.id } ?: return@Board
         TaskBoard.moveTo(task, BoardColumn.valueOf(to))?.let { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
     }

@@ -162,7 +162,12 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     out["placeholder"] = bool(raw.get("is_placeholder"))
     out.update((await planning_among(svc, [item_id]))[item_id])
     out["mentioned_in"] = [
-        {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
+        {
+            "id": str(r["id"]),
+            "title": r["title"],
+            "is_task": bool(r["is_task"]),
+            "done": bool(r["done"]),
+        }
         for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
     ]
     author = (await svc.cache.get_creators_by_ids([item_id])).get(item_id)

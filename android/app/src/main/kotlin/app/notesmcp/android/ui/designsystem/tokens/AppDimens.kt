@@ -1,7 +1,12 @@
 package app.notesmcp.android.ui.designsystem.tokens
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.core.settings.Palette
 
 /** Spacing on a 4 dp grid. */
 object Spacing {
@@ -17,12 +22,32 @@ object Spacing {
     val screenMarginWide = 24.dp
 }
 
-/** Corner radii from the web tokens. */
+/** Corner radii; each palette has its own (Console is nearly square), read from the theme. */
+data class RadiusSet(val small: Dp, val control: Dp, val panel: Dp, val sheet: Dp) {
+    companion object {
+        fun forPalette(palette: Palette): RadiusSet = when (palette) {
+            Palette.GRAPHITE -> RadiusSet(small = 4.dp, control = 8.dp, panel = 12.dp, sheet = 16.dp)
+            Palette.PAPER -> RadiusSet(small = 4.dp, control = 6.dp, panel = 10.dp, sheet = 16.dp)
+            Palette.CONSOLE -> RadiusSet(small = 2.dp, control = 3.dp, panel = 4.dp, sheet = 6.dp)
+        }
+    }
+}
+
+val LocalRadii = staticCompositionLocalOf { RadiusSet.forPalette(Palette.DEFAULT) }
+
 object Radii {
-    val control = RoundedCornerShape(6.dp)
-    val panel = RoundedCornerShape(10.dp)
-    val small = RoundedCornerShape(4.dp)
-    val sheetTop = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    val control: RoundedCornerShape
+        @Composable @ReadOnlyComposable
+        get() = RoundedCornerShape(LocalRadii.current.control)
+    val panel: RoundedCornerShape
+        @Composable @ReadOnlyComposable
+        get() = RoundedCornerShape(LocalRadii.current.panel)
+    val small: RoundedCornerShape
+        @Composable @ReadOnlyComposable
+        get() = RoundedCornerShape(LocalRadii.current.small)
+    val sheetTop: RoundedCornerShape
+        @Composable @ReadOnlyComposable
+        get() = LocalRadii.current.sheet.let { RoundedCornerShape(topStart = it, topEnd = it) }
     val bar = RoundedCornerShape(3.dp)
     val full = RoundedCornerShape(percent = 50)
 }

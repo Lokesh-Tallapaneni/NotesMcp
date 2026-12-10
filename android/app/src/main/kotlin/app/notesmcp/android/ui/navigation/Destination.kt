@@ -53,6 +53,9 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         val WITHOUT_ADD_BUTTON =
             setOf(REVIEW, SEARCH, RECORDS, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
 
+        /** The kind the + button adds on [destination]: a note on Notes, otherwise whichever the sheet last offered. */
+        fun addsAsTask(destination: Destination): Boolean? = if (destination == NOTES) false else null
+
         /** Whether the + button belongs on [destination], or on [detail] when a page is open over it. */
         fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
             is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record, is DetailRoute.RecordType,

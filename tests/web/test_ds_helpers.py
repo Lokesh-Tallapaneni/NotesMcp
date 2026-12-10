@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -1685,6 +1686,15 @@ def test_titles_read_as_plain_text_as_on_the_phone() -> None:
     raws = json.dumps([c["raw"] for c in cases])
     got = run_ds(f"{raws}.map(function (t) {{ return NM.plainTitle(t); }})")
     assert got == [c["plain"] for c in cases]
+
+
+def test_linkify_links_the_same_addresses_as_the_android_app() -> None:
+    fixture = DS.parents[4] / "android" / "fixtures" / "linkify_cases.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))["cases"]
+    texts = json.dumps([c["text"] for c in cases])
+    got = run_ds(f"{texts}.map(function (t) {{ return NM.linkify(t); }})")
+    hrefs = [[html.unescape(h) for h in re.findall(r'href="([^"]*)"', out)] for out in got]
+    assert hrefs == [c["links"] for c in cases]
 
 
 SNOOZE_CASES = json.loads(

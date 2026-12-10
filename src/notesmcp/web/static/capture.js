@@ -116,7 +116,11 @@
       }).catch(function () { projectsLoaded = null; });
     }
     var heading = dlg.querySelector("h2");
-    var KIND_TITLE = { task: "New task", note: "New note" };
+    var KIND_TITLE = { task: "New task", note: "New note" }, openedFor = "";
+    // Opened for one kind, the title then follows the kind chosen in the dialog.
+    form.addEventListener("change", function (e) {
+      if (openedFor && e.target.name === "kind") heading.textContent = KIND_TITLE[e.target.value];
+    });
     // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
     function open(kind) {
       if (!KIND_TITLE[kind]) {
@@ -126,6 +130,7 @@
       err.textContent = "";
       form.reset();
       if (KIND_TITLE[kind]) form.elements.kind.value = kind;
+      openedFor = KIND_TITLE[kind] ? kind : "";
       heading.textContent = KIND_TITLE[kind] || "New item";
       chips.reset();
       qa = NM.quickAdd.session();

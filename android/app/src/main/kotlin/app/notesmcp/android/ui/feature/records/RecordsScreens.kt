@@ -20,8 +20,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Names
+import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.RecordDetail
+import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordTypeDefinition
@@ -30,6 +33,7 @@ import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.domain.record.RecordView
+import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
@@ -40,7 +44,10 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.openingFrom
+import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.Banner
+import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
@@ -65,7 +72,7 @@ fun RecordsRoute(
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
                 ListRow(
-                    RowContent(type.name, ItemStatus.NOTE, typeMeta(type), statusSaid = false),
+                    RowContent(Names.human(type.name), ItemStatus.NOTE, typeMeta(type), statusSaid = false),
                     { onOpenType(project.id, type.name) },
                     Modifier.padding(horizontal = Spacing.md)
                 )
@@ -119,6 +126,7 @@ fun RecordTypeRoute(
     val boardType = type?.takeIf { boardAsked && RecordBoard.groupable(it).isNotEmpty() }
     val onBoard = boardType != null
     if (boardType != null) LaunchedEffect(boardType, query, groupBy) { board.show(boardType, query, groupBy) }
+    val moves = rememberBoardMoves()
     Box(modifier) {
         ResourceRoute(
             rows(query),
@@ -140,14 +148,14 @@ fun RecordTypeRoute(
         ) { page ->
             item(key = "add") {
                 AppButton(
-                    stringResource(R.string.record_add_type, title),
+                    stringResource(R.string.record_add_type, Names.midSentence(title)),
                     onAdd,
                     Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                     style = ButtonStyle.PRIMARY
                 )
             }
             if (onBoard) {
-                item(key = "board", contentType = "board") { RecordBoardView(boardState, board, onOpenRecord) }
+                item(key = "board", contentType = "board") { RecordBoardView(boardState, board, moves, onOpenRecord) }
                 return@ResourceRoute
             }
             if (page.rows.isEmpty()) {
@@ -168,6 +176,10 @@ fun RecordTypeRoute(
                         ItemStatus.NOTE,
                         row.cells.take(ROW_VALUES).map {
                             it.text
+                        },
+                        // A row stored breaking rules says how many first, the same words as the web.
+                        due = row.breaks.takeIf { it > 0 }?.let {
+                            pluralStringResource(R.plurals.record_breaks_rules, it, it)
                         },
                         statusSaid = false
                     ),
@@ -198,6 +210,7 @@ fun RecordTypeRoute(
             RecordFilterSheet(sheet == RecordTableSheet.FILTER, it, query, change, close)
             RecordSetFieldSheet(picking, it, batch)
         }
+        BoardMoveSheet(moves)
         RecordDeleteConfirm(picking, batch)
         RecordBatchToast(picking, batch, Modifier.align(Alignment.BottomCenter))
         RecordBoardToast(boardState.notice, board, Modifier.align(Alignment.BottomCenter))
@@ -253,7 +266,7 @@ private fun RecordPage(
         stringResource(R.string.record_title),
         Modifier,
         onBack,
-        subtitle = { "${it.typeName} · ${it.projectName}" },
+        subtitle = { "${Names.human(it.typeName)} · ${it.projectName}" },
         headerEnd = headerEnd
     ) { detail ->
         item(key = "heading") { SectionHeader(detail.title) }
@@ -264,9 +277,8 @@ private fun RecordPage(
                 Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
             )
         }
-        items(detail.fields, key = { "field:${it.name}" }) { FieldRow(it.name, it.text) }
+        recordFields(detail)
         recordLinks(detail, onOpenRecord, onOpenItem)
-        recordBreaks(detail)
         commentThread("record-comments", comments, commentActions)
     }
 }
@@ -280,13 +292,14 @@ private fun LazyListScope.recordLinks(
         item(key = "refs") { SectionHeader(stringResource(R.string.record_points_to)) }
         items(detail.references, key = { "ref:${it.field}:${it.id}" }) {
             val archived = if (it.archived) listOf(stringResource(R.string.item_archived)) else emptyList()
-            recordRow(it.title, listOf(it.field, it.typeName) + archived) { onOpenRecord(it.id) }
+            val meta = listOf(fieldLabel(it.field), Names.human(it.typeName)) + archived
+            recordRow(it.title, meta) { onOpenRecord(it.id) }
         }
     }
     detail.referencedBy.forEach { group ->
         item(key = "by:${group.typeName}:${group.field}") {
             SectionHeader(
-                stringResource(R.string.record_pointed_at_by, group.typeName, group.field),
+                stringResource(R.string.record_pointed_at_by, Names.human(group.typeName), fieldLabel(group.field)),
                 count = group.count.toString()
             )
         }
@@ -302,10 +315,29 @@ private fun LazyListScope.recordLinks(
     }
 }
 
-private fun LazyListScope.recordBreaks(detail: RecordDetail) {
-    if (detail.violations.isEmpty()) return
-    item(key = "breaks") { SectionHeader(stringResource(R.string.record_breaks)) }
-    items(detail.violations, key = { "break:${it.path}:${it.rule}" }) { FieldRow(it.path, it.rule) }
+/**
+ * The record's values in its type's order. A record stored breaking rules (report mode) says so once at the top, and
+ * each break sits under its field, which shows even when it is empty, as on the web.
+ */
+private fun LazyListScope.recordFields(detail: RecordDetail) {
+    val valued = detail.definition.fields.filter { it.kind != RecordFieldKind.REFERENCE }.map { it.name }
+    val breaks = RecordBreaks.split(detail.violations, valued.toSet())
+    val cells = detail.fields.associateBy { it.name }
+    if (detail.violations.isNotEmpty()) {
+        item(key = "breaks") {
+            val count = detail.violations.size
+            val said = pluralStringResource(R.plurals.record_breaks_summary, count, count)
+            Banner(
+                listOfNotNull(said, breaks.loose).joinToString(" "),
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                tone = BannerTone.ERROR
+            )
+        }
+    }
+    val shown = valued.filter { it in cells || it in breaks.byField }
+    items(shown, key = { "field:$it" }) { name ->
+        FieldRow(fieldLabel(name), cells[name]?.text.orEmpty(), problem = breaks.byField[name])
+    }
 }
 
 @Composable

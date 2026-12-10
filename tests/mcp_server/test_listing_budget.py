@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 100_750
+LISTING_MAX_CHARS = 100_850
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -48,6 +48,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # every comment answer, took the full listing to 100,438.
 # find_records include=["violations"] (which rows break a rule, for the records table) took it to
 # 100,684.
+# list_links says whether each other item is a task and done (item_is_task, item_done, B6):
+# 1,787, the full listing 100,835.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -88,7 +90,7 @@ TOOL_MAX_CHARS = {
     "list_agents": 1_400,
     "list_comments": 1_450,
     "list_item_history": 1_850,
-    "list_links": 1_700,
+    "list_links": 1_850,
     "list_messages": 1_650,
     "list_projects": 1_600,
     "list_record_types": 1_350,

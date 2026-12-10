@@ -17,6 +17,8 @@ class LinkedItemResponse(WireModel):
     created_at: str
     item_title: str | None
     item_source: str | None
+    item_is_task: bool | None = None
+    item_done: bool | None = None
 
 
 class LinksListResponse(PageFields):

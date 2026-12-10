@@ -317,7 +317,6 @@
     <string name="record_points_to">Points to</string>
     <string name="record_pointed_at_by">%1$s (%2$s)</string>
     <string name="record_linked_items">Linked items</string>
-    <string name="record_breaks">Breaks these rules</string>
     <string name="record_new_title">New %1$s</string>
     <string name="record_edit_title">Edit %1$s</string>
     <string name="record_add_type">Add %1$s</string>
@@ -338,6 +337,14 @@
     <plurals name="records_count">
         <item quantity="one">%1$d record</item>
         <item quantity="other">%1$d records</item>
+    </plurals>
+    <plurals name="record_breaks_rules">
+        <item quantity="one">breaks %1$d rule</item>
+        <item quantity="other">breaks %1$d rules</item>
+    </plurals>
+    <plurals name="record_breaks_summary">
+        <item quantity="one">This record breaks %1$d rule.</item>
+        <item quantity="other">This record breaks %1$d rules.</item>
     </plurals>
     <plurals name="records_breaking">
         <item quantity="one">%1$d breaks a rule</item>
@@ -542,11 +549,14 @@
 
     <!-- M3: quick add and the queue -->
     <string name="quick_add_title">New item</string>
+    <string name="quick_add_title_task">New task</string>
+    <string name="quick_add_title_note">New note</string>
     <string name="quick_add_added">Added: %1$s</string>
     <string name="quick_add_added_to">Added to %1$s: %2$s</string>
     <string name="quick_add_added_offline">Added, not sent yet: %1$s</string>
     <string name="quick_add_offline_hint">You\'re offline. This will be sent when you\'re back.</string>
     <string name="quick_add_placeholder">Call Sam fri #payments !high</string>
+    <string name="quick_add_placeholder_note">Meeting notes #payments</string>
     <string name="quick_add_task">Task</string>
     <string name="quick_add_note">Note</string>
     <string name="quick_add_no_project">No project</string>
@@ -618,6 +628,7 @@
     <string name="action_complete">Complete</string>
     <string name="action_reopen">Reopen</string>
     <string name="action_undo">Undo</string>
+    <string name="action_open">Open</string>
     <string name="toast_dismiss">Dismiss</string>
     <string name="action_snooze">Snooze</string>
     <string name="action_due">Due</string>
@@ -721,12 +732,13 @@
     <string name="board_doing">Doing</string>
     <string name="board_done">Done</string>
     <string name="board_no_value">No value</string>
+    <string name="board_other_values">Other values</string>
+    <string name="board_pick_an_option">Pick one of the options for %1$s.</string>
     <string name="board_by">By %1$s</string>
     <string name="board_move_to">Move to…</string>
     <string name="board_here_now">%1$s · here now</string>
     <string name="board_show_all">Show all %1$d</string>
     <string name="board_show_done">Show %1$d done</string>
-    <string name="board_empty_column">Nothing in %1$s. Long-press a card to move it here.</string>
     <string name="board_moved_to">Moved to %1$s: %2$s</string>
     <string name="board_move_stale">Changed somewhere else, so it was not moved: %1$s. The board shows the latest.</string>
     <string name="board_move_failed">Could not move %1$s: %2$s</string>
@@ -799,6 +811,10 @@
     <string name="notice_merged_tag">Merged #%1$s into #%2$s</string>
     <string name="notice_deleted_tag">Deleted tag: #%1$s</string>
     <string name="notice_archived_named">Archived: %1$s</string>
+    <string name="notice_restored_named">Restored: %1$s</string>
+    <string name="notice_saved_view_named">Saved view: %1$s</string>
+    <string name="notice_rule_on">Rule on</string>
+    <string name="notice_rule_off">Rule off</string>
     <string name="notice_removed_view">Removed view: %1$s</string>
     <string name="notice_restored_top">Restored at the top level: %1$s</string>
     <string name="project_name_taken">A project named %1$s already exists here</string>
@@ -813,6 +829,7 @@
     <string name="project_parent">Inside</string>
     <string name="project_top_level">Top level</string>
     <string name="project_move">Move</string>
+    <string name="project_next_due">Next: %1$s</string>
     <plurals name="project_open_tasks">
         <item quantity="one">%1$d open</item>
         <item quantity="other">%1$d open</item>
@@ -868,7 +885,6 @@
     <string name="settings_reminders_hint">A notification shortly before a task is due, from what was last synced.</string>
     <string name="settings_reminders_denied">Notifications are off for this app. Turn them on in the phone settings.</string>
     <string name="action_delete">Delete</string>
-    <string name="notice_done_view_saved">View saved.</string>
     <string name="tasks_view_title">Filter and display</string>
     <string name="tasks_group_by">Group by</string>
     <string name="tasks_group_loaded">%1$d loaded</string>
@@ -969,6 +985,16 @@
         <item quantity="one">%1$d task needs you</item>
         <item quantity="other">%1$d tasks need you</item>
     </plurals>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_palette">Palette</string>
+    <string name="settings_palette_saved">Saved for every device you sign in from.</string>
+    <string name="settings_palette_not_saved">Not saved: %1$s</string>
+    <string name="palette_graphite">Graphite</string>
+    <string name="palette_graphite_hint">Grey with one blue accent.</string>
+    <string name="palette_paper">Paper</string>
+    <string name="palette_paper_hint">Warm paper and ink.</string>
+    <string name="palette_console">Console</string>
+    <string name="palette_console_hint">Stone grey with a rose-red accent, serif titles and mono labels.</string>
     <string name="settings_wallpaper">Wallpaper colours</string>
     <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>

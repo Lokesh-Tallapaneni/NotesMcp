@@ -48,8 +48,8 @@ fun AppButton(
     val primary = style == ButtonStyle.PRIMARY
     val fill by animateColorAsState(
         targetValue = when {
-            pressed && primary -> colors.ink2
-            primary -> colors.ink
+            pressed && primary -> colors.accentHover
+            primary -> colors.accent
             pressed -> colors.selected
             style == ButtonStyle.QUIET || style == ButtonStyle.LINK -> Color.Transparent
             else -> colors.surface
@@ -58,13 +58,13 @@ fun AppButton(
         label = "buttonFill"
     )
     val content = when {
-        primary -> colors.onInk
+        primary -> colors.onAccent
         style == ButtonStyle.DANGER -> colors.signal
         else -> colors.ink
     }
     val border = when (style) {
         ButtonStyle.QUIET, ButtonStyle.LINK -> Color.Transparent
-        ButtonStyle.PRIMARY -> colors.ink
+        ButtonStyle.PRIMARY -> colors.accent
         ButtonStyle.DANGER -> colors.signal
         ButtonStyle.DEFAULT -> colors.lineCtl
     }

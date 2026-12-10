@@ -380,3 +380,39 @@ async def test_the_notes_reader_follows_the_list(seeded: Seeded) -> None:
     assert out["pane_after_clear"] == out["first"]
     assert "note=" in out["url"]
     assert out["current"].startswith("Fresh reader note")
+
+
+def _headings_while_switching(seeded: Seeded, path: str, button: str | None) -> list[str]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}{path}")
+        page.wait_for_load_state("networkidle")
+        if button is None:
+            page.keyboard.press("c")
+        else:
+            page.get_by_role("button", name=button).first.click()
+        dlg = page.locator("#new-item")
+        dlg.wait_for(state="visible")
+        seen = [dlg.locator("h2").inner_text()]
+        for kind in ("task", "note"):
+            dlg.locator(f"input[name=kind][value={kind}]").check()
+            seen.append(dlg.locator("h2").inner_text())
+        browser.close()
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("path", "button", "seen"),
+    [
+        ("/notes", "New note", ["New note", "New task", "New note"]),
+        ("/today", None, ["New item", "New item", "New item"]),
+    ],
+)
+async def test_the_dialog_title_follows_the_kind_chosen_in_it(
+    seeded: Seeded, path: str, button: str | None, seen: list[str]
+) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _headings_while_switching(seeded, path, button)
+    )
+    assert out == seen

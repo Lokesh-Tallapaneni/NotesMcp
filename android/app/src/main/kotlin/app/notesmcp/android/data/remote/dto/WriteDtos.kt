@@ -141,6 +141,10 @@ data class UnarchivedProjectDto(
 @Serializable
 data class MeDto(val name: String = "")
 
+/** `settings/appearance`: the palette every page and the app are drawn in (graphite, paper or console). */
+@Serializable
+data class AppearanceDto(val palette: String)
+
 /** One person of a project; [id] is what an assignee write or an `@[Name](person:id)` mention takes. */
 @Serializable
 data class PersonDto(val id: String, val name: String, val detail: String? = null)

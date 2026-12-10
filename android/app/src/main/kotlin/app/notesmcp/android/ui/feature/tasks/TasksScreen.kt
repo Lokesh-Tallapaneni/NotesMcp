@@ -34,6 +34,8 @@ import app.notesmcp.android.domain.task.SectionKey
 import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.task.TaskTotals
+import app.notesmcp.android.ui.common.BoardMoveSheet
+import app.notesmcp.android.ui.common.BoardMoves
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.HeaderIconButton
@@ -49,6 +51,7 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.progressiveRowLimit
+import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
@@ -150,6 +153,7 @@ fun TasksScreen(
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
+    val moves = rememberBoardMoves()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
@@ -168,6 +172,7 @@ fun TasksScreen(
                     batch,
                     onBatch,
                     { sheet = it },
+                    moves,
                     viewSheet?.views.orEmpty(),
                     filterText,
                     searchingAll
@@ -175,6 +180,7 @@ fun TasksScreen(
             }
         }
         BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
+        BoardMoveSheet(moves)
         if (viewSheet != null) {
             TaskViewSheet(viewOpen, viewSheet, onEvent, onCatalog, { naming = true }) { viewOpen = false }
             if (naming) {
@@ -203,6 +209,7 @@ private fun ContentBody(
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
     onOpenSheet: (BatchSheet) -> Unit,
+    moves: BoardMoves,
     views: List<SavedView>,
     filterText: (() -> String)?,
     searchingAll: () -> Boolean,
@@ -252,7 +259,9 @@ private fun ContentBody(
                 if (showEmpty) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
                 } else if (state.query.onBoard) {
-                    item(key = "board", contentType = "board") { TaskBoardView(state, onEvent, onOpenItem, onBatch) }
+                    item(key = "board", contentType = "board") {
+                        TaskBoardView(state, moves, onEvent, onOpenItem, onBatch)
+                    }
                 }
                 if (!state.query.onBoard) {
                     taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit, partial = state.truncated)
@@ -439,7 +448,7 @@ private fun EmptyRows(hasAnyTasks: Boolean) {
             stringResource(R.string.tasks_empty_fresh_title),
             body = stringResource(R.string.tasks_empty_fresh_body),
             actionLabel = stringResource(R.string.empty_add_task),
-            onAction = LocalQuickAdd.current
+            onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = true) } }
         )
     }
 }

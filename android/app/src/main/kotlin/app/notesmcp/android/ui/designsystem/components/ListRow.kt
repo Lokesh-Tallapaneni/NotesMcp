@@ -51,7 +51,11 @@ data class RowContent(
     /** Drawn instead of the status glyph for rows that are not items (a project's folder). */
     val iconRes: Int? = null,
     /** False where the glyph is decoration and not the row's kind or state (records, tags, recent changes). */
-    val statusSaid: Boolean = true
+    val statusSaid: Boolean = true,
+    /** A short muted word above the title (a link's type), as the web's pill. */
+    val kicker: String? = null,
+    /** How many lines the title may take before "…"; at large font it takes at least two. */
+    val titleLines: Int = 1
 )
 
 /**
@@ -109,6 +113,7 @@ fun ListRow(
                 StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
             }
             Column(Modifier.weight(1f)) {
+                content.kicker?.let { AppText(it, style = AppTheme.type.caption, color = colors.ink3, maxLines = 1) }
                 val titleColor by animateColorAsState(
                     if (content.done) colors.ink3 else colors.ink,
                     Motion.feedback(Motion.BASE),
@@ -120,7 +125,11 @@ fun ListRow(
                         textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
                     ),
                     color = titleColor,
-                    maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) LARGE_FONT_TITLE_LINES else 1
+                    maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                        maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
+                    } else {
+                        content.titleLines
+                    }
                 )
                 MetaLines(content.due, content.meta, colors.ink3)
             }

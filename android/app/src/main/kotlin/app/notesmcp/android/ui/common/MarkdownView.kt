@@ -33,14 +33,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.format.MarkdownBlock
@@ -49,6 +50,7 @@ import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppRichText
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.AppTypography
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -64,24 +66,38 @@ fun isSafeLink(url: String): Boolean = SAFE_LINK.containsMatchIn(url)
 @Composable
 private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors
-    val mono = AppTheme.type.mono.fontFamily
+    val code = AppTheme.type.codeInline
     val wiki = LocalWikiLinks.current
     val files = LocalAttachmentLinks.current
     return buildAnnotatedString {
         Markdown.spans(text).forEach { span ->
-            appendSpan(span, InlineLook(colors.selected, mono, colors.ink), wiki, files)
+            appendSpan(span, InlineLook(colors.selected, code, colors.accent, colors.accentSoft), wiki, files)
         }
     }
 }
 
-private class InlineLook(val codeBackground: Color, val mono: FontFamily?, val ink: Color)
+private class InlineLook(val codeBackground: Color, val code: TextStyle, val accent: Color, val accentSoft: Color)
 
 private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
     fontWeight = if (span.bold) FontWeight.SemiBold else null,
     fontStyle = if (span.italic) FontStyle.Italic else null,
-    fontFamily = if (span.code) mono else null,
+    fontFamily = if (span.code) code.fontFamily else null,
+    fontSize = if (span.code) code.fontSize else TextUnit.Unspecified,
     background = if (span.code) codeBackground else Color.Unspecified
 )
+
+/** The title a rendered body sits under (an item or note page), as the web's phone title. */
+internal fun titleStyle(type: AppTypography): TextStyle = type.pageTitleCompact
+
+/** Body headings take the web's roles (claudedocs/typography.md), so none is as large as the title. */
+internal fun headingStyle(level: Int, type: AppTypography): TextStyle = when {
+    level <= LAST_HEADING_LEVEL -> type.heading
+    level == SUBHEADING_LEVEL -> type.subheading
+    else -> type.bodyStrong
+}
+
+private const val LAST_HEADING_LEVEL = 2
+private const val SUBHEADING_LEVEL = 3
 
 private fun AnnotatedString.Builder.appendSpan(
     span: MarkdownSpan,
@@ -90,7 +106,7 @@ private fun AnnotatedString.Builder.appendSpan(
     files: ((String, String) -> Unit)?
 ) {
     val style = look.styleOf(span)
-    val linkStyle = TextLinkStyles(SpanStyle(color = look.ink, textDecoration = TextDecoration.Underline))
+    val linkStyle = TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline))
     val target = span.wiki
     val link = span.link
     val attachment = link?.let(::attachmentIdOf)
@@ -105,7 +121,9 @@ private fun AnnotatedString.Builder.appendSpan(
             append(span.note)
         }
         // A mention names a person; there is nothing to open, so it is never a link.
-        span.mention != null -> withStyle(style.merge(SpanStyle(color = look.ink, fontWeight = FontWeight.SemiBold))) {
+        span.mention != null -> withStyle(
+            style.merge(SpanStyle(color = look.accent, background = look.accentSoft, fontWeight = FontWeight.SemiBold))
+        ) {
             append(span.text)
         }
         link != null && isSafeLink(link) -> withLink(LinkAnnotation.Url(link, linkStyle)) {
@@ -182,7 +200,7 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
     when (block) {
         is MarkdownBlock.Heading -> AppRichText(
             inline(block.text),
-            style = if (block.level <= 2) AppTheme.type.sectionTitle else AppTheme.type.dialogTitle
+            style = headingStyle(block.level, AppTheme.type)
         )
         is MarkdownBlock.Paragraph -> AppRichText(inline(block.text), style = AppTheme.type.reading)
         is MarkdownBlock.Task -> TaskItem(block, checklist)
@@ -213,7 +231,7 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
                 Radii.control
             ).background(colors.selected).horizontalScroll(rememberScrollState()).padding(Spacing.md)
         ) {
-            BasicText(block.text, style = AppTheme.type.mono.copy(color = colors.ink))
+            BasicText(block.text, style = AppTheme.type.codeBlock.copy(color = colors.ink))
         }
         MarkdownBlock.Rule -> Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(colors.line))
         is MarkdownBlock.Table -> TableView(block)

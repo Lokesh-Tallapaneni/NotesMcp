@@ -93,7 +93,7 @@ fun LazyListScope.notesContent(
                 EmptyState(
                     stringResource(R.string.notes_empty),
                     actionLabel = stringResource(R.string.empty_add_note),
-                    onAction = LocalQuickAdd.current
+                    onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = false) } }
                 )
             } else {
                 MutedText(stringResource(R.string.notes_no_match))

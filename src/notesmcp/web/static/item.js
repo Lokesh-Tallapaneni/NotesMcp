@@ -22,8 +22,10 @@
   function rel(n, pill, sub) {
     return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, pill, sub) + "</div>";
   }
+  /* A link to an item that is gone has no kind, so it draws no mark. */
   function linkRel(l) {
-    return '<div class="rel">' + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
+    var mark = l.item_is_task == null ? "" : NM.itemIcon({ is_task: l.item_is_task, done: l.item_done });
+    return '<div class="rel">' + mark + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
@@ -155,7 +157,7 @@
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
     capped("mentioned", (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel">' + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+      return '<div class="rel">' + NM.itemIcon(m) + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
     }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
     capped("linked-in", inc.map(linkRel));

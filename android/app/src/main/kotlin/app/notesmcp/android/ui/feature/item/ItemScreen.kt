@@ -56,6 +56,7 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
+import app.notesmcp.android.ui.common.titleStyle
 import app.notesmcp.android.ui.common.toItemStatus
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -273,7 +274,7 @@ private fun Headline(detail: ItemDetail) {
     AppText(
         Markdown.plainTitle(detail.title),
         modifier = Modifier.padding(horizontal = Spacing.lg),
-        style = AppTheme.type.sectionTitle
+        style = titleStyle(AppTheme.type)
     )
 }
 
@@ -395,9 +396,10 @@ private fun LazyListScope.links(
         val link = items[index]
         val content = RowContent(
             link.title,
-            ItemStatus.NOTE,
-            listOf(link.type.replace('_', ' ')).filter { it.isNotBlank() },
-            source = link.source
+            linkStatus(link),
+            source = link.source,
+            kicker = link.type.replace('_', ' ').ifBlank { null },
+            titleLines = LINK_TITLE_LINES
         )
         if (extras != null && onRemove != null) {
             RemovableRow(content, { onOpen(link.id) }, extras) { onRemove(link.id) }
@@ -406,6 +408,15 @@ private fun LazyListScope.links(
         }
     }
 }
+
+/** The linked item's kind, as the web draws it; a link to an item that is gone shows it cannot be seen. */
+internal fun linkStatus(link: LinkInfo): ItemStatus = when (link.isTask) {
+    null -> ItemStatus.PLACEHOLDER
+    false -> ItemStatus.NOTE
+    true -> if (link.done == true) ItemStatus.DONE else ItemStatus.OPEN
+}
+
+private const val LINK_TITLE_LINES = 2
 
 /** Edits a comment the server keeps; Undo in the toast puts its old text back. */
 @Composable

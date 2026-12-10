@@ -37,13 +37,18 @@ data class QuickAddUiState(
     /** The save happened offline, so the item is queued and not sent yet. */
     val savedOffline: Boolean = false,
     /** What was captured, for the toast that names it and offers Undo. */
-    val added: AddedItem? = null
+    val added: AddedItem? = null,
+    /** The kind the screen that opened the sheet lists (null: any), which names the sheet. */
+    val openedAs: Boolean? = null
 )
 
 sealed interface QuickAddEvent {
     data class TextChanged(val text: String) : QuickAddEvent
 
     data class TypeChanged(val isTask: Boolean) : QuickAddEvent
+
+    /** The sheet was opened from a screen that lists [asTask]'s kind; taken once per draft. */
+    data class Opened(val asTask: Boolean?) : QuickAddEvent
 
     data class ProjectChosen(val id: String?) : QuickAddEvent
 
@@ -59,6 +64,7 @@ sealed interface QuickAddEvent {
 private const val SAVED_TEXT = "text"
 private const val SAVED_IS_TASK = "isTask"
 private const val SAVED_PROJECT = "projectId"
+private const val SAVED_OPENED_AS = "openedAs"
 
 /**
  * The capture line and what it means. Saving writes to the outbox first, so it works with no connection; the sheet
@@ -79,6 +85,7 @@ class QuickAddViewModel(
                 text = text,
                 isTask = savedState.get<Boolean>(SAVED_IS_TASK) ?: true,
                 projectId = savedState.get<String>(SAVED_PROJECT),
+                openedAs = savedState.get<Boolean>(SAVED_OPENED_AS),
                 parsed = QuickAddParser.parse(text, today())
             )
         }
@@ -106,6 +113,7 @@ class QuickAddViewModel(
             is QuickAddEvent.TextChanged -> mutable.update { it.withText(event.text) }
             is QuickAddEvent.Shared -> mutable.update { it.withText(appended(it.text, event.text)) }
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
+            is QuickAddEvent.Opened -> opened(event.asTask)
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
             is QuickAddEvent.Unrecognise -> mutable.update {
                 it.withText(
@@ -117,6 +125,13 @@ class QuickAddViewModel(
             }
             QuickAddEvent.Save -> save()
         }
+    }
+
+    // A rebuilt screen sends Opened again; the draft already took its kind, which the user may have changed since.
+    private fun opened(asTask: Boolean?) {
+        if (savedState.contains(SAVED_OPENED_AS)) return
+        savedState[SAVED_OPENED_AS] = asTask
+        if (asTask != null) mutable.update { it.copy(openedAs = asTask, isTask = asTask) }
     }
 
     private fun appended(draft: String, shared: String): String = when {

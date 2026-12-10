@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -16,6 +17,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.CaptureUndo
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.quickAddFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.RecordNotice
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
@@ -33,6 +35,7 @@ internal fun QuickAdd(
     scope: String,
     session: Int,
     visible: Boolean,
+    asTask: Boolean?,
     onSaved: (AddedItem) -> Unit,
     onClose: () -> Unit
 ) {
@@ -41,6 +44,7 @@ internal fun QuickAdd(
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
     val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    LaunchedEffect(visible) { if (visible) viewModel.onEvent(QuickAddEvent.Opened(asTask)) }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
         val text = shared ?: return@LaunchedEffect
@@ -76,18 +80,25 @@ internal fun UndoFailedToast(error: AppError?, onDone: () -> Unit) {
 private const val UNDO_FAILED_TOAST_ID = -1L
 private const val RECORD_SAVED_TOAST_ID = -2L
 
-/** "Added Job: Backend" / "Saved Job: Backend": the page the form came back to says what was stored. */
+/**
+ * "Added Job: Backend" / "Saved Job: Backend": the page the form came back to says what was stored. A record stored
+ * breaking rules (report mode) adds "· breaks 2 rules" and, when the form was not opened from its own page, Open.
+ */
 @Composable
-internal fun RecordSavedToast(notice: MutableStateFlow<RecordNotice?>) {
+internal fun RecordSavedToast(notice: MutableStateFlow<RecordNotice?>, onOpenRecord: (String) -> Unit) {
     val saved by notice.collectAsStateWithLifecycle()
-    val text = saved?.let {
-        stringResource(if (it.edited) R.string.record_saved else R.string.record_added, it.typeName, it.title)
+    val message = saved?.let {
+        val said = if (it.edited) R.string.record_saved else R.string.record_added
+        val text = stringResource(said, Names.human(it.typeName), it.title)
+        if (it.breaks == 0) return@let ToastMessage(RECORD_SAVED_TOAST_ID, text)
+        val breaks = pluralStringResource(R.plurals.record_breaks_rules, it.breaks, it.breaks)
+        val recordId = it.recordId
+        val open: (() -> Unit)? = if (it.edited) null else ({ onOpenRecord(recordId) })
+        val label = open?.let { stringResource(R.string.action_open) }
+        ToastMessage(RECORD_SAVED_TOAST_ID, "$text · $breaks", open, label)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ToastHost(
-            message = text?.let { ToastMessage(RECORD_SAVED_TOAST_ID, it) },
-            onDismiss = { notice.value = null }
-        )
+        ToastHost(message = message, onDismiss = { notice.value = null })
     }
 }
 

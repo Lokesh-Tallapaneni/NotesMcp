@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
@@ -35,6 +36,7 @@ import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.di.treeFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -72,6 +74,7 @@ import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.MyName
+import app.notesmcp.android.ui.feature.settings.PaletteChoice
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
@@ -184,7 +187,7 @@ internal fun DetailScreen(
                 )
             },
             onLoadMore = { query -> container.records.loadMoreRows(route.projectId, route.typeName, query) },
-            title = route.typeName,
+            title = Names.human(route.typeName),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
             onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) },
@@ -217,7 +220,8 @@ internal fun DetailScreen(
             typeName = route.typeName,
             onBack = onBack,
             onSaved = { saved, edited ->
-                container.recordsModule.notice.value = RecordNotice(route.typeName, saved.title, edited)
+                container.recordsModule.notice.value =
+                    RecordNotice(route.typeName, saved.title, edited, saved.id, saved.breaks)
                 onBack()
             }
         )
@@ -285,19 +289,19 @@ internal fun TopLevelScreen(
             val online = link == ConnectionState.ONLINE
             val writable = online && account.canWrite
             val save: suspend (String) -> AppResult<Unit> = { name -> container.people.saveMyName(name) }
+            val choose: suspend (Palette) -> AppResult<Unit> = { picked -> container.appearance.choose(picked) }
+            val palette by container.appearance.palette.collectAsStateWithLifecycle()
+            val unavailable = when {
+                writable -> null
+                !online -> R.string.error_needs_connection
+                else -> R.string.error_view_only_key
+            }
             SettingsRoute(
                 vm,
                 local,
                 onOpenQueue = { onOpen(DetailRoute.Queue) },
-                myName = MyName(
-                    me?.value.orEmpty(),
-                    save.takeIf { writable },
-                    unavailable = when {
-                        writable -> null
-                        !online -> R.string.error_needs_connection
-                        else -> R.string.error_view_only_key
-                    }
-                )
+                myName = MyName(me?.value.orEmpty(), save.takeIf { writable }, unavailable),
+                palette = PaletteChoice(palette, choose.takeIf { writable }, unavailable)
             )
         }
         Destination.SEARCH -> {

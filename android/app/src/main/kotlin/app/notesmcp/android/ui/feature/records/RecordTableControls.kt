@@ -16,6 +16,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordTypeDefinition
@@ -44,7 +45,7 @@ import java.time.ZoneOffset
 enum class RecordTableSheet { SORT, FILTER }
 
 /** "Due on" for "due_on", as the web names a field. */
-internal fun fieldLabel(name: String): String = name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+internal fun fieldLabel(name: String): String = Names.human(name)
 
 /** The fields the phone can filter: what the server offers, less references (picking a record is the web's). */
 internal fun filterFields(definition: RecordTypeDefinition): List<Pair<RecordFieldDef, List<String>>> =

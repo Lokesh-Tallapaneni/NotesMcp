@@ -270,13 +270,7 @@ class ReadRepository(
         combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
             InboxContent(
                 changes = inbox.changes,
-                sources = sources.filter {
-                    it.unconfigured ||
-                        it.error != null ||
-                        it.health == "red" ||
-                        it.health == "amber" ||
-                        it.health == "grey"
-                },
+                sources = sources.filter { it.needsAttention },
                 due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
                 changesWaiting = maxOf(inbox.count, inbox.changes.size)
             )

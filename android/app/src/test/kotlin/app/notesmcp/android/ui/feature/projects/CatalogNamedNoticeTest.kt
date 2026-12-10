@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.projects
 
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.task.TaskQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -39,6 +40,20 @@ class CatalogNamedNoticeTest {
     @Test
     fun `renaming a tag to the same name in capitals says it stays, as on the web`() {
         assertEquals(R.string.notice_tag_stays to listOf("ops"), named(CatalogAction.RenameTag("ops", "OPS")))
+    }
+
+    @Test
+    fun `restoring a project and saving a view name them, as the web does`() {
+        val restored = named(CatalogAction.UnarchiveProject("p1", "Ops"))
+        assertEquals(R.string.notice_restored_named to listOf("Ops"), restored)
+        val saved = named(CatalogAction.SaveView("Due this week", TaskQuery()))
+        assertEquals(R.string.notice_saved_view_named to listOf("Due this week"), saved)
+    }
+
+    @Test
+    fun `switching an agent rule says which way, in the web's words`() {
+        assertEquals(R.string.notice_rule_on to emptyList<String>(), named(CatalogAction.SetRule("deletes", true)))
+        assertEquals(R.string.notice_rule_off to emptyList<String>(), named(CatalogAction.SetRule("deletes", false)))
     }
 
     @Test

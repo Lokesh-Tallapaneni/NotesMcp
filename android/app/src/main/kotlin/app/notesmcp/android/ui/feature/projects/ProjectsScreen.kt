@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
@@ -40,6 +41,8 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.dueWords
+import app.notesmcp.android.ui.common.rowWords
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -190,15 +193,21 @@ internal fun LazyListScope.projectRows(
     val nodes = ProjectTree.ordered(projects)
     items(nodes.size, key = { "project:${nodes[it].project.id}" }, contentType = { "project" }) { index ->
         val node = nodes[index]
+        val next = node.project.nextDue
+        // How late the next task is comes first; its title last, the one part that may be cut.
+        val due = next?.let { dueWords(it.daysOverdue, it.dueAt, rowWords()) }
+        val meta = listOfNotNull(
+            node.project.openTasks?.let { pluralStringResource(R.plurals.project_open_tasks, it, it) },
+            next?.let { stringResource(R.string.project_next_due, Markdown.plainTitle(it.title)) }
+        )
         ListRow(
             // A folder, not the open ring, so a project never reads as an unchecked task; nesting by indent.
             RowContent(
                 node.project.name,
                 ItemStatus.OPEN,
-                meta = node.project.openTasks?.let {
-                    listOf(pluralStringResource(R.plurals.project_open_tasks, it, it))
-                }.orEmpty(),
-                speakable = node.path,
+                meta = meta,
+                due = due,
+                speakable = (listOf(node.path) + listOfNotNull(due) + meta).joinToString(", "),
                 iconRes = R.drawable.ic_projects
             ),
             { onOpen(node.project.id) },

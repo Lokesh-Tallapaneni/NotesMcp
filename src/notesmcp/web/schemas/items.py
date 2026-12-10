@@ -169,6 +169,8 @@ class ItemLinkResponse(WireModel):
     created_at: str
     item_title: str | None
     item_source: str | None
+    item_is_task: bool | None = None
+    item_done: bool | None = None
 
 
 class ItemViewLinksResponse(WireModel):
@@ -189,6 +191,7 @@ class MentionResponse(WireModel):
     id: str
     title: str
     is_task: bool
+    done: bool = False
 
 
 class RemoteAttachmentResponse(WireModel):

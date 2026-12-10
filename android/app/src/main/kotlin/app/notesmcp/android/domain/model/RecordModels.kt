@@ -1,5 +1,7 @@
 package app.notesmcp.android.domain.model
 
+import app.notesmcp.android.core.result.RecordRuleError
+
 /** The record types of every project that has some. */
 data class RecordsOverview(val projects: List<RecordProject>)
 
@@ -20,7 +22,8 @@ data class RecordRows(val total: Int, val rows: List<RecordRow>, val next: Strin
     val hasMore: Boolean get() = next != null
 }
 
-data class RecordRow(val id: String, val title: String, val cells: List<RecordCell>)
+/** One table row; [breaks] counts the rules it breaks (a report-mode type keeps such records). */
+data class RecordRow(val id: String, val title: String, val cells: List<RecordCell>, val breaks: Int = 0)
 
 data class RecordCell(val name: String, val text: String)
 
@@ -34,7 +37,7 @@ data class RecordDetail(
     val references: List<RecordReference>,
     val referencedBy: List<RecordReferrers>,
     val links: List<RecordLinkedItem>,
-    val violations: List<RecordViolation>,
+    val violations: List<RecordRuleError>,
     val definition: RecordTypeDefinition,
     /** The stored values as plain Kotlin values, the starting point of an edit form. */
     val values: Map<String, Any?>,
@@ -44,11 +47,20 @@ data class RecordDetail(
     val updatedAt: String? = null
 )
 
-/** What the toast after the form says: which type, which record, and whether it was changed or added. */
-data class RecordNotice(val typeName: String, val title: String, val edited: Boolean)
+/**
+ * What the toast after the form says: which type, which record, whether it was changed or added, and how many rules
+ * it breaks, with [recordId] for its Open.
+ */
+data class RecordNotice(
+    val typeName: String,
+    val title: String,
+    val edited: Boolean,
+    val recordId: String = "",
+    val breaks: Int = 0
+)
 
-/** What a record write stored. */
-data class RecordSaved(val id: String, val title: String, val created: Boolean)
+/** What a record write stored; [breaks] counts the rules it was stored breaking. */
+data class RecordSaved(val id: String, val title: String, val created: Boolean, val breaks: Int = 0)
 
 /** A record that one of this record's reference fields points at. */
 data class RecordReference(
@@ -64,8 +76,6 @@ data class RecordReferrers(val typeName: String, val field: String, val count: I
 data class RecordRef(val id: String, val title: String)
 
 data class RecordLinkedItem(val itemId: String, val title: String, val linkType: String)
-
-data class RecordViolation(val path: String, val rule: String)
 
 data class RecordHit(
     val id: String,

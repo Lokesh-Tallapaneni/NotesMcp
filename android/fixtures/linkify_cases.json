@@ -1,0 +1,14 @@
+{
+  "about": "Which parts of a comment become links. Read by Android's LinkifyTest and the web's NM.linkify test, so both surfaces link the same text.",
+  "cases": [
+    {"text": "See https://example.com.", "links": ["https://example.com"]},
+    {"text": "(docs at https://a.example/x)", "links": ["https://a.example/x"]},
+    {"text": "Two: http://one.example and https://two.example/p?q=1&r=2!", "links": ["http://one.example", "https://two.example/p?q=1&r=2"]},
+    {"text": "<https://angle.example>", "links": ["https://angle.example"]},
+    {"text": "HTTPS://LOUD.EXAMPLE/path", "links": ["HTTPS://LOUD.EXAMPLE/path"]},
+    {"text": "javascript:alert(1)", "links": []},
+    {"text": "ftp://files.example/a", "links": []},
+    {"text": "Short http://x ok", "links": ["http://x"]},
+    {"text": "No link here", "links": []}
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "next_cursor": null,
+  "limit": 5,
+  "total": 4,
+  "items": [
+    {
+      "id": "01M9GH29WCQHY1F4ZW037T3P1A",
+      "name": "Acme",
+      "stage": "new"
+    },
+    {
+      "id": "01M9GH29Z34AFTAB91ZCQYX595",
+      "name": "Beta",
+      "stage": "won"
+    },
+    {
+      "id": "01M9GH2A1QVZY1X9QJYVFNFTXH",
+      "name": "Cobalt"
+    },
+    {
+      "id": "01M9GH2A5DZBZ88N7PNVXJPKH3",
+      "name": "Dune",
+      "stage": "lost"
+    }
+  ],
+  "violations": {
+    "01M9GH2A1QVZY1X9QJYVFNFTXH": [
+      {
+        "path": "stage",
+        "rule": "required",
+        "expected": "a value",
+        "received": null,
+        "options": []
+      }
+    ],
+    "01M9GH2A5DZBZ88N7PNVXJPKH3": [
+      {
+        "path": "stage",
+        "rule": "one_of",
+        "expected": "one of the options",
+        "received": "lost",
+        "options": [
+          "new",
+          "won"
+        ]
+      }
+    ]
+  }
+}

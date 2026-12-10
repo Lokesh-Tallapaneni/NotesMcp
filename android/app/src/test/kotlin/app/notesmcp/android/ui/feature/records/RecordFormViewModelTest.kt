@@ -222,4 +222,17 @@ class RecordFormViewModelTest {
         assertNotNull(model.state.value.inputs["company"])
         assertTrue(model.state.value.matches["company"].isNullOrEmpty())
     }
+
+    @Test
+    fun `a record that already breaks rules opens with each one at its field`() {
+        val broken = detail().copy(
+            violations = listOf(
+                RecordRuleError("title", "max_length", "5", "Backend", emptyList()),
+                RecordRuleError("budget", "unknown_field", null, null, emptyList())
+            )
+        )
+        val state = model("r1", AppResult.Success(broken)).state.value
+        assertEquals(mapOf("title" to "Title can have at most 5 characters."), state.fieldErrors)
+        assertEquals("Budget is not a field of this type.", state.formMessage)
+    }
 }

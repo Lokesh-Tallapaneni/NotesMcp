@@ -84,7 +84,15 @@ data class RelatedItem(
     val status: TaskStatus?
 )
 
-data class LinkInfo(val id: String, val title: String, val type: String, val source: String)
+/** A link to another item; [isTask] and [done] are null when that item is gone. */
+data class LinkInfo(
+    val id: String,
+    val title: String,
+    val type: String,
+    val source: String,
+    val isTask: Boolean? = null,
+    val done: Boolean? = null
+)
 
 data class Progress(val done: Int, val total: Int, val overdue: Int)
 
@@ -135,8 +143,12 @@ data class ProjectSummary(
     val archived: Boolean,
     val parentId: String? = null,
     /** Open tasks in the project; null when the server cannot say (no `tasks/by-project`). */
-    val openTasks: Int? = null
+    val openTasks: Int? = null,
+    val nextDue: ProjectNextDue? = null
 )
+
+/** A project's open task that is due first, as the Projects list names it. */
+data class ProjectNextDue(val id: String, val title: String, val dueAt: String, val daysOverdue: Int)
 
 data class ProjectUpdate(
     val id: String,
@@ -178,7 +190,15 @@ data class SourceSummary(
     val title: String = name,
     /** The two-letter tag ("GH"); the server's registry short code. */
     val shortCode: String = name.take(2).uppercase()
-)
+) {
+    /** Failing, behind or never synced; a provider never connected is offered in Settings and does not need you. */
+    val needsAttention: Boolean
+        get() = !unconfigured && (error != null || health in ATTENTION_HEALTH)
+
+    private companion object {
+        val ATTENTION_HEALTH = setOf("red", "amber", "grey")
+    }
+}
 
 /** One field of a change: its value before and after, as text. A list (tags) is joined with [LIST_SEPARATOR]. */
 data class DiffLine(val field: String, val from: String?, val to: String?) {

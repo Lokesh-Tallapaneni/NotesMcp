@@ -30,7 +30,8 @@ class MainActivity : FragmentActivity() {
         hideFromRecentsWhileLocked()
         setContent {
             val wallpaper by container.settings.wallpaperColors.collectAsStateWithLifecycle()
-            AppTheme(wallpaperColors = wallpaper) {
+            val palette by container.settings.palette.collectAsStateWithLifecycle()
+            AppTheme(palette = palette, wallpaperColors = wallpaper) {
                 val locked by container.appLock.locked.collectAsStateWithLifecycle()
                 LockGate(locked, lockScreen = { LockScreen(onUnlock = ::askToUnlock) }, app = { AppRoot(container) })
             }

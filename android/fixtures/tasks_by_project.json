@@ -1,0 +1,48 @@
+{
+  "open_tasks": 23,
+  "projects": {
+    "01M9GF0QH08PESN5HBYZHT829C": {
+      "open": 9,
+      "overdue": 3,
+      "waiting": 1,
+      "dated": 7,
+      "next_due": {
+        "id": "01M9GF0QNHNKF0WZR1NZEH6K1S",
+        "title": "Reconcile failed refunds from last sprint",
+        "due_at": "2026-12-04T17:00:00+05:30",
+        "days_overdue": 7
+      },
+      "source": "local"
+    },
+    "01M9GF0QHZJ4F9VRS2J3WKAEBG": {
+      "open": 7,
+      "overdue": 2,
+      "waiting": 2,
+      "dated": 6,
+      "next_due": {
+        "id": "01M9GF0R084VF521KBHB2GTGAB",
+        "title": "App store screenshots",
+        "due_at": "2026-12-07T17:00:00+05:30",
+        "days_overdue": 4
+      },
+      "source": "local"
+    },
+    "01M9GF0QJFJ2HK15R1RNFJVXFH": {
+      "open": 5,
+      "overdue": 2,
+      "waiting": 2,
+      "dated": 5,
+      "next_due": {
+        "id": "01M9GF0RWKHSR7HTXJ69THWWHK",
+        "title": "Order bathroom tiles",
+        "due_at": "2026-12-09T17:00:00+05:30",
+        "days_overdue": 2
+      },
+      "source": "local"
+    }
+  },
+  "health": {
+    "01M9GF0QHZJ4F9VRS2J3WKAEBG": "off_track",
+    "01M9GF0QJFJ2HK15R1RNFJVXFH": "off_track"
+  }
+}
