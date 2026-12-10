@@ -109,6 +109,11 @@ def is_registered(name: str) -> bool:
     return name in _registry()
 
 
+def title_of(name: str) -> str:
+    """A source's display name ("Todoist"), or ``name`` itself when no provider has it."""
+    return get(name).title if is_registered(name) else name
+
+
 def capabilities(name: str) -> frozenset[Capability]:
     return get(name).capabilities
 
@@ -174,5 +179,6 @@ __all__ = [
     "load_source_class",
     "names",
     "specs",
+    "title_of",
     "validate_registry",
 ]

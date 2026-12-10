@@ -23,7 +23,7 @@ SERVICE_EXCEPTIONS = frozenset(
     }
 )
 # Outside the hierarchy on purpose: a private rule-check signal.
-OUTSIDE_BY_DESIGN = frozenset({"notesmcp.core.record_model._RuleError"})
+OUTSIDE_BY_DESIGN = frozenset({"notesmcp.core.record_values.RuleError"})
 
 
 def _qualname(cls: type) -> str:

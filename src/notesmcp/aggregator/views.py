@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
@@ -16,9 +17,11 @@ from notesmcp.aggregator._row import (
     row_to_project,
     row_to_tag,
 )
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.fence import Fence
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.relationships import (
@@ -69,9 +72,34 @@ STALE_DAYS = 14
 
 # Live item rows (shared: callers must not mutate them), dependency edges, and their graph.
 RelationshipSnapshot = tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]
+_FENCED_SNAPSHOTS_KEPT = 8
 
 
-class ViewsCollaborator:
+def _snapshot_of(rows: list[dict[str, Any]], edges: list[tuple[str, str]]) -> RelationshipSnapshot:
+    nodes = [
+        Node(
+            id=str(r["id"]),
+            title=str(r["title"]),
+            done=bool(r["done"]),
+            due_at=iso_to_dt(r["due_at"]),
+            parent_id=str(r["parent_item_id"]) if r["parent_item_id"] else None,
+            source=str(r["source"]),
+            external_url=str(r["external_url"]) if r["external_url"] else None,
+            is_placeholder=bool(r["is_placeholder"]),
+        )
+        for r in rows
+    ]
+    return rows, edges, Graph.build(nodes, edges)
+
+
+def _cut_to_fence(whole: RelationshipSnapshot, fence: Fence) -> RelationshipSnapshot:
+    """The snapshot holding only the fence's items, and only edges with both ends inside."""
+    rows = [r for r in whole[0] if fence.can_read(r["project_id"])]
+    kept = {str(r["id"]) for r in rows}
+    return _snapshot_of(rows, [(a, b) for a, b in whole[1] if a in kept and b in kept])
+
+
+class ViewsCollaborator(CallerCache):
     """Composes the read/briefing views the routes and MCP tools consume."""
 
     def __init__(
@@ -82,13 +110,14 @@ class ViewsCollaborator:
         sync: SyncCollaborator,
         source_names: Callable[[], Iterable[str]] = lambda: (),
     ) -> None:
-        self._cache = cache
+        self._base_cache = cache
         self._day = local_day
         self._clock = local_day.clock
         self._sync = sync
         self._source_names = source_names
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
         self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
+        self._fenced_snapshots: OrderedDict[tuple[int, Fence], RelationshipSnapshot] = OrderedDict()
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -172,35 +201,35 @@ class ViewsCollaborator:
         """The live item rows, the dependency edges and the graph built from both.
 
         Rebuilt only when the database changed since the last build: reading and indexing every
-        live item is most of the cost of the Today, Tasks, item and graph views.
+        live item is most of the cost of the Today, Tasks, item and graph views. One snapshot of
+        the whole server is shared; a fenced caller gets it cut down to its projects before any
+        view counts or pages it.
         """
-        stamp = await self._cache.get_change_stamp()
-        if self._snapshot is not None and self._snapshot[0] == stamp:
-            return self._snapshot[1]
-        async with self._snapshot_build:
-            stamp = await self._cache.get_change_stamp()
-            if self._snapshot is not None and self._snapshot[0] == stamp:
-                return self._snapshot[1]
-            return await self._build_snapshot(stamp)
+        stamp, whole = await self._whole_snapshot()
+        fence = self._cache._fence
+        if fence is None:
+            return whole
+        key = (stamp, fence)
+        cut = self._fenced_snapshots.get(key)
+        if cut is None:
+            cut = _cut_to_fence(whole, fence)
+            self._fenced_snapshots[key] = cut
+            while len(self._fenced_snapshots) > _FENCED_SNAPSHOTS_KEPT:
+                self._fenced_snapshots.popitem(last=False)
+        else:
+            self._fenced_snapshots.move_to_end(key)
+        return cut
 
-    async def _build_snapshot(self, stamp: int) -> RelationshipSnapshot:
-        rows, edges = await self._cache.list_relationship_rows()
-        nodes = [
-            Node(
-                id=str(r["id"]),
-                title=str(r["title"]),
-                done=bool(r["done"]),
-                due_at=iso_to_dt(r["due_at"]),
-                parent_id=str(r["parent_item_id"]) if r["parent_item_id"] else None,
-                source=str(r["source"]),
-                external_url=str(r["external_url"]) if r["external_url"] else None,
-                is_placeholder=bool(r["is_placeholder"]),
-            )
-            for r in rows
-        ]
-        snapshot = (rows, edges, Graph.build(nodes, edges))
-        self._snapshot = (stamp, snapshot)
-        return snapshot
+    async def _whole_snapshot(self) -> tuple[int, RelationshipSnapshot]:
+        stamp = await self._base_cache.get_change_stamp()
+        if self._snapshot is not None and self._snapshot[0] == stamp:
+            return self._snapshot
+        async with self._snapshot_build:
+            stamp = await self._base_cache.get_change_stamp()
+            if self._snapshot is None or self._snapshot[0] != stamp:
+                rows, edges = await self._base_cache.list_relationship_rows()
+                self._snapshot = (stamp, _snapshot_of(rows, edges))
+            return self._snapshot
 
     async def link_pairs(self) -> list[tuple[str, str]]:
         return await self._cache.list_link_pairs()

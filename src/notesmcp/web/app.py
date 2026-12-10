@@ -46,6 +46,7 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services import outbound_webhooks as webhook_service
 from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
@@ -164,14 +165,26 @@ def _may_see_key_details(request: Any) -> bool:
 
 
 def _source_names(app: Veloce) -> list[str]:
-    """The enabled sources, rendered into the shell so source chips are decided on first paint."""
-    return list(app_state.service(app).sources)
+    """The connected sources, rendered into the shell so source chips are decided on first paint.
+
+    Every provider is registered so Settings can connect it; one with no credentials yet holds
+    nothing, so it neither makes the source chip appear nor shows up in a filter.
+    """
+    svc = app_state.service(app)
+    return [name for name in svc.sources if svc.is_configured(name)]
 
 
 @cache
 def _release() -> str:
     """The newest release heading, rendered into the shell so a page can skip asking for it."""
     return latest()[0]
+
+
+def _update_ready(app: Veloce) -> str | None:
+    """The verified update waiting to be installed, for the shell's chip (packaged builds)."""
+    updates = app_state.service(app).updates
+    status = updates.status() if updates is not None else None
+    return status.version if status is not None and status.downloaded else None
 
 
 def _server_zone(app: Veloce) -> str:
@@ -240,6 +253,9 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("palette", app_state.palette(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
+        # Only the owner (this machine or a session) can install, so only they see the chip.
+        owner = _may_see_key_details(request)
+        context.setdefault("update_ready", _update_ready(self._app) if owner else None)
         if request is not None and "csrf_token" not in context:
             from notesmcp.security.settings_auth import current_csrf_token
 
@@ -394,6 +410,12 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 ["job"],
                 registry=registry,
             ),
+            "webhooks": Gauge(
+                "notesmcp_webhook_failures",
+                "Failed deliveries in a row per outbound webhook (10 turns it off)",
+                ["webhook"],
+                registry=registry,
+            ),
             "follow_ups": Gauge(
                 "notesmcp_repeat_follow_up_failures",
                 "Repeating tasks completed without their next copy since the server started",
@@ -415,6 +437,8 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
     for name, count in failures["jobs"].items():
         gauges["jobs"].labels(name).set(count)
     gauges["follow_ups"].set(service.follow_up_failures())
+    for webhook_id, count in (await webhook_service.failure_counts(service)).items():
+        gauges["webhooks"].labels(webhook_id).set(count)
     for card in await service.list_sources():
         if card.unconfigured:
             continue

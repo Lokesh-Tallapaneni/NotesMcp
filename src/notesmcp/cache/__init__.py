@@ -1,7 +1,18 @@
 """Async SQLite-backed unified cache for the multi-source aggregator."""
 
+from notesmcp.cache._comments import CommentTarget, StoredComment
 from notesmcp.cache._project_people import StoredPerson
 from notesmcp.cache._types import IdempotencyRecord
+from notesmcp.cache._webhooks import DISABLE_AFTER_FAILURES, StoredAttempt, StoredWebhook
 from notesmcp.cache.unified import UnifiedCache
 
-__all__ = ["IdempotencyRecord", "StoredPerson", "UnifiedCache"]
+__all__ = [
+    "DISABLE_AFTER_FAILURES",
+    "CommentTarget",
+    "IdempotencyRecord",
+    "StoredAttempt",
+    "StoredComment",
+    "StoredPerson",
+    "StoredWebhook",
+    "UnifiedCache",
+]

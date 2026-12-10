@@ -5,7 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static"
-NAMES = ("ds.js", "live.js", "charts.js", "pickers.js", "capture.js", "palette.js", "chrome.js")
+NAMES = (
+    "ds.js",
+    "liststeps.js",
+    "live.js",
+    "charts.js",
+    "pickers.js",
+    "capture.js",
+    "palette.js",
+    "chrome.js",
+)
 
 
 def text() -> str:

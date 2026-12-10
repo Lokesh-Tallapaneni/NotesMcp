@@ -187,14 +187,14 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `saving a view posts its name and state with showDone as a boolean`() = runTest {
+    fun `saving a view posts its page, name and state with showDone as a boolean`() = runTest {
         reply(200, Fixtures.load("saved_view_create"))
         val query = TaskQuery(TaskTab.OVERDUE, "#ops", true, TaskGroup.PROJECT, TaskOrder.PRIORITY)
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SaveView(" Ops ", query, "k1")))
         val request = server.takeRequest()
         assertEquals("/api/v1/saved-views", request.path)
         assertEquals(
-            """{"name":"Ops","idempotency_key":"k1","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
+            """{"scope":"tasks","name":"Ops","idempotency_key":"k1","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
             request.body.readUtf8()
         )
     }

@@ -9,6 +9,7 @@ from typing import Any, Literal, NoReturn
 from pydantic import BaseModel
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.core import limits
 from notesmcp.core.errors import (
     ConfirmRequiredError,
@@ -24,8 +25,11 @@ from notesmcp.core.records import (
     RecordError,
     RecordTypeDef,
     check_schema,
+    filter_operators,
+    is_sortable,
     normalize_key,
 )
+from notesmcp.security import scope
 from notesmcp.services._shared import require_project
 
 MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
@@ -133,6 +137,13 @@ def _diff_field(old: FieldDef, new: FieldDef, path: str) -> list[tuple[bool, str
             before is None or (after > before if up else after < before)
         )
         changes.append((tighter, f"{'Tightened' if tighter else 'Loosened'} {attribute} on {path}"))
+    if new.currency is not None and new.currency != old.currency:
+        # Fixing a currency, or changing it, leaves records in another currency outside it.
+        changes.append((True, f"Set the currency of {path} to {new.currency}"))
+    if old.currency is not None and new.currency is None:
+        changes.append((False, f"Let {path} hold any currency"))
+    if old.precision != new.precision:
+        changes.append((False, f"Changed how many decimals {path} shows"))
     if new.pattern is not None and new.pattern != old.pattern:
         changes.append((True, f"Changed the pattern on {path}"))
     if old.pattern is not None and new.pattern is None:
@@ -237,7 +248,7 @@ async def define_type(
     agg: AggregatorService, project_id: str, type_def: RecordTypeDef, *, author: str
 ) -> dict[str, Any]:
     """Validate and store a new record type; raises with every problem found."""
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     _raise_if(await _schema_problems(agg, project_id, type_def))
     compile_record_model(type_def)
     async with agg.cache.transaction():
@@ -258,9 +269,11 @@ async def define_type(
 
 
 async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+    missing = f"record type not found: {type_id}"
     row = await agg.cache.get_record_type(type_id)
     if row is None or row["archived"]:
-        raise NotFoundError(f"record type not found: {type_id}")
+        raise NotFoundError(missing)
+    scope.require_project(row["project_id"], "write", missing=missing)
     return row
 
 
@@ -367,6 +380,13 @@ async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
     then resolve to nothing, or to a new type that takes the name.
     """
     target = await _require_row(agg, type_id)
+    await guard(
+        agg.cache,
+        "archive_record_type",
+        item_id=f"record_type:{type_id}",
+        synced=False,
+        is_note=False,
+    )
     pointing = [
         {"type": other["name"], "field": path}
         for other in await agg.cache.list_record_types(target["project_id"])
@@ -420,6 +440,10 @@ async def describe_types(
             "summary_fields": list(definition.summary_fields),
             "shown_fields": list(definition.shown_fields()),
             "fields": definition.to_json()["fields"],
+            "filterable": {
+                f.name: list(ops) for f in definition.fields if (ops := filter_operators(f))
+            },
+            "sortable": [f.name for f in definition.fields if is_sortable(f)],
             "records": counts.get(row["id"], 0),
         }
         if broken.get(row["id"]):

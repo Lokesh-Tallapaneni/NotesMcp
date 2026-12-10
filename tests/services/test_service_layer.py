@@ -286,16 +286,16 @@ async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
 
 
 async def test_saved_views_store_clean_state_and_refuse_duplicates(agg: AggregatorService) -> None:
-    made = await saved_views.create_view(
-        agg, " Hot ", {"order": "priority", "junk": "dropped", "mine": True}
-    )
+    made = await saved_views.create_view(agg, "tasks", " Hot ", {"order": "priority", "mine": True})
     assert made["name"] == "Hot" and made["state"] == {"order": "priority", "mine": True}
     with pytest.raises(ConflictError):
-        await saved_views.create_view(agg, "hot", {})
+        await saved_views.create_view(agg, "tasks", "hot", {})
     with pytest.raises(ValidationError):
-        await saved_views.create_view(agg, "Bad", {"tab": "nowhere"})
+        await saved_views.create_view(agg, "tasks", "Bad", {"tab": "nowhere"})
     with pytest.raises(ValidationError):
-        await saved_views.create_view(agg, "  ", {})
+        await saved_views.create_view(agg, "tasks", "Junk", {"junk": "refused, not dropped"})
+    with pytest.raises(ValidationError):
+        await saved_views.create_view(agg, "tasks", "  ", {})
     await saved_views.delete_view(agg, made["id"])
     with pytest.raises(NotFoundError):
         await saved_views.delete_view(agg, made["id"])

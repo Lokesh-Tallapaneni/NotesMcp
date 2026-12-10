@@ -48,7 +48,13 @@ fun HeaderIconButton(iconRes: Int, description: String, onClick: () -> Unit, mod
 
 /** The title row of a screen; [onBack] adds a back arrow for screens opened from another screen. */
 @Composable
-fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, subtitle: String? = null) {
+fun PageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    subtitle: String? = null,
+    end: (@Composable () -> Unit)? = null
+) {
     val back = stringResource(R.string.a11y_back)
     Row(
         modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.lg),
@@ -66,6 +72,7 @@ fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
             AppText(title, style = AppTheme.type.pageTitleCompact, maxLines = 2)
         }
+        end?.invoke()
         // Search is a header icon on top-level pages (it left the bottom bar); a page opened from another has Back.
         if (onBack == null) SearchIcon()
     }
@@ -80,7 +87,8 @@ fun SearchIcon() {
 
 /**
  * The frame every read-only screen shares: header, loading skeleton, error with Try again, pull to refresh,
- * an inline notice for refresh problems, the content, and the "Updated" footer.
+ * an inline notice for refresh problems, the content, and the "Updated" footer. [above] sits under the header in
+ * every state, for controls that must stay usable while a new answer loads or fails (a list's sort and filters).
  */
 @Composable
 fun <D> ResourceScreen(
@@ -90,28 +98,34 @@ fun <D> ResourceScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     subtitle: ((D) -> String?)? = null,
+    above: (@Composable () -> Unit)? = null,
+    headerEnd: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
                 ResourceState.Loading -> {
-                    PageHeader(title, onBack = onBack)
+                    PageHeader(title, onBack = onBack, end = headerEnd)
+                    above?.invoke()
                     LoadingRows(Modifier.padding(top = Spacing.lg))
                 }
                 is ResourceState.Error -> {
-                    PageHeader(title, onBack = onBack)
+                    PageHeader(title, onBack = onBack, end = headerEnd)
+                    above?.invoke()
                     ErrorState(state.error, onRefresh)
                 }
                 is ResourceState.Content -> FadeIn {
                     val heading = subtitle?.invoke(state.value)
-                    val header: @Composable () -> Unit = { PageHeader(title, onBack = onBack, subtitle = heading) }
+                    val header: @Composable () -> Unit = {
+                        PageHeader(title, onBack = onBack, subtitle = heading, end = headerEnd)
+                    }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = listBottomPadding())
                         ) {
-                            resourceRows(state, header, onRefresh, content)
+                            resourceRows(state, header, onRefresh, above, content)
                         }
                     }
                 }
@@ -125,9 +139,11 @@ internal fun <D> LazyListScope.resourceRows(
     state: ResourceState.Content<D>,
     header: @Composable () -> Unit,
     onRefresh: () -> Unit,
+    above: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     item(key = "header", contentType = "header") { header() }
+    above?.let { item(key = "above", contentType = "above") { it() } }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
             Banner(
@@ -151,11 +167,13 @@ fun <D> ResourceRoute(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     subtitle: ((D) -> String?)? = null,
+    above: (@Composable () -> Unit)? = null,
+    headerEnd: (@Composable () -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, content)
+    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, above, headerEnd, content)
 }
 
 /** Content eases in when it replaces the loading rows (opacity only, so it stays with animations removed). */

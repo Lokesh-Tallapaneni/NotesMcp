@@ -8,6 +8,7 @@ import java.io.InterruptedIOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -82,8 +83,11 @@ object ErrorMapper {
     }
 
     /** The list a rejected record write carries in `details.errors`; null when the answer has none. */
-    private fun recordErrors(body: ErrorBodyDto): List<RecordRuleError>? =
-        (body.details["errors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::recordError) }
+    private fun recordErrors(body: ErrorBodyDto): List<RecordRuleError>? = ruleErrors(body.details)
+
+    /** The rule breaks in an error's [details] (a write's answer, or one row of a batch); null when none. */
+    fun ruleErrors(details: Map<String, JsonElement>): List<RecordRuleError>? =
+        (details["errors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::recordError) }
             ?.takeIf { it.isNotEmpty() }
 
     private fun recordError(item: JsonObject) = RecordRuleError(

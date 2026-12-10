@@ -54,6 +54,9 @@ sealed interface ChangeSentence {
 
     data object Restored : ChangeSentence
 
+    /** Deleted in the tool it syncs with. */
+    data object Deleted : ChangeSentence
+
     data object MadeTask : ChangeSentence
 
     data object MadeNote : ChangeSentence
@@ -187,6 +190,11 @@ object ChangeSentences {
 
     private val OPS: Map<String, ChangeSentence> = mapOf(
         "add_item" to ChangeSentence.Created,
+        "sync_create" to ChangeSentence.Created,
+        "sync_update" to ChangeSentence.Edited,
+        "sync_complete" to ChangeSentence.MarkedDone,
+        "sync_reopen" to ChangeSentence.Reopened,
+        "sync_delete" to ChangeSentence.Deleted,
         "created" to ChangeSentence.Created,
         "update_item" to ChangeSentence.Edited,
         "edited" to ChangeSentence.Edited,

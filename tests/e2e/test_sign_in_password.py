@@ -36,7 +36,7 @@ def _flow(server: Server) -> dict[str, Any]:
         card.locator("input[name=new_password]").fill(MINE)
         card.locator("input[name=confirm]").fill("typo-" + MINE)
         card.get_by_role("button", name="Set password").click()
-        expect(page.locator("#say, [role=alert], .due-over").first).to_be_visible()
+        expect(card.locator(".field-err")).to_be_visible()
         out["mismatch_message"] = page.locator("body").inner_text()
         card.locator("input[name=confirm]").fill(MINE)
         card.get_by_role("button", name="Set password").click()
@@ -58,3 +58,40 @@ async def test_s08_set_a_password_then_only_it_signs_in(unlocked: Server) -> Non
     assert out["asks_for"] == "Master key" and out["asks_for_after"] == "Password"
     assert "does not match" in out["mismatch_message"]
     assert out["signed_in_with_password"] is True
+
+
+def _sign_out_everywhere(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Daccess")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=access")
+        page.get_by_role("button", name="Sign out everywhere").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_be_visible()
+        out["question"] = dialog.locator("h2").inner_text()
+        out["url_after_click"] = page.url
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_be_hidden()
+        out["still_signed_in"] = page.evaluate(
+            "async () => (await fetch('/api/v1/settings/reach')).status"
+        )
+        page.get_by_role("button", name="Sign out everywhere").click()
+        page.get_by_role("dialog").get_by_role("button", name="Sign out every browser").click()
+        page.wait_for_url("**/settings/login**")
+        out["signed_out"] = True
+        browser.close()
+    return out
+
+
+async def test_sign_out_everywhere_asks_first_and_cancel_keeps_you_signed_in(
+    unlocked: Server,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sign_out_everywhere(unlocked))
+    assert out["question"] == "Sign out every browser, this one included?"
+    assert out["url_after_click"].endswith("/settings?tab=access")
+    assert out["still_signed_in"] == 200
+    assert out["signed_out"] is True

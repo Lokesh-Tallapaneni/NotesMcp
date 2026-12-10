@@ -5,8 +5,11 @@
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .titlebar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .titlebar .st{width:22px;height:22px}
+/* A note has no status ring; its empty slot would still take the gap and indent the title. */
+#title-st:empty{display:none}
 body.v3 .title-in{flex:1;min-width:0;font:var(--type-title);border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;padding:2px 6px;margin-left:-6px;color:var(--ink)}
 .title-in{resize:none;overflow:hidden;display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+@media (max-width:860px){body.v3 .title-in{font:var(--type-title-phone)}}
 @media (hover:hover){.title-in:hover{border-color:var(--line)}}
 .title-in:focus{border-color:var(--line-ctl);background:var(--surface);outline:none}
 body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);padding:12px;border:1px solid var(--line-ctl);border-radius:var(--r-ctl);background:var(--surface)}
@@ -20,7 +23,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
 .rel{display:flex;gap:8px;align-items:flex-start;padding:5px 0}
 .rel-body{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .rel .pill{white-space:nowrap}
-.rel-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;max-width:100%}
+.rel-title{max-width:100%}.rel-title>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .hist{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font:var(--type-caption);color:var(--ink-2)}
 .hist b{color:var(--ink)}
 .hist:last-child{border-bottom:0}
@@ -60,20 +63,25 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
 .v-side dt{color:var(--v-dim);font:var(--type-caption);margin-top:14px}
 .v-side dd{margin:2px 0 0;font:var(--type-body)}
 .v-strip{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--v-line);overflow:auto}
-.v-thumb{flex:none;min-width:72px;height:52px;padding:0 12px;border:1px solid var(--v-line);border-radius:var(--r-ctl);background:#19191b;color:var(--v-fg);font:var(--type-small-strong);cursor:pointer}
+.v-thumb{flex:none;width:112px;height:52px;padding:0 10px;border:1px solid var(--v-line);border-radius:var(--r-ctl);background:#19191b;color:var(--v-fg);font:var(--type-small-strong);cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;overflow:hidden;text-align:left}
+.v-thumb.pic{width:72px;padding:0}
+.v-thumb img{width:100%;height:100%;object-fit:cover}
+.v-thumb-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v-thumb-kind{font:var(--type-caption);color:var(--v-dim)}
 .v-thumb[aria-current="true"]{border-color:var(--v-fg)}
 @media (max-width:760px){.v-body{grid-template-columns:minmax(0,1fr)}.v-side{display:none}.v-bar{padding:10px 12px}}
 @media (prefers-reduced-motion:reduce){.viewer,.v-stage img,.v-stage[data-anim] > :not(.v-nav){animation:none;transition:none}}
 @media (max-width:600px){
   .topbar{padding-right:72px;flex-wrap:wrap;gap:8px}
-  #actions{position:fixed;inset:auto 0 56px 0;z-index:19;padding:8px 16px;background:var(--surface);border-top:1px solid var(--line);gap:8px}
-  #actions .btn{flex:1}
+  #actions.bar{position:fixed;inset:auto 0 56px 0;z-index:19;padding:8px 16px;background:var(--surface);border-top:1px solid var(--line);gap:8px}
+  #actions.bar .btn{flex:1}
   .main{padding-bottom:200px}
 }
 </style>{% endblock %}
 {% block content %}
 <div class="topbar">
   <div class="meta" id="crumbs"></div>
+  <nav class="list-pager" id="list-pager" aria-label="Previous and next in the list" hidden></nav>
   <div class="hstack center">
     <span class="meta" id="saved" aria-live="polite"></span>
     <span id="actions" class="hstack center"></span>
@@ -104,7 +112,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
     <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
     <section class="section" id="attachments" aria-labelledby="h-att">
-      <div class="section-head"><h2 class="h2" id="h-att">Attachments</h2><span class="meta" id="att-count"></span><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
+      <div class="section-head"><h2 class="h2" id="h-att">Attachments <span class="meta" id="att-count"></span></h2><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
       <div id="att-progress" class="panel s-ac9949e" role="status" hidden><progress class="s-97445a8" id="att-bar" max="100" value="0" aria-labelledby="att-progress-label"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
       <div id="att-list" aria-live="polite"><div class="skeleton s-dc39b8f"></div></div>
       <div id="remote-att" hidden></div>
@@ -143,4 +151,4 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
   </aside>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/item.js?v={{ asset_v }}"></script><script src="/static/attachments.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/comments.js?v={{ asset_v }}"></script><script src="/static/item.js?v={{ asset_v }}"></script><script src="/static/attachments.js?v={{ asset_v }}"></script>{% endblock %}

@@ -24,7 +24,7 @@ Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}")
 const window = { addEventListener: on, assigned: [],
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
 const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,
-  JSON, Math, crypto: globalThis.crypto, listeners, AbortController,
+  JSON, Math, crypto: globalThis.crypto, listeners, AbortController, URLSearchParams,
   sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
 ctx.globalThis = ctx;
@@ -32,7 +32,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
 // ds.js is split across files that load after it, in the order the shell loads them.
 if (process.env.DS_PATH.endsWith("ds.js")) {
-  for (const name of ["api", "live", "charts", "pickers", "capture", "palette", "chrome"]) {
+  for (const name of ["api", "liststeps", "live", "charts", "pickers", "capture", "palette", "chrome"]) {
     const file = process.env.DS_PATH.replace(/ds\.js$/, name + ".js");
     if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, "utf8"), ctx);
   }

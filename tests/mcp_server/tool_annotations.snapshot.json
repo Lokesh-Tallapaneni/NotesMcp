@@ -17,6 +17,12 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
+  "bulk_records": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
   "bulk_update_items": {
     "readOnlyHint": false,
     "destructiveHint": true,
@@ -28,6 +34,12 @@
     "destructiveHint": false,
     "idempotentHint": true,
     "openWorldHint": true
+  },
+  "comment_record": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
   },
   "create_comment": {
     "readOnlyHint": false,
@@ -92,6 +104,12 @@
   "duplicate_item": {
     "readOnlyHint": false,
     "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
+  "edit_comment": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },

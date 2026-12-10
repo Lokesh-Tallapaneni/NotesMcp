@@ -7,9 +7,12 @@ import kotlinx.serialization.Serializable
  *  `shown_fields` are the fields a compact row carries, decided by the server. */
 @Serializable
 data class RecordTypeDefinitionDto(
+    val id: String = "",
     val name: String,
     val fields: List<RecordFieldDefDto> = emptyList(),
-    @SerialName("shown_fields") val shownFields: List<String> = emptyList()
+    @SerialName("shown_fields") val shownFields: List<String> = emptyList(),
+    val filterable: Map<String, List<String>> = emptyMap(),
+    val sortable: List<String> = emptyList()
 )
 
 @Serializable
@@ -22,5 +25,7 @@ data class RecordFieldDefDto(
     val options: List<String> = emptyList(),
     val item: RecordFieldDefDto? = null,
     val fields: List<RecordFieldDefDto> = emptyList(),
-    @SerialName("target_type") val targetType: String? = null
+    @SerialName("target_type") val targetType: String? = null,
+    val currency: String? = null,
+    val precision: Int? = null
 )

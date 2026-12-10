@@ -48,6 +48,8 @@ REMOVED = [
 NO_CONFLICT_CHECK = {
     "/api/v1/items/{item_id}/attachments": "appends; nothing is overwritten",
     "/api/v1/items/{item_id}/duplicate": "reads the source and creates a new item",
+    "/api/v1/items/{item_id}/comments/{comment_id}": "changes one kept comment, not the item",
+    "/api/v1/items/{item_id}/comments/{comment_id}/restore": "brings back one kept comment",
 }
 
 

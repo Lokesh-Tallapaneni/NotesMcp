@@ -60,6 +60,7 @@ fun TaskViewSheet(
         }, enabled = state.mineAvailable || state.query.mine)
         // Nothing can match until a name is set (or a source marks tasks as mine): say where, as the web does.
         if (!state.mineAvailable) MutedText(stringResource(R.string.tasks_mine_needs_name))
+        if (state.query.group == TaskGroup.STATUS) LayoutChips(state.query.board, onEvent)
         ChipRow(stringResource(R.string.tasks_group_by)) {
             TaskGroup.entries.forEach { group ->
                 Chip(
@@ -167,6 +168,17 @@ private fun DueBucket.label(): Int = when (this) {
     DueBucket.THIS_WEEK -> R.string.tasks_due_this_week
     DueBucket.LATER -> R.string.tasks_due_later
     DueBucket.NO_DATE -> R.string.tasks_due_none
+}
+
+@Composable
+private fun LayoutChips(board: Boolean, onEvent: (TasksUiEvent) -> Unit) {
+    ChipRow(stringResource(R.string.tasks_show_as)) {
+        listOf(false to R.string.board_list, true to R.string.board_board).forEach { (value, label) ->
+            Chip(stringResource(label), selected = board == value, onClick = {
+                onEvent(TasksUiEvent.BoardChanged(value))
+            })
+        }
+    }
 }
 
 private fun TaskGroup.label(): Int = when (this) {

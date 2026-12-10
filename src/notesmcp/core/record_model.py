@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -20,19 +19,19 @@ from pydantic import (
 from pydantic import ValidationError as PydanticValidationError
 
 from notesmcp.core.errors import RecordValidationError
+from notesmcp.core.record_values import (
+    RuleError,
+    check_datetime,
+    check_email,
+    check_money,
+    check_number,
+    check_url,
+    has_offset,
+)
 from notesmcp.core.records import MISSING, FieldDef, FieldKind, RecordError, RecordTypeDef
 
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CLIP_CHARS = 200
-
-
-class _RuleError(ValueError):
-    """A failed check that names its rule, so error mapping needs no message parsing."""
-
-    def __init__(self, rule: str, expected: Any) -> None:
-        super().__init__(rule)
-        self.rule = rule
-        self.expected = expected
 
 
 @dataclass(slots=True, frozen=True)
@@ -45,20 +44,6 @@ class RecordResult:
 
     values: dict[str, Any]
     errors: tuple[RecordError, ...]
-
-
-def _number_check(field: FieldDef) -> Callable[[Any], Any]:
-    def check(value: Any) -> Any:
-        is_number = isinstance(value, int | float) and not isinstance(value, bool)
-        if not is_number or (isinstance(value, float) and not math.isfinite(value)):
-            raise _RuleError("type", "number")
-        if field.minimum is not None and value < field.minimum:
-            raise _RuleError("minimum", field.minimum)
-        if field.maximum is not None and value > field.maximum:
-            raise _RuleError("maximum", field.maximum)
-        return value
-
-    return check
 
 
 def is_iso_day(value: Any) -> bool:
@@ -75,14 +60,14 @@ def is_iso_day(value: Any) -> bool:
 def _date_check(value: Any) -> Any:
     if is_iso_day(value):
         return value
-    raise _RuleError("type", "date")
+    raise RuleError("type", "date")
 
 
 def _enum_check(options: tuple[str, ...]) -> Callable[[Any], Any]:
     def check(value: Any) -> Any:
         if isinstance(value, str) and value in options:
             return value
-        raise _RuleError("one_of", options)
+        raise RuleError("one_of", options)
 
     return check
 
@@ -98,8 +83,17 @@ def _annotation(field: FieldDef) -> Any:
             str,
             Field(min_length=field.min_length, max_length=field.max_length, pattern=field.pattern),
         ]
-    if kind is FieldKind.NUMBER:
-        return Annotated[Any, PlainValidator(_number_check(field))]
+    if kind in (FieldKind.NUMBER, FieldKind.PERCENT):
+        return Annotated[Any, PlainValidator(check_number(field.minimum, field.maximum))]
+    if kind is FieldKind.DATETIME:
+        return Annotated[Any, PlainValidator(check_datetime)]
+    if kind is FieldKind.URL:
+        return Annotated[Any, PlainValidator(check_url)]
+    if kind is FieldKind.EMAIL:
+        return Annotated[Any, PlainValidator(check_email)]
+    if kind is FieldKind.MONEY:
+        check = check_money(field.currency, field.minimum, field.maximum)
+        return Annotated[Any, PlainValidator(check)]
     if kind is FieldKind.BOOLEAN:
         return StrictBool
     if kind is FieldKind.DATE:
@@ -226,7 +220,7 @@ def _map_error(type_def: RecordTypeDef, error: Mapping[str, Any]) -> RecordError
         names = tuple(f.name for f in _fields_at(type_def, loc[:-1]))
         return RecordError(path, "unknown_field", "a field of this type", received, names)
     raised = ctx.get("error") if kind == "value_error" else None
-    if isinstance(raised, _RuleError):
+    if isinstance(raised, RuleError):
         if raised.rule == "one_of":
             return RecordError(
                 path, "one_of", "one of the options", received, tuple(raised.expected)
@@ -270,6 +264,44 @@ def _filled(field: FieldDef | None, value: Any) -> Any:
         return with_defaults(field.fields, value)
     if field.kind is FieldKind.LIST and field.item is not None and isinstance(value, list):
         return [_filled(field.item, v) for v in value]
+    return value
+
+
+def resolve_datetimes(
+    fields: tuple[FieldDef, ...],
+    values: Mapping[str, Any],
+    resolve: Callable[[str], str],
+    prefix: str = "",
+) -> tuple[dict[str, Any], list[RecordError]]:
+    """``values`` with each datetime written without an offset (or in words) passed through
+    ``resolve``, and an error for each one it refused; nested objects and lists included."""
+    out = dict(values)
+    errors: list[RecordError] = []
+    for field in fields:
+        if field.name not in values:
+            continue
+        path = f"{prefix}.{field.name}" if prefix else field.name
+        out[field.name] = _resolved(field, values[field.name], resolve, path, errors)
+    return out, errors
+
+
+def _resolved(
+    field: FieldDef, value: Any, resolve: Callable[[str], str], path: str, errors: list[RecordError]
+) -> Any:
+    if field.kind is FieldKind.DATETIME and isinstance(value, str) and not has_offset(value):
+        try:
+            return resolve(value)
+        except RuleError as e:
+            errors.append(RecordError(path, e.rule, e.expected, value))
+            return value
+    if field.kind is FieldKind.OBJECT and isinstance(value, Mapping):
+        nested, problems = resolve_datetimes(field.fields, value, resolve, path)
+        errors.extend(problems)
+        return nested
+    if field.kind is FieldKind.LIST and field.item is not None and isinstance(value, list):
+        return [
+            _resolved(field.item, v, resolve, f"{path}[{i}]", errors) for i, v in enumerate(value)
+        ]
     return value
 
 

@@ -39,6 +39,7 @@ import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.SyncRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.data.remote.dto.SyncResultsDto
+import app.notesmcp.android.data.remote.dto.TASKS_SCOPE
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TagNameRequestDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
@@ -321,7 +322,7 @@ class NotesApi(private val client: ApiClient) {
     suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =
-        client.get(Endpoints.SAVED_VIEWS, strategy = SavedViewsDto.serializer())
+        client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to TASKS_SCOPE), SavedViewsDto.serializer())
 
     /** [state] values are strings except the two switches, which the server stores as booleans. */
     suspend fun createSavedView(name: String, state: Map<String, String>, idempotencyKey: String): AppResult<Unit> =
@@ -336,6 +337,8 @@ class NotesApi(private val client: ApiClient) {
 
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
+
+    val comments: CommentsApi = CommentsApi(client)
 
     val bulk: BulkApi = BulkApi(client)
 
@@ -412,6 +415,7 @@ private val SWITCH_KEYS = setOf("showDone", "mine")
 
 /** The request body for a new saved view; the server refuses a switch sent as text. */
 internal fun savedViewBody(name: String, state: Map<String, String>, idempotencyKey: String): String = buildJsonObject {
+    put("scope", TASKS_SCOPE)
     put("name", name)
     put("idempotency_key", idempotencyKey)
     put(

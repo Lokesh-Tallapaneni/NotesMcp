@@ -24,10 +24,22 @@ from veloce.contrib.mcp.plan_bridge import build_input_schema
 
 from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
+from notesmcp.core.paths import UI_PREFIX
 from notesmcp.core.ulid import new_ulid
-from notesmcp.security.api_keys import verify
+from notesmcp.security.actions import SERVER_WIDE, actions_for
+from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
-from notesmcp.security.scope import Actor, acting_as, declared_scope, require_scope
+from notesmcp.security.scope import (
+    Actor,
+    acting_as,
+    bind_actor,
+    current_actor,
+    declared_scope,
+    require_action,
+    require_scope,
+    require_unfenced,
+)
+from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -112,6 +124,8 @@ class _RouteArguments:
     required: tuple[str, ...]
     has_body: bool
     scope: str | None
+    # The route's name in a key's action list; the page read models count as reading.
+    action: str
 
 
 def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
@@ -126,11 +140,13 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
         except TypeError:
             continue  # variadic handlers have no fixed argument list to check
         has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
-        table[(method, info.path_template or path)] = _RouteArguments(
+        template = info.path_template or path
+        table[(method, template)] = _RouteArguments(
             frozenset(schema.get("properties", {})),
             tuple(schema.get("required", ())),
             has_body,
             declared_scope(info.dependencies or ()),
+            "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
         )
     return table
 
@@ -139,8 +155,9 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
     """Refuse unknown arguments: MCP tool arguments, REST JSON body keys, and the query
     parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser).
 
-    A route's declared scope is checked first, so a key without permission learns nothing
-    about the arguments (Veloce binds and type-checks the body only after this hook).
+    A route's declared scope and the key's projects and actions are checked first, so a key
+    without permission learns nothing about the arguments (Veloce binds and type-checks the body
+    only after this hook).
     """
     table: dict[tuple[str, str], _RouteArguments] = {}
 
@@ -153,6 +170,7 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             return
         if route.scope is not None:
             require_scope(route.scope)
+        checked = True
         if request.is_mcp or (
             route.has_body and "json" in (request.headers.get("content-type") or "")
         ):
@@ -162,6 +180,10 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             # A misspelt filter would otherwise be ignored and return everything.
             supplied = dict.fromkeys(request.args.keys())
         else:
+            supplied, checked = {}, False
+        if request.is_mcp or request.path.startswith(api_prefixes):
+            _require_route_action(route.action, supplied)
+        if not checked:
             return
         missing = [name for name in route.required if name not in supplied]
         if request.is_mcp and missing:
@@ -175,6 +197,30 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             )
 
 
+def _require_route_action(action: str, arguments: dict[str, Any]) -> None:
+    """Refuse a fenced key a server-wide route, and a key with an action list what it leaves out."""
+    actor = current_actor()
+    if actor is None or action == "read":
+        return
+    if action in SERVER_WIDE:
+        require_unfenced(f"not found: {action}")
+    if actor.actions is not None:
+        for needed in sorted(actions_for(action, arguments)):
+            require_action(needed)
+
+
+async def _tool_allowed(tool: Any, _principal: Any, *, core_only: bool) -> bool:
+    """Whether the current caller may see and call ``tool`` (Veloce's principal is not used)."""
+    if core_only and tool.name not in CORE_TOOLS:
+        return False
+    actor = current_actor()
+    if actor is None:
+        return True
+    if actor.actions is not None and tool.name not in actor.actions:
+        return False
+    return actor.fence is None or tool.name not in SERVER_WIDE
+
+
 async def stdio_identity(
     app: Veloce, cache: UnifiedCache, settings: Settings
 ) -> AbstractContextManager[None]:
@@ -184,9 +230,14 @@ async def stdio_identity(
     every tool call so a revoked or expired key stops working mid-session as it would over HTTP.
     Without one it is a write-scope agent (its changes go through review and the agent rules)
     whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
-    apart.
+    apart; with ``NOTESMCP_REQUIRE_AUTH`` a session without a key is refused, so a local agent
+    cannot step around a fenced key by leaving it out.
     """
     token = reveal(settings.api_key) or None
+    if not token and TrustPolicy.from_env().require_auth:
+        raise ConfigError(
+            "NOTESMCP_REQUIRE_AUTH is on: set NOTESMCP_API_KEY to the agent's key for this session"
+        )
     if not token:
         actor = Actor(
             prefix=f"stdio-{new_ulid()[-8:].lower()}",
@@ -202,7 +253,12 @@ async def stdio_identity(
 
     @app.before_request
     async def _key_still_valid(request: Request) -> Response | None:
-        if not request.is_mcp or await verify(cache, token=token) is not None:
+        if not request.is_mcp:
+            return None
+        current = await verify(cache, token=token)
+        if current is not None:
+            # A fence or action change, or a new sub-project, applies from the next call.
+            bind_actor(await key_actor(cache, current))
             return None
         logger.warning("stdio_key_refused", extra={"prefix": key.prefix})
         return JSONResponse(
@@ -215,16 +271,20 @@ async def stdio_identity(
         )
 
     logger.info("stdio_identity", extra={"prefix": key.prefix, "keyed": True})
-    return acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind))
+    return acting_as(await key_actor(cache, key))
 
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:
     """Keyword arguments for ``app.mount_mcp`` implementing the configured toolset."""
-    if settings.mcp_toolset == "core":
-        return {"tool_filter": lambda tool, principal: tool.name in CORE_TOOLS}
+    core_only = settings.mcp_toolset == "core"
+
+    async def tool_filter(tool: Any, principal: Any) -> bool:
+        return await _tool_allowed(tool, principal, core_only=core_only)
+
+    options: dict[str, Any] = {"tool_filter": tool_filter}
     if settings.mcp_toolset == "search":
-        return {"tool_search": True}
-    return {}
+        options["tool_search"] = True
+    return options
 
 
 def http_mcp_options(settings: Settings) -> dict[str, Any]:

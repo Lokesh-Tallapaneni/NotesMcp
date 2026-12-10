@@ -32,7 +32,7 @@ CASES = [
     ("sources", "/api/v1/sources"),
     ("projects_list", "/api/v1/projects"),
     ("tags_list", "/api/v1/tags"),
-    ("saved_views", "/api/v1/saved-views"),
+    ("saved_views", "/api/v1/saved-views?scope=tasks"),
     ("queries_stats", "/api/v1/queries/stats"),
     ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
     ("inbox_changes", "/api/v1/inbox/changes"),
@@ -99,6 +99,62 @@ def test_the_recorded_answer_has_only_fields_the_server_still_sends(
     r = client.get(route, headers=H)
     assert r.status_code == 200, r.text[:200]
     gone = _missing(recorded, r.json(), fixture)
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+# A record type with the kinds that carry their own settings (currency, precision).
+DEAL_TYPE = {
+    "name": "Deal",
+    "purpose": "Sales deals",
+    "fields": [
+        {"name": "name", "kind": "text", "required": True},
+        {"name": "closes", "kind": "datetime"},
+        {"name": "site", "kind": "url"},
+        {"name": "contact", "kind": "email"},
+        {"name": "price", "kind": "money", "currency": "EUR", "minimum": 0},
+        {"name": "any_price", "kind": "money"},
+        {"name": "share", "kind": "percent", "precision": 1},
+    ],
+}
+
+
+def test_the_recorded_record_type_has_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": DEAL_TYPE}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    r = client.get(f"/api/v1/projects/{project}/record-types/Deal", headers=H)
+    assert r.status_code == 200, r.text[:200]
+    recorded = json.loads((FIXTURES / "record_type_deal.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, r.json(), "record_type_deal")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_the_recorded_record_views_have_only_fields_the_server_still_sends(
+    client: TestClient,
+) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    # The client is shared by the module, so this type has its own name beside the Deal above.
+    definition = {**DEAL_TYPE, "name": "Deal views"}
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": definition}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    scope = "record_type:" + made.json()["id"]
+    recorded = json.loads((FIXTURES / "saved_views_record.json").read_text(encoding="utf-8"))
+    view = recorded["items"][0]
+    saved = client.post(
+        "/api/v1/saved-views",
+        json={"scope": scope, "name": view["name"], "state": view["state"]},
+        headers=H,
+    )
+    assert saved.status_code == 201, saved.text[:200]
+    r = client.get(f"/api/v1/saved-views?scope={scope}", headers=H)
+    assert r.status_code == 200, r.text[:200]
+    gone = _missing(recorded, r.json(), "saved_views_record")
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 

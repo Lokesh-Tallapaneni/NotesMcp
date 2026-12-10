@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._search import reindex_tag_items
-from notesmcp.cache._types import chunks, utc_iso
+from notesmcp.cache._types import chunks, fenced_items_sql, in_fence, utc_iso
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ class CatalogMixin(CacheHost):
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
             async for row in cur:
-                return dict(row)
+                return dict(row) if in_fence(self._fence, row["id"]) else None
         return None
 
     async def get_project_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
@@ -91,7 +92,23 @@ class CatalogMixin(CacheHost):
                 f"SELECT * FROM projects WHERE id IN ({','.join('?' * len(chunk))})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
-        return rows
+        return [r for r in rows if in_fence(self._fence, r["id"])]
+
+    async def list_project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
+        """Each of ``ids`` with its sub-projects, archived ones too; an unknown id maps to none."""
+        conn = self._require_conn()
+        tree: dict[str, frozenset[str]] = {}
+        for root in dict.fromkeys(ids):
+            # UNION (not UNION ALL) ends the walk on a parent cycle already in the data.
+            async with conn.execute(
+                "WITH RECURSIVE sub(id) AS ("
+                " SELECT id FROM projects WHERE id = ? UNION"
+                " SELECT p.id FROM projects p JOIN sub ON p.parent_id = sub.id"
+                ") SELECT id FROM sub",
+                (root,),
+            ) as cur:
+                tree[root] = frozenset([str(r[0]) async for r in cur])
+        return tree
 
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         conn = self._require_conn()
@@ -102,7 +119,7 @@ class CatalogMixin(CacheHost):
             params.append(source)
         sql += " ORDER BY name"
         async with conn.execute(sql, params) as cur:
-            return [dict(row) async for row in cur]
+            return [dict(row) async for row in cur if in_fence(self._fence, row["id"])]
 
     @writes
     async def upsert_tag(self, *, id: str, name: str) -> str:
@@ -124,14 +141,20 @@ class CatalogMixin(CacheHost):
 
     async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
+        fence, fence_params = self._fenced_tags_sql()
+        async with conn.execute(
+            f"SELECT * FROM tags WHERE name = ?{fence}", (name, *fence_params)
+        ) as cur:
             async for row in cur:
                 return dict(row)
         return None
 
     async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM tags WHERE id = ?", (tag_id,)) as cur:
+        fence, fence_params = self._fenced_tags_sql()
+        async with conn.execute(
+            f"SELECT * FROM tags WHERE id = ?{fence}", (tag_id, *fence_params)
+        ) as cur:
             async for row in cur:
                 return dict(row)
         return None
@@ -167,9 +190,19 @@ class CatalogMixin(CacheHost):
             await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
             await conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
 
+    def _fenced_tags_sql(self) -> tuple[str, list[Any]]:
+        """`` AND ...`` keeping to tags that an item inside the fence carries."""
+        items, params = fenced_items_sql(self._fence, "item_id")
+        if not items:
+            return "", []
+        return f" AND id IN (SELECT tag_id FROM item_tags WHERE 1{items})", params
+
     async def list_tag_rows(self) -> list[dict[str, Any]]:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
+        fence, fence_params = self._fenced_tags_sql()
+        async with conn.execute(
+            f"SELECT * FROM tags WHERE 1{fence} ORDER BY name", fence_params
+        ) as cur:
             return [dict(row) async for row in cur]
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
@@ -222,14 +255,15 @@ class CatalogMixin(CacheHost):
         if not titles:
             return {}
         conn = self._require_conn()
+        fence, fence_params = fenced_items_sql(self._fence, "id")
         found: dict[str, list[str]] = {}
         for start in range(0, len(titles), 500):
             chunk = titles[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with conn.execute(
                 "SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 "
-                f"AND title COLLATE NOCASE IN ({placeholders}) ORDER BY created_at",
-                chunk,
+                f"AND title COLLATE NOCASE IN ({placeholders}){fence} ORDER BY created_at",
+                (*chunk, *fence_params),
             ) as cur:
                 async for row in cur:
                     found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))

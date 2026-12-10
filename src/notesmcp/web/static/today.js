@@ -16,7 +16,7 @@
     // No tags on Today: the due text and the project are what order the day.
     // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
     var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>' : "";
-    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
+    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" : NM.status(t.status);
     return (
       '<div class="row" data-key="' + NM.esc(t.id) + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
     );
@@ -45,7 +45,12 @@
   }
   reserveHeights();
 
-  var ACT_PAGE = 8, actShown = ACT_PAGE, lastData = null;
+  // Tasks captured on this visit lead Act now, so a capture never lands behind a long overdue run.
+  var ACT_PAGE = 8, actShown = ACT_PAGE, lastData = null, capturedHere = [];
+  function capturedFirst(rows) {
+    var mine = rows.filter(function (t) { return capturedHere.indexOf(t.id) !== -1; });
+    return mine.length ? mine.concat(rows.filter(function (t) { return capturedHere.indexOf(t.id) === -1; })) : rows;
+  }
 
   function render(d) {
     lastData = d;
@@ -59,8 +64,8 @@
     // An empty Act now is one sentence, not a heading with "0 items" over it.
     $("act-n").textContent = actTotal ? actTotal + " item" + (actTotal === 1 ? "" : "s") : "";
     $("h-act").hidden = !actTotal;
-    var actRows = d.act_now.slice(0, actShown);
-    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
+    var act = capturedFirst(d.act_now), actRows = act.slice(0, actShown);
+    NM.reconcile($("act"), act.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (act.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (act.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
       $(g[0] + "-sec").hidden = !g[1].length;
@@ -107,7 +112,7 @@
       var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
       if (g.items.length > 1) {
         var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.item_title, "(untitled)"); }).join(", ");
-        return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+        return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta prose">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
       }
       return '<div class="row s-fdd09d8">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.item_title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
     }).join("");
@@ -128,7 +133,8 @@
 
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#act-more") || !lastData) return;
-    actShown += ACT_PAGE;
+    // The button names how many are left, so it shows all of them.
+    actShown = lastData.act_now.length;
     render(lastData);
   });
 
@@ -234,6 +240,7 @@
     NM.quickAdd.busyUi(form, input, true);
     capture.submit(input.value, { ignored: captureChips.ignored() }).then(function (it) {
       if (!it) return;
+      capturedHere.push(it.id);
       input.value = "";
       captureChips.reset();
       NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]).then(load); });

@@ -1,0 +1,7 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{{ page_head("Finish setting up", sub="Who can reach NotesMCP, and how your AI tools connect. You can change these later in Settings, Access.", sub_id=none) }}
+<div class="reach-page" data-reach-first aria-busy="true"><div class="skeleton s-dc39b8f"></div></div>
+{% endblock %}
+{% block scripts %}<script src="/static/reach.js?v={{ asset_v }}"></script>{% endblock %}

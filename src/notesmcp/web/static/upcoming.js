@@ -6,7 +6,9 @@
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   // Days are the server's (nav/counts.timezone), like Today: a Date here only carries a calendar day.
-  var state = { mode: "month", anchor: null, tasks: [], overdue: [], undated: 0 }, zone = "UTC";
+  // A month grid is unreadable at phone width (about 50 px a day), so phones open on the list.
+  var PHONE = window.matchMedia && window.matchMedia("(max-width: 860px)").matches;
+  var state = { mode: PHONE ? "agenda" : "month", anchor: null, tasks: [], overdue: [], undated: 0 }, zone = "UTC";
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return startOfDay(x); }
@@ -118,17 +120,23 @@
     return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(dueKey(i) + "T12:00:00")) + "</span></div>";
   }
 
+  // The side panel is narrow: the due day goes under the title, which may take two lines.
+  function sideRow(i) {
+    var due = NM.esc(NM.day(dueKey(i) + "T12:00:00"));
+    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.srcTag(i.source, "")].filter(Boolean).join(" · ") + "</div></div></div>";
+  }
+
   function nextDays() {
     var from = NM.ymd(today()), end = NM.ymd(addDays(today(), 14));
     var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     if (!list.length) return "";
-    return '<aside class="panel s-c572271"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      list.map(row).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+    return '<aside class="panel s-c572271 cal-side"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
+      list.map(sideRow).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
   }
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
+    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
   }
 
   function title() {

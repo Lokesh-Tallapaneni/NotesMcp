@@ -14,6 +14,7 @@ from notesmcp.adapters._sqlite_cache import RUNS_IN_TRANSACTION
 
 if TYPE_CHECKING:
     from notesmcp.adapters._sqlite_cache import TransactionBlock
+    from notesmcp.core.fence import Fence
 
 
 _T = TypeVar("_T")
@@ -21,6 +22,9 @@ _T = TypeVar("_T")
 
 class CacheHost(Protocol):
     """Connection and transaction members provided by ``SqliteCacheBase``."""
+
+    # The fence of a copy from ``UnifiedCache.fenced``; None on the cache itself.
+    _fence: Fence | None
 
     def _require_conn(self) -> aiosqlite.Connection: ...
 

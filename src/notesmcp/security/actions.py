@@ -1,0 +1,279 @@
+"""Named actions a key may be limited to, grouped the way the key dialog shows them.
+
+An action is a route's function name, which is also its MCP tool name. Completing and archiving
+an item are their own actions, though they are fields of ``update_item`` and ``bulk_update_items``,
+so a key may be trusted with them alone, and a key without them cannot use those fields.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any, Final
+
+from notesmcp.core.paths import API_PREFIX
+
+if TYPE_CHECKING:
+    from veloce import Veloce
+
+COMPLETE_ITEM: Final = "complete_item"
+ARCHIVE_ITEM: Final = "archive_item"
+
+# Server-wide things a key fenced to some projects can neither see nor use.
+SERVER_WIDE: Final[frozenset[str]] = frozenset(
+    {
+        "accept_all",
+        "accept_change",
+        "api_connected_keys",
+        "api_sync_rules",
+        "check_source_health",
+        "create_view",
+        "delete_for_good",
+        "delete_view",
+        "desktop_quit",
+        "desktop_show",
+        "empty",
+        "export_everything",
+        "get_health",
+        "get_source",
+        "import_item",
+        "list_rules",
+        "list_sources",
+        "list_views",
+        "revert_change",
+        "set_rule",
+        "settings_appearance_get",
+        "settings_appearance_put",
+        "settings_connect_ai",
+        "settings_connect_ai_clients",
+        "settings_connect_phone",
+        "settings_disconnect_source",
+        "settings_keys_list",
+        "settings_keys_mint",
+        "settings_keys_revoke",
+        "settings_keys_set_fence",
+        "settings_master_key_get",
+        "settings_master_key_rotate",
+        "settings_mcp",
+        "settings_me_get",
+        "settings_me_put",
+        "settings_password_set",
+        "settings_password_state",
+        "settings_reach",
+        "settings_reach_put",
+        "settings_restart",
+        "settings_save_source",
+        "settings_security_get",
+        "settings_security_put",
+        "settings_sessions_revoke",
+        "settings_sources",
+        "settings_start_at_sign_in",
+        "settings_uninstall",
+        "settings_update",
+        "settings_update_check",
+        "settings_update_install",
+        "settings_webhooks_attempts",
+        "settings_webhooks_create",
+        "settings_webhooks_delete",
+        "settings_webhooks_list",
+        "settings_webhooks_rotate_secret",
+        "settings_webhooks_test",
+        "settings_webhooks_update",
+        "source_attachment",
+        "sync_sources",
+    }
+)
+
+ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
+    "read": frozenset(
+        {
+            "activity_feed",
+            "api_events",
+            "api_graph_view",
+            "api_item_authors",
+            "api_task_statuses",
+            "api_tasks_by_project",
+            "find_items",
+            "find_records",
+            "get_agent_context",
+            "get_item",
+            "get_item_relationships",
+            "get_project",
+            "get_record",
+            "get_record_type",
+            "get_review",
+            "get_stats",
+            "get_today",
+            "list_activity",
+            "list_changes",
+            "list_comments",
+            "list_record_comments",
+            "list_item_attachments",
+            "list_item_history",
+            "list_links",
+            "list_project_people",
+            "list_projects",
+            "list_record_types",
+            "list_tags",
+            "list_updates",
+            "parse_date",
+            "record_failures",
+            "record_versions",
+            "record_violations",
+            "remote_image",
+            "search_record_text",
+            "serve_attachment",
+            "summarize_items",
+        }
+    ),
+    "edit_items": frozenset(
+        {
+            "add_project_person",
+            "bulk_update_items",
+            "create_dependency",
+            "create_item",
+            "create_link",
+            "create_project",
+            "create_tag",
+            "delete_dependency",
+            "delete_link",
+            "duplicate_item",
+            "merge_tags",
+            "post_update",
+            "remove_project_person",
+            "rename_tag",
+            "toggle_body_task",
+            "update_item",
+            "update_project",
+            "upload_attachment",
+        }
+    ),
+    "complete": frozenset({COMPLETE_ITEM}),
+    "comments": frozenset(
+        {
+            "comment_record",
+            "create_comment",
+            "delete_comment",
+            "delete_record_comment",
+            "edit_comment",
+            "edit_record_comment",
+            "restore_comment",
+            "restore_record_comment",
+        }
+    ),
+    "records_data": frozenset(
+        {
+            "bulk_records",
+            "dismiss_record_failure",
+            "link_record",
+            "restore_record",
+            "unlink_record",
+            "write_record",
+        }
+    ),
+    "record_schemas": frozenset(
+        {
+            "archive_record_type",
+            "create_record_type",
+            "replace_record_type",
+            "update_record_type",
+        }
+    ),
+    "archive_delete": frozenset(
+        {
+            ARCHIVE_ITEM,
+            "archive_project",
+            "archive_record",
+            "delete_attachment",
+            "delete_record",
+            "delete_tag",
+            "restore_project",
+        }
+    ),
+    "messaging": frozenset(
+        {
+            "ack_messages",
+            "agents_ws",
+            "broadcast_message",
+            "drain_messages",
+            "get_current_agent",
+            "list_agents",
+            "list_messages",
+            "receive_messages",
+            "register_agent",
+            "send_message",
+        }
+    ),
+}
+
+GROUP_LABELS: Final[dict[str, str]] = {
+    "read": "Read",
+    "edit_items": "Create and edit tasks and notes",
+    "complete": "Complete and reopen",
+    "comments": "Comments",
+    "records_data": "Records data",
+    "record_schemas": "Record schemas",
+    "archive_delete": "Archive and delete",
+    "messaging": "Messaging",
+}
+
+# update_item fields that need their own action, and the fields any edit may carry.
+_FIELD_ACTIONS: Final = {"done": COMPLETE_ITEM, "force": COMPLETE_ITEM, "archived": ARCHIVE_ITEM}
+_ANY_EDIT: Final = frozenset({"item_id", "expected_updated_at"})
+_BULK_ACTIONS: Final = {
+    "complete": COMPLETE_ITEM,
+    "reopen": COMPLETE_ITEM,
+    "archive": ARCHIVE_ITEM,
+    "restore": ARCHIVE_ITEM,
+}
+# A bulk record action needs the action of the single change it repeats.
+_BULK_RECORD_ACTIONS: Final = {
+    "archive": "archive_record",
+    "restore": "restore_record",
+    "delete": "delete_record",
+}
+
+
+def expand_groups(groups: Iterable[str]) -> frozenset[str]:
+    """Every action in ``groups``, which always include Read; an unknown group is refused."""
+    wanted = {"read", *groups}
+    unknown = sorted(wanted - ACTION_GROUPS.keys())
+    if unknown:
+        raise KeyError(unknown[0])
+    return frozenset().union(*(ACTION_GROUPS[g] for g in wanted))
+
+
+def actions_for(name: str, arguments: Mapping[str, Any]) -> frozenset[str]:
+    """Every action a call to route ``name`` with ``arguments`` needs."""
+    if name == "update_item":
+        fields = set(arguments) - _ANY_EDIT
+        needed = {_FIELD_ACTIONS[f] for f in fields if f in _FIELD_ACTIONS}
+        if fields - _FIELD_ACTIONS.keys() or not fields:
+            needed.add(name)
+        return frozenset(needed)
+    if name == "bulk_update_items":
+        return frozenset({_BULK_ACTIONS.get(str(arguments.get("action")), name)})
+    if name == "bulk_records":
+        return frozenset({_BULK_RECORD_ACTIONS.get(str(arguments.get("action")), name)})
+    return frozenset({name})
+
+
+def all_action_names(app: Veloce) -> frozenset[str]:
+    """Every action a key's list may name: each API route's name and the two edit actions."""
+    names = {
+        info.handler.__name__
+        for _method, path, info in app.iter_routes(include_hidden=True)
+        if (info.path_template or path).startswith(f"{API_PREFIX}/")
+    }
+    return frozenset(names | {COMPLETE_ITEM, ARCHIVE_ITEM})
+
+
+__all__ = [
+    "ACTION_GROUPS",
+    "ARCHIVE_ITEM",
+    "COMPLETE_ITEM",
+    "GROUP_LABELS",
+    "SERVER_WIDE",
+    "actions_for",
+    "all_action_names",
+    "expand_groups",
+]

@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.core import limits
+from notesmcp.core.clock import LocalDay
+from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import (
     ConflictError,
     NotFoundError,
@@ -19,8 +22,10 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.models import LinkType
-from notesmcp.core.record_model import validate_record
+from notesmcp.core.record_model import RecordResult, resolve_datetimes, validate_record
+from notesmcp.core.record_values import DATETIME_EXAMPLE, RuleError, utc_text
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
+from notesmcp.security import scope
 from notesmcp.services import record_history
 from notesmcp.services._shared import require_item, require_project
 from notesmcp.services.record_reads import record_titles
@@ -178,6 +183,25 @@ async def _persist(
     return record
 
 
+def _datetime_resolver(day: LocalDay) -> Callable[[str], str]:
+    """Read a datetime written without an offset, or in words ("fri 3pm"), in the server's zone."""
+
+    def resolve(text: str) -> str:
+        try:
+            when = parse_when(text, day=day)
+        except ValueError:
+            when = None
+        if when is None:
+            raise RuleError("datetime", f"{DATETIME_EXAMPLE}, or words such as 'fri 3pm'")
+        wall = when.replace(tzinfo=None)
+        if when.astimezone(UTC).astimezone(day.zone).replace(tzinfo=None) != wall:
+            # A clock-change gap: this wall time never happens in the zone.
+            raise RuleError("datetime", f"a time that exists in {day.zone_name}")
+        return utc_text(when)
+
+    return resolve
+
+
 async def _write_locked(
     agg: AggregatorService,
     project_id: str,
@@ -201,7 +225,16 @@ async def _write_locked(
         # The key matched, so the stored spelling stays; only an update by id renames a key.
         values = {k: v for k, v in values.items() if k not in definition.key_fields}
     merged = _merge(existing["data"] if existing else {}, values)
+    merged, unresolved = resolve_datetimes(
+        definition.fields, merged, _datetime_resolver(agg.local_day)
+    )
     result = validate_record(definition, merged, model=handle.model)
+    if unresolved:
+        # The resolver's own reason (words it could not read, a time that does not exist) is
+        # more useful than the model's generic one for the same value.
+        paths = {e.path for e in unresolved}
+        errors = (*unresolved, *(e for e in result.errors if e.path not in paths))
+        result = RecordResult(values=result.values, errors=errors)
     reference_errors = await _reference_errors(agg, project_id, definition, merged)
     hard = [e for e in result.errors if e.rule == "unknown_field"]
     reportable = [e for e in result.errors if e.rule != "unknown_field"]
@@ -213,9 +246,9 @@ async def _write_locked(
     key_norm = normalize_key(definition, stored)
     if existing is not None and stored == existing["data"] and key_norm == existing["key_norm"]:
         return WriteResult(existing, False, violations)
-    if existing is None and key_norm is not None:
+    if key_norm is not None and (existing is None or key_norm != existing["key_norm"]):
         clash = await agg.cache.find_record_by_key(handle.row["id"], key_norm)
-        if clash is not None:
+        if clash is not None and (existing is None or clash["id"] != existing["id"]):
             clash_id = str(clash["id"])
             title = (await record_titles(agg, [clash_id]))[clash_id]
             raise ConflictError(
@@ -262,7 +295,7 @@ async def write_record(
 
     ``expected_updated_at`` refuses the write with a stale-write 409 if the record changed since.
     """
-    await require_project(agg, project_id)
+    await require_project(agg, project_id, "write")
     try:
         try:
             return await _write_once(
@@ -292,26 +325,55 @@ async def write_record(
 
 
 async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
+    missing = f"record not found: {record_id}"
     record = await agg.cache.get_record(record_id)
     if record is None:
-        raise NotFoundError(f"record not found: {record_id}")
+        raise NotFoundError(missing)
+    scope.require_project(record["project_id"], "write", missing=missing)
     return record
 
 
-async def archive_record(agg: AggregatorService, record_id: str, archived: bool) -> dict[str, Any]:
-    """Hide a record from default reads (or bring it back); references to it stay valid."""
+async def guard_record(agg: AggregatorService, op: str, target: str) -> None:
+    """Hold an agent's record archive or delete when the owner's rule says so."""
+    await guard(agg.cache, op, item_id=target, synced=False, is_note=False)
+
+
+async def archive_record(
+    agg: AggregatorService,
+    record_id: str,
+    archived: bool,
+    *,
+    expected_updated_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Hide a record from default reads (or bring it back); references to it stay valid.
+
+    ``expected_updated_at`` refuses the change with a stale-write 409 if the record changed since.
+    """
     await _require_any_record(agg, record_id)
-    await agg.cache.set_record_archived(record_id, archived)
+    if archived:
+        await guard_record(agg, "archive_record", f"record:{record_id}")
+    async with agg.cache.transaction():
+        record = await _require_any_record(agg, record_id)
+        check_expected(record, expected_updated_at, "record")
+        if bool(record["archived"]) != archived:
+            await agg.cache.set_record_archived(record_id, archived)
     return await _require_any_record(agg, record_id)
+
+
+async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictError | None:
+    """Why ``record_id`` cannot be deleted yet (the records still pointing at it), or None."""
+    rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
+    return await _used_by(agg, rows, total) if total else None
 
 
 async def delete_record(agg: AggregatorService, record_id: str) -> None:
     """Delete a record nothing points at; otherwise name the records that do."""
     await _require_any_record(agg, record_id)
+    await guard_record(agg, "delete_record", f"record:{record_id}")
     async with agg.cache.transaction():
-        rows, total = await agg.cache.list_referrers(record_id, limit=MAX_DEPENDENTS_SHOWN)
-        if total:
-            raise await _used_by(agg, rows, total)
+        refusal = await referrer_refusal(agg, record_id)
+        if refusal is not None:
+            raise refusal
         await agg.cache.delete_record(record_id)
 
 

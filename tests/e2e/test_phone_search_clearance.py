@@ -40,3 +40,37 @@ async def test_a_banner_does_not_sit_under_the_phone_search_icon(
 ) -> None:
     hit = await asyncio.to_thread(_in_browser_thread, lambda: _overlaps(seeded, selector))
     assert not hit, selector
+
+
+_HEADER_HITS = """() => {
+  const icon = document.querySelector('.phone-search').getBoundingClientRect();
+  const sel = '.topbar button, .topbar a, .page-head button, .page-head a';
+  return [...document.querySelectorAll(sel)]
+    .filter((el) => el.offsetParent && !el.closest('.phone-search'))
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      const across = r.right > icon.left && r.left < icon.right;
+      return across && r.bottom > icon.top && r.top < icon.bottom;
+    })
+    .map((el) => el.textContent.trim() || el.getAttribute('aria-label'));
+}"""
+
+
+def _header_hits(seeded: Seeded, path: str, width: int) -> list[str]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}{path.format(note=seeded.note_id)}")
+        page.wait_for_load_state("networkidle")
+        hits: list[str] = page.evaluate(_HEADER_HITS)
+        browser.close()
+    return hits
+
+
+@pytest.mark.parametrize("width", [390, 600, 700, 768, 860])
+@pytest.mark.parametrize("path", ["/item/{note}", "/tasks", "/notes"])
+async def test_no_header_control_sits_under_the_phone_search_icon(
+    seeded: Seeded, path: str, width: int
+) -> None:
+    hits = await asyncio.to_thread(_in_browser_thread, lambda: _header_hits(seeded, path, width))
+    assert hits == [], (path, width)

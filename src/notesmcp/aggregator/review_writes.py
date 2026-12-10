@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import iso_to_dt
 from notesmcp.aggregator.agent_rules import ensure_may_review
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.core.errors import (
     AlreadyReviewedError,
     ConflictError,
@@ -22,14 +23,12 @@ from notesmcp.core.ids import ItemId, ProjectId
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.core.models import Item
 
 
-class ReviewWrites:
+class ReviewWrites(CallerCache):
     """Change review, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
 
-    _cache: UnifiedCache
     _review_lock: asyncio.Lock
     _clock: Callable[[], datetime]
 

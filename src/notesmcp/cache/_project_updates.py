@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import in_fence
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -31,6 +32,8 @@ class ProjectUpdatesMixin(CacheHost):
         )
 
     async def get_project_target(self, project_id: str) -> str | None:
+        if not in_fence(self._fence, project_id):
+            return None
         conn = self._require_conn()
         async with conn.execute(
             "SELECT target_at FROM project_targets WHERE project_id = ?", (project_id,)
@@ -69,7 +72,11 @@ class ProjectUpdatesMixin(CacheHost):
             " FROM project_updates WHERE health IS NOT NULL"
             ") WHERE newest = 1"
         ) as cur:
-            return {str(r["project_id"]): str(r["health"]) async for r in cur}
+            return {
+                str(r["project_id"]): str(r["health"])
+                async for r in cur
+                if in_fence(self._fence, r["project_id"])
+            }
 
     async def list_all_project_updates(self) -> list[dict[str, Any]]:
         """Every project's updates, oldest first (for the export)."""
@@ -81,6 +88,8 @@ class ProjectUpdatesMixin(CacheHost):
         self, project_id: str, *, limit: int = 50, before: tuple[str, str] | None = None
     ) -> list[dict[str, Any]]:
         """The project's updates, newest first; below ``(created_at, id)`` when given."""
+        if not in_fence(self._fence, project_id):
+            return []
         conn = self._require_conn()
         below, params = ("AND (created_at, id) < (?, ?) ", list(before)) if before else ("", [])
         async with conn.execute(

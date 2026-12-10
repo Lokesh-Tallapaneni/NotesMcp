@@ -1,0 +1,82 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.Mentions
+import app.notesmcp.android.domain.model.ItemComment
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** What a thread's buttons do; [canWrite] is false offline or with a read-only key, and [onExplain] says why. */
+class CommentThreadActions(
+    val canWrite: Boolean,
+    val onAdd: () -> Unit,
+    val onEdit: (ItemComment) -> Unit,
+    val onDelete: (ItemComment) -> Unit,
+    val onExplain: () -> Unit
+)
+
+/** An item's or a record's comments, oldest first; one this key wrote can be edited or deleted (Undo restores it). */
+fun LazyListScope.commentThread(key: String, comments: List<ItemComment>, actions: CommentThreadActions) {
+    item(key = "$key-title", contentType = "section") {
+        SectionHeader(stringResource(R.string.item_comments), count = comments.size.toString())
+    }
+    items(comments.size, key = { "$key-${comments[it].id ?: it}" }, contentType = { "comment" }) { index ->
+        CommentRow(comments[index], actions)
+    }
+    item(key = "$key-add", contentType = "actions") {
+        Guarded(actions.canWrite, actions.onExplain) {
+            AppButton(
+                stringResource(R.string.item_add_comment),
+                actions.onAdd,
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                enabled = actions.canWrite
+            )
+        }
+    }
+}
+
+@Composable
+private fun CommentRow(comment: ItemComment, actions: CommentThreadActions) {
+    val author = if (comment.byYou) stringResource(R.string.actor_you) else comment.author
+    val edited = if (comment.edited) stringResource(R.string.item_comment_edited) else ""
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
+        AppText(Mentions.names(comment.body))
+        AppText(
+            listOf(author, dateTime(comment.at), edited).filter { it.isNotBlank() }.joinToString(" · "),
+            style = AppTheme.type.caption,
+            color = AppTheme.colors.ink3
+        )
+        if (comment.editable) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Guarded(actions.canWrite, actions.onExplain) {
+                    AppButton(
+                        stringResource(R.string.action_edit),
+                        { actions.onEdit(comment) },
+                        style = ButtonStyle.QUIET,
+                        enabled = actions.canWrite
+                    )
+                }
+                Guarded(actions.canWrite, actions.onExplain) {
+                    AppButton(
+                        stringResource(R.string.action_delete),
+                        { actions.onDelete(comment) },
+                        style = ButtonStyle.QUIET,
+                        enabled = actions.canWrite
+                    )
+                }
+            }
+        }
+    }
+}

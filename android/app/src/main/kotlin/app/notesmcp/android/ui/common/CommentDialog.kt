@@ -17,11 +17,17 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-/** Writes a comment; typing `@` at the end offers the people of [projectId] to mention. */
+/** Writes a comment, or edits one when [initial] is its text; typing `@` offers the people of [projectId]. */
 @Composable
-fun CommentDialog(projectId: String?, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    AppDialog(stringResource(R.string.item_add_comment), onDismiss) {
+fun CommentDialog(
+    projectId: String?,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+    initial: String = "",
+    title: String = stringResource(R.string.item_add_comment)
+) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    AppDialog(title, onDismiss) {
         AppTextField(text, { text = it }, label = stringResource(R.string.item_comment_label), singleLine = false)
         MentionSuggestions(text, projectId) { text = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

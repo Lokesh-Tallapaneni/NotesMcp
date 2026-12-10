@@ -10,3 +10,8 @@
 {{ caller() if caller }}
 </header>
 {%- endmacro %}
+
+{# A "⋯" button that opens NM.rowMenu; the same dots as NM.MORE_ICON. #}
+{% macro more_button(label, cls="") -%}
+<button type="button" class="btn quiet row-more {{ cls }}" data-row-more aria-haspopup="menu" aria-label="{{ label }}"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button>
+{%- endmacro %}

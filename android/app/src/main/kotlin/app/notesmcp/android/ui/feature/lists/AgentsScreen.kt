@@ -122,5 +122,6 @@ private fun AgentKeyRow(key: AgentKey) {
                 key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }
             ).joinToString(" · ")
         )
+        if (key.reach.isNotBlank()) MutedText(stringResource(R.string.agents_reaches, key.reach))
     }
 }

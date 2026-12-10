@@ -17,6 +17,7 @@ from notesmcp.aggregator._row import (
     row_to_item,
 )
 from notesmcp.aggregator.agent_rules import guard
+from notesmcp.aggregator.write_gate import project_for_write
 from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import (
     NotFoundError,
@@ -192,6 +193,8 @@ class ItemWrites(WriteBase):
         """Store a new local item and its tags, without running the body hooks."""
         body = validate_body(body)
         effective_title = validate_title(title or first_line(body))
+        target = project_for_write(project_id)
+        project_id = ProjectId(target) if target is not None else None
         if project_id is not None:
             proj = await self._cache.get_project_row(str(project_id))
             if proj is None:
@@ -329,12 +332,10 @@ class ItemWrites(WriteBase):
 
     async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
         async def build(_row: dict[str, Any]) -> dict[str, Any]:
-            if (
-                project_id is not None
-                and await self._cache.get_project_row(str(project_id)) is None
-            ):
-                raise NotFoundError(f"project not found: {project_id}")
-            return {"project_id": str(project_id) if project_id is not None else None}
+            target = project_for_write(project_id)
+            if target is not None and await self._cache.get_project_row(target) is None:
+                raise NotFoundError(f"project not found: {target}")
+            return {"project_id": target}
 
         return await self._enrich(
             row_to_item(await self._edit_local(item_id, None, build, op="set_project"))
@@ -390,7 +391,7 @@ class ItemWrites(WriteBase):
         # Both items must exist; either being remote is fine for reads but
         # the edge itself is recorded locally and only meaningful for local
         # items. Match ItemService: existence-check both sides.
-        blocker = await self._require_item(str(blocker_id))
+        blocker = await self._require_item(str(blocker_id), "read")
 
         async def apply(_blocked: dict[str, Any]) -> bool:
             if not bool(blocker["is_task"]):

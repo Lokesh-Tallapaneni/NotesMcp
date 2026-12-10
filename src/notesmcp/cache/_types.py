@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from notesmcp.core.fence import Fence
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # noqa: F401
 
 # SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
@@ -72,12 +73,13 @@ def visible_items_sql(
     include_archived: bool = False,
     include_snoozed: bool = False,
     archived_only: bool = False,
+    fence: Fence | None = None,
 ) -> tuple[list[str], list[Any]]:
     """What every item list and search hides by default: archived items, items in archived
-    projects, and items snoozed until later. ``archived_only`` is the Archive page."""
+    projects, and items snoozed until later. ``archived_only`` is the Archive page; a ``fence``
+    keeps to its projects (the Inbox, having none, is outside every fence)."""
     p = prefix
-    clauses: list[str] = []
-    params: list[Any] = []
+    clauses, params = fence_sql(fence, f"{p}project_id")
     if archived_only:
         clauses.append(f"{p}archived = 1")
     elif not include_archived:
@@ -94,8 +96,32 @@ def visible_items_sql(
     return clauses, params
 
 
+def fence_sql(fence: Fence | None, column: str) -> tuple[list[str], list[Any]]:
+    """The clause keeping ``column`` (a project id) inside ``fence``; none without a fence."""
+    if fence is None:
+        return [], []
+    if not fence.read:
+        return ["0"], []
+    ids = sorted(fence.read)
+    return [f"{column} IN ({','.join('?' * len(ids))})"], list(ids)
+
+
+def fenced_items_sql(fence: Fence | None, *columns: str) -> tuple[str, list[Any]]:
+    """`` AND ...`` keeping every item id in ``columns`` inside ``fence``; empty without one."""
+    if fence is None:
+        return "", []
+    project, params = fence_sql(fence, "project_id")
+    inner = f"SELECT id FROM items WHERE {project[0]}"
+    return "".join(f" AND {c} IN ({inner})" for c in columns), params * len(columns)
+
+
+def in_fence(fence: Fence | None, project_id: object) -> bool:
+    """Whether a row in ``project_id`` is readable under ``fence`` (always, without one)."""
+    return fence is None or fence.can_read(str(project_id) if project_id is not None else None)
+
+
 def search_visibility_sql(
-    filters: ItemQuery | None, prefix: str = ""
+    filters: ItemQuery | None, prefix: str = "", fence: Fence | None = None
 ) -> tuple[list[str], list[Any]]:
     """:func:`visible_items_sql` for a search; ``is:snoozed`` asks for snoozed items."""
     f = filters or ItemQuery()
@@ -104,6 +130,7 @@ def search_visibility_sql(
         include_archived=f.include_archived,
         include_snoozed=f.include_snoozed or f.snoozed_after is not None,
         archived_only=f.archived_only,
+        fence=fence,
     )
 
 
@@ -161,12 +188,17 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         params.extend([contains_pattern(filters.assignee)] * 2)
     if filters.mention:
         # Mentions are indexed by person id; a name finds the ids that projects list it under.
+        # A local item's kept comments count too; a deleted comment mentions nobody.
+        named = "(SELECT person_id FROM project_people WHERE display_name = ? COLLATE NOCASE)"
         clauses.append(
-            "EXISTS (SELECT 1 FROM item_mentions m "
+            "(EXISTS (SELECT 1 FROM item_mentions m "
             f"WHERE m.item_id = {outer_id} AND (m.person_id = ? COLLATE NOCASE OR m.person_id IN "
-            "(SELECT person_id FROM project_people WHERE display_name = ? COLLATE NOCASE)))"
+            f"{named})) OR EXISTS (SELECT 1 FROM comment_mentions cm JOIN comments c "
+            "ON c.id = cm.comment_id AND c.deleted_at IS NULL "
+            f"WHERE cm.target_kind = 'item' AND cm.target_id = {outer_id} "
+            f"AND (cm.person_id = ? COLLATE NOCASE OR cm.person_id IN {named})))"
         )
-        params.extend([filters.mention, filters.mention])
+        params.extend([filters.mention] * 4)
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
         mine = fold_function(filters.mine_name)

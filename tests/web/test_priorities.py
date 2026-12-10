@@ -100,10 +100,14 @@ def test_purging_an_archived_item_drops_its_priority(client: TestClient) -> None
 
 def test_a_saved_view_can_order_by_priority(client: TestClient) -> None:  # noqa: F811
     ok = client.post(
-        "/api/v1/saved-views", json={"name": "Hot first", "state": {"order": "priority"}}, headers=H
+        "/api/v1/saved-views",
+        json={"scope": "tasks", "name": "Hot first", "state": {"order": "priority"}},
+        headers=H,
     )
     assert ok.status_code == 201 and ok.json()["state"] == {"order": "priority"}
     bad = client.post(
-        "/api/v1/saved-views", json={"name": "Nope", "state": {"order": "urgency"}}, headers=H
+        "/api/v1/saved-views",
+        json={"scope": "tasks", "name": "Nope", "state": {"order": "urgency"}},
+        headers=H,
     )
     assert bad.status_code in {400, 422}

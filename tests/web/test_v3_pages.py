@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from veloce import TestClient
 
+from notesmcp.web.app import create_app
 from tests.web.conftest import client, tag_id  # noqa: F401
+from tests.web.test_shell_declutter import _service
 
 
 def _make(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
@@ -115,6 +118,13 @@ def test_nav_counts_match_the_data(client) -> None:  # noqa: F811
     data = client.get("/api/ui/nav/counts").json()
     assert (data["tasks"], data["notes"]) == (2, 1)
     assert data["sources"][0]["name"] == "local"
+    assert data["sources_attention"] == 0
+
+
+def test_a_provider_never_connected_does_not_need_attention() -> None:
+    # Every provider is registered so Settings can connect it; one never set up is not a problem.
+    svc = asyncio.run(_service(["local", "github", "todoist"]))
+    data = TestClient(create_app(service=svc)).get("/api/ui/nav/counts").json()
     assert data["sources_attention"] == 0
 
 

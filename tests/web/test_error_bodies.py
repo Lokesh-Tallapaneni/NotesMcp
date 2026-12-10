@@ -32,7 +32,7 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
     from notesmcp.adapters.http_base import RateLimitedError
     from notesmcp.core import errors as e
     from notesmcp.security.errors import Forbidden, SecurityError, SessionExpired
-    from notesmcp.security.scope import PersonKeyRequiredError, ScopeError
+    from notesmcp.security.scope import ActionNotAllowedError, PersonKeyRequiredError, ScopeError
     from notesmcp.sources.todoist.client import SyncTokenRejected
 
     table: dict[str, Callable[[], BaseException]] = {
@@ -76,6 +76,13 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),
         "notesmcp.core.errors.ReviewNotAllowedError": lambda: e.ReviewNotAllowedError("own change"),
+        "notesmcp.core.errors.NotCommentAuthorError": lambda: e.NotCommentAuthorError("not yours"),
+        "notesmcp.core.errors.ReleaseVerificationError": lambda: e.ReleaseVerificationError(
+            "NotesMCP-1.2.0-full.nupkg differs from the signed release manifest"
+        ),
+        "notesmcp.core.errors.LocalCallerRequiredError": lambda: e.LocalCallerRequiredError(
+            "control the desktop app"
+        ),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),
@@ -86,6 +93,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.security.errors.SecurityError": lambda: SecurityError("refused"),
         "notesmcp.security.errors.SessionExpired": lambda: SessionExpired(next_path="/settings"),
         "notesmcp.security.scope.ScopeError": lambda: ScopeError(needed="write", actual="read"),
+        "notesmcp.security.scope.ActionNotAllowedError": lambda: ActionNotAllowedError(
+            "delete_item"
+        ),
         "notesmcp.security.scope.PersonKeyRequiredError": lambda: PersonKeyRequiredError(
             "mint a person key"
         ),
@@ -249,5 +259,5 @@ def test_a_refused_password_answers_the_same_validation_body(
     response = signed_in.put(API, json={"new_password": "short", "confirm": "short"})
     body = response.json()
     assert response.status_code == 422 and body["code"] == "validation"
-    assert body["message"] == f"new_password: {body['details']['reason']}"
+    assert body["message"] == body["details"]["reason"] == "Use at least 10 characters."
     assert body["details"]["field"] == "new_password"

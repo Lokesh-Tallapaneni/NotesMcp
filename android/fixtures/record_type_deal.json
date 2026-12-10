@@ -1,0 +1,96 @@
+{
+  "id": "01M9E4J7K7Y89K9CSC6GPX0NTT",
+  "name": "Deal",
+  "purpose": "Sales deals",
+  "version": 1,
+  "mode": "report",
+  "key_fields": [],
+  "summary_fields": [],
+  "shown_fields": [
+    "name"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "kind": "text",
+      "required": true
+    },
+    {
+      "name": "closes",
+      "kind": "datetime"
+    },
+    {
+      "name": "site",
+      "kind": "url"
+    },
+    {
+      "name": "contact",
+      "kind": "email"
+    },
+    {
+      "name": "price",
+      "kind": "money",
+      "minimum": 0,
+      "currency": "EUR"
+    },
+    {
+      "name": "any_price",
+      "kind": "money"
+    },
+    {
+      "name": "share",
+      "kind": "percent",
+      "precision": 1
+    }
+  ],
+  "records": 0,
+  "filterable": {
+    "name": [
+      "contains",
+      "eq",
+      "ne"
+    ],
+    "closes": [
+      "eq",
+      "ne",
+      "lt",
+      "lte",
+      "gt",
+      "gte"
+    ],
+    "site": [
+      "contains",
+      "eq",
+      "ne"
+    ],
+    "contact": [
+      "contains",
+      "eq",
+      "ne"
+    ],
+    "price": [
+      "eq",
+      "ne",
+      "lt",
+      "lte",
+      "gt",
+      "gte"
+    ],
+    "share": [
+      "eq",
+      "ne",
+      "lt",
+      "lte",
+      "gt",
+      "gte"
+    ]
+  },
+  "sortable": [
+    "name",
+    "closes",
+    "site",
+    "contact",
+    "price",
+    "share"
+  ]
+}

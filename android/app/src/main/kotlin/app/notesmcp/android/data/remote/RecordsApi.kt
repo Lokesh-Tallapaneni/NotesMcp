@@ -1,12 +1,14 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.BulkResultDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
 import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.data.remote.dto.RecordWriteDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -21,15 +23,46 @@ class RecordsApi(private val client: ApiClient) {
         client.get(Endpoints.RECORD_TYPES_OVERVIEW, strategy = RecordsOverviewDto.serializer())
 
     /**
-     * The first [ROWS_PAGE] records of one type (the server's largest page) in its default order, or as many of them
-     * as fit the server's response size cap when their summary fields are long.
+     * One page of [ROWS_PAGE] records of one type (the server's largest page), or as many of them as fit the server's
+     * response size cap when their summary fields are long; [orderBy] and [filters] (field, operator, value) narrow it.
      */
-    suspend fun rows(projectId: String, typeName: String): AppResult<RecordRowsDto> {
+    suspend fun rows(
+        projectId: String,
+        typeName: String,
+        orderBy: String? = null,
+        descending: Boolean = false,
+        filters: List<Triple<String, String, Any>> = emptyList(),
+        cursor: String? = null,
+        text: String = "",
+        fields: List<String>? = null,
+        limit: Int = ROWS_PAGE
+    ): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
-            put("limit", ROWS_PAGE)
+            put("limit", limit)
+            fields?.let { put("fields", JsonArray(it.map(::JsonPrimitive))) }
             put("fit", true)
+            cursor?.let { put("cursor", it) }
+            if (text.isNotBlank()) put("q", text.trim())
+            orderBy?.let {
+                put("order_by", it)
+                put("order", if (descending) "desc" else "asc")
+            }
+            if (filters.isNotEmpty()) {
+                put(
+                    "filters",
+                    JsonArray(
+                        filters.map { (field, op, value) ->
+                            buildJsonObject {
+                                put("field", field)
+                                put("op", op)
+                                put("value", jsonOf(value))
+                            }
+                        }
+                    )
+                )
+            }
         }
         return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
     }
@@ -37,6 +70,10 @@ class RecordsApi(private val client: ApiClient) {
     /** One type's full definition: its fields and rules, the shape of the form. */
     suspend fun definition(projectId: String, typeName: String): AppResult<RecordTypeDefinitionDto> =
         client.get(Endpoints.recordType(projectId, typeName), strategy = RecordTypeDefinitionDto.serializer())
+
+    /** The views saved on the web for one record type (scope record_type:<id>). */
+    suspend fun views(typeId: String): AppResult<SavedViewsDto> =
+        client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to "record_type:$typeId"), SavedViewsDto.serializer())
 
     suspend fun page(id: String): AppResult<RecordPageDto> =
         client.get(Endpoints.record(id), strategy = RecordPageDto.serializer())
@@ -48,20 +85,47 @@ class RecordsApi(private val client: ApiClient) {
             RecordSearchDto.serializer()
         )
 
-    /** Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. */
+    /**
+     * Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. With
+     * [expectedUpdatedAt] the server refuses the change (a conflict) if the record changed since it was read.
+     */
     suspend fun write(
         projectId: String,
         typeName: String,
         values: Map<String, Any?>,
-        recordId: String?
+        recordId: String?,
+        expectedUpdatedAt: String? = null
     ): AppResult<RecordWriteDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
             recordId?.let { put("record_id", it) }
+            expectedUpdatedAt?.let { put("expected_updated_at", it) }
             put("values", JsonObject(values.mapValues { (_, value) -> jsonOf(value) }))
         }
         return client.post(Endpoints.RECORDS, body.toString(), strategy = RecordWriteDto.serializer())
+    }
+
+    /** One change to the records [ids] of a type; a result per record, the refused ones left as they were. */
+    suspend fun bulk(
+        projectId: String,
+        typeName: String,
+        action: String,
+        ids: List<String>,
+        field: String? = null,
+        value: Any? = null
+    ): AppResult<BulkResultDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            put("action", action)
+            put("ids", JsonArray(ids.map(::JsonPrimitive)))
+            field?.let {
+                put("field", it)
+                put("value", jsonOf(value))
+            }
+        }
+        return client.post(Endpoints.RECORDS_BULK, body.toString(), strategy = BulkResultDto.serializer())
     }
 
     /** A few records of one type matching [text], for a reference field's picker. */

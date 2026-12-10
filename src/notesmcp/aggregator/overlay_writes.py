@@ -14,7 +14,7 @@ from notesmcp.core.models import is_local
 from notesmcp.core.recurrence import parse_rule
 
 if TYPE_CHECKING:
-    from notesmcp.cache.unified import UnifiedCache
+    pass
 
 
 class OverlayWrites(WriteGate):
@@ -25,7 +25,6 @@ class OverlayWrites(WriteGate):
     already set keeps it. A synced item's ``updated_at`` is its source's, so it stays.
     """
 
-    _cache: UnifiedCache
     _clock: Callable[[], datetime]
 
     async def _overlay(

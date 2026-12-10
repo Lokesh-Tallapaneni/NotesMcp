@@ -13,7 +13,8 @@
   function emptyMsg(m) { host.innerHTML = '<div class="empty">' + m + "</div>"; }
 
   /* ---------------- projects ---------------- */
-  state.showArchived = false;
+  // The Active/Archived tab lives in the URL, so Archived can be linked to and survives a reload.
+  state.showArchived = new URLSearchParams(window.location.search).get("show") === "archived";
   state.projGroup = "none";
   function fetchProjects() {
     return Promise.all([
@@ -22,6 +23,13 @@
       NM.server.tasks.byProject(),
     ]);
   }
+  // Overdue text comes first and in the overdue colour, as in every other list; a future date stays plain.
+  function nextDue(next) {
+    var when = next.days_overdue > 0
+      ? '<span class="due-over" title="' + NM.esc(NM.day(next.due_at)) + '">' + NM.overdueLabel(next.days_overdue) + "</span>"
+      : '<span class="meta nums">' + NM.esc(NM.day(next.due_at)) + "</span>";
+    return when + ' <span class="next-due">' + NM.title(next.title) + "</span>";
+  }
   function paintProjects(r) {
     var counts = r[1].by_project, open = r[2], all = r[0].items;
     var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
@@ -29,6 +37,7 @@
     var seg = $("proj-seg");
     if (seg) {
       seg.innerHTML = '<button type="button" class="tab" role="tab" data-show="active" aria-selected="' + !state.showArchived + '">Active</button><button type="button" class="tab" role="tab" data-show="archived" aria-selected="' + state.showArchived + '">Archived <span class="count">' + archived.length + "</span></button>";
+      NM.ink.sync(seg);
     }
     // Tree order and full paths come from every project, so a child of an archived parent still says where it sits.
     var tree = NM.projectTree(all), entryOf = {};
@@ -42,6 +51,8 @@
     var grouped = state.projGroup === "source";
     if (grouped) rows = rows.slice().sort(function (a, b) { return a.source.localeCompare(b.source) || entryOf[a.id].path.localeCompare(entryOf[b.id].path); });
     var lastSource = null;
+    // Grouping by source means something only with two or more connected sources.
+    if ($("proj-group")) $("proj-group").hidden = !NM.sourceNames || NM.sourceNames.length < 2;
     document.querySelectorAll("#proj-group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.projGroup)); });
     if (!rows.length) return emptyMsg(state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
     host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
@@ -62,11 +73,12 @@
         // Archiving asks once, naming the project and its open work; archived rows offer Restore.
         var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
           ? '<span class="meta s-db2f629">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
-          : '<button class="btn quiet" data-edit="' + NM.esc(p.id) + '">Rename</button><button class="btn quiet" data-move="' + NM.esc(p.id) + '">Move</button><button class="btn quiet" data-archive-ask="' + NM.esc(p.id) + '">Archive</button>';
+          : '<span class="row-actions"><button class="btn quiet" data-edit="' + NM.esc(p.id) + '">Rename</button><button class="btn quiet" data-move="' + NM.esc(p.id) + '">Move</button><button class="btn quiet" data-archive-ask="' + NM.esc(p.id) + '">Archive</button></span>' +
+            '<button type="button" class="btn quiet row-more" data-row-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(p.name) + '">' + NM.MORE_ICON + "</button>";
         var groupRow = "";
-        if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
+        if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(NM.srcName(p.source)) + "</b></td></tr>"; }
         // Its items are hidden while archived, so it shows no health, progress or figures.
-        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '';
+        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? nextDue(next) : '<span class="muted">—</span>') + '';
         return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td>' + cells + '</td><td class="s-4ede699">' + actions + "</td></tr>";
       }).join("") + "</tbody></table>";
   }
@@ -117,21 +129,25 @@
     // The server filters by name (q), so every page is searched, not just the loaded one.
     var all = r[0].items, rows = all, q = state.tagFilter.trim();
     var total = r[0].total == null ? all.length : r[0].total;
-    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
+    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags, with labels from synced sources. One task can count under two tags.";
     var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
-    var table = rows.length ? '<table class="grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th><th>Comes from</th><th></th></tr></thead><tbody>' + rows.map(function (t) {
+    // A source chip says something only with two or more connected sources (NM.srcTag decides); otherwise the column goes.
+    var fromOf = {};
+    rows.forEach(function (t) { fromOf[t.name] = (src[t.name] || []).map(function (x) { return NM.srcTag(x, ""); }).join(" "); });
+    var showFrom = rows.some(function (t) { return fromOf[t.name]; });
+    var table = rows.length ? '<table class="grid stack-grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th>' + (showFrom ? "<th>Comes from</th>" : "") + '<th></th></tr></thead><tbody>' + rows.map(function (t) {
       var c = by[t.name] || { open: 0, overdue: 0, done: 0 };
       var name = state.editing === t.name
         ? '<form data-tagrename="' + NM.esc(t.name) + '" class="s-49cd092"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-        : "#" + NM.esc(t.name) + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
+        : '<a class="link" href="/search?q=' + encodeURIComponent("#" + t.name) + '">#' + NM.esc(t.name) + "</a>" + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
       var used = t.item_count + (t.item_count === 1 ? " item" : " items");
-      var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
-      var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.esc(NM.srcCode(x)) + "</span>"; }).join(" ");
-      return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
+      var del = state.confirm === t.name ? '<button class="btn danger" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
+      var from = fromOf[t.name];
+      return "<tr><td>" + name + '</td><td class="num">' + NM.cellLabel("Open") + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + c.overdue + '</td><td class="num">' + NM.cellLabel("Done") + c.done + '</td><td class="num">' + NM.cellLabel("Notes") + (notes[t.name] || 0) + '</td><td class="use-col"><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td>' + (showFrom ? "<td>" + (from ? NM.cellLabel("From") + from : "") + "</td>" : "") + '<td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
     }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match “" + NM.esc(q) + "”." : "No tags yet. Add #tags to items.") + "</div>";
     var tidy = [];
     all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
-    all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div>' + (state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Delete #' + NM.esc(t.name) + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>') + "</div>"); });
+    all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div>' + (state.confirm === t.name ? '<button class="btn danger" data-tagdel="' + NM.esc(t.name) + '">Delete #' + NM.esc(t.name) + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>') + "</div>"); });
     // Tidy up is drawn only when it has a suggestion; otherwise the table takes the width.
     var main = '<div class="panel u-scroll-x">' + table + tagPager.footer() + "</div>";
     host.innerHTML = tidy.length ? '<div class="cols s-c25fd40">' + main + '<aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + tidy.join("") + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>' : main;
@@ -151,19 +167,17 @@
     return what ? '<a class="link" href="/tags">' + what + "</a>" : null;
   }
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = []; state.names = {};
-  // The verb already says what these did ("completed", "created"), so a sentence would repeat it.
-  var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
-  function diffLine(d, op) {
-    return SAID_BY_VERB[op] ? "" : NM.diff(d, state.names).map(NM.esc).join(" · ");
-  }
+  function diffLine(d, op) { return NM.diffLine(d, op, state.names); }
   function repeatRow(items, time) {
     var e = items[0], names = items.slice(0, 3).map(function (x) { return NM.title(x.item_title, x.item_id); }).join(", ");
-    return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + '</div></div><span class="meta nums">' + time + "</span></div>";
+    return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta prose s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + '</div></div><span class="meta nums">' + time + "</span></div>";
   }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
     var ev = state.feed;
-    var counts = { all: ev.length, people: ev.filter(function (e) { return !e.is_agent; }).length, agents: ev.filter(function (e) { return e.is_agent; }).length };
+    // Counts are of the loaded pages: while older changes remain they read "50+", not a total.
+    var more = state.feedNext ? "+" : "";
+    var counts = { all: ev.length + more, people: ev.filter(function (e) { return !e.is_agent; }).length + more, agents: ev.filter(function (e) { return e.is_agent; }).length + more };
     $("tabs").innerHTML = [["all", "Everyone"], ["people", "People"], ["agents", "Agents"]].map(function (t) { return '<button type="button" role="tab" class="tab" data-act-tab="' + t[0] + '" aria-selected="' + (state.actTab === t[0]) + '">' + t[1] + '<span class="count">' + counts[t[0]] + "</span></button>"; }).join("");
     NM.ink.sync($("tabs"));
     var KINDS = { all: function () { return true; }, review: function (e) { return !e.refused && e.revertable; }, refused: function (e) { return !!e.refused; } };
@@ -171,7 +185,7 @@
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
     $("act-filters").innerHTML = '<select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : NM.verb(o)) + "</option>"; }).join("") + '</select><button type="button" class="btn s-268b76c" id="act-export">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>";
-    $("sub").textContent = "Every change, who made it and where it came from. A change made through a key can be undone from here until you review it.";
+    $("sub").textContent = "Every change and who made it. A key's changes can be undone here until you review them.";
     if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
     var last = null;
     // More than three of the same plain change in a row ("You created" six times) read as one line.
@@ -187,7 +201,7 @@
         return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
       var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable ? NM.REVIEW.state : "";
-      return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta s-7a21c6a">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + NM.esc(e.id) + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
+      return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta prose s-7a21c6a">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + NM.esc(e.id) + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
     }).join("");
   }
   function fetchActivity(more) {
@@ -210,14 +224,16 @@
     var d = r[0], rules = r[1], rows = d.sources;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
     $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
-    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name) + NM.sourceState(s).attention); }).join(" ") + "</div></div>" : "";
+    var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + NM.esc(NM.sourcesAttention(need)) + "</div></div>" : "";
     var table = '<table class="grid stack-grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
       var words = NM.sourceState(s), shape = words.shape, state = NM.esc(words.label);
       var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
       var good = s.state === "not_configured" ? "Never" : s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs) : s.is_remote ? "Never" : "Live";
       var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
+      // A source that never synced has no count to report; "0 items (from last sync)" beside "Never" contradicts itself.
+      var unsynced = s.is_remote && (s.state === "not_configured" || s.state === "never_synced");
       var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.state === "failing" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
-      return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "") + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
+      return "<tr><td><div class='src-cell'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div class='u-weight-500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + (unsynced ? "Not synced yet" : s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "")) + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='src-state " + color + "'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
     }).join("") + "</tbody></table>";
     var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
     var card = '<section class="panel s-da1bad3" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl class="s-d870e82"><dt class="meta">Sync every</dt><dd class="u-mb-12"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd class="s-1169661"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta u-mt-12">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
@@ -227,10 +243,10 @@
   var FETCH = { projects: fetchProjects, tags: fetchTags, activity: fetchActivity, sources: fetchSources };
   var PAINT = { projects: paintProjects, tags: paintTags, activity: paintActivity, sources: paintSources };
   var refresh = NM.page({
-    host: function () { return $("err"); },
+    host: function () { return host; },
     load: function (arg) { return FETCH[kind](arg); },
     render: PAINT[kind],
-    failed: fail,
+    what: kind,
     when: function () { return !state.editing && !state.confirm && !state.moving; },
   });
   var load = refresh.load;
@@ -274,7 +290,13 @@
       return;
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
-    if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
+    if ((a = t.closest("[data-show]"))) {
+      state.showArchived = a.getAttribute("data-show") === "archived";
+      history.replaceState(history.state, "", window.location.pathname + (state.showArchived ? "?show=archived" : ""));
+      load();
+      return;
+    }
+    if ((a = t.closest("[data-row-more]"))) { NM.rowMenu(a, "Project actions", [["edit", "Rename"], ["move", "Move"], ["archive-ask", "Archive…"]]); return; }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); state.moving = null; state.confirm = null; load(); return; }
     if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; load(); return; }
     if ((a = t.closest("[data-archive-ask]"))) { state.confirm = "archive:" + a.getAttribute("data-archive-ask"); state.editing = null; state.moving = null; load(); return; }

@@ -9,6 +9,10 @@ object RecordSentences {
     private const val VOWELS = "aeiou"
 
     /** Said once before a record with empty required fields is sent; a second Save sends it as it is. */
+    /** The same words as the web form when the record changed elsewhere after the form opened. */
+    const val STALE_FORM = "This record changed somewhere else since you opened it. Your edit was not saved; " +
+        "close the form and open it again to see the latest."
+
     const val MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is."
 
     /** A required field left empty, in the same words the server's rejection gets. */
@@ -29,7 +33,15 @@ object RecordSentences {
         "unknown_field" to { who, _ -> "$who is not a field of this type." },
         "reference_not_found" to { who, _ -> "$who points at a record that does not exist." },
         "reference_wrong_type" to { who, e -> "$who must point at a ${e.expected} record." },
-        "too_large" to { _, e -> "That record is too big (${e.expected})." }
+        "too_large" to { _, e -> "That record is too big (${e.expected})." },
+        "datetime" to { who, _ -> "$who must be a real date and time, such as 2026-12-09 09:30 or “fri 3pm”." },
+        "url" to { who, _ -> "$who must be a web address starting with http:// or https://." },
+        "email" to { who, _ -> "$who must be an email address, such as name@example.com." },
+        "money" to { who, _ -> "$who must be an amount such as 12.50." },
+        "currency" to { who, e -> "$who must use ${e.expected}." },
+        "precision" to { who, e -> "$who can show ${e.expected} decimals." },
+        "invalid_attribute" to { who, e -> "$who cannot have that setting: ${e.expected}." },
+        "filter_needs_currency" to { who, _ -> "$who can be filtered or sorted only with one fixed currency." }
     )
 
     fun say(error: RecordRuleError): String {

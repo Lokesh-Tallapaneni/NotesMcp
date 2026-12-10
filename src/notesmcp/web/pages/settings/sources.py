@@ -17,6 +17,14 @@ async def settings_index(request: Request) -> Any:
     return _page(request, "settingspage.html", "Settings", "settings")
 
 
+@router.get("/settings/setup")
+async def settings_setup_steps(request: Request) -> Any:
+    """The steps after the first password: who can reach NotesMCP, sign-in start, AI tools."""
+    from notesmcp.web.pages._render import render_page as _page
+
+    return _page(request, "setupsteps.html", "Finish setting up", "settings")
+
+
 @router.get("/settings/connect")
 async def settings_connect(request: Request) -> Any:
     """Connect-a-source wizard shell; it uses ``/api/v1/settings/sources``."""

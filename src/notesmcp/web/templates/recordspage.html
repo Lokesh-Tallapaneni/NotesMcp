@@ -2,12 +2,24 @@
 {% from "_macros.html" import page_head with context %}
 {% block content %}
 {% call page_head(view_title, title_id="records-title") %}
+  <nav class="list-pager" id="list-pager" aria-label="Previous and next in the list" hidden></nav>
   <div class="hstack wrap" id="head-actions"></div>
 {% endcall %}
 <div id="err" class="due-over u-mb-8" role="alert"></div>
+<div class="bulkbar" id="rec-bulk" hidden role="toolbar" aria-label="Selected records"></div>
 <div id="records-root" data-view="{{ view }}"{% for key, value in hooks.items() %} data-{{ key }}="{{ value }}"{% endfor %}>
   <section class="panel u-clip" aria-live="polite" id="records-body"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section>
 </div>
+<dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
+  <form id="view-form" method="dialog">
+    <h2 class="h2 u-text-18" id="vd-h">Save this view</h2>
+    <p class="meta u-mb-12">Keeps the current sort, filters, columns and search under a name.</p>
+    <label class="meta" for="vd-name">Name</label>
+    <input class="field" id="vd-name" maxlength="60" autocomplete="off" placeholder="Won this quarter">
+    <p id="vd-err" class="due-over" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
+  </form>
+</dialog>
 <dialog id="record-dialog" class="panel dialog-box" aria-labelledby="record-dialog-title" style="--dialog-w:560px"></dialog>
 {% endblock %}
-{% block scripts %}<script src="/static/records.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/tables.js?v={{ asset_v }}"></script><script src="/static/board.js?v={{ asset_v }}"></script><script src="/static/recordboard.js?v={{ asset_v }}"></script><script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/comments.js?v={{ asset_v }}"></script><script src="/static/recordvalues.js?v={{ asset_v }}"></script><script src="/static/records.js?v={{ asset_v }}"></script>{% endblock %}

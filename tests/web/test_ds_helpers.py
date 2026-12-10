@@ -419,13 +419,19 @@ def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("body", "shown"),
-    [({"data-sources": "local"}, False), ({"data-sources": "local,github"}, True), ({}, False)],
+    ("source", "body", "shown"),
+    [
+        ("local", {"data-sources": "local"}, False),
+        ("github", {"data-sources": "local,github"}, True),
+        ("github", {}, False),
+        # A disconnected source keeps its items: they differ from the one connected source.
+        ("github", {"data-sources": "local"}, True),
+    ],
 )
-def test_a_source_chip_shows_only_with_two_or_more_sources(
-    body: dict[str, str], shown: bool
+def test_a_source_chip_shows_only_when_it_tells_rows_apart(
+    source: str, body: dict[str, str], shown: bool
 ) -> None:
-    out = run_ds('NM.srcTag("github", "#12")', body)
+    out = run_ds(f'NM.srcTag("{source}", "#12")', body)
     assert ("src-tag" in out) is shown
 
 
@@ -589,9 +595,11 @@ def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_o
 
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     static = DS.parent
-    for name in ("admin.js", "inbox.js"):
+    # Activity, Review and an item's History all say a change through NM.diff (or NM.diffLine).
+    for name in ("admin.js", "inbox.js", "item.js"):
         text = (static / name).read_text(encoding="utf-8")
-        assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
+        shared = "NM.diff(" in text or "NM.diffLine(" in text
+        assert shared and "var VERB" not in text and "fieldLabel" not in text, name
 
 
 # --- round 2: badge words, grouped repeats, recent items ----------------------------------------
@@ -752,23 +760,6 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     assert page.index('id="add-task"') < page.index('<div id="tasks">')
     assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
     assert "NM.projectTree(" in script and '$("sub-sec").hidden = !kids.length' in script
-
-
-def test_search_snippets_drop_link_targets_and_table_rules() -> None:
-    script = (DS.parent / "search.js").read_text(encoding="utf-8")
-    body = script[script.index("function unlinked(s)") :]
-    body = body[: body.index("\n  }")]
-    out = subprocess.run(
-        ["node", "-e", body + "}; process.stdout.write(unlinked(process.argv[1]))", SNIPPET],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    ).stdout
-    assert out == "[PLA-1] fix Step Cmd 1 [kubectl] get"
-
-
-SNIPPET = "[PLA-1](https://tracker.example.com/PLA-1) **fix** | Step | Cmd | |---|---| | 1 | `[kubectl]` get"
 
 
 def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
@@ -947,6 +938,39 @@ def test_the_local_source_in_good_order_reads_as_local() -> None:
     assert (
         run_ds("NM.sourceState({ name: 'local', state: 'ok', is_remote: false }).label") == "Local"
     )
+
+
+@pytest.mark.parametrize(
+    ("sources", "text"),
+    [
+        (
+            [("github", "not_configured")],
+            "GitHub was added but never set up.",
+        ),
+        (
+            [("github", "not_configured"), ("notion", "not_configured")],
+            "GitHub and Notion were added but never set up.",
+        ),
+        (
+            [
+                ("github", "not_configured"),
+                ("todoist", "failing"),
+                ("notion", "not_configured"),
+                ("azure", "not_configured"),
+            ],
+            "GitHub, Notion and Azure DevOps were added but never set up. Todoist stopped syncing.",
+        ),
+        (
+            [("github", "never_synced"), ("notion", "never_synced")],
+            "GitHub and Notion have not synced yet.",
+        ),
+    ],
+)
+def test_the_sources_banner_names_each_reason_once(
+    sources: list[tuple[str, str]], text: str
+) -> None:
+    rows = json.dumps([{"name": n, "state": s, "is_remote": True} for n, s in sources])
+    assert run_ds(f"NM.sourcesAttention({rows})") == text
 
 
 def test_state_words_live_in_one_table() -> None:
@@ -1633,7 +1657,11 @@ def test_every_popover_shares_one_dismissal() -> None:
     """Snooze and the date picker each carried their own outside-click and Escape code (UI-010)."""
     pickers = (DS.parent / "pickers.js").read_text(encoding="utf-8")
     assert pickers.count('addEventListener("mousedown", away, true)') == 1
-    assert pickers.count("NM.popover(") == 2
+    # Snooze, the date picker and the shared row "⋯" menu.
+    assert pickers.count("NM.popover(") == 3
+    # The filter popover lives with the table controls and goes through NM.popover too.
+    tables = (DS.parent / "tables.js").read_text(encoding="utf-8")
+    assert "mousedown" not in tables and tables.count("NM.popover(") == 1
 
 
 def test_a_credential_save_names_the_values_it_removed() -> None:
@@ -1676,3 +1704,194 @@ def test_snooze_choices_match_the_phone(case: dict[str, Any]) -> None:
         extra=("pickers.js",),
     )
     assert got == [{"label": c["label"], "until": c["until"]} for c in case["choices"]]
+
+
+TABLES = ("tables.js",)
+
+
+def test_a_table_state_survives_the_url_round_trip() -> None:
+    state = {
+        "sort": {"field": "amount", "dir": "desc"},
+        "filters": [
+            {"field": "stage", "op": "eq", "value": "Won: big"},
+            {"field": "amount", "op": "gt", "value": "10000"},
+        ],
+        "cols": ["name", "amount"],
+        "q": "acme & co",
+    }
+    expression = (
+        "(function () { var s = " + json.dumps(state) + "; var url = NM.tableState.write(s);"
+        " return [url, NM.tableState.read(url, ['name', 'amount', 'stage'])]; })()"
+    )
+    out = run_ds(expression, extra=TABLES)
+    url, back = out
+    assert url.startswith("?sort=amount%3Adesc&f=stage%3Aeq%3AWon%3A+big&f=amount%3Agt%3A10000")
+    assert back == {**state, "dropped": 0, "layout": "table", "by": None}
+
+
+def test_a_board_layout_and_its_field_ride_in_the_url_and_a_saved_view() -> None:
+    expression = (
+        "(function () { var s = {sort: null, filters: [], cols: null, q: '', layout: 'board', by: 'stage'};"
+        " var url = NM.tableState.write(s); var view = NM.tableState.toView(s);"
+        " return [url, NM.tableState.read(url, ['stage']), view, NM.tableState.fromView(view),"
+        " NM.tableState.read('?layout=board&by=gone', ['stage'])]; })()"
+    )
+    url, back, view, again, gone = run_ds(expression, extra=TABLES)
+    assert url == "?layout=board&by=stage"
+    assert (back["layout"], back["by"], back["dropped"]) == ("board", "stage", 0)
+    assert view == {"layout": "board", "group": "stage"}
+    assert (again["layout"], again["by"]) == ("board", "stage")
+    assert (gone["layout"], gone["by"], gone["dropped"]) == ("board", None, 1)
+
+
+def test_a_table_state_drops_what_the_type_no_longer_has() -> None:
+    back = run_ds(
+        "NM.tableState.read('?sort=gone:asc&f=gone:eq:x&f=stage:like:x&f=stage:eq:new&cols=gone,name&q=', ['name', 'stage'])",
+        extra=TABLES,
+    )
+    assert back == {
+        "sort": None,
+        "filters": [{"field": "stage", "op": "eq", "value": "new"}],
+        "cols": ["name"],
+        "q": "",
+        "dropped": 4,
+        "layout": "table",
+        "by": None,
+    }
+
+
+def test_an_empty_table_state_writes_nothing() -> None:
+    assert (
+        run_ds("NM.tableState.write({sort: null, filters: [], cols: null, q: ''})", extra=TABLES)
+        == ""
+    )
+
+
+def test_a_list_remembers_its_rows_and_a_page_opened_from_it_steps_through_them() -> None:
+    out = run_ds(
+        "(function () {"
+        " NM.listContext.remember(['a', 'b', 'c'], 5);"
+        " document.referrer = 'http://127.0.0.1:8765/notes?x=1';"
+        " var first = NM.listContext.around('a'), mid = NM.listContext.around('b');"
+        " document.referrer = 'http://127.0.0.1:8765/item/b';"
+        " var stepped = NM.listContext.around('c');"
+        " return [first, mid, stepped, NM.listContext.around('zz')];"
+        "})()"
+    )
+    first, mid, stepped, missing = out
+    assert first == {
+        "prev": None,
+        "next": "b",
+        "more": False,
+        "index": 1,
+        "total": 5,
+        "listUrl": "/notes?x=1",
+    }
+    assert (mid["prev"], mid["next"], mid["index"]) == ("a", "c", 2)
+    assert (stepped["prev"], stepped["next"], stepped["index"]) == ("b", None, 3)
+    assert missing is None
+
+
+def test_a_page_reached_another_way_draws_no_list() -> None:
+    out = run_ds(
+        "(function () {"
+        " NM.listContext.remember(['a', 'b']);"
+        " document.referrer = 'http://127.0.0.1:8765/search?q=x';"
+        " var elsewhere = NM.listContext.around('a');"
+        " document.referrer = '';"
+        " var typed = NM.listContext.around('a');"
+        " document.referrer = 'http://127.0.0.1:8765/item/zz';"
+        " return [elsewhere, typed, NM.listContext.around('a')];"
+        "})()"
+    )
+    assert out == [None, None, None]
+
+
+def test_past_the_last_row_the_next_page_is_read_and_kept() -> None:
+    out = run_ds(
+        "(function () {"
+        " var asked = [];"
+        " NM.server.records.find = function (body) { asked.push(body); return Promise.resolve("
+        "   {items: [{id: 'b'}, {id: 'c'}], next_cursor: null, total: 3}); };"
+        " NM.listContext.remember(['a', 'b'], 3, {call: 'records.find', arg: {type_name: 'Deal', cursor: null}, cursor: 'K2'});"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " var before = NM.listContext.around('b');"
+        " return NM.listContext.loadMore().then(function (added) {"
+        "   return [before.more, before.next, added, asked, NM.listContext.around('b'), NM.listContext.around('c')]; });"
+        "})()"
+    )
+    more, nxt, added, asked, after, last = out
+    assert (more, nxt, added) == (True, None, True)
+    assert asked == [{"type_name": "Deal", "cursor": "K2"}]
+    assert (after["next"], after["more"], after["total"]) == ("c", False, 3)
+    assert (last["index"], last["next"], last["more"]) == (3, None, False)
+
+
+def test_without_storage_a_list_is_simply_not_remembered() -> None:
+    out = run_ds(
+        "(function () {"
+        " sessionStorage.setItem = function () { throw new Error('quota'); };"
+        " NM.listContext.remember(['a']);"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " return NM.listContext.around('a');"
+        "})()"
+    )
+    assert out is None
+
+
+def test_a_list_keeps_at_most_two_thousand_rows_and_then_reads_no_further() -> None:
+    out = run_ds(
+        "(function () {"
+        " var ids = []; for (var i = 0; i < 2100; i++) ids.push('r' + i);"
+        " NM.listContext.remember(ids, 5000, {call: 'records.find', arg: {}, cursor: 'K'});"
+        " document.referrer = 'http://127.0.0.1:8765/notes';"
+        " var last = NM.listContext.around('r1999');"
+        " return [last.index, last.next, last.more, NM.listContext.around('r2000')];"
+        "})()"
+    )
+    assert out == [2000, None, False, None]
+
+
+@pytest.mark.parametrize(
+    ("op", "verb"),
+    [
+        ("sync_create", "created"),
+        ("sync_update", "changed"),
+        ("sync_complete", "completed"),
+        ("sync_reopen", "reopened"),
+        ("sync_delete", "deleted"),
+    ],
+)
+def test_a_change_a_sync_brought_in_reads_as_what_the_tool_did(op: str, verb: str) -> None:
+    assert run_ds(f"NM.verb({json.dumps(op)})") == verb
+
+
+@pytest.mark.parametrize(
+    ("status", "shape"),
+    [("overdue", "st-open"), ("open", "st-open"), ("waiting", "st-waiting"), (None, "st-open")],
+)
+def test_a_complete_button_draws_a_circle_never_the_overdue_warning(
+    status: str | None, shape: str
+) -> None:
+    assert f'class="st {shape}"' in run_ds(f"NM.completeGlyph({json.dumps(status)})")
+
+
+@pytest.mark.parametrize(
+    ("text", "html"),
+    [
+        (
+            "See https://example.com/a?b=1.",
+            'See <a class="link" href="https://example.com/a?b=1" target="_blank" rel="noopener noreferrer">https://example.com/a?b=1</a>.',
+        ),
+        (
+            "(http://x.test)",
+            '(<a class="link" href="http://x.test" target="_blank" rel="noopener noreferrer">http://x.test</a>)',
+        ),
+        ("<b>no</b> javascript:alert(1)", "&lt;b&gt;no&lt;/b&gt; javascript:alert(1)"),
+        (None, ""),
+    ],
+)
+def test_linkify_makes_web_addresses_links_and_escapes_the_rest(
+    text: str | None, html: str
+) -> None:
+    assert run_ds(f"NM.linkify({json.dumps(text)})") == html

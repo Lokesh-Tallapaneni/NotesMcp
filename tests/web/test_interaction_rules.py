@@ -93,7 +93,9 @@ def test_a_tag_remove_button_is_at_least_24px() -> None:
 
 
 def test_the_keyboard_cursor_row_has_a_bar_as_well_as_a_tint() -> None:
-    cursor = _block(CSS, '.task[aria-current="true"] {')
+    # Tasks' own cursor and the shared J/K cursor (NM.listKeys) look the same.
+    assert '.task[aria-current="true"],\n.kb-cursor {' in CSS
+    cursor = _block(CSS, ".kb-cursor {")
     assert "background: var(--hover)" in cursor and "inset 2px 0 0 var(--ink)" in cursor
 
 
@@ -107,6 +109,34 @@ def test_selects_take_their_height_from_one_token() -> None:
 def test_a_select_never_grows_wider_than_a_fixed_cap() -> None:
     # A percentage cap does not limit a select's intrinsic width; it must be a length.
     assert "max-width: 320px" in _block(CSS, "body.v3 select.field {")
+
+
+def test_every_select_is_a_styled_field() -> None:
+    # The dropdown style hangs on select.field; a bare <select> would show the OS control.
+    bare = re.compile(r"<select(?![^>]*class=\"[^\"]*\bfield\b)[^>]*>", re.I)
+    sources = [*(WEB / "static").glob("*.js"), *TEMPLATES]
+    assert [p.name for p in sources if bare.search(p.read_text(encoding="utf-8"))] == []
+
+
+def test_a_select_draws_its_caret_in_theme_ink_instead_of_the_os_arrow() -> None:
+    select = _block(CSS, "body.v3 select.field {")
+    assert "appearance: none" in select
+    assert "var(--ink-3)" in select and "padding-right" in select
+
+
+def test_the_styled_open_list_is_kept_to_a_mouse_and_a_phone_keeps_its_picker() -> None:
+    supports = CSS[CSS.index("@supports (appearance: base-select)") :]
+    opt_in = supports.index("appearance: base-select;")
+    assert "@media (hover: hover) and (pointer: fine)" in supports[:opt_in]
+    assert "::picker(select)" in supports[:opt_in] + supports[opt_in : opt_in + 400]
+
+
+def test_high_contrast_mode_gives_the_select_back_to_the_system() -> None:
+    forced = CSS[CSS.rindex("@media (forced-colors: active)") :]
+    rule = _block(forced, "body.v3 select.field {")
+    assert "appearance: auto" in rule and "background-image: none" in rule
+    # It must come after the drawn style, or the drawn caret wins on equal specificity.
+    assert CSS.rindex("@media (forced-colors: active)") > CSS.index("body.v3 select.field {")
 
 
 def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
@@ -294,3 +324,14 @@ def test_deleting_a_tag_names_how_many_items_carry_it() -> None:
     admin = _static_js()["admin.js"]
     confirm = re.search(r"data-tagdel=.*?</button>", admin)
     assert confirm is not None and "item_count" in admin[confirm.start() - 200 : confirm.end()]
+
+
+def test_no_transition_animates_layout() -> None:
+    """Motion moves only transform and opacity (motion-audit principle 3), never layout."""
+    layout = re.compile(r"\b(width|height|left|right|top|bottom|margin|padding)\b")
+    found = [
+        " ".join(value.split())
+        for value in re.findall(r"transition(?:-property)?\s*:\s*([^;]+);", CSS)
+        if layout.search(value)
+    ]
+    assert found == []

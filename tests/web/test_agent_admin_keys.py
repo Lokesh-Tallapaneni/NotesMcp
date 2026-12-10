@@ -26,6 +26,9 @@ OWNER_ONLY = [
     ("POST", f"{P}/connect-phone", None),
     ("DELETE", f"{P}/sessions", None),
     ("DELETE", f"{P}/sources/local", None),
+    # A webhook sends this server's changes to another site, so an agent could copy data out.
+    ("GET", f"{P}/webhooks", None),
+    ("POST", f"{P}/webhooks", {"url": "https://hooks.example.com/in", "events": ["item.created"]}),
     # With no password set yet, setting one asks for no secret; the agent could then sign in to
     # Settings as the owner, a person, and its changes would skip Review.
     (

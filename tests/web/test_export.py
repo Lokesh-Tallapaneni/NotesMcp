@@ -101,7 +101,11 @@ def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> N
     client.patch(f"/api/v1/items/{first['id']}", json={"assignee": "Sam"}, headers=H)
     pid = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()["id"]
     client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
-    client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
+    client.post(
+        "/api/v1/saved-views",
+        json={"scope": "tasks", "name": "Mine", "state": {"tab": "all"}},
+        headers=H,
+    )
     body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert list(body) == ["exported_at", "export_version", *export_service.SECTIONS]
     assert body["assignees"] == [{"item_id": first["id"], "assignee": "Sam"}]
@@ -234,7 +238,7 @@ def test_local_only_features_are_in_the_export(client: TestClient) -> None:  # n
     cache = client.app.state.service.cache
     ids = asyncio.run(_seed_local_only_data(cache, item, project))
     body = json.loads(client.get("/api/v1/export", headers=H).body)
-    assert body["export_version"] == 2
+    assert body["export_version"] == 3
     assert body["plans"] == [{"item_id": item, "day": "2026-12-07", "evening": True}]
     assert body["repeat_rules"] == [{"item_id": item, "rule": "weeks:2"}]
     assert [t["project_id"] for t in body["project_targets"]] == [project]

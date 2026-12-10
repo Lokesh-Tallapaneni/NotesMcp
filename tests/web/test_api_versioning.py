@@ -29,7 +29,7 @@ RENAMED = [
 KEPT = [
     ("get", "/api/v1/health"),
     ("get", "/api/v1/export"),
-    ("get", "/api/v1/saved-views"),
+    ("get", "/api/v1/saved-views?scope=tasks"),
     ("get", "/api/v1/inbox/changes"),
     ("get", "/api/v1/sources"),
 ]

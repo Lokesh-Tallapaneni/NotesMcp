@@ -33,6 +33,7 @@ import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ListRow
@@ -175,8 +176,10 @@ internal fun LazyListScope.searchRows(
     if (results.items.isEmpty() && results.hiddenMatches > 0) {
         item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }
     }
+    val ids = results.items.map { it.id }
     items(results.items.size, key = { "result:${results.items[it].id}" }, contentType = { "result" }) { index ->
-        NoteRow(results.items[index], onClick = { onJump(JumpTarget.Item(results.items[index].id)) })
+        val open = openingFrom(ids) { onJump(JumpTarget.Item(it)) }
+        NoteRow(results.items[index], onClick = { open(results.items[index].id) })
     }
 }
 

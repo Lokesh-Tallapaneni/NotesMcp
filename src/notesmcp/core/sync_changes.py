@@ -21,11 +21,37 @@ DIFF_FIELDS = (
 _BOOLEANS = frozenset({"is_task", "done", "archived", "assigned_to_me"})
 # Change-log actor prefix of the changes a sync brought in: ``source:<name>``.
 SOURCE_ACTOR_PREFIX = "source:"
+# Change-log ops of what a sync wrote; History reads each one as a change made in the source.
+SYNC_CREATE = "sync_create"
+SYNC_UPDATE = "sync_update"
+SYNC_COMPLETE = "sync_complete"
+SYNC_REOPEN = "sync_reopen"
+SYNC_DELETE = "sync_delete"
 
 
 def item_state(row: Mapping[str, Any]) -> dict[str, Any]:
     """A cache row's diffable fields, booleans as ``bool``."""
     return {f: bool(row[f]) if f in _BOOLEANS else row[f] for f in DIFF_FIELDS}
+
+
+def sync_log_entry(
+    before: Mapping[str, Any] | None, after: Mapping[str, Any] | None, title: str
+) -> tuple[str, dict[str, list[Any]]] | None:
+    """The change-log op and diff for one synced item write, or None when nothing changed.
+
+    ``after`` is the stored row when an existing one was rewritten; ``title`` names a new item.
+    """
+    if before is None or before["is_placeholder"]:
+        return SYNC_CREATE, {"__created__": [None, title]}
+    if after is None:
+        return None
+    old, new = item_state(before), item_state(after)
+    diff = {f: [old[f], new[f]] for f in DIFF_FIELDS if old[f] != new[f]}
+    if not diff:
+        return None
+    if "done" in diff:
+        return (SYNC_COMPLETE if new["done"] else SYNC_REOPEN), diff
+    return SYNC_UPDATE, diff
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,4 +143,16 @@ class SyncChangeRecorder:
         return changes
 
 
-__all__ = ["DIFF_FIELDS", "SOURCE_ACTOR_PREFIX", "SyncChangeRecorder", "SyncChanges", "item_state"]
+__all__ = [
+    "DIFF_FIELDS",
+    "SOURCE_ACTOR_PREFIX",
+    "SYNC_COMPLETE",
+    "SYNC_CREATE",
+    "SYNC_DELETE",
+    "SYNC_REOPEN",
+    "SYNC_UPDATE",
+    "SyncChangeRecorder",
+    "SyncChanges",
+    "item_state",
+    "sync_log_entry",
+]

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator._row import iso_to_dt, row_assignee
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
+from notesmcp.security import scope
 
 TASK_ROW_CAP = 2000
 PATH_SEPARATOR = " › "  # noqa: RUF001
@@ -24,11 +25,15 @@ async def require_item(agg: AggregatorService, item_id: str) -> dict[str, Any]:
     return row
 
 
-async def require_project(agg: AggregatorService, project_id: str) -> dict[str, Any]:
-    """The cached project row, or ``NotFoundError``."""
+async def require_project(
+    agg: AggregatorService, project_id: str, access: Literal["read", "write"] = "read"
+) -> dict[str, Any]:
+    """The cached project row, or ``NotFoundError``; ``write`` also needs a key allowed to write."""
+    missing = f"project not found: {project_id}"
     row = await agg.cache.get_project_row(project_id)
     if row is None:
-        raise NotFoundError(f"project not found: {project_id}")
+        raise NotFoundError(missing)
+    scope.require_project(project_id, access, missing=missing)
     return row
 
 

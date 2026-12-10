@@ -30,16 +30,19 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import time
 import weakref
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.core.errors import ValidationError
-from notesmcp.security.scope import KINDS
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.fence import Fence
+from notesmcp.security.scope import KINDS, Actor
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -70,10 +73,18 @@ class APIKey:
     scope: str = "admin"
     expires_at: str | None = None
     kind: str = "agent"
+    # The projects this key is fenced to, as (project_id, "read" | "write"); empty: no fence.
+    projects: tuple[tuple[str, str], ...] = ()
+    # The tool and route names this key may use; None: everything its scope allows.
+    actions: tuple[str, ...] | None = None
 
     @property
     def is_expired(self) -> bool:
         return self.expires_at is not None and self.expires_at <= _now_iso()
+
+    @property
+    def is_fenced(self) -> bool:
+        return bool(self.projects)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,13 +185,18 @@ async def mint(
     scope: str = "write",
     expires_at: datetime | None = None,
     kind: str = "agent",
+    projects: Sequence[tuple[str, str]] = (),
+    actions: Sequence[str] | None = None,
+    known_actions: frozenset[str] | None = None,
 ) -> MintedKey:
     """Generate and persist a new key. Returns the secret exactly once.
 
     ``scope`` is ``read`` (queries only), ``write`` (also create/edit/message) or ``admin``
     (also sync and source management). ``expires_at`` makes the key stop working at that time.
     ``kind`` is ``agent`` (an AI tool; its changes wait for review) or ``person`` (an app the
-    owner uses, treated like the dashboard).
+    owner uses, treated like the dashboard). ``projects`` fences an agent key to those projects
+    and their sub-projects; ``actions`` limits it to those tool names (checked against
+    ``known_actions`` when given).
     """
     if not label or not label.strip():
         raise ValidationError(field="label", reason="must be non-empty")
@@ -190,6 +206,8 @@ async def mint(
         raise ValidationError(field="kind", reason=f"must be agent or person (got {kind!r})")
     if expires_at is not None and expires_at <= datetime.now(UTC):
         raise ValidationError(field="expires_at", reason="must be in the future")
+    fence = await _checked_fence(cache, scope=scope, kind=kind, projects=projects)
+    actions_json = _checked_actions(kind=kind, scope=scope, actions=actions, known=known_actions)
     label = label.strip()
     # Prefix has its own 48-bit entropy so collisions are negligible; retry
     # at the SQL layer if one ever fires.
@@ -204,10 +222,20 @@ async def mint(
         scope=scope,
         expires_at=expires_at.astimezone(UTC).isoformat() if expires_at else None,
         kind=kind,
+        projects=fence,
+        actions_json=actions_json,
     )
     token = f"{_TOKEN_PREFIX}{prefix}{_SEP}{secret}"
     logger.info(
-        "api_key_minted", extra={"prefix": prefix, "label": label, "scope": scope, "kind": kind}
+        "api_key_minted",
+        extra={
+            "prefix": prefix,
+            "label": label,
+            "scope": scope,
+            "kind": kind,
+            "fenced_projects": len(fence),
+            "actions": None if actions_json is None else len(json.loads(actions_json)),
+        },
     )
     return MintedKey(prefix=prefix, secret=secret, label=label, token=token)
 
@@ -250,35 +278,42 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     except Exception:
         # exc_info=True so the root cause survives the best-effort swallow.
         logger.warning("api_key_last_used_update_failed", extra={"prefix": prefix}, exc_info=True)
-    key = APIKey(
-        prefix=prefix,
-        label=row["label"],
-        created_at=row["created_at"],
-        last_used_at=now,
-        revoked_at=row["revoked_at"],
-        scope=str(row["scope"]),
-        expires_at=str(expires_at) if expires_at else None,
-        kind=str(row["kind"]),
-    )
+    fences = await cache.list_api_key_projects([prefix])
+    if row["fenced"] and not fences.get(prefix):
+        # Every project it was fenced to is gone: refuse rather than fall back to no fence.
+        return None
+    key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
     verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
     return key
 
 
 async def list_keys(cache: UnifiedCache) -> list[APIKey]:
     """Return every minted key (active + revoked) for the UI list view."""
-    return [
-        APIKey(
-            prefix=str(r["prefix"]),
-            label=str(r["label"]),
-            created_at=str(r["created_at"]),
-            last_used_at=str(r["last_used_at"]) if r["last_used_at"] else None,
-            revoked_at=str(r["revoked_at"]) if r["revoked_at"] else None,
-            scope=str(r["scope"]),
-            expires_at=str(r["expires_at"]) if r["expires_at"] else None,
-            kind=str(r["kind"]),
-        )
-        for r in await cache.list_api_keys()
-    ]
+    rows = await cache.list_api_keys()
+    fences = await cache.list_api_key_projects([str(r["prefix"]) for r in rows])
+    return [_key_from_row(r, fences.get(str(r["prefix"]), ())) for r in rows]
+
+
+async def set_fence(
+    cache: UnifiedCache,
+    prefix: str,
+    *,
+    projects: Sequence[tuple[str, str]],
+    actions: Sequence[str] | None,
+    known_actions: frozenset[str] | None = None,
+) -> APIKey:
+    """Replace an active key's project fence and action list; takes effect on its next call."""
+    key = next((k for k in await list_keys(cache) if k.prefix == prefix and not k.revoked_at), None)
+    if key is None:
+        raise NotFoundError(f"no active API key {prefix}")
+    fence = await _checked_fence(cache, scope=key.scope, kind=key.kind, projects=projects)
+    actions_json = _checked_actions(
+        kind=key.kind, scope=key.scope, actions=actions, known=known_actions
+    )
+    await cache.set_api_key_limits(prefix, fence, actions_json)
+    clear_verify_cache(cache)
+    logger.info("api_key_fence_set", extra={"prefix": prefix, "fenced_projects": len(fence)})
+    return next(k for k in await list_keys(cache) if k.prefix == prefix)
 
 
 async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
@@ -293,6 +328,92 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
     return affected
 
 
+async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) -> Fence:
+    """The fence a key's root projects give today, sub-projects created since included."""
+    tree = await cache.list_project_descendants([pid for pid, _ in roots])
+    read: set[str] = set()
+    write: set[str] = set()
+    for project_id, access in roots:
+        read |= tree.get(project_id, frozenset())
+        if access == "write":
+            write |= tree.get(project_id, frozenset())
+    return Fence(roots=tuple(roots), read=frozenset(read), write=frozenset(write))
+
+
+async def key_actor(cache: UnifiedCache, key: APIKey) -> Actor:
+    """The caller a verified key acts as for one call, its fence worked out for that call."""
+    return Actor(
+        prefix=key.prefix,
+        label=key.label,
+        scope=key.scope,
+        kind=key.kind,
+        fence=await expand_fence(cache, key.projects) if key.is_fenced else None,
+        actions=frozenset(key.actions) if key.actions is not None else None,
+    )
+
+
+def _key_from_row(row: dict[str, Any], projects: Sequence[tuple[str, str]]) -> APIKey:
+    actions = row.get("actions")
+    return APIKey(
+        prefix=str(row["prefix"]),
+        label=str(row["label"]),
+        created_at=str(row["created_at"]),
+        last_used_at=str(row["last_used_at"]) if row["last_used_at"] else None,
+        revoked_at=str(row["revoked_at"]) if row["revoked_at"] else None,
+        scope=str(row["scope"]),
+        expires_at=str(row["expires_at"]) if row["expires_at"] else None,
+        kind=str(row["kind"]),
+        projects=tuple(projects),
+        actions=None if actions is None else tuple(json.loads(str(actions))),
+    )
+
+
+def _limits_allowed(*, kind: str, scope: str, field: str) -> None:
+    if kind != "agent":
+        raise ValidationError(field=field, reason="only an agent key can be limited")
+    if scope == "admin":
+        raise ValidationError(field=field, reason="an admin key cannot be limited")
+
+
+async def _checked_fence(
+    cache: UnifiedCache, *, scope: str, kind: str, projects: Sequence[tuple[str, str]]
+) -> tuple[tuple[str, str], ...]:
+    """The fence as stored, after refusing what the key could not use."""
+    if not projects:
+        return ()
+    _limits_allowed(kind=kind, scope=scope, field="projects")
+    fence: dict[str, str] = {}
+    for project_id, access in projects:
+        if access not in {"read", "write"}:
+            raise ValidationError(
+                field="projects", reason=f"access must be read or write ({access!r})"
+            )
+        if access == "write" and scope == "read":
+            raise ValidationError(field="projects", reason="a read key cannot write to a project")
+        if project_id in fence:
+            raise ValidationError(field="projects", reason=f"project {project_id} is listed twice")
+        fence[project_id] = access
+    rows = {str(r["id"]): r for r in await cache.get_project_rows_by_ids(list(fence))}
+    for project_id in fence:
+        row = rows.get(project_id)
+        if row is None or row["archived"]:
+            raise ValidationError(field="projects", reason=f"no active project {project_id}")
+    return tuple(fence.items())
+
+
+def _checked_actions(
+    *, kind: str, scope: str, actions: Sequence[str] | None, known: frozenset[str] | None
+) -> str | None:
+    if actions is None:
+        return None
+    _limits_allowed(kind=kind, scope=scope, field="actions")
+    names = sorted(set(actions))
+    unknown = [n for n in names if known is not None and n not in known]
+    if unknown:
+        raise ValidationError(field="actions", reason=f"unknown action {unknown[0]!r}")
+    return json.dumps(names)
+
+
 async def has_any_active_key(cache: UnifiedCache) -> bool:
     """True if at least one non-revoked API key exists."""
     return await cache.has_active_api_key()
@@ -302,10 +423,13 @@ __all__ = [
     "APIKey",
     "MintedKey",
     "clear_verify_cache",
+    "expand_fence",
     "has_any_active_key",
+    "key_actor",
     "list_keys",
     "mint",
     "parse_token",
     "revoke",
+    "set_fence",
     "verify",
 ]

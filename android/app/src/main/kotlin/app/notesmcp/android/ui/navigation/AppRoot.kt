@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +31,9 @@ import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.quickadd.AddedItem
+import app.notesmcp.android.ui.common.ListSteps
+import app.notesmcp.android.ui.common.LocalListSteps
+import app.notesmcp.android.ui.common.OpenedList
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
@@ -90,6 +94,9 @@ private fun Shell(
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.TODAY) }
     var stackText by rememberSaveable { mutableStateOf("") }
+    // The rows of the list the open item or record came from, one id per line.
+    var openedText by rememberSaveable { mutableStateOf("") }
+    val opening = remember { ListOpening() }
     var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
@@ -119,6 +126,7 @@ private fun Shell(
         val id = itemToOpen ?: return@LaunchedEffect
         destination = Destination.TODAY
         stackText = DetailRoute.Item(id).encode()
+        openedText = ""
         container.openItem.value = null
     }
     val stack = BackStack.decode(stackText)
@@ -140,8 +148,19 @@ private fun Shell(
     LaunchedEffect(sourceList) { sourceList.refresh() }
 
     fun open(route: DetailRoute) {
+        val named = opening.take()
+        if (BackStack.opensFromList(stack, route, twoPaneShown)) {
+            openedText =
+                named?.let { OpenedList.of(it).encode() }.orEmpty()
+        }
         stackText = BackStack.encode(BackStack.push(stack, route, twoPaneShown))
     }
+
+    fun step(id: String) {
+        BackStack.step(stack, id)?.let { stackText = BackStack.encode(it) }
+    }
+    val opened = remember(openedText) { OpenedList.decode(openedText) }
+    val listSteps = remember(opened, stackText) { ListSteps(opening::hold, opened::around, ::step) }
 
     fun back() {
         stackText = BackStack.encode(BackStack.pop(stack))
@@ -212,64 +231,66 @@ private fun Shell(
                     saveable.removeState(it)
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val paned = TwoPane.applies(destination, stack, maxWidth)
-                SideEffect { twoPaneShown = paned }
-                if (paned) {
-                    val item = stack.firstOrNull() as? DetailRoute.Item
-                    TwoPaneLayout(
-                        destination,
-                        item?.id,
-                        list = {
-                            TopLevelScreen(
-                                container = container,
-                                account = account,
-                                scope = scope,
-                                destination = destination,
-                                pendingText = pendingText,
-                                onPendingTextApplied = { pendingText = null },
-                                onOpen = ::open,
-                                onJump = ::jump
-                            )
-                        },
-                        detail = {
-                            item?.let {
-                                DetailScreen(container, scope, it, onBack = { stackText = "" }, onOpen = ::open)
-                            }
-                        }
-                    )
-                } else {
-                    AnimatedContent(
-                        targetState = NavState(stack.size, stack.lastOrNull()),
-                        modifier = Modifier.fillMaxSize().graphicsLayer {
-                            val shown = predictiveProgress
-                            translationX = shown * size.width * PREDICTIVE_BACK_SHIFT
-                            val scale = 1f - shown * (1f - PREDICTIVE_BACK_SCALE)
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                        transitionSpec = { screenTransition(initialState.depth, targetState.depth, reduced) },
-                        label = "screen"
-                    ) { shown ->
-                        val detail = shown.route
-                        if (detail != null) {
-                            val key = "detail:${shown.depth}:${detail.encode()}"
-                            detailKeys[key] = shown.depth
-                            saveable.SaveableStateProvider(key) {
-                                DetailScreen(container, scope, detail, onBack = ::back, onOpen = ::open)
-                            }
-                        } else {
-                            TopLevelHost(destination, reduced, saveable) { top ->
+            CompositionLocalProvider(LocalListSteps provides listSteps) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val paned = TwoPane.applies(destination, stack, maxWidth)
+                    SideEffect { twoPaneShown = paned }
+                    if (paned) {
+                        val item = stack.firstOrNull() as? DetailRoute.Item
+                        TwoPaneLayout(
+                            destination,
+                            item?.id,
+                            list = {
                                 TopLevelScreen(
                                     container = container,
                                     account = account,
                                     scope = scope,
-                                    destination = top,
+                                    destination = destination,
                                     pendingText = pendingText,
                                     onPendingTextApplied = { pendingText = null },
                                     onOpen = ::open,
                                     onJump = ::jump
                                 )
+                            },
+                            detail = {
+                                item?.let {
+                                    DetailScreen(container, scope, it, onBack = { stackText = "" }, onOpen = ::open)
+                                }
+                            }
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = NavState(stack.size, stack.lastOrNull()),
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                val shown = predictiveProgress
+                                translationX = shown * size.width * PREDICTIVE_BACK_SHIFT
+                                val scale = 1f - shown * (1f - PREDICTIVE_BACK_SCALE)
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                            transitionSpec = { screenTransition(initialState.depth, targetState.depth, reduced) },
+                            label = "screen"
+                        ) { shown ->
+                            val detail = shown.route
+                            if (detail != null) {
+                                val key = "detail:${shown.depth}:${detail.encode()}"
+                                detailKeys[key] = shown.depth
+                                saveable.SaveableStateProvider(key) {
+                                    DetailScreen(container, scope, detail, onBack = ::back, onOpen = ::open)
+                                }
+                            } else {
+                                TopLevelHost(destination, reduced, saveable) { top ->
+                                    TopLevelScreen(
+                                        container = container,
+                                        account = account,
+                                        scope = scope,
+                                        destination = top,
+                                        pendingText = pendingText,
+                                        onPendingTextApplied = { pendingText = null },
+                                        onOpen = ::open,
+                                        onJump = ::jump
+                                    )
+                                }
                             }
                         }
                     }
@@ -289,6 +310,17 @@ private fun Shell(
             RecordSavedToast(container.recordsModule.notice)
         }
     }
+}
+
+/** The rows a list names as one of them opens, read once by the open that follows. */
+private class ListOpening {
+    private var ids: List<String>? = null
+
+    fun hold(rows: List<String>) {
+        ids = rows
+    }
+
+    fun take(): List<String>? = ids.also { ids = null }
 }
 
 /** Text shared into the app opens quick add only when the key may create things. */

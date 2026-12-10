@@ -93,6 +93,7 @@ from notesmcp.web.schemas.items import (
     ItemViewResponse,
     LastChangeResponse,
     MentionResponse,
+    RecordCommentsResponse,
     RelationChildResponse,
     RelationNodeResponse,
     RelationshipsResponse,
@@ -139,6 +140,11 @@ from notesmcp.web.schemas.queries import (
     SummaryRowResponse,
     TodayResponse,
 )
+from notesmcp.web.schemas.reach import (
+    PhoneSetupResponse,
+    ReachResponse,
+    StartAtSignInResponse,
+)
 from notesmcp.web.schemas.records import (
     NamedRefResponse,
     RecordErrorResponse,
@@ -179,6 +185,10 @@ from notesmcp.web.schemas.settings import (
     ConnectPhoneResponse,
     DisconnectSourceResponse,
     EnvOverrideResponse,
+    KeyActionGroupResponse,
+    KeyGroupChoiceResponse,
+    KeyProjectRequest,
+    KeyProjectResponse,
     MasterKeyInfoResponse,
     McpSettingsResponse,
     MintedKeyResponse,
@@ -225,6 +235,15 @@ from notesmcp.web.schemas.today import (
     SlippedEntryResponse,
     TodayViewResponse,
     TodayWeekResponse,
+)
+from notesmcp.web.schemas.updates import UpdateStatusResponse
+from notesmcp.web.schemas.webhooks import (
+    WebhookAttemptResponse,
+    WebhookAttemptsResponse,
+    WebhookResponse,
+    WebhookSecretResponse,
+    WebhooksResponse,
+    WebhookTestResponse,
 )
 
 __all__ = [
@@ -295,7 +314,11 @@ __all__ = [
     "ItemViewLinksResponse",
     "ItemViewResponse",
     "ItemsListResponse",
+    "KeyActionGroupResponse",
+    "KeyGroupChoiceResponse",
     "KeyLastChangeResponse",
+    "KeyProjectRequest",
+    "KeyProjectResponse",
     "LastChangeResponse",
     "LinkResponse",
     "LinkedItemResponse",
@@ -322,6 +345,7 @@ __all__ = [
     "PaletteResponse",
     "PasswordStateResponse",
     "PersonResponse",
+    "PhoneSetupResponse",
     "PinnedNoteResponse",
     "PlanResponse",
     "PlannedTaskRowResponse",
@@ -338,8 +362,10 @@ __all__ = [
     "ProjectViewResponse",
     "ProjectsListResponse",
     "PurgeResponse",
+    "ReachResponse",
     "RecentActivityResponse",
     "RecentEntryResponse",
+    "RecordCommentsResponse",
     "RecordErrorResponse",
     "RecordFailurePayloadResponse",
     "RecordFailureResponse",
@@ -387,6 +413,7 @@ __all__ = [
     "SourceCardResponse",
     "SourceStatusResponse",
     "SourcesListResponse",
+    "StartAtSignInResponse",
     "StatsResponse",
     "SummaryResponse",
     "SummaryRowResponse",
@@ -407,6 +434,13 @@ __all__ = [
     "TreeBriefResponse",
     "TreeLevelResponse",
     "TreeNodeResponse",
+    "UpdateStatusResponse",
+    "WebhookAttemptResponse",
+    "WebhookAttemptsResponse",
+    "WebhookResponse",
+    "WebhookSecretResponse",
+    "WebhookTestResponse",
+    "WebhooksResponse",
     "WireModel",
     "omit_none",
 ]

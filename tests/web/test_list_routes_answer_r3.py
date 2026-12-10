@@ -20,7 +20,10 @@ PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {
     "/api/v1/items/{item_id}/comments",
+    "/api/v1/records/{record_id}/comments",
     "/api/v1/saved-views",
+    "/api/v1/settings/webhooks",
+    "/api/v1/settings/webhooks/{webhook_id}/attempts",
     "/api/v1/projects/{project_id}/people",
 }
 # A ranked handful of matches for the command palette, not a list to page through.

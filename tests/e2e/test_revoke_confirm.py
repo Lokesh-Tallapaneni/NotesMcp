@@ -45,7 +45,7 @@ def _flow(server: Server) -> dict[str, object]:
         dialog.locator("#revoke-type").fill("ci-agent")
         out["enabled_when_typed"] = go.is_enabled()
         go.click()
-        page.locator("#ok", has_text="Key revoked").wait_for()
+        page.locator(".toast", has_text="Revoked: ci-agent").wait_for()
         out["row_state"] = page.locator("tr", has_text="ci-agent").inner_text()
         out["other_untouched"] = (
             page.locator("tr", has_text="other").get_by_role("button", name="Revoke").count()
@@ -60,4 +60,4 @@ async def test_revoking_a_key_needs_its_name_typed(locked: Server) -> None:  # n
     assert out["disabled_at_first"] is True and out["disabled_when_partial"] is True
     assert out["still_active"] == 1
     assert out["enabled_when_typed"] is True
-    assert "revoked" in str(out["row_state"]) and out["other_untouched"] == 1
+    assert "Revoked" in str(out["row_state"]) and out["other_untouched"] == 1

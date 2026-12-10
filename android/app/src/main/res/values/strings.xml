@@ -288,7 +288,31 @@
     <string name="records_title">Records</string>
     <string name="records_empty">No record types yet. Define one from the web app or an agent.</string>
     <string name="records_type_empty">No records of this type yet.</string>
-    <string name="records_cut_off">Showing %1$d of %2$d. Open the web app to see the rest.</string>
+    <string name="records_filtered_empty">No records match these filters.</string>
+    <string name="record_views_all">All</string>
+    <plurals name="record_view_dropped">
+        <item quantity="one">%1$d saved setting no longer applies</item>
+        <item quantity="other">%1$d saved settings no longer apply</item>
+    </plurals>
+    <string name="record_sort">Sort</string>
+    <string name="record_sort_none">No sort</string>
+    <string name="record_sort_asc">%1$s ↑</string>
+    <string name="record_sort_desc">%1$s ↓</string>
+    <string name="record_filter">Filter</string>
+    <string name="record_filter_count">Filter · %1$d</string>
+    <string name="record_filter_title">Show records where</string>
+    <string name="record_filter_value">Value</string>
+    <string name="record_filter_apply">Apply</string>
+    <string name="record_filter_remove">Remove filter %1$s</string>
+    <string name="record_yes">Yes</string>
+    <string name="record_no">No</string>
+    <string name="record_op_eq">is</string>
+    <string name="record_op_ne">is not</string>
+    <string name="record_op_lt">is below</string>
+    <string name="record_op_lte">is at most</string>
+    <string name="record_op_gt">is above</string>
+    <string name="record_op_gte">is at least</string>
+    <string name="record_op_contains">contains</string>
     <string name="record_title">Record</string>
     <string name="record_points_to">Points to</string>
     <string name="record_pointed_at_by">%1$s (%2$s)</string>
@@ -301,6 +325,13 @@
     <string name="record_remove">Remove %1$s</string>
     <string name="record_one_per_line">One per line</string>
     <string name="record_date_hint">YYYY-MM-DD</string>
+    <string name="record_datetime_hint">2026-12-09 09:30, or fri 3pm</string>
+    <string name="record_datetime_help">A date and time on the server’s clock (%1$s), or words such as “tomorrow 9am”.</string>
+    <string name="record_url_hint">https://</string>
+    <string name="record_email_hint">name@example.com</string>
+    <string name="record_amount_hint">12.50</string>
+    <string name="record_currency">Currency</string>
+    <string name="record_currency_hint">EUR</string>
     <string name="record_no_match">No match</string>
     <string name="record_added">Added %1$s: %2$s</string>
     <string name="record_saved">Saved %1$s: %2$s</string>
@@ -348,6 +379,7 @@
     <string name="change_group_moved_under">%1$d items moved under another item</string>
     <string name="change_group_no_longer_under">%1$d items no longer under another item</string>
     <string name="change_group_archived">%1$d items archived</string>
+    <string name="change_group_deleted">%1$d items deleted</string>
     <string name="change_group_restored">%1$d items restored</string>
     <string name="change_group_made_task">%1$d notes made into tasks</string>
     <string name="change_group_made_note">%1$d tasks made into notes</string>
@@ -388,6 +420,7 @@
     <string name="change_moved_under">Moved under another item</string>
     <string name="change_no_longer_under">No longer under another item</string>
     <string name="change_archived">Archived</string>
+    <string name="change_deleted">Deleted</string>
     <string name="change_restored">Restored</string>
     <string name="change_made_task">Made a task</string>
     <string name="change_made_note">Made a note</string>
@@ -431,6 +464,7 @@
     <string name="agents_key_ai">AI tool</string>
     <string name="agents_key_person">Person app</string>
     <string name="agents_last_used">last used %1$s</string>
+    <string name="agents_reaches">Reaches %1$s</string>
 
     <!-- Insights, map, tree, upcoming -->
     <string name="insights_title">Insights</string>
@@ -671,6 +705,86 @@
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
+    <!-- The board: Tasks by To do, Doing and Done, records by an enum field; the same words as the web. -->
+    <string name="toast_doing">Doing: %1$s</string>
+    <string name="toast_back_to_todo">Back to To do: %1$s</string>
+    <!-- The same words as the web's comment toasts (static/comments.js NM.COMMENT_SAID). -->
+    <string name="toast_comment_added">Comment added to: %1$s</string>
+    <string name="toast_comment_edited">Comment edited on: %1$s</string>
+    <string name="toast_comment_deleted">Comment deleted from: %1$s</string>
+    <string name="toast_comment_restored">Comment restored on: %1$s</string>
+    <string name="board_list">List</string>
+    <string name="tasks_show_as">Show as</string>
+    <string name="board_table">Table</string>
+    <string name="board_board">Board</string>
+    <string name="board_todo">To do</string>
+    <string name="board_doing">Doing</string>
+    <string name="board_done">Done</string>
+    <string name="board_no_value">No value</string>
+    <string name="board_by">By %1$s</string>
+    <string name="board_move_to">Move to…</string>
+    <string name="board_here_now">%1$s · here now</string>
+    <string name="board_show_all">Show all %1$d</string>
+    <string name="board_show_done">Show %1$d done</string>
+    <string name="board_empty_column">Nothing in %1$s. Long-press a card to move it here.</string>
+    <string name="board_moved_to">Moved to %1$s: %2$s</string>
+    <string name="board_move_stale">Changed somewhere else, so it was not moved: %1$s. The board shows the latest.</string>
+    <string name="board_move_failed">Could not move %1$s: %2$s</string>
+    <!-- Stepping through the list a page was opened from; the same words as the web page's pager. -->
+    <string name="list_previous">Previous</string>
+    <string name="list_next">Next</string>
+    <string name="list_position">%1$d of %2$d</string>
+    <!-- Records picked and changed together; the same sentences as the web table's batch bar. -->
+    <string name="record_batch_set_field">Set field</string>
+    <plurals name="record_batch_set_title">
+        <item quantity="one">Set a field on %1$d record</item>
+        <item quantity="other">Set a field on %1$d records</item>
+    </plurals>
+    <plurals name="record_batch_set_go">
+        <item quantity="one">Set on %1$d record</item>
+        <item quantity="other">Set on %1$d records</item>
+    </plurals>
+    <string name="record_batch_clear_hint">Leave it empty to clear it on every record.</string>
+    <plurals name="record_batch_delete_title">
+        <item quantity="one">Delete %1$d record for good?</item>
+        <item quantity="other">Delete %1$d records for good?</item>
+    </plurals>
+    <string name="record_batch_delete_message">This cannot be undone. A record that others point at is skipped and stays selected.</string>
+    <plurals name="record_batch_delete_go">
+        <item quantity="one">Delete %1$d record</item>
+        <item quantity="other">Delete %1$d records</item>
+    </plurals>
+    <string name="record_batch_archived_one">Archived: %1$s</string>
+    <plurals name="record_batch_archived">
+        <item quantity="one">Archived %1$d record</item>
+        <item quantity="other">Archived %1$d records</item>
+    </plurals>
+    <string name="record_batch_restored_one">Restored: %1$s</string>
+    <plurals name="record_batch_restored">
+        <item quantity="one">Restored %1$d record</item>
+        <item quantity="other">Restored %1$d records</item>
+    </plurals>
+    <string name="record_batch_deleted_one">Deleted: %1$s</string>
+    <plurals name="record_batch_deleted">
+        <item quantity="one">Deleted %1$d record</item>
+        <item quantity="other">Deleted %1$d records</item>
+    </plurals>
+    <string name="record_batch_set_one">Set %1$s to %2$s: %3$s</string>
+    <plurals name="record_batch_set">
+        <item quantity="one">Set %2$s to %3$s on %1$d record</item>
+        <item quantity="other">Set %2$s to %3$s on %1$d records</item>
+    </plurals>
+    <string name="record_batch_cleared_one">Cleared %1$s: %2$s</string>
+    <plurals name="record_batch_cleared">
+        <item quantity="one">Cleared %2$s on %1$d record</item>
+        <item quantity="other">Cleared %2$s on %1$d records</item>
+    </plurals>
+    <plurals name="record_batch_refused">
+        <item quantity="one">; %1$d could not be changed. It is still selected.</item>
+        <item quantity="other">; %1$d could not be changed. They are still selected.</item>
+    </plurals>
+    <string name="record_batch_none">Could not change them: %1$s</string>
+    <string name="record_batch_nothing">Nothing matched</string>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
     <string name="batch_priority">Priority</string>
     <string name="notes_group_pinned">Pinned</string>
@@ -783,6 +897,9 @@
     <string name="item_comments">Comments</string>
     <string name="item_add_comment">Add a comment</string>
     <string name="item_comment_label">Comment</string>
+    <string name="item_edit_comment">Edit comment</string>
+    <string name="item_delete_comment">Delete comment</string>
+    <string name="item_comment_edited">edited</string>
     <string name="item_add_link">Add a link</string>
     <string name="item_add_dependency">Add a dependency</string>
     <string name="picker_placeholder">Search your items</string>

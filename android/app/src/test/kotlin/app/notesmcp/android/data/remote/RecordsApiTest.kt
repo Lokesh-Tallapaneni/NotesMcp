@@ -62,6 +62,21 @@ class RecordsApiTest {
     }
 
     @Test
+    fun `a sorted, filtered next page sends its order, conditions and cursor`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"total":0,"next_cursor":null,"items":[]}"""))
+        val filters = listOf(Triple("stage", "eq", "Won"), Triple("amount", "gt", 10000.0), Triple("open", "eq", true))
+        assertTrue(
+            api.rows("p1", "Deal", "amount", descending = true, filters = filters, cursor = "c2") is AppResult.Success
+        )
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"order_by\":\"amount\",\"order\":\"desc\""))
+        assertTrue(body, body.contains("\"cursor\":\"c2\""))
+        assertTrue(body, body.contains("{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"Won\"}"))
+        assertTrue(body, body.contains("{\"field\":\"amount\",\"op\":\"gt\",\"value\":10000.0}"))
+        assertTrue(body, body.contains("{\"field\":\"open\",\"op\":\"eq\",\"value\":true}"))
+    }
+
+    @Test
     fun `one record is read by id`() = runTest {
         server.enqueue(
             MockResponse().setBody(

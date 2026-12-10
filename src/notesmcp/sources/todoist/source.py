@@ -384,20 +384,6 @@ class TodoistSource(BaseSource):
         )
         self._client.require_ok(resp, "todoist assignee update")
 
-    async def set_remote_status(
-        self, *, external_id: str, external_url: str | None, status: str
-    ) -> None:
-        """Todoist has no first-class status field beyond open/closed.
-
-        Use ``mark_done`` / ``mark_undone`` for the binary state; use
-        ``add_remote_label`` for workflow stages encoded as labels. The
-        message rides through ``_remote_write``'s NotImplementedError →
-        ReadOnlyError translation so callers see the hint.
-        """
-        raise NotImplementedError(
-            "todoist has no native status — use mark_done / mark_undone or labels"
-        )
-
     async def add_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:

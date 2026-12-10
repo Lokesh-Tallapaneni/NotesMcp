@@ -111,6 +111,24 @@
       }
     }
   },
+  "notesmcp.core.errors.LocalCallerRequiredError": {
+    "status": 403,
+    "body": {
+      "code": "local_caller_required",
+      "message": "only NotesMCP on this computer may control the desktop app",
+      "details": {
+        "action": "control the desktop app"
+      }
+    }
+  },
+  "notesmcp.core.errors.NotCommentAuthorError": {
+    "status": 403,
+    "body": {
+      "code": "not_comment_author",
+      "message": "not yours",
+      "details": {}
+    }
+  },
   "notesmcp.core.errors.NotConfiguredError": {
     "status": 409,
     "body": {
@@ -194,6 +212,16 @@
       }
     }
   },
+  "notesmcp.core.errors.ReleaseVerificationError": {
+    "status": 409,
+    "body": {
+      "code": "update_not_trusted",
+      "message": "update refused: NotesMCP-1.2.0-full.nupkg differs from the signed release manifest",
+      "details": {
+        "reason": "NotesMCP-1.2.0-full.nupkg differs from the signed release manifest"
+      }
+    }
+  },
   "notesmcp.core.errors.ReviewNotAllowedError": {
     "status": 403,
     "body": {
@@ -253,6 +281,16 @@
   "notesmcp.security.errors.SessionExpired": {
     "status": 303,
     "location": "/settings/login?next=/settings"
+  },
+  "notesmcp.security.scope.ActionNotAllowedError": {
+    "status": 403,
+    "body": {
+      "code": "action_not_allowed",
+      "message": "this key is not allowed to use delete_item",
+      "details": {
+        "action": "delete_item"
+      }
+    }
   },
   "notesmcp.security.scope.PersonKeyRequiredError": {
     "status": 403,

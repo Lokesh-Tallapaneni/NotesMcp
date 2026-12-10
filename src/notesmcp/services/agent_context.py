@@ -15,6 +15,7 @@ from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item
 from notesmcp.core.views import TodayBuckets
+from notesmcp.services.api_keys import KeyLimitsView, caller_limits
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ class AgentContext:
     sources: tuple[SourceCard, ...]
     counts: AgentContextCounts
     partial: bool = False
+    # What this key is limited to; None when it reaches everything its scope allows.
+    limits: KeyLimitsView | None = None
 
 
 async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> AgentContext:
@@ -114,6 +117,9 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
     assigned_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
     stale_items: list[Item] = [] if isinstance(raw[3], BaseException) else raw[3]
     source_cards: list[SourceCard] = [] if isinstance(raw[4], BaseException) else raw[4]
+    limits = await caller_limits(svc)
+    if limits is not None and limits["projects"]:
+        source_cards = []  # sources are server-wide, which a key fenced to projects cannot see
 
     seen: set[ItemId] = set()
 
@@ -194,6 +200,7 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
         sources=tuple(source_cards),
         counts=counts,
         partial=partial,
+        limits=limits,
     )
 
 

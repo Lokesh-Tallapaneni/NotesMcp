@@ -92,6 +92,18 @@ def test_s02_setup_refuses_a_remote_visitor_even_with_the_token(
     assert page.status_code == 403 and "only on this computer" in page.text
 
 
+@pytest.mark.parametrize("query", ["", "?token=wrong"])
+def test_s02_on_this_computer_a_missing_code_is_named_not_the_place(
+    monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    app, _, _token = _app(monkeypatch)
+    page = TestClient(app).get(f"/setup{query}")
+    assert page.status_code == 403
+    assert "This setup link has expired or is missing its code" in page.text
+    assert "only on this computer" not in page.text
+    assert "Open the address printed in the terminal" in page.text
+
+
 @pytest.mark.parametrize(
     ("password", "confirm", "message"),
     [("short", "short", "at least 10"), (GOOD, "different-pass-9", "does not match")],
@@ -107,7 +119,7 @@ def test_s03_setup_validates_the_password(
     assert asyncio.run(app.state.app_settings_store.password_hash()) is None
 
 
-def test_s03_setup_sets_the_password_signs_in_and_goes_to_welcome(
+def test_s03_setup_sets_the_password_signs_in_and_goes_to_the_next_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app, _svc, token = _app(monkeypatch)
@@ -115,8 +127,11 @@ def test_s03_setup_sets_the_password_signs_in_and_goes_to_welcome(
     r = c.post(
         "/setup", data={"token": token, "password": GOOD, "confirm": GOOD}, follow_redirects=False
     )
-    assert r.status_code == 303 and r.headers["location"] == "/welcome"
+    assert r.status_code == 303 and r.headers["location"] == "/settings/setup"
     assert "notesmcp_session" in (r.headers.get("set-cookie") or "")
+    steps = c.get("/settings/setup")
+    assert steps.status_code == 200 and "data-reach-first" in steps.text
+    assert "/static/reach.js" in steps.text
     # the master key no longer signs in; the password does
     other = TestClient(app)
     assert other.post("/settings/login", data={"passphrase": _TEST_PASSPHRASE}).status_code == 401
@@ -192,3 +207,9 @@ def test_c7_setup_refuses_when_there_is_no_master_key_to_sign_with(
     r = TestClient(app).post("/setup", data={"token": token, "password": GOOD, "confirm": GOOD})
     assert r.status_code == 500 and "no master key" in r.text
     assert asyncio.run(app.state.app_settings_store.password_hash()) is None
+
+
+def test_the_next_steps_need_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _svc, _token = _app(monkeypatch)
+    r = TestClient(app).get("/settings/setup", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/settings/login")

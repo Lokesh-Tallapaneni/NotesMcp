@@ -14,7 +14,7 @@ from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services import tasks as tasks_service
 from notesmcp.services import today
-from notesmcp.services._shared import task_status
+from notesmcp.services._shared import days_overdue, task_status
 from tests.web.conftest import _build_aggregator
 
 
@@ -98,6 +98,24 @@ async def test_per_project_figures_count_every_open_task(agg: AggregatorService)
     assert figures["open_tasks"] == 5
 
 
+async def test_the_next_due_task_says_how_many_days_late_it_is(agg: AggregatorService) -> None:
+    ahead, behind = await agg.create_project("Ahead"), await agg.create_project("Behind")
+    await agg.add_item(
+        title="soon",
+        is_task=True,
+        project_id=ahead.id,
+        due_at=datetime.now(UTC) + timedelta(days=2),
+    )
+    late = await agg.add_item(title="late", is_task=True, project_id=behind.id)
+    await agg.cache._require_conn().execute(
+        "UPDATE items SET due_at = ? WHERE id = ?",
+        ((agg.local_day.now() - timedelta(days=3)).isoformat(), str(late.id)),
+    )
+    projects = (await tasks_service.tasks_by_project(agg))["projects"]
+    assert projects[str(ahead.id)]["next_due"]["days_overdue"] == 0
+    assert projects[str(behind.id)]["next_due"]["days_overdue"] == 3
+
+
 async def _figures_one_row_at_a_time(agg: AggregatorService) -> dict[str, Any]:
     """The per-project figures computed over every open task in Python, as the page once did."""
     now = agg.local_day.now()
@@ -131,6 +149,7 @@ async def _figures_one_row_at_a_time(agg: AggregatorService) -> dict[str, Any]:
                     "id": str(row["id"]),
                     "title": row["title"],
                     "due_at": row["due_at"],
+                    "days_overdue": days_overdue(row, now),
                 }
         sources[pid][str(row["source"])] += 1
     for pid, entry in figures.items():

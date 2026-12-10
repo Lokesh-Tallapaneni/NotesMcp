@@ -124,7 +124,7 @@ def test_n3_a_server_that_listens_on_this_computer_only_says_so_and_makes_no_key
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is False
     assert body["link"] is None and body["qr_svg"] is None and body["key_prefix"] is None
-    assert "NOTESMCP_WEB_HOST" in body["note"]
+    assert "My home network" in body["note"]
     assert _phone_keys(authed_client) == []
 
 

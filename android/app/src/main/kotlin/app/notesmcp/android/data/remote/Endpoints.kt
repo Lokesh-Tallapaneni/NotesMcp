@@ -46,6 +46,7 @@ internal object Endpoints {
     const val BULK_APPLY = "$API/bulk/apply"
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
+    const val RECORDS_BULK = "$API/records/bulk"
     const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
     const val RECORD_SEARCH = "$API/record-search"
 
@@ -56,6 +57,10 @@ internal object Endpoints {
     fun itemHistory(id: String) = "$ITEMS/$id/history"
 
     fun itemComments(id: String) = "$ITEMS/$id/comments"
+
+    fun itemComment(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId"
+
+    fun itemCommentRestore(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId/restore"
 
     fun itemAttachments(id: String) = "$ITEMS/$id/attachments"
 
@@ -92,4 +97,10 @@ internal object Endpoints {
     fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
 
     fun record(id: String) = "$RECORDS/$id"
+
+    fun recordComments(id: String) = "$RECORDS/$id/comments"
+
+    fun recordComment(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId"
+
+    fun recordCommentRestore(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId/restore"
 }

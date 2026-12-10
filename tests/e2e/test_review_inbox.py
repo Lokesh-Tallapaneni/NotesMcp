@@ -125,7 +125,8 @@ async def test_the_phone_inbox_row_keeps_its_title_and_acts_through_one_menu(
 ) -> None:
     await seeded.svc.add_item(title="Phone triage", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_inbox(seeded))
-    assert out["inline_actions_hidden"] is True and out["title_width"] > 220
+    # The row also keeps 60 px clear of the + button (test_fab_clearance), so the title is the rest.
+    assert out["inline_actions_hidden"] is True and out["title_width"] > 190
     assert out["gone"] == 0
 
 

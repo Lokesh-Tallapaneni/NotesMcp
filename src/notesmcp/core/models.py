@@ -197,6 +197,20 @@ def validate_comment_body(body: str) -> str:
     return body
 
 
+# A comment this server keeps (on a local item or a record); a provider sets its own limit.
+MAX_KEPT_COMMENT_CHARS = 16_000
+
+
+def validate_kept_comment_body(body: str) -> str:
+    """A kept comment's text: not empty and at most ``MAX_KEPT_COMMENT_CHARS`` characters."""
+    body = validate_comment_body(body)
+    if len(body) > MAX_KEPT_COMMENT_CHARS:
+        raise ValidationError(
+            field="body", reason=f"must be at most {MAX_KEPT_COMMENT_CHARS} characters"
+        )
+    return body
+
+
 @dataclass(slots=True, frozen=True)
 class Dependency:
     """Directed blocker → blocked relationship between two tasks."""

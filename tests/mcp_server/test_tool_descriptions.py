@@ -15,7 +15,7 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
     "find_items": ("cursor=next_cursor", "next_cursor is null", "archived and snoozed", "422"),
     "update_item": ("null to clear", "force=true", "409"),
     "create_item": ("idempotency_key", "409"),
-    "create_comment": ("idempotency_key", "409", "read_only"),
+    "create_comment": ("idempotency_key", "409", "local one is kept here"),
     "create_project": ("idempotency_key", "409"),
     "update_project": ("null clears", "409"),
     "create_dependency": ("cycles", "409"),

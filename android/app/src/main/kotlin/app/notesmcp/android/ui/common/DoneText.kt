@@ -33,5 +33,19 @@ fun ItemAction.namedDoneRes(): Int? = when (this) {
     ItemAction.Pin -> R.string.toast_pinned
     ItemAction.Unpin -> R.string.toast_unpinned
     is ItemAction.SetAssignee -> if (name == null) R.string.toast_unassigned else R.string.toast_assigned
+    is ItemAction.BoardMove -> boardMoveRes()
+    is ItemAction.Comment -> R.string.toast_comment_added
+    is ItemAction.EditComment -> R.string.toast_comment_edited
+    is ItemAction.DeleteComment -> R.string.toast_comment_deleted
+    is ItemAction.RestoreComment -> R.string.toast_comment_restored
     else -> null
+}
+
+/** The same words as the web board's toasts: what the move made of the task. */
+@StringRes
+private fun ItemAction.BoardMove.boardMoveRes(): Int = when {
+    done == true -> R.string.toast_completed
+    doing == true -> R.string.toast_doing
+    done == false -> R.string.toast_reopened
+    else -> R.string.toast_back_to_todo
 }

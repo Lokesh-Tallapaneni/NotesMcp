@@ -16,10 +16,10 @@ H = {"X-Requested-With": "NotesMCP"}
 REMOTE = [name for name in lookup.names() if name != "local"]
 
 
-def test_a_local_item_can_do_everything_but_provider_comments() -> None:
+def test_a_local_item_can_do_everything_including_its_kept_comments() -> None:
     can = item_can("local")
     assert set(can) == set(CAN_KEYS)
-    assert {k for k, v in can.items() if not v} == {"comments", "add_comment"}
+    assert all(can.values())
 
 
 @pytest.mark.parametrize("name", REMOTE)

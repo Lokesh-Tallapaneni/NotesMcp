@@ -181,6 +181,30 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
     assert stored[1] == 2
 
 
+def _reference_matches(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/records/{world.project}/Job")
+        page.locator("#rec-new").click()
+        search = page.locator('[data-ref="company"]')
+        search.fill("Stri")
+        page.locator("[data-ref-option]").first.click()
+        search.fill("Stri")
+        option = page.locator("[data-ref-option]").first
+        expect(option).to_be_visible()
+        return {
+            "current": option.get_attribute("aria-current"),
+            "check": option.locator(".ref-check").count(),
+        }
+
+    return _browse(world, go)
+
+
+async def test_a_reference_search_checks_the_record_already_picked(world: World) -> None:
+    # Same as the Android list: the current pick of a one-record field is marked, not offered as new.
+    out = await asyncio.to_thread(_reference_matches, world)
+    assert out["current"] == "true" and out["check"] == 1, out
+
+
 def _record_page(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -369,6 +393,304 @@ async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> N
     ]
 
 
+def _new_field_kinds(world: World) -> dict[str, Any]:
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Deal")
+        add(page, "name", "text")
+        add(page, "closes", "datetime")
+        add(page, "site", "url")
+        add(page, "contact", "email")
+        price = add(page, "price", "money")
+        price.locator('[name="currency"]').fill("eur")
+        share = add(page, "share", "percent")
+        share.locator('[name="precision"]').select_option("1")
+        page.locator("#schema-summary").fill("name, closes, site, price, share")
+        page.locator("#schema-mode").select_option("enforce")
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
+        page.locator("#rec-new").click()
+        form = page.locator("#record-form")
+        expect(form).to_be_visible()
+        form.locator('[name="name"]').fill("Acme renewal")
+        form.locator('[name="closes"]').fill("2026-12-09 10:30")
+        form.locator('[name="site"]').fill("https://Acme.example.com/deals/")
+        form.locator('[name="contact"]').fill("ann")
+        form.locator('[name="price"]').fill("12,50")
+        form.locator('[name="share"]').fill("25")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-error-for="contact"]')).to_contain_text("email address")
+        out["email_error"] = page.locator('[data-error-for="contact"]').inner_text()
+        form.locator('[name="contact"]').fill("ann@example.com")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-dialog")).not_to_be_visible()
+        row = page.locator("#records-body table.grid tbody tr").first
+        out["cells"] = row.locator("td:not(.sel-col)").evaluate_all(
+            "tds => tds.map(td => td.innerText.trim())"
+        )
+        out["link"] = row.locator("a[target=_blank]").get_attribute("rel")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_new_field_kinds_from_editor_to_table(world: World) -> None:
+    out = await asyncio.to_thread(_new_field_kinds, world)
+    assert out["email_error"] == "Contact must be an email address, such as name@example.com."
+    name, closes, site, price, share = out["cells"]
+    assert name == "Acme renewal"
+    assert "10:30" in closes and "Dec" in closes
+    assert site == "acme.example.com/deals"
+    assert "12.50" in price and ("€" in price or "EUR" in price)
+    assert share == "25.0%"
+    assert out["link"] == "noopener noreferrer"
+
+
+def _sort_filter_columns(world: World) -> dict[str, Any]:
+    def names(page: Any) -> list[str]:
+        cells = page.locator("#records-body tbody tr td:nth-child(2)")
+        return [str(t).strip() for t in cells.all_inner_texts()]
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        table = f"{world.base_url}/records/{world.project}/Company"
+        page.goto(table)
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        name_header = page.locator('th [data-sort="name"]')
+        name_header.click()
+        name_header = page.locator('th [data-sort="name"]')
+        name_header.click()
+        expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
+        out["first_desc"] = names(page)[0]
+        page.locator("#rec-filter").click()
+        menu = page.locator("#filter-menu")
+        expect(menu).to_be_visible()
+        out["ops"] = menu.locator('[data-part="op"] option').all_inner_texts()
+        menu.locator("[data-filter-value]").fill("Filler 1")
+        menu.locator("[data-apply]").click()
+        expect(page.locator("#sub")).to_contain_text("10 records")
+        out["chip"] = page.locator("[data-filter-chip]").inner_text()
+        out["filter_button"] = page.locator("#rec-filter").inner_text()
+        page.locator("#rec-columns").click()
+        page.locator('#columns-menu input[value="website"]').check()
+        page.keyboard.press("Escape")
+        expect(page.locator("#records-body thead th:not(.sel-col)")).to_have_count(2)
+        out["url"] = page.url.split("?", 1)[1]
+        page.reload()
+        expect(page.locator("#sub")).to_contain_text("10 records")
+        out["after_reload"] = {
+            "headers": [
+                "".join(t.split())
+                for t in page.locator("#records-body thead th:not(.sel-col)").all_inner_texts()
+            ],
+            "first": names(page)[0],
+            "chip": page.locator("[data-filter-chip]").inner_text(),
+        }
+        page.locator("[data-unfilter]").click()
+        expect(page.locator("#sub")).to_contain_text("30 records")
+        page.locator("#rec-more").click()
+        expect(page.locator("#records-body tbody tr")).to_have_count(30)
+        out["paged_last"] = names(page)[-1]
+        page.goto(table + "?f=gone:eq:x&sort=name:asc")
+        expect(page.locator("#rec-dropped")).to_be_visible()
+        out["dropped"] = page.locator("#rec-dropped").inner_text()
+        out["sorted_asc_first"] = names(page)[0]
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_table_sorts_filters_and_picks_columns_and_keeps_them_in_the_url(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_sort_filter_columns, world)
+    assert out["first_desc"] == "Stripe"
+    assert out["ops"] == ["contains", "is", "is not"]
+    assert out["chip"].startswith("Name contains Filler 1")
+    assert out["filter_button"] == "Filter · 1"
+    assert out["url"] == "sort=name%3Adesc&f=name%3Acontains%3AFiller+1&cols=name%2Cwebsite"
+    assert out["after_reload"] == {
+        "headers": ["Name↓", "Website"],
+        "first": "Filler 19",
+        "chip": out["chip"],
+    }
+    assert out["paged_last"] == "Filler 00"
+    assert out["dropped"].startswith("1 saved setting no longer applies")
+    assert out["sorted_asc_first"] == "Filler 00"
+
+
+def _saved_views(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        table = f"{world.base_url}/records/{world.project}/Company"
+        page.goto(table + "?sort=name:desc")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        out["strip_hidden"] = page.locator("#rec-views").is_hidden()
+        page.goto(table)
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        out["save_on_plain_table"] = page.locator("#rec-save-view").is_visible()
+        page.goto(table + "?sort=name:desc")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        page.locator("#rec-save-view").click()
+        page.locator("#vd-name").fill("Z first")
+        page.locator("#vd-save").click()
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
+        out["selected_after_save"] = page.locator('#rec-views [aria-selected="true"]').inner_text()
+        expect(page.locator("#rec-save-view")).to_be_hidden()
+        page.goto(table)
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
+        out["selected_on_plain_url"] = page.locator(
+            '#rec-views [aria-selected="true"]'
+        ).inner_text()
+        page.locator("#rec-views [data-view-id]").click()
+        expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
+        out["url"] = page.url.split("?", 1)[1]
+        page.locator("#rec-views [data-view-del]").click()
+        toast = page.locator(".toast.show", has_text="Z first")
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        expect(page.locator("#rec-views")).to_be_hidden()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#rec-views [data-view-id]")).to_have_count(1)
+        out["back"] = page.locator("#rec-views [data-view-id]").inner_text()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_table_view_is_saved_opened_removed_and_undone(world: World) -> None:
+    out = await asyncio.to_thread(_saved_views, world)
+    assert out["strip_hidden"] is True
+    assert out["save_on_plain_table"] is False
+    assert out["selected_after_save"] == "Z first"
+    assert out["selected_on_plain_url"] == "All"
+    assert out["url"] == "sort=name%3Adesc"
+    assert out["toast"].startswith("Removed view: Z first")
+    assert out["back"] == "Z first"
+
+
+def _bulk_actions(world: World) -> dict[str, Any]:
+    def websites(page: Any) -> list[Any]:
+        found = page.evaluate(
+            """([project]) => fetch('/api/v1/records/find', {method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+              body: JSON.stringify({project_id: project, type_name: 'Company', limit: 3,
+                                    fields: ['name', 'website']})}).then(r => r.json())""",
+            [world.project],
+        )
+        return [row.get("website") for row in found["items"]]
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company")
+        rows = page.locator("#records-body tbody tr")
+        expect(rows).to_have_count(25)
+        out["bar_before"] = page.locator("#rec-bulk").is_visible()
+        rows.nth(0).locator("[data-pick]").click()
+        rows.nth(2).locator("[data-pick]").click(modifiers=["Shift"])
+        expect(page.locator("#rec-bulk-n")).to_have_text("3 selected")
+        out["bar"] = page.locator("#rec-bulk").inner_text()
+        page.locator('[data-rbulk="set"]').click()
+        page.locator("#bulk-field").select_option("website")
+        page.locator("#f-website").fill("x.example.com")
+        page.locator("#bulk-set-go").click()
+        toast = page.locator(".toast.show", has_text="Set Website")
+        expect(toast).to_be_visible()
+        out["set_toast"] = toast.inner_text()
+        out["after_set"] = websites(page)
+        out["bar_after_set"] = page.locator("#rec-bulk").is_visible()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator(".toast.show", has_text="Set Website")).to_have_count(0)
+        page.wait_for_function(
+            "() => !document.querySelector('#records-body').classList.contains('is-searching')"
+        )
+        out["after_undo"] = websites(page)
+        rows.nth(0).locator("[data-pick]").click()
+        page.locator('[data-rbulk="all"]').click()
+        expect(page.locator("#rec-bulk-n")).to_have_text("All 30 records selected")
+        page.locator('[data-rbulk="archive"]').click()
+        archived = page.locator(".toast.show", has_text="Archived 30 records")
+        expect(archived).to_be_visible()
+        expect(page.locator("#sub")).to_contain_text("0 records")
+        archived.get_by_role("button", name="Undo").click()
+        expect(page.locator("#sub")).to_contain_text("30 records")
+        rows.nth(0).locator("[data-pick]").click()
+        rows.nth(1).locator("[data-pick]").click()
+        page.locator('[data-rbulk="delete"]').click()
+        out["confirm"] = page.locator("#record-dialog-title").inner_text()
+        page.locator("#bulk-delete-go").click()
+        deleted = page.locator(".toast.show", has_text="Deleted")
+        expect(deleted).to_be_visible()
+        out["delete_toast"] = deleted.inner_text()
+        expect(page.locator("#rec-bulk-n")).to_have_text("1 selected")
+        out["why"] = page.locator(".row-why").inner_text()
+        expect(page.locator("#record-dialog")).to_be_hidden()
+        page.keyboard.press("Escape")
+        expect(page.locator("#rec-bulk")).to_be_hidden()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_rows_are_picked_and_changed_together_with_undo(world: World) -> None:
+    out = await asyncio.to_thread(_bulk_actions, world)
+    assert out["bar_before"] is False
+    assert "Select all 30" in out["bar"] and "Set field" in out["bar"]
+    assert out["set_toast"].startswith("Set Website to x.example.com on 3 records")
+    assert out["after_set"] == ["x.example.com"] * 3
+    assert out["bar_after_set"] is False
+    assert out["after_undo"] == ["g.co", None, None]
+    assert out["confirm"] == "Delete 2 records for good?"
+    assert out["delete_toast"].startswith(
+        "Deleted 1 record; 1 could not be changed. It is still selected."
+    )
+    assert "used by" in out["why"] and "Priya" in out["why"]
+
+
+def _step_past_the_loaded_rows(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company?q=Filler")
+        rows = page.locator("#records-body tbody tr")
+        expect(rows).to_have_count(25)
+        ids = page.eval_on_selector_all(
+            "#records-body tbody tr", "(rs) => rs.map((r) => r.dataset.id)"
+        )
+        rows.nth(24).locator("a").first.click()
+        page.wait_for_url(f"**/record/{ids[24]}")
+        pager = page.locator("#list-pager")
+        expect(pager).to_contain_text("25 of 28")
+        out["back"] = pager.get_by_role("link", name="Back to list").get_attribute("href")
+        page.locator("body").press("]")
+        page.wait_for_url(lambda url: "/record/" in url and not url.endswith(ids[24]))
+        expect(page.locator("#list-pager")).to_contain_text("26 of 28")
+        out["next_title"] = page.locator("#records-title").inner_text()
+        page.locator("body").press("[")
+        page.wait_for_url(f"**/record/{ids[24]}")
+        page.goto(f"{world.base_url}/record/{ids[0]}")
+        expect(page.locator("#records-title")).not_to_have_text("")
+        out["direct_hidden"] = page.locator("#list-pager").is_hidden()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_opened_from_the_table_steps_past_the_loaded_page(world: World) -> None:
+    out = await asyncio.to_thread(_step_past_the_loaded_rows, world)
+    assert out["back"] == f"/records/{world.project}/Company?q=Filler"
+    assert out["next_title"].startswith("Filler")
+    assert out["direct_hidden"] is True
+
+
 def _violations_and_refusal(world: World) -> dict[str, Any]:
     def go(page: Any) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -441,7 +763,7 @@ def _phone_tables(world: World) -> dict[str, Any]:
             first = page.locator("#records-body tbody tr").first
             expect(first).to_be_visible()
             out["table_head"] = page.locator("#records-body thead").is_visible()
-            out["table_row"] = first.inner_text()
+            out["table_row"] = first.inner_text().strip()
             out["row_top"] = first.bounding_box()["y"]
             out["scrolls_sideways"] = page.evaluate(
                 "() => document.documentElement.scrollWidth > window.innerWidth"
@@ -507,3 +829,210 @@ def _rejected_then_saved_once(world: World) -> dict[str, Any]:
 async def test_a_rejected_type_save_says_why_and_a_double_click_saves_once(world: World) -> None:
     out = await asyncio.to_thread(_rejected_then_saved_once, world)
     assert out == {"enabled_after_error": True, "posts": 1}
+
+
+def _reference_by_keyboard(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Job")
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(1)
+        page.locator("#rec-new").click()
+        search = page.locator('[data-ref="company"]')
+        search.fill("Filler 0")
+        expect(page.locator("[data-ref-option]").first).to_be_visible()
+        out["role"] = search.get_attribute("role")
+        out["expanded"] = search.get_attribute("aria-expanded")
+        page.keyboard.press("ArrowDown")
+        active = search.get_attribute("aria-activedescendant")
+        out["active_text"] = page.locator(f"#{active}").inner_text()
+        page.keyboard.press("Enter")
+        out["dialog_open"] = page.locator("#record-dialog").is_visible()
+        out["picked"] = page.locator('[data-ref-chosen="company"]').inner_text()
+        out["focus_after_pick"] = page.evaluate("document.activeElement.getAttribute('data-ref')")
+        search.fill("Stri")
+        expect(page.locator("[data-ref-option]").first).to_be_visible()
+        page.keyboard.press("Escape")
+        out["menu_after_escape"] = page.locator('[data-ref-menu="company"]').is_visible()
+        out["dialog_after_escape"] = page.locator("#record-dialog").is_visible()
+        page.locator('[data-ref="company"]').fill("")
+        page.keyboard.press("Enter")
+        out["dialog_after_empty_enter"] = page.locator("#record-dialog").is_visible()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_reference_is_picked_by_keyboard_and_enter_never_saves_the_form(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_reference_by_keyboard, world)
+    assert out["role"] == "combobox" and out["expanded"] == "true"
+    assert out["active_text"] == "Filler 01", "ArrowDown moves from the first option to the second"
+    assert out["dialog_open"] is True, "Enter picks, it does not save"
+    assert out["picked"].startswith("Filler 01")
+    assert out["focus_after_pick"] == "company"
+    assert out["menu_after_escape"] is False and out["dialog_after_escape"] is True
+    assert out["dialog_after_empty_enter"] is True, "Enter in an empty search does not save"
+
+
+def _rule_breaks_in_view(world: World, broken: str) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+        expect(page.locator("#records-body tbody tr")).to_have_count(2)
+        out["row_marks"] = page.eval_on_selector_all(
+            "#records-body tbody tr",
+            "(rs) => rs.map((r) => [r.dataset.id, r.querySelector('.row-why')?.textContent || ''])",
+        )
+        button = page.locator("#rec-violations")
+        out["expanded_before"] = button.get_attribute("aria-expanded")
+        button.click()
+        expect(page.locator("#rec-violations-panel li").first).to_be_visible()
+        out["expanded_after"] = button.get_attribute("aria-expanded")
+        out["panel_lines"] = page.locator("#rec-violations-panel li").count()
+        page.goto(f"{world.base_url}/record/{broken}")
+        expect(page.locator('[data-field="n"]')).to_be_visible()
+        out["field_note"] = page.locator('[data-field="n"] .due-over').inner_text()
+        out["summary_first"] = page.evaluate(
+            """() => {
+              const s = document.querySelector('[data-section="violations"]');
+              const t = document.querySelector('#records-body table');
+              return !!s && !!(s.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+            }"""
+        )
+        page.locator("#rec-edit").click()
+        out["prefilled"] = page.locator('[data-error-for="n"]').inner_text()
+        page.locator("#record-cancel").click()
+        page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+        page.locator("#rec-new").click()
+        page.locator('#record-form [name="n"]').fill("-7")
+        page.locator("#record-save").click()
+        toast = page.locator(".toast-stack .toast").last
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        out["toast_open"] = toast.get_by_role("button", name="Open").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_rule_breaks_show_in_the_table_the_record_the_form_and_the_toast(
+    world: World,
+) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    gauge = RecordTypeDef(
+        name="Gauge",
+        purpose="",
+        fields=(FieldDef("n", FieldKind.NUMBER, minimum=0),),
+        summary_fields=("n",),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, gauge, author="seed")
+    good = await records.write_record(world.svc, world.project, "Gauge", {"n": 4}, author="seed")
+    bad = await records.write_record(world.svc, world.project, "Gauge", {"n": -3}, author="seed")
+    broken = str(bad.record["id"])
+    out = await asyncio.to_thread(_rule_breaks_in_view, world, broken)
+    marks = dict(out["row_marks"])
+    assert marks[broken] == "breaks 1 rule" and marks[str(good.record["id"])] == ""
+    assert (out["expanded_before"], out["expanded_after"]) == ("false", "true")
+    assert out["panel_lines"] == 1
+    assert out["field_note"] and out["summary_first"] is True
+    assert out["prefilled"] == out["field_note"]
+    assert out["toast"].startswith("Added Gauge: ") and " · breaks 1 rule" in out["toast"]
+    assert out["toast_open"] == 1
+
+
+def _invalid_values(world: World, broken: str) -> dict[str, Any]:
+    probe = """() => [...document.querySelectorAll('#records-body td, #records-body [data-field] td')]
+        .map((td) => ({ text: td.textContent, links: [...td.querySelectorAll('a.link')]
+          .map((a) => a.getAttribute('href')) }))"""
+
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/records/{world.project}/Odd")
+        expect(page.locator("#records-body tbody tr")).to_have_count(2)
+        table = page.evaluate(probe)
+        page.goto(f"{world.base_url}/record/{broken}")
+        expect(page.locator('[data-field="site"]')).to_be_visible()
+        return {"table": table, "record": page.evaluate(probe)}
+
+    return _browse(world, go)
+
+
+async def test_invalid_values_show_as_typed_and_are_never_links(world: World) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    odd = RecordTypeDef(
+        name="Odd",
+        purpose="",
+        fields=(
+            FieldDef("label", FieldKind.TEXT),
+            FieldDef("site", FieldKind.URL),
+            FieldDef("mail", FieldKind.EMAIL),
+            FieldDef("price", FieldKind.MONEY),
+        ),
+        summary_fields=("label", "site", "mail", "price"),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, odd, author="seed")
+    good = {
+        "label": "good",
+        "site": "https://example.com/a",
+        "mail": "a@example.com",
+        "price": {"amount": "12.50", "currency": "EUR"},
+    }
+    await records.write_record(world.svc, world.project, "Odd", good, author="seed")
+    bad = {
+        "label": "bad",
+        "site": "docs/proposal",
+        "mail": "not-an-email",
+        "price": {"amount": "12.5x"},
+    }
+    made = await records.write_record(world.svc, world.project, "Odd", bad, author="seed")
+    out = await asyncio.to_thread(_invalid_values, world, str(made.record["id"]))
+    for where in ("table", "record"):
+        text = " ".join(c["text"] for c in out[where])
+        links = [h for c in out[where] for h in c["links"]]
+        assert "undefined" not in text, where
+        assert "12.5x" in text and "docs/proposal" in text and "not-an-email" in text, where
+        assert "docs/proposal" not in links and "mailto:not-an-email" not in links, where
+    good_links = [h for c in out["table"] for h in c["links"]]
+    assert "https://example.com/a" in good_links and "mailto:a@example.com" in good_links
+
+
+def _phone_breaks(world: World) -> dict[str, Any]:
+    def run() -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+            page.goto(f"{world.base_url}/records/{world.project}/Gauge")
+            first = page.locator("#records-body tbody tr").first
+            expect(first).to_be_visible()
+            expect(page.locator("#rec-violations")).to_be_visible()
+            out["row_top"] = first.bounding_box()["y"]
+            out["chip_height"] = page.locator("#rec-violations").bounding_box()["height"]
+            browser.close()
+        return out
+
+    return _in_browser_thread(run)
+
+
+async def test_a_type_with_rule_breaks_still_starts_its_rows_in_the_top_third_on_a_phone(
+    world: World,
+) -> None:
+    from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+
+    gauge = RecordTypeDef(
+        name="Gauge",
+        purpose="",
+        fields=(FieldDef("n", FieldKind.NUMBER, minimum=0),),
+        summary_fields=("n",),
+        mode="report",
+    )
+    await record_types.define_type(world.svc, world.project, gauge, author="seed")
+    for value in (4, -3, -5):
+        await records.write_record(world.svc, world.project, "Gauge", {"n": value}, author="seed")
+    out = await asyncio.to_thread(_phone_breaks, world)
+    assert out["row_top"] < 844 / 3, out
+    assert out["chip_height"] <= 32, out

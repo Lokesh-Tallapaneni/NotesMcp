@@ -5,8 +5,9 @@ checkpoint keys get the ``<source>:`` prefix ``clear_sync_checkpoints`` already 
 item id handed in must name one of this source's items; ids this store has already returned are
 remembered, so a sync does not pay one more query per item for the check.
 
-The store also records what each write changed (``core.sync_changes``); the aggregator takes
-those changes after a sync and hands them to the sync hooks.
+The store also records what each write changed (``core.sync_changes``): a change-log row in the
+same transaction as the write, for History and webhooks, and a summary the aggregator takes after
+a sync and hands to the sync hooks.
 """
 
 from __future__ import annotations
@@ -20,7 +21,13 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType
-from notesmcp.core.sync_changes import SyncChangeRecorder, SyncChanges
+from notesmcp.core.sync_changes import (
+    SYNC_DELETE,
+    SyncChangeRecorder,
+    SyncChanges,
+    sync_log_entry,
+)
+from notesmcp.registry import lookup as registry
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -78,10 +85,15 @@ class SourceStore:
 
     async def upsert_item(self, **fields: Any) -> str:
         fields.setdefault("id", str(new_item_id()))
-        stored = await self._cache.upsert_item_tracking(**{**fields, "source": self._name})
-        item_id = stored.item_id
-        # An assignee this server set stands in only until the source reports the item again.
-        await self._cache.set_assignee(item_id, None)
+        # The item and its change-log row land together, so a sync stopped halfway loses neither.
+        async with self._cache.transaction():
+            stored = await self._cache.upsert_item_tracking(**{**fields, "source": self._name})
+            item_id = stored.item_id
+            # An assignee this server set stands in only until the source reports the item again.
+            await self._cache.set_assignee(item_id, None)
+            entry = sync_log_entry(stored.before, stored.after, str(fields.get("title", "")))
+            if entry is not None:
+                await self._log([(item_id, *entry)])
         self._own.add(item_id)
         if stored.before is None or stored.before["is_placeholder"]:
             self._changes.created(
@@ -166,17 +178,26 @@ class SourceStore:
         Call only after a sync that listed everything the source holds: in an incremental one
         a missing item is just unchanged.
         """
-        gone, files = await self._cache.remove_items_missing_upstream(
-            source=self._name, present_external_ids={str(i) for i in present_external_ids}
-        )
+        async with self._cache.transaction():
+            gone, files = await self._cache.remove_items_missing_upstream(
+                source=self._name, present_external_ids={str(i) for i in present_external_ids}
+            )
+            await self._log([(item_id, SYNC_DELETE, None) for item_id in gone])
         return await self._forget(gone, files)
 
     async def remove_by_external_id(self, external_ids: Iterable[str]) -> list[str]:
         """Remove the items the source reported as deleted; returns their ids."""
-        gone, files = await self._cache.remove_items_by_external_id(
-            source=self._name, external_ids={str(i) for i in external_ids}
-        )
+        async with self._cache.transaction():
+            gone, files = await self._cache.remove_items_by_external_id(
+                source=self._name, external_ids={str(i) for i in external_ids}
+            )
+            await self._log([(item_id, SYNC_DELETE, None) for item_id in gone])
         return await self._forget(gone, files)
+
+    async def _log(self, changes: list[tuple[str, str, dict[str, Any] | None]]) -> None:
+        await self._cache.record_sync_changes(
+            source=self._name, label=registry.title_of(self._name), changes=changes
+        )
 
     async def _forget(self, gone: list[str], files: list[str]) -> list[str]:
         self._own.difference_update(gone)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -73,8 +73,11 @@ class SyncCollaborator:
         events: EventBus,
         hooks: HookRunner,
         people: PeopleCollaborator,
+        after_changes: Callable[[], None] = lambda: None,
     ) -> None:
         self._cache = cache
+        # Told after a sync that changed items, once their change-log rows are stored.
+        self._after_changes = after_changes
         self._people = people
         self._sources = sources
         self._settings = settings
@@ -391,6 +394,8 @@ class SyncCollaborator:
             # Taken before anything else can run: the lock was just released, nothing awaited.
             changes = self._cache.get_source_store(name).take_changes()
             self._hooks.dispatch(SyncFinished(name, result.outcome, changes, self._clock()))
+            if changes:
+                self._after_changes()
         if result.outcome == "ok":
             await self._people.refresh_source(name)
         return result

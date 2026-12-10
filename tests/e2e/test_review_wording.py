@@ -39,8 +39,11 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         out["activity_text"] = page.locator("#list").inner_text()
         out["activity_buttons"] = page.locator("#list [data-act-revert]").first.inner_text()
         page.goto(f"{seeded.base_url}/agents")
-        expect(page.locator("#top")).to_contain_text("Review mode")
-        out["agents_text"] = page.locator("#top").inner_text()
+        # The review mode is stated with the review rules, below the keys.
+        expect(page.locator("#agent-rules")).to_contain_text("Review mode")
+        out["agents_text"] = (
+            page.locator("#top").inner_text() + page.locator("#agent-rules").inner_text()
+        )
         page.goto(f"{seeded.base_url}/review")
         page.locator("#list .row", has_text="claude-laptop").first.get_by_role(
             "button", name="Undo"

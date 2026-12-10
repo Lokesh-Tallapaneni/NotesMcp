@@ -42,10 +42,10 @@ CONSOLE_DARK = {
         ("--bg", "#fafafa"),
         ("--surface", "#ffffff"),
         ("--sidebar", "#f4f4f5"),
-        ("--selected", "#dfdfe3"),
+        ("--selected", "#d6d6da"),
         ("--ink", "#171717"),
         ("--ink-2", "#525252"),
-        ("--ink-3", "#636368"),
+        ("--ink-3", "#59595e"),
         ("--line-ctl", "#8b8b92"),
         ("--line-strong", "#a1a1a8"),
         ("--accent", "#2f5bd3"),
@@ -122,6 +122,12 @@ def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
             "var(--fw-regular) var(--fs-caption) / 16px var(--font-meta)",
         ),
         ("h2.h2 {", "--type-h2", "var(--fw-medium) var(--fs-read) / 24px var(--font-display)"),
+        # Console's caption face is mono; a caption that is a sentence keeps the interface face.
+        (
+            ".meta.prose {",
+            "--type-caption-prose",
+            "var(--fw-regular) var(--fs-caption) / 16px var(--font-ui)",
+        ),
     ],
 )
 def test_type_roles_match_the_board(selector: str, role: str, definition: str) -> None:
@@ -152,6 +158,25 @@ def test_type_is_defined_once_in_the_root_tokens() -> None:
         for name, text in sheets.items()
         for m in _LITERAL_TYPE.finditer(text)
     ]
+    assert offenders == []
+
+
+_STATIC = _TEMPLATES.parent / "static"
+# An svg <text> written by a script takes its type from a class too, not a font attribute.
+_LITERAL_SVG_TYPE = re.compile(r"font-(?:size|weight)\s*=\s*[\"']?\d")
+# The chart scripts still size their axis labels in svg units; they move to classes with the charts.
+_SVG_TYPE_NOT_YET = {"charts.js", "project.js"}
+
+
+def test_scripts_markup_carries_no_literal_type() -> None:
+    """Markup built in scripts follows the rule for templates: a class with a role, no literal."""
+    offenders = []
+    for path in sorted(_STATIC.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        found = list(_LITERAL_TYPE.finditer(text))
+        if path.name not in _SVG_TYPE_NOT_YET:
+            found += list(_LITERAL_SVG_TYPE.finditer(text))
+        offenders += [f"{path.name}: {m.group(0)}" for m in found]
     assert offenders == []
 
 
@@ -259,3 +284,56 @@ def test_the_server_renders_the_saved_palette_on_every_page() -> None:
         assert "nm-palette" not in head, (
             f"{name}: the palette lives on the server, not in the browser"
         )
+
+
+ALL_SIX = [("graphite light", LIGHT), ("graphite dark", DARK), *READABLE]
+# Hover and selection tints sit on the page, on panels and on the sidebar.
+TINTED = [
+    (tint, ground)
+    for tint in ("--hover", "--selected")
+    for ground in ("--surface", "--bg", "--sidebar")
+]
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+@pytest.mark.parametrize(("tint", "ground"), TINTED)
+def test_every_hover_and_selection_tint_is_visible(
+    theme: str, tokens: dict[str, str], tint: str, ground: str
+) -> None:
+    assert _contrast(tokens[tint], tokens[ground]) >= 1.3, (theme, tint, ground)
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+@pytest.mark.parametrize("ground", ["--hover", "--selected"])
+def test_muted_text_stays_readable_on_a_hovered_or_chosen_row(
+    theme: str, tokens: dict[str, str], ground: str
+) -> None:
+    assert _contrast(tokens["--ink-3"], tokens[ground]) >= 4.5, (theme, ground)
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+def test_the_overdue_chip_is_readable(theme: str, tokens: dict[str, str]) -> None:
+    assert _contrast(tokens["--signal"], tokens["--signal-soft"]) >= 4.5, theme
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+def test_secondary_text_keeps_seven_to_one_on_panels(theme: str, tokens: dict[str, str]) -> None:
+    assert _contrast(tokens["--ink-2"], tokens["--surface"]) >= 7, theme
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+def test_row_dividers_stay_visible(theme: str, tokens: dict[str, str]) -> None:
+    assert _contrast(tokens["--line"], tokens["--surface"]) >= 1.2, theme
+
+
+def _created_series_token() -> str:
+    charts = (_TEMPLATES.parent / "static" / "charts.js").read_text(encoding="utf-8")
+    found = re.search(r'"var\((--[\w-]+)\)", L\.title\(b, "created"\)', charts)
+    assert found, "the Created bars are drawn by NM.flowChart"
+    return found.group(1)
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+def test_the_created_bars_are_a_visible_graphic(theme: str, tokens: dict[str, str]) -> None:
+    """WCAG 1.4.11: a chart's only data mark needs 3:1 against its card."""
+    assert _contrast(tokens[_created_series_token()], tokens["--surface"]) >= 3, theme

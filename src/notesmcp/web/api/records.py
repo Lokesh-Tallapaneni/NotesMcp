@@ -1,7 +1,8 @@
 """Record types and records: define a project's data shapes, write records, read them back.
 
 Some routes are also MCP tools (reading types, finding and writing records, linking a record
-to an item); defining types and archiving or deleting records are HTTP-only.
+to an item, one action on many records); defining types and archiving or deleting a single
+record are HTTP-only.
 """
 
 from __future__ import annotations
@@ -15,17 +16,20 @@ from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
 from notesmcp.security.scope import current_actor
-from notesmcp.services import record_pages, record_reads, records
+from notesmcp.services import record_bulk, record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import (
     answer_created,
+    create_once,
     expected_version,
+    request_idempotency_key,
     send_etag,
     version_checked,
 )
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
+    BulkResultResponse,
     RecordErrorResponse,
     RecordFindResponse,
     RecordLinkResponse,
@@ -38,6 +42,7 @@ from notesmcp.web.schemas import (
     RecordTypesResponse,
     RecordWriteResponse,
 )
+from notesmcp.web.serialization import serialize_bulk_result
 
 types_router = APIRouter(prefix="/record-types", tags=["records"])
 ui_types_router = APIRouter(prefix="/record-types", tags=["records"])
@@ -173,9 +178,10 @@ async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
         "Read records of one type in small pages: compact rows (the type's summary fields), "
         "total and next_cursor (pass it back as cursor). Optional: record_id for one "
         "full record; filters "
-        "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains; order_by (a field) and order "
-        "(asc|desc); fields; include "
-        "(a reference field to expand, or 'referenced_by'); "
+        "[{field, op, value}] with op eq/ne/lt/lte/gt/gte/contains/is_empty (ne and is_empty "
+        "match an empty field); order_by (a sortable field) and order (asc|desc); fields "
+        "(with updated_at: row versions); include "
+        "(a reference field to expand, 'referenced_by', or 'violations': what each row breaks); "
         "q (words in text fields; `a OR b`, `NOT c`); "
         "limit (default 25); fit (true: the rows that fit the size cap instead of an error)."
     ),
@@ -265,6 +271,72 @@ async def write_record(
     )
 
 
+@router.post(
+    "/bulk",
+    expose_as_mcp_tool=True,
+    summary="Bulk change records",
+    mcp_annotations={"destructiveHint": True},
+    mcp_description=(
+        "One action on up to 1000 records of a type, by ids or by filters/q as find_records: "
+        "set_field (value null clears), archive, restore, delete (one still referenced is "
+        "skipped). A result per record: previous, or error {code, message, details}."
+    ),
+    dependencies=[needs_scope("write")],
+)
+async def bulk_records(
+    request: Request,
+    agg: Agg,
+    project_id: Annotated[str, Body(embed=True)],
+    type_name: Annotated[str, Body(embed=True)],
+    action: Annotated[record_bulk.BulkAction, Body(embed=True)],
+    ids: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    filters: Annotated[list[Any] | None, Body(None, embed=True)] = None,
+    q: Annotated[str | None, Body(None, embed=True)] = None,
+    include_archived: Annotated[Flag, Body(False, embed=True)] = False,
+    field: Annotated[str | None, Body(None, embed=True)] = None,
+    value: Annotated[Any, Body(None, embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+) -> BulkResultResponse:
+    """One action on many records; a result per record, the refused ones left as they were."""
+    archived = read_flag(include_archived, "include_archived", False)
+
+    async def run() -> BulkResultResponse:
+        result = await record_bulk.bulk_records(
+            agg,
+            project_id,
+            type_name,
+            action,
+            ids=ids,
+            filters=_filters(filters) if filters is not None else None,
+            q=q,
+            include_archived=archived,
+            field=field,
+            value=value,
+            author=_author(),
+        )
+        return serialize_bulk_result(result)
+
+    return await create_once(
+        agg,
+        BulkResultResponse,
+        kind="record_bulk",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={
+            "project_id": project_id,
+            "type_name": type_name,
+            "action": action,
+            "ids": ids,
+            "filters": filters,
+            "q": q,
+            "include_archived": archived,
+            "field": field,
+            "value": value,
+        },
+        create=run,
+        id_of=lambda _: f"{project_id}/{type_name}",
+    )
+
+
 @router.get("/{record_id}")
 async def get_record(agg: Agg, record_id: str) -> RecordPageResponse:
     """One record with its type, resolved references, what points at it, links and violations."""
@@ -315,16 +387,38 @@ def _answered(record: dict[str, Any]) -> RecordResponse:
     return RecordResponse.model_validate(record_reads.record_view(record))
 
 
+async def _archived(
+    agg: Agg, request: Request, record_id: str, archived: bool, expected: str | None
+) -> RecordResponse:
+    expected_text, from_header = expected_version(request, expected)
+    async with version_checked(from_header):
+        record = await records.archive_record(
+            agg, record_id, archived, expected_updated_at=parse_expected(expected_text)
+        )
+    return _answered(record)
+
+
 @router.post("/{record_id}/archive", dependencies=[needs_scope("write")])
-async def archive_record(agg: Agg, record_id: str) -> RecordResponse:
-    """Hide a record from default reads; references to it stay valid."""
-    return _answered(await records.archive_record(agg, record_id, True))
+async def archive_record(
+    request: Request,
+    agg: Agg,
+    record_id: str,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+) -> RecordResponse:
+    """Hide a record from default reads; references to it stay valid. ``expected_updated_at``
+    (or If-Match) makes a change made since a 409."""
+    return await _archived(agg, request, record_id, True, expected_updated_at)
 
 
 @router.post("/{record_id}/restore", dependencies=[needs_scope("write")])
-async def restore_record(agg: Agg, record_id: str) -> RecordResponse:
+async def restore_record(
+    request: Request,
+    agg: Agg,
+    record_id: str,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+) -> RecordResponse:
     """Bring an archived record back."""
-    return _answered(await records.archive_record(agg, record_id, False))
+    return await _archived(agg, request, record_id, False, expected_updated_at)
 
 
 @router.delete("/{record_id}", dependencies=[needs_scope("write")], status_code=204)

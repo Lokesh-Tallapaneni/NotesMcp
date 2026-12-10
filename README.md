@@ -22,6 +22,37 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 - `notesmcp --reset-password` - clears the sign-in password so the master key signs in again.
 - `notesmcp --mint-key LABEL [--kind person|agent]` - makes an API key without opening the app.
 
+## Desktop app
+
+The desktop app (`NotesMCP.exe` on Windows, an AppImage on Linux) runs the same server with a window and a tray icon, so no Python or terminal is needed.
+
+- **Open** it like any app. The window shows the same pages as the browser; closing it keeps NotesMCP running in the tray (**Open NotesMCP**, **Settings**, **Quit**).
+- **One copy runs.** Opening it again brings the running window forward. If another program already uses port 8765, it takes the next free port and saves it in `config.toml`.
+- **First run.** The window opens Setup: a sign-in password, then **who can reach this NotesMCP** (this computer only, the default; your home network, which makes the phone's key and shows its QR code; or the internet, which always needs HTTPS and a key), **start when I sign in**, and the text to connect an AI tool (no key on this computer; a key for another computer, whose changes wait in Review unless you tick *Apply its changes directly*). Change these later in Settings › Access; the desktop app restarts itself to apply a new choice, `notesmcp --web` asks you to restart it. The choice is saved in `config.toml` (`web_host`, `access_mode`, `public_url`, `internet_via`); `NOTESMCP_WEB_HOST` in the environment overrides it, and Settings then says so.
+- **Flags.** `--background` starts with only the tray icon, `--serve` runs the server without a window (for a service), `--quit` stops the running app. Every other flag (`--doctor`, `--mint-key`, ...) works as for `notesmcp`; on Windows use `notesmcp-cli.exe` beside it for flags that print.
+- **AI tools that only speak stdio.** `--mcp-bridge` relays MCP on stdin/stdout to the running NotesMCP's `/mcp` (Windows: `notesmcp-cli.exe --mcp-bridge` beside `NotesMCP.exe`; Linux: `NotesMCP.AppImage --mcp-bridge`). If NotesMCP is not running it starts it (the desktop app in the background, or the systemd service) and waits up to 20 seconds; it never opens your notes itself. Its changes wait in Review, like any keyless tool on this computer. For another computer add `--url https://notes.example.com` and the key in `NOTESMCP_BRIDGE_KEY` (or `--key`). Settings › Access › Connect an AI tool › **A stdio-only client** gives the ready-to-paste entry.
+- **A Linux server** (no desktop): `./NotesMCP.AppImage --setup` asks the setup questions in the terminal (password, who can reach it, a first key shown once). `sudo ./NotesMCP.AppImage --install-service` does every step at once: a `notesmcp` user, the program in `/opt/notesmcp`, your data in `/var/lib/notesmcp`, the setup questions, and a systemd unit that restarts it and starts at boot (it runs without FUSE). Without `sudo` it installs a user service (`systemctl --user`, kept running after you log out) with your normal folders. `--uninstall-service` stops and removes it and keeps your data; add `--delete-data` to remove that too. `scripts/smoke/linux_service_smoke.sh` tests all of this in a container.
+- **The internet.** Internet mode always needs HTTPS and a key or a sign-in. NotesMCP then opens a second port on this computer, `public_port` (default 8766), where every caller counts as remote whatever its address or forwarding headers say; point a tunnel (Cloudflare Tunnel, Tailscale Funnel, a reverse proxy) at `http://127.0.0.1:8766` and enter the https address it gives you. The main port keeps trusting programs on this computer. With **My own domain** (Windows, or a Linux service installed as root), saving checks that the domain resolves and downloads [Caddy](https://caddyserver.com) once from the NotesMCP release, trusted only through the signed manifest; NotesMCP then runs Caddy, which gets and renews a free certificate on ports 80 and 443 (forward both on your router) and proxies to the public port. Settings › Access says when HTTPS is not running and why. `caddy_internal_ca = true` in `config.toml` uses Caddy's own certificate authority instead (for testing or a private network).
+- **No window engine** (no WebView2 on Windows, no WebKitGTK on Linux): it opens your browser at the same address instead and says so once.
+- **Where things are.** Your notes, `master.key` and `config.toml` stay in the same folders as with `notesmcp` (never in the install folder); a windowed run logs to `logs/notesmcp.log` beside the database.
+- **Updates.** The installed app checks GitHub Releases once a day and downloads a newer version in the background. Before anything is installed, the download is checked against the release's `release-manifest-<os>.json`, a list of every file's SHA-256 signed with the NotesMCP release key (Ed25519; the public half is built into the app). A download that does not match, or a list signed by another key, is deleted and Settings › Data says why. A verified update shows **Update X ready · Install** in the sidebar and **Install and restart** in Settings › Data; otherwise it installs on the next start. A server run with `--serve` installs at `update_hour` (default 4, local time) and systemd starts the new version. Before a newer version upgrades the database it copies it to `notes.db.pre-migrate-v<N>-<time>.bak` (the last three are kept); if an upgrade fails, NotesMCP does not start and its message names that copy. Going back to an older version is manual: install it and put the copy back as `notes.db`.
+- **Uninstall.** Windows *Apps & features* removes the program and keeps your data. Settings › Data › **Uninstall NotesMCP** does the same, or, with **Also delete my notes and settings**, deletes the files NotesMCP made (the database and its copies, attachments, logs, `config.toml`, `master.key`; never other files in those folders) after you type the number of local items it would delete. On Linux it removes the AppImage.
+- **Build it yourself:** `uv run --extra build python scripts/release.py build` writes `dist/NotesMCP/` (it bakes in the public release key, so make one first with `release.py keygen`).
+
+### Releasing the desktop app
+
+A tag `vX.Y.Z` matching `pyproject.toml` runs `.github/workflows/release.yml`: it builds on Windows and on Ubuntu 22.04, packs with [Velopack](https://velopack.io) `vpk` 1.2.161 (installer, full package and a delta from the last release), signs each platform's manifest with the `RELEASE_SIGNING_KEY` secret and uploads everything to the GitHub Release. By hand, on each platform:
+
+```bash
+uv run --extra build python scripts/release.py keygen        # once; keeps the key in ~/.config/notesmcp/release-signing.key
+uv run --extra build python scripts/release.py build --update-source https://github.com/<owner>/<repo>
+vpk download github --repoUrl https://github.com/<owner>/<repo> --outputDir Releases/<win|linux>   # for a delta
+uv run --extra build python scripts/release.py pack          # vpk pack + Caddy archive + release-manifest-<os>.json
+gh release upload vX.Y.Z Releases/<win|linux>/*
+```
+
+`pack` also adds the pinned Caddy archive (`caddy-win.zip` or `caddy-linux.tar.gz`, checked against Caddy's published SHA-512 list) so the own-domain option can fetch it from the release. On Linux, `vpk` needs `squashfs-tools` and `zstd`. Never lose or replace the release key: installed copies only accept updates signed by the key they were built with. `--update-source` also takes an http feed or a folder, which is how an update can be tried locally.
+
 ## Configuration
 
 Settings load (later wins): defaults → `config.toml` in the config directory → `.env` in the current working directory → `NOTESMCP_*` env vars.
@@ -71,6 +102,18 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fil
 - **Notion / Azure DevOps / Todoist**: stubs in place; not wired yet. See `GitHubSource.handle_webhook` for the pattern.
 
 SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for `/api/v1/events`, as in `deploy/nginx.conf.example`). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
+
+### Outbound webhooks
+
+Settings › Webhooks (a person's admin key; agent keys are refused) sends this server's changes to other sites. Pick the events (`item.created`, `item.updated`, `item.completed`, `item.reopened`, `item.archived`, `item.restored`, `item.deleted`, `comment.created`) and optionally one project, sub-projects included; a change made here and one a sync brought in are both sent. Each delivery is a JSON `POST`:
+
+```json
+{"event": "item.completed", "delivery_id": "01J...", "occurred_at": "2026-12-10T09:30:00+00:00",
+ "actor": {"kind": "person", "label": "owner"}, "project_id": "...", "item_id": "...",
+ "item": {"id": "...", "title": "Pay rent", "done": true, "...": "..."}, "changes": {"done": [false, true]}}
+```
+
+with `X-NotesMCP-Event`, `X-NotesMCP-Delivery` and `X-NotesMCP-Signature: sha256=<hex HMAC-SHA256 of the raw body>`, keyed by the secret shown once when the webhook is added (Settings can replace it). Delivery is at least once: a retry reuses the delivery id, so dedupe on `X-NotesMCP-Delivery`. One webhook gets its new events in the order they happened; a retried one can arrive after later events. A failure (no 2xx within 10 seconds; redirects are not followed) is retried after 1, 5, 15 and 30 minutes, and 10 failures in a row turn the webhook off with the reason; turning it on again sends what happened meanwhile. `item.deleted` has `item: null` and reaches only webhooks for every project. Receivers on this computer or its network are refused unless `NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1`. `[hooks] deliver_webhooks = false` in `config.toml` stops delivery; `/metrics` reports `notesmcp_webhook_failures{webhook}`.
 
 ## Claude Code wiring
 
@@ -186,6 +229,17 @@ Keys minted before kinds existed are agents. An agent's change can be accepted o
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
 key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
+
+An agent key can also be limited to some projects and actions (the Limit section when you create
+it in Settings, or Edit limits later; `projects` and `action_groups` in
+`POST /api/v1/settings/api-keys`, replaced with `PATCH /api/v1/settings/api-keys/{prefix}/fence`).
+Each project is Read or Read and change and covers its sub-projects, including ones made later.
+Anything outside them, and every server-wide route (sources, settings, export), is reported to
+the key as not found; a tool outside its action groups is missing from its MCP tool list and
+refused over REST with `403 action_not_allowed`. Read is always included. `get_agent_context`
+returns the key's `limits` so an agent knows what it can reach. A loopback caller with no key
+still sees everything, so set `NOTESMCP_REQUIRE_AUTH=1` when limits must hold for local agents;
+Settings warns while a limited key is live and that is off.
 
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
@@ -323,11 +377,28 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add four tools to the `full` set:
+fields, references between records and a unique key) add five tools to the `full` set:
 `record_types` (what types exist, then one type's fields), `find_records` (small pages of
 compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
-`link_record` (link a record to a note or task). A rule break is a `record_invalid` error whose
+`link_record` (link a record to a note or task) and `bulk_records` (one change to many records of a
+type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
+answers on its own, a refused one is left whole with its reason, and `previous` says what a change
+replaced so it can be put back). A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
+Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
+reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
+written without an offset, or in words such as `fri 3pm`, is read in `NOTESMCP_TIMEZONE`. A web
+address must be http or https; money is `{"amount": "12.50", "currency": "EUR"}` (a field may fix
+its `currency`, and only such a field can be filtered or sorted); a percent is a fraction (0.25 is
+25%) shown with the field's `precision` decimals. datetime, url and email can be key fields.
+`get_record_type` lists what each field can be filtered by (`filterable`) and sorted by
+(`sortable`); a filter with `ne` also matches records where the field is empty. The web table
+sorts by a header, filters through a popover, picks its columns and keeps all of it in the URL;
+Android sorts and filters the list from the same lists. The table's choices can be saved as a
+named view (`/api/v1/saved-views` with `scope=record_type:<id>`), shown as tabs on the web and,
+read-only, on Android. Rows are picked (a checkbox, Shift for a range, X on the focused row; a long
+press on Android) and changed together; a delete asks first with the count, a record that others
+point at is skipped, and the other changes offer Undo.
 `NOTESMCP_RECORDS_MAX_RESPONSE_CHARS` (default 20000) caps one read; a bigger page is refused
 with the 422 `page_too_large`, whose message names the filter or limit to add, unless the
 call passes `fit: true`, which returns the leading rows that fit and a `next_cursor` for the rest. Types are
@@ -358,10 +429,14 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `person_key_required` | 403 | an agent key, of any scope, asked to mint a person key, make a phone key, disconnect a source or sign out the browsers |
+| `action_not_allowed` | 403 | the key's action list leaves this tool out (`details.action` names it) |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
 | `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
+| `not_comment_author` | 403 | a key tried to edit or delete a comment another key wrote (the owner's admin key may) |
+| `local_caller_required` | 403 | a desktop-app control was called from another computer or without the running app's token |
+| `update_not_trusted` | 409 | a downloaded update did not match the signed release manifest (or another key signed it); it is not installed |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |

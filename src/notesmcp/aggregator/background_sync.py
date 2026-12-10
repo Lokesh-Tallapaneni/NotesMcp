@@ -33,6 +33,7 @@ class BackgroundSync:
         self._stopping = asyncio.Event()
         self._woken = asyncio.Event()
         self._requested: set[str] = set()
+        self._jobs_requested: set[str] = set()
 
     def start(self) -> None:
         if self._task is not None:
@@ -43,6 +44,11 @@ class BackgroundSync:
     def sync_soon(self, name: str) -> None:
         """Sync ``name`` on a tick that starts now, whether or not it is stale."""
         self._requested.add(name)
+        self._woken.set()
+
+    def run_job_soon(self, name: str) -> None:
+        """Run the scheduled job ``name`` on a tick that starts now, whether or not it is due."""
+        self._jobs_requested.add(name)
         self._woken.set()
 
     async def stop(self) -> None:
@@ -76,16 +82,18 @@ class BackgroundSync:
         now = self._service.clock()
         names = set(self._service.due_sources(now)) | self._requested
         self._requested.clear()
+        jobs = frozenset(self._jobs_requested)
+        self._jobs_requested.clear()
         # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
         # beside them, and a failing job is logged without stopping a sync.
         await asyncio.gather(
-            self._run_jobs(now),
+            self._run_jobs(now, jobs),
             *(self._sync_one(name) for name in sorted(names)),
         )
 
-    async def _run_jobs(self, now: datetime) -> None:
+    async def _run_jobs(self, now: datetime, wanted: frozenset[str]) -> None:
         try:
-            await self._service.run_due_jobs(now)
+            await self._service.run_due_jobs(now, wanted=wanted)
         except Exception:
             logger.exception("scheduled_jobs_failed")
 

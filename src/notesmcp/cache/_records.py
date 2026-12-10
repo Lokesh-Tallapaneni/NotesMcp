@@ -12,8 +12,9 @@ import aiosqlite
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._record_sql import record_order, where_sql
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, fence_sql, fenced_items_sql, in_fence
 from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.record_values import FieldRef
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -46,8 +47,10 @@ class RecordsMixin(CacheHost):
     """SQL for record types, records, references and record-to-item links."""
 
     async def _one(self, sql: str, params: Sequence[Any]) -> aiosqlite.Row | None:
+        """The first row (a record type or a record), or None when it is outside the fence."""
         async with self._require_conn().execute(sql, params) as cur:
-            return await cur.fetchone()
+            row = await cur.fetchone()
+        return row if row is not None and in_fence(self._fence, row["project_id"]) else None
 
     @writes
     async def create_record_type(
@@ -102,10 +105,16 @@ class RecordsMixin(CacheHost):
         """Ids of the projects that have at least one active record type."""
         sql = "SELECT DISTINCT project_id FROM record_types WHERE archived = 0"
         async with self._require_conn().execute(sql) as cur:
-            return [str(row["project_id"]) async for row in cur]
+            return [
+                str(row["project_id"])
+                async for row in cur
+                if in_fence(self._fence, row["project_id"])
+            ]
 
     async def find_record_type(self, project_id: str, name: str) -> dict[str, Any] | None:
         """The active type with this name in the project, matched case-insensitively."""
+        if not in_fence(self._fence, project_id):
+            return None
         row = await self._one(
             "SELECT * FROM record_types WHERE project_id = ? AND lower(name) = lower(?) "
             "AND archived = 0",
@@ -116,6 +125,8 @@ class RecordsMixin(CacheHost):
     async def list_record_types(
         self, project_id: str, *, include_archived: bool = False
     ) -> list[dict[str, Any]]:
+        if not in_fence(self._fence, project_id):
+            return []
         sql = "SELECT * FROM record_types WHERE project_id = ?"
         if not include_archived:
             sql += " AND archived = 0"
@@ -228,7 +239,9 @@ class RecordsMixin(CacheHost):
         for chunk in chunks(list(record_ids)):
             sql = f"SELECT * FROM records WHERE id IN ({','.join('?' * len(chunk))})"
             async with self._require_conn().execute(sql, chunk) as cur:
-                found.extend([_record_row(row) async for row in cur])
+                found.extend(
+                    [_record_row(r) async for r in cur if in_fence(self._fence, r["project_id"])]
+                )
         return found
 
     async def find_record_by_key(self, type_id: str, key_norm: str) -> dict[str, Any] | None:
@@ -242,8 +255,8 @@ class RecordsMixin(CacheHost):
         self,
         type_id: str,
         *,
-        filters: Sequence[tuple[str, str, Any]],
-        sort: tuple[str, bool] | None,
+        filters: Sequence[tuple[FieldRef, str, Any]],
+        sort: tuple[FieldRef, bool] | None,
         limit: int,
         offset: int = 0,
         include_archived: bool,
@@ -259,6 +272,9 @@ class RecordsMixin(CacheHost):
         """
         conn = self._require_conn()
         where, params = where_sql(type_id, filters, include_archived, search)
+        fence, fence_params = fence_sql(self._fence, "project_id")
+        if fence:
+            where, params = f"{where} AND {fence[0]}", [*params, *fence_params]
         async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
         value, order, keyset, value_params, keyset_params = record_order(sort, after)
@@ -302,6 +318,8 @@ class RecordsMixin(CacheHost):
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""
+        if not in_fence(self._fence, project_id):
+            return {}
         sql = (
             "SELECT type_id, COUNT(*) AS n FROM records "
             "WHERE project_id = ? AND archived = 0 GROUP BY type_id"
@@ -347,6 +365,10 @@ class RecordsMixin(CacheHost):
         if field is not None:
             where += " AND r.field = ?"
             params.append(field)
+        fence, fence_params = fence_sql(self._fence, "x.project_id")
+        if fence:
+            where += f" AND {fence[0]}"
+            params.extend(fence_params)
         join = "FROM record_refs r JOIN records x ON x.id = r.record_id"
         async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
@@ -361,10 +383,12 @@ class RecordsMixin(CacheHost):
         sql = (
             "SELECT x.type_id AS type_id, r.field AS field, COUNT(*) AS count "
             "FROM record_refs r JOIN records x ON x.id = r.record_id "
-            "WHERE r.target_id = ? AND x.archived = 0 GROUP BY x.type_id, r.field "
+            "WHERE r.target_id = ? AND x.archived = 0{fence} GROUP BY x.type_id, r.field "
             "ORDER BY x.type_id, r.field"
         )
-        async with self._require_conn().execute(sql, (record_id,)) as cur:
+        fence, fence_params = fence_sql(self._fence, "x.project_id")
+        sql = sql.format(fence="".join(f" AND {c}" for c in fence))
+        async with self._require_conn().execute(sql, (record_id, *fence_params)) as cur:
             return [dict(row) async for row in cur]
 
     @writes
@@ -385,9 +409,12 @@ class RecordsMixin(CacheHost):
     async def list_record_item_links(self, record_id: str) -> list[dict[str, Any]]:
         sql = (
             "SELECT item_id, link_type, created_at FROM record_item_links "
-            "WHERE record_id = ? ORDER BY created_at, item_id"
+            "WHERE record_id = ?{fence} ORDER BY created_at, item_id"
         )
-        async with self._require_conn().execute(sql, (record_id,)) as cur:
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        async with self._require_conn().execute(
+            sql.format(fence=fence), (record_id, *fence_params)
+        ) as cur:
             return [dict(row) async for row in cur]
 
     async def list_all_record_types(self) -> list[dict[str, Any]]:

@@ -60,6 +60,41 @@
     });
   };
 
+  /* Polls liveness every half second while the server restarts (Restart now, Install update). */
+  NM.waitForServer = function (tries) {
+    return NM.server.settings.alive().catch(function () {
+      if (tries <= 0) throw new Error("NotesMCP did not come back. Start it again from the Start menu or the tray.");
+      return new Promise(function (ok) { setTimeout(ok, 500); }).then(function () { return NM.waitForServer(tries - 1); });
+    });
+  };
+
+  /* --- update chip: a verified download waits; installing closes NotesMCP and starts the new one */
+  function wireUpdate() {
+    var chip = document.getElementById("update-chip");
+    if (!chip) return;
+    var button = chip.querySelector("[data-update-install]");
+    var text = chip.querySelector("[data-update-text]");
+    button.addEventListener("click", function () {
+      var version = chip.getAttribute("data-update-version");
+      button.disabled = true;
+      button.textContent = "Installing";
+      NM.server.settings.installUpdate().then(function () {
+        text.textContent = "Installing " + version;
+        chip.title = "NotesMCP closes, installs " + version + " and opens again.";
+        button.hidden = true;
+        return new Promise(function (ok) { setTimeout(ok, 3000); });
+      }).then(function () { return NM.waitForServer(240); }).then(function () {
+        location.reload();
+      }).catch(function (err) {
+        button.disabled = false;
+        button.hidden = false;
+        button.textContent = "Install";
+        text.textContent = "Update " + version + " ready";
+        NM.toast(err.message);
+      });
+    });
+  }
+
   /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
   function wireOffline() {
     var bar = document.getElementById("offline");
@@ -84,8 +119,19 @@
     var menu = document.getElementById("tab-menu");
     var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
+    // An open phone menu is a modal sheet: everything else on the page is out of reach until it closes.
     function syncInert() {
-      if (side) side.inert = narrow.matches && !side.classList.contains("open");
+      if (!side) return;
+      var open = narrow.matches && side.classList.contains("open");
+      side.inert = narrow.matches && !open;
+      // The sheet's siblings at every level up to body, so nothing that holds the sheet turns inert itself.
+      for (var keep = side; keep && keep !== document.body; keep = keep.parentElement) {
+        Array.prototype.forEach.call(keep.parentElement.children, function (el) {
+          if (el !== keep && el.tagName !== "SCRIPT") el.inert = open;
+        });
+      }
+      if (open) { side.setAttribute("role", "dialog"); side.setAttribute("aria-modal", "true"); side.setAttribute("aria-label", "Menu"); }
+      else { side.removeAttribute("role"); side.removeAttribute("aria-modal"); side.removeAttribute("aria-label"); }
     }
     function toggle(open) {
       side.classList.toggle("open", open);
@@ -132,8 +178,9 @@
 
   /* A tab strip or segmented control gets one persistent element that slides to the chosen button:
      an underline for ".tabs", a thumb for ".seg". The strip may be rebuilt with innerHTML (Tasks does),
-     so the last geometry is kept on the host and a new element starts from it. Only transform moves
-     (the thumb also eases its width, out of flow, so nothing around it reflows). */
+     so the last geometry is kept on the host and a new element starts from it. Only transform moves: a
+     thumb that changes width takes the new width at once and eases in from scaleX(old / new). It slides
+     only when the chosen button changes, never when a count inside the strip changes its width. */
   NM.ink = (function () {
     function geometry(host, on) {
       var seg = host.classList.contains("seg");
@@ -141,8 +188,8 @@
         ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }
         : { x: on.offsetLeft + 8, y: on.offsetTop + on.offsetHeight - 1, w: Math.max(on.offsetWidth - 16, 1), h: 2 };
     }
-    function apply(el, seg, g) {
-      el.style.transform = "translate(" + g.x + "px," + g.y + "px)" + (seg ? "" : " scaleX(" + g.w + ")");
+    function apply(el, seg, g, scale) {
+      el.style.transform = "translate(" + g.x + "px," + g.y + "px) scaleX(" + (seg ? scale || 1 : g.w) + ")";
       if (seg) { el.style.width = g.w + "px"; el.style.height = g.h + "px"; }
     }
     function place(host, instant) {
@@ -162,7 +209,14 @@
         host.classList.add("has-ink");
         void el.offsetWidth;
       }
-      var animate = !instant && prev && !NM.reduceMotion();
+      var at = Array.prototype.indexOf.call(host.querySelectorAll(seg ? "button" : '[role="tab"]'), on);
+      var animate = !instant && prev && host.__inkAt !== at && !NM.reduceMotion();
+      host.__inkAt = at;
+      if (animate && seg && prev.w !== target.w) {
+        el.style.transition = "none";
+        apply(el, seg, { x: prev.x, y: prev.y, w: target.w, h: target.h }, prev.w / target.w);
+        void el.offsetWidth;
+      }
       el.style.transition = animate ? "" : "none";
       apply(el, seg, target);
       host.__ink = target;
@@ -191,6 +245,43 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sync(document, true); });
     });
     return { sync: sync };
+  })();
+
+  /* Every tab strip follows the ARIA tabs pattern: only the chosen tab is a Tab stop, and the arrow keys
+     (Left or Up, Right or Down), Home and End choose another tab. A page that rebuilds its strip on the
+     click gets focus back on the same tab of the new strip, found by the strip's label. */
+  (function () {
+    function rove(list) {
+      var tabs = list.querySelectorAll('[role="tab"]');
+      var on = list.querySelector('[role="tab"][aria-selected="true"]') || tabs[0];
+      tabs.forEach(function (t) { t.tabIndex = t === on ? 0 : -1; });
+      return on;
+    }
+    document.addEventListener("focusin", function (e) {
+      var list = e.target && e.target.closest && e.target.closest('[role="tablist"]');
+      if (!list || !e.target.matches('[role="tab"]') || (e.relatedTarget && list.contains(e.relatedTarget))) return;
+      var on = rove(list);
+      if (on && on !== e.target) on.focus();
+    });
+    document.addEventListener("keydown", function (e) {
+      var list = e.target && e.target.closest && e.target.closest('[role="tablist"]');
+      if (!list || !e.target.matches('[role="tab"]') || e.altKey || e.ctrlKey || e.metaKey) return;
+      var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step && e.key !== "Home" && e.key !== "End") return;
+      var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+      var next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (tabs.indexOf(e.target) + step + tabs.length) % tabs.length;
+      var label = list.getAttribute("aria-label");
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+      if (!list.isConnected && label) {
+        list = document.querySelector('[role="tablist"][aria-label="' + label + '"]');
+        if (!list) return;
+      }
+      var target = list.querySelectorAll('[role="tab"]')[next];
+      rove(list);
+      if (target) target.focus();
+    });
   })();
 
   /* A list that changes because the user picked another tab enters from that tab's side. Never used
@@ -253,6 +344,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();
+    wireUpdate();
     NM.wireChanges();
     NM.wireWhatsNew();
     NM.labelShortcuts();

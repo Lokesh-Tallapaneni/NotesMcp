@@ -62,3 +62,76 @@ async def test_s01_circle_completes_and_snooze_appears_on_hover_or_focus(seeded:
     assert out["opacity_rest"] == "0" and out["opacity_hover"] == "1"
     assert out["focused"] == "Snooze" and out["opacity_focus"] == "1"
     assert out["gone"] == 0
+
+
+def _keys(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        expect(page.locator("#act .row", has_text="Key one").first).to_be_visible()
+        page.locator("body").press("j")
+        out["focused"] = page.evaluate(
+            "[document.activeElement.tagName, document.activeElement.className]"
+        )
+        out["toasts_after_j"] = page.locator(".toast.show").count()
+        page.keyboard.press("x")
+        toast = page.locator(".toast.show").last
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#act .row", has_text="Key one")).to_have_count(1)
+        page.locator("body").press("j")
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/item/**")
+        out["opened"] = True
+        browser.close()
+    return out
+
+
+async def test_j_then_enter_opens_the_row_and_x_completes_it(seeded: Seeded) -> None:
+    await seeded.svc.add_item(
+        title="Key one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=2)
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _keys(seeded))
+    assert out["focused"] == ["A", "title"]
+    assert out["toast"].startswith("Completed: Key one")
+    assert out["opened"] is True
+
+
+def _capture_and_more(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        expect(page.locator("#act .row").first).to_be_visible()
+        page.locator("#capture-input").fill("Call the plumber today")
+        page.locator("#capture-input").press("Enter")
+        expect(page.locator(".toast.show").last).to_contain_text("Call the plumber")
+        expect(page.locator("#act .row").first).to_contain_text("Call the plumber")
+        out["first"] = page.locator("#act .row .title").first.inner_text()
+        more = page.locator("#act-more")
+        out["label"] = more.inner_text()
+        promised = int(out["label"].split()[1])
+        page.wait_for_timeout(400)  # a row pushed off by the capture fades out first
+        before = page.locator("#act .row").count()
+        more.click()
+        expect(page.locator("#act-more")).to_have_count(0)
+        out["added"] = page.locator("#act .row").count() - before
+        out["promised"] = promised
+        browser.close()
+    return out
+
+
+async def test_a_capture_shows_first_and_show_more_shows_all_it_says(seeded: Seeded) -> None:
+    for index in range(20):
+        await seeded.svc.add_item(
+            title=f"Late {index:02d}",
+            is_task=True,
+            due_at=datetime.now(UTC) - timedelta(days=3 + index),
+        )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _capture_and_more(seeded))
+    assert out["first"] == "Call the plumber"
+    assert out["added"] == out["promised"]

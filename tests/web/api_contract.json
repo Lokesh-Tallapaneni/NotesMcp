@@ -36,6 +36,14 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/items/{item_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}": {
    "params": [
     "path:from_item_id*",
@@ -62,6 +70,14 @@
   },
   "DELETE /api/v1/records/{record_id}": {
    "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/records/{record_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
     "path:record_id*"
    ],
    "body": [],
@@ -109,6 +125,13 @@
     "ok",
     "removed_fields"
    ]
+  },
+  "DELETE /api/v1/settings/webhooks/{webhook_id}": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": []
   },
   "DELETE /api/v1/tags/{tag_id}": {
    "params": [
@@ -498,6 +521,7 @@
    "response": [
     "item_id",
     "items",
+    "kept",
     "limit",
     "next_cursor",
     "source",
@@ -611,6 +635,7 @@
    "body": [],
    "response": [
     "fields",
+    "filterable",
     "id",
     "key_fields",
     "mode",
@@ -618,6 +643,7 @@
     "purpose",
     "records",
     "shown_fields",
+    "sortable",
     "summary_fields",
     "version",
     "violations"
@@ -649,6 +675,7 @@
     "due_today",
     "generated_at",
     "inbox",
+    "limits",
     "overdue",
     "partial",
     "recently_done",
@@ -870,8 +897,24 @@
     "violations"
    ]
   },
+  "GET /api/v1/records/{record_id}/comments": {
+   "params": [
+    "path:record_id*",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "record_id",
+    "total"
+   ]
+  },
   "GET /api/v1/saved-views": {
-   "params": [],
+   "params": [
+    "query:scope*"
+   ],
    "body": [],
    "response": [
     "items",
@@ -887,6 +930,8 @@
    ],
    "body": [],
    "response": [
+    "fence_notice",
+    "group_choices",
     "items",
     "limit",
     "next_cursor",
@@ -932,6 +977,24 @@
     "name"
    ]
   },
+  "GET /api/v1/settings/reach": {
+   "params": [],
+   "body": [],
+   "response": [
+    "firewall_note",
+    "https_problem",
+    "internet_options",
+    "locked_by",
+    "mode",
+    "note",
+    "phone",
+    "public_port",
+    "public_url",
+    "restart_needed",
+    "start_at_sign_in",
+    "via"
+   ]
+  },
   "GET /api/v1/settings/security": {
    "params": [],
    "body": [],
@@ -955,6 +1018,44 @@
    "response": [
     "locked",
     "sources"
+   ]
+  },
+  "GET /api/v1/settings/update": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_uninstall",
+    "checked_at",
+    "current",
+    "downloaded",
+    "error",
+    "packaged",
+    "refused",
+    "version"
+   ]
+  },
+  "GET /api/v1/settings/webhooks": {
+   "params": [],
+   "body": [],
+   "response": [
+    "allow_private",
+    "events",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/settings/webhooks/{webhook_id}/attempts": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/sources": {
@@ -1188,6 +1289,11 @@
    "body": [],
    "response": []
   },
+  "GET /settings/setup": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
   "GET /setup": {
    "params": [],
    "body": [],
@@ -1300,6 +1406,24 @@
     "warnings"
    ]
   },
+  "PATCH /api/v1/items/{item_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
   "PATCH /api/v1/projects/{project_id}": {
    "params": [
     "path:project_id*"
@@ -1340,6 +1464,72 @@
     "summary_fields",
     "updated_at",
     "version"
+   ]
+  },
+  "PATCH /api/v1/records/{record_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:record_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
+  "PATCH /api/v1/settings/api-keys/{prefix}/fence": {
+   "params": [
+    "path:prefix*"
+   ],
+   "body": [
+    "action_groups",
+    "projects*"
+   ],
+   "response": [
+    "action_groups",
+    "created_at",
+    "expired",
+    "expires_at",
+    "kind",
+    "label",
+    "last_used_at",
+    "prefix",
+    "projects",
+    "reach",
+    "revoked_at",
+    "scope"
+   ]
+  },
+  "PATCH /api/v1/settings/webhooks/{webhook_id}": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [
+    "all_projects",
+    "enabled",
+    "events",
+    "project_id",
+    "url"
+   ],
+   "response": [
+    "consecutive_failures",
+    "created_at",
+    "disabled_reason",
+    "enabled",
+    "events",
+    "held_changes",
+    "host",
+    "id",
+    "last_delivered_at",
+    "project_id",
+    "url"
    ]
   },
   "PATCH /api/v1/tags/{tag_id}": {
@@ -1490,6 +1680,20 @@
     "blocked_id",
     "blocker_id"
    ]
+  },
+  "POST /api/v1/desktop/quit": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
+  },
+  "POST /api/v1/desktop/show": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
   },
   "POST /api/v1/inbox/changes/accept-all": {
    "params": [],
@@ -1680,8 +1884,28 @@
    ],
    "response": [
     "author",
+    "author_kind",
     "body",
-    "created_at"
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/comments/{comment_id}/restore": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
    ]
   },
   "POST /api/v1/items/{item_id}/duplicate": {
@@ -1869,6 +2093,28 @@
     "violations"
    ]
   },
+  "POST /api/v1/records/bulk": {
+   "params": [],
+   "body": [
+    "action*",
+    "field",
+    "filters",
+    "idempotency_key",
+    "ids",
+    "include_archived",
+    "project_id*",
+    "q",
+    "type_name*",
+    "value"
+   ],
+   "response": [
+    "applied",
+    "duration_ms",
+    "matched",
+    "results",
+    "skipped"
+   ]
+  },
   "POST /api/v1/records/find": {
    "params": [],
    "body": [
@@ -1890,19 +2136,55 @@
     "items",
     "limit",
     "next_cursor",
-    "total"
+    "total",
+    "violations"
    ]
   },
   "POST /api/v1/records/{record_id}/archive": {
    "params": [
     "path:record_id*"
    ],
-   "body": [],
+   "body": [
+    "expected_updated_at"
+   ],
    "response": [
     "archived",
     "created_at",
     "id",
     "updated_at"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/comments": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/comments/{comment_id}/restore": {
+   "params": [
+    "path:comment_id*",
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
    ]
   },
   "POST /api/v1/records/{record_id}/links": {
@@ -1923,7 +2205,9 @@
    "params": [
     "path:record_id*"
    ],
-   "body": [],
+   "body": [
+    "expected_updated_at"
+   ],
    "response": [
     "archived",
     "created_at",
@@ -1936,20 +2220,25 @@
    "body": [
     "idempotency_key",
     "name*",
+    "scope*",
     "state*"
    ],
    "response": [
+    "dropped",
     "id",
     "name",
+    "scope",
     "state"
    ]
   },
   "POST /api/v1/settings/api-keys": {
    "params": [],
    "body": [
+    "action_groups",
     "expires_days",
     "kind",
     "label*",
+    "projects",
     "scope"
    ],
    "response": [
@@ -1962,7 +2251,10 @@
   "POST /api/v1/settings/connect-ai": {
    "params": [],
    "body": [
-    "client*"
+    "action_groups",
+    "client*",
+    "kind",
+    "projects"
    ],
    "response": [
     "client",
@@ -1999,6 +2291,11 @@
     "relogin"
    ]
   },
+  "POST /api/v1/settings/restart": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
   "POST /api/v1/settings/sources/{name}": {
    "params": [
     "path:name*"
@@ -2013,6 +2310,68 @@
     "latency_ms",
     "ok",
     "warnings"
+   ]
+  },
+  "POST /api/v1/settings/uninstall": {
+   "params": [],
+   "body": [
+    "confirm",
+    "delete_data"
+   ],
+   "response": []
+  },
+  "POST /api/v1/settings/update/check": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_uninstall",
+    "checked_at",
+    "current",
+    "downloaded",
+    "error",
+    "packaged",
+    "refused",
+    "version"
+   ]
+  },
+  "POST /api/v1/settings/update/install": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "POST /api/v1/settings/webhooks": {
+   "params": [],
+   "body": [
+    "events*",
+    "project_id",
+    "url*"
+   ],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/settings/webhooks/{webhook_id}/secret": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/settings/webhooks/{webhook_id}/test": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "duration_ms",
+    "failure",
+    "ok",
+    "response_excerpt",
+    "status_code"
    ]
   },
   "POST /api/v1/sources/sync": {
@@ -2115,6 +2474,28 @@
     "name"
    ]
   },
+  "PUT /api/v1/settings/reach": {
+   "params": [],
+   "body": [
+    "mode*",
+    "public_url",
+    "via"
+   ],
+   "response": [
+    "firewall_note",
+    "https_problem",
+    "internet_options",
+    "locked_by",
+    "mode",
+    "note",
+    "phone",
+    "public_port",
+    "public_url",
+    "restart_needed",
+    "start_at_sign_in",
+    "via"
+   ]
+  },
   "PUT /api/v1/settings/security": {
    "params": [],
    "body": [
@@ -2141,14 +2522,25 @@
     "ok",
     "relogin"
    ]
+  },
+  "PUT /api/v1/settings/start-at-sign-in": {
+   "params": [],
+   "body": [
+    "enabled*"
+   ],
+   "response": [
+    "enabled"
+   ]
   }
  },
  "mcp_tools": [
   "ack_messages",
   "archive_project",
   "broadcast_message",
+  "bulk_records",
   "bulk_update_items",
   "check_source_health",
+  "comment_record",
   "create_comment",
   "create_dependency",
   "create_item",
@@ -2160,6 +2552,7 @@
   "delete_tag",
   "drain_messages",
   "duplicate_item",
+  "edit_comment",
   "find_items",
   "find_records",
   "get_agent_context",

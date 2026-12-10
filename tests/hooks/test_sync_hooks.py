@@ -18,6 +18,7 @@ from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.change_log import actor_kind
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.sync_changes import SyncChanges
 from notesmcp.credentials.store import CredentialStore
@@ -32,7 +33,6 @@ from notesmcp.hooks.contract import (
 from notesmcp.hooks.discovery import discover_hooks
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
-from notesmcp.services.inbox import actor_kind
 
 
 class _Upstream(BaseSource):
@@ -163,7 +163,6 @@ def test_the_built_in_hooks_are_found_by_scanning_and_are_on() -> None:
     assert set(specs) >= {
         "assigned_delta",
         "ui_refresh",
-        "upstream_history",
         "wikilinks",
         "wikilinks_on_write",
         "sync_on_connect",
@@ -249,7 +248,7 @@ async def test_a_failing_slow_or_broken_hook_never_stops_the_next() -> None:
         ran.append(ctx.name)
 
     def context(spec: HookSpec) -> HookContext:
-        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
+        return HookContext(spec.name, None, None, None, None, None, None)  # type: ignore[arg-type]
 
     hooks = HookRunner([boom, slow, bad_when, last], context=context, coalesce=nullcontext)
     hooks.dispatch(_event())
@@ -270,7 +269,7 @@ async def test_a_hook_runs_only_for_its_sources_and_outcomes() -> None:
         ran.append(event.outcome)
 
     def context(spec: HookSpec) -> HookContext:
-        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
+        return HookContext(spec.name, None, None, None, None, None, None)  # type: ignore[arg-type]
 
     hooks = HookRunner([todoist_only, any_ok], context=context, coalesce=nullcontext)
     hooks.dispatch(_event("failed"))
@@ -291,7 +290,7 @@ async def test_a_sync_logs_upstream_changes_for_history_but_not_for_review(
     await svc.drain_hooks()
     item_id = await _id_of(cache, "1")
     (created,) = await cache.list_item_changes(item_id)
-    assert created["op"] == "sync" and created["actor_label"] == "GitHub"
+    assert created["op"] == "sync_create" and created["actor_label"] == "GitHub"
     assert json.loads(created["diff"]) == {"__created__": [None, "Plan trip"]}
     assert actor_kind(created) == "source"
 
@@ -303,11 +302,43 @@ async def test_a_sync_logs_upstream_changes_for_history_but_not_for_review(
     await svc.sync_source("github")
     await svc.drain_hooks()
     edited = (await cache.list_item_changes(item_id))[0]
+    assert edited["op"] == "sync_complete"
     assert json.loads(edited["diff"]) == {
         "title": ["Plan trip", "Plan the trip"],
         "done": [False, True],
     }
     assert await cache.list_unreviewed_changes() == []
+
+
+async def test_a_sync_logs_its_changes_with_every_hook_switched_off(cache: UnifiedCache) -> None:
+    source = _Upstream(cache, [_row("1", "Plan trip")])
+    svc = _service(cache, source, hooks_disabled="assigned_delta,ui_refresh,wikilinks")
+    await svc.sync_source("github")
+    item_id = await _id_of(cache, "1")
+    source.rows = [_row("1", "Plan trip", done=True)]
+    await svc.sync_source("github")
+    source.rows = [_row("1", "Plan trip")]
+    await svc.sync_source("github")
+    source.rows = []
+    await svc.sync_source("github")
+    ops = [c["op"] for c in reversed(await cache.list_item_changes(item_id))]
+    assert ops == ["sync_create", "sync_complete", "sync_reopen", "sync_delete"]
+    deleted = (await cache.list_item_changes(item_id))[0]
+    assert deleted["diff"] is None and actor_kind(deleted) == "source"
+
+
+async def test_a_sync_stopped_halfway_logs_exactly_the_items_it_wrote(cache: UnifiedCache) -> None:
+    store = cache.get_source_store("github")
+    await store.upsert_item(**_row("1", "First"))
+    with pytest.raises(RuntimeError):
+        async with store.transaction():
+            await store.upsert_item(**_row("2", "Second"))
+            raise RuntimeError("the provider stopped answering")
+    first = await _id_of(cache, "1")
+    assert [c["op"] for c in await cache.list_item_changes(first)] == ["sync_create"]
+    assert await cache.get_item_by_external(source="github", external_id="2") is None
+    async with cache.connect() as conn, conn.execute("SELECT COUNT(*) FROM item_changes") as cur:
+        assert (await cur.fetchone())[0] == 1
 
 
 async def test_a_sync_announces_new_assignments_and_refreshes_open_pages_once(
@@ -336,11 +367,11 @@ async def test_a_synced_body_gets_its_wikilinks(cache: UnifiedCache) -> None:
 
 
 async def test_a_switched_off_hook_does_not_run(cache: UnifiedCache) -> None:
-    source = _Upstream(cache, [_row("1", "Plan trip")])
-    svc = _service(cache, source, hooks_disabled="upstream_history")
+    source = _Upstream(cache, [_row("1", "Budget"), _row("2", "Trip", body="See [[Budget]].")])
+    svc = _service(cache, source, hooks_disabled="wikilinks")
     await svc.sync_source("github")
     await svc.drain_hooks()
-    assert await cache.list_item_changes(await _id_of(cache, "1")) == []
+    assert (await svc.list_links(await _id_of(cache, "2")))["outgoing"] == []
 
 
 # --- source connected and disconnected -----------------------------------------------------------
@@ -366,7 +397,7 @@ async def test_a_source_hook_runs_only_on_its_own_kind_of_event() -> None:
         ran.append("sync")
 
     def context(spec: HookSpec) -> HookContext:
-        return HookContext(spec.name, None, None, None, None, None, None, None)  # type: ignore[arg-type]
+        return HookContext(spec.name, None, None, None, None, None, None)  # type: ignore[arg-type]
 
     hooks = HookRunner(
         [on_connect, on_disconnect, after_sync], context=context, coalesce=nullcontext

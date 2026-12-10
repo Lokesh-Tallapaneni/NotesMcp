@@ -132,11 +132,15 @@ def _project_page(seeded: Seeded, project_id: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         page.goto(f"{seeded.base_url}/projects/{project_id}")
-        page.get_by_label("Add task to this project").fill("Order samples fri #launch")
-        page.get_by_role("button", name="Add", exact=True).click()
+        # On a phone the + button is the one add, and it starts in this project.
+        out["inline_add_shown"] = page.get_by_label("Add task to this project").is_visible()
+        page.locator(".fab").click()
+        dialog = page.locator("#new-item")
+        expect(dialog.locator("select[name=project] option:checked")).to_have_text("Harbor launch")
+        dialog.locator("input[name=title]").fill("Order samples fri #launch")
+        dialog.get_by_role("button", name="Create").click()
         expect(page.locator("#tasks", has_text="Order samples")).to_be_visible()
         out["tasks_n"] = page.locator("#tasks-n").inner_text()
-        out["input_cleared"] = page.get_by_label("Add task to this project").input_value() == ""
         # the burn-up text is drawn at the type scale and the last date stays inside the chart
         out["chart"] = page.evaluate(
             "(() => { const s = document.querySelector('#burn svg'); const r = s.getBoundingClientRect(); const vb = s.viewBox.baseVal;"
@@ -152,7 +156,7 @@ async def test_s03_add_task_on_a_project_and_a_readable_chart(seeded: Seeded) ->
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _project_page(seeded, str(project.id))
     )
-    assert out["tasks_n"] == "1 open" and out["input_cleared"] is True
+    assert out["tasks_n"] == "1 open" and out["inline_add_shown"] is False
     assert 0.95 <= out["chart"]["scale"] <= 1.05
     assert out["chart"]["lastRight"] <= out["chart"]["svgRight"] + 1
 

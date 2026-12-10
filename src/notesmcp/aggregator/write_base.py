@@ -45,12 +45,12 @@ from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider, people_capable
 from notesmcp.registry import lookup as registry
 from notesmcp.registry.spec import REMOTE_WRITES, VERB_CAPABILITY
+from notesmcp.security.scope import require_project
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.people import PeopleCollaborator
     from notesmcp.aggregator.sync import SyncCollaborator
     from notesmcp.cache import IdempotencyRecord, StoredPerson
-    from notesmcp.cache.unified import UnifiedCache
 from notesmcp.aggregator.write_gate import WriteGate
 
 logger = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ REMOTE_OPS = frozenset(REMOTE_WRITES)
 
 
 def _provider_title(source_name: str) -> str:
-    return registry.get(source_name).title if registry.is_registered(source_name) else source_name
+    return registry.title_of(source_name)
 
 
 def _declares(source_name: str, op: str) -> bool:
@@ -98,7 +98,6 @@ def _writable_provider_titles() -> str:
 class WriteBase(WriteGate):
     """Helpers the write mixins share; ``WritesCollaborator`` sets the attributes."""
 
-    _cache: UnifiedCache
     _sources: dict[str, SourceProvider]
     _clock: Clock
     _zone: tzinfo
@@ -295,9 +294,11 @@ class WriteBase(WriteGate):
         return row
 
     async def _require_local_project(self, project_id: str) -> dict[str, Any]:
+        missing = f"project not found: {project_id}"
         row = await self._cache.get_project_row(project_id)
         if row is None:
-            raise NotFoundError(f"project not found: {project_id}")
+            raise NotFoundError(missing)
+        require_project(project_id, "write", missing=missing)
         if not is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
         return row

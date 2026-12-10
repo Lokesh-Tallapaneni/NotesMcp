@@ -86,6 +86,10 @@
       history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
+      // A kept comment (a local item's) is edited, deleted and restored by its author.
+      editComment: function (id, cid, text) { return send("PATCH", "/items/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
+      deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
+      restoreComment: function (id, cid) { return post("/items/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
       authors: function (ids) { return post("/items/authors", { ids: ids }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
@@ -145,11 +149,19 @@
       get: function (id) { return get("/records/" + enc(id)); },
       archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
+      comments: function (id) { return get("/records/" + enc(id) + "/comments"); },
+      addComment: function (id, text) { return post("/records/" + enc(id) + "/comments", { body: text }); },
+      editComment: function (id, cid, text) { return send("PATCH", "/records/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
+      deleteComment: function (id, cid) { return send("DELETE", "/records/" + enc(id) + "/comments/" + enc(cid)); },
+      restoreComment: function (id, cid) { return post("/records/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
+      // One action on many records: { ids } or { filters, q }, a result per record.
+      bulk: function (body) { return post("/records/bulk", body); },
       search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
-      list: function () { return get("/saved-views"); },
-      save: function (name, state) { return post("/saved-views", { name: name, state: state }); },
+      // A view belongs to one page: "tasks", or "record_type:<id>" for a record type's table.
+      list: function (scope) { return get("/saved-views?scope=" + enc(scope)); },
+      save: function (scope, name, state) { return post("/saved-views", { scope: scope, name: name, state: state }); },
       remove: function (id) { return send("DELETE", "/saved-views/" + enc(id)); }
     },
     settings: {
@@ -163,14 +175,33 @@
       apiKeys: function () { return allPages("/settings/api-keys", {}, 500); },
       mintApiKey: function (body) { return post("/settings/api-keys", body); },
       revokeApiKey: function (prefix) { return send("DELETE", "/settings/api-keys/" + enc(prefix)); },
+      setKeyLimits: function (prefix, limits) { return send("PATCH", "/settings/api-keys/" + enc(prefix) + "/fence", limits); },
       revokeSessions: function () { return send("DELETE", "/settings/sessions"); },
       masterKey: function () { return get("/settings/master-key"); },
       changeMasterKey: function (body) { return post("/settings/master-key", body); },
       me: function () { return get("/settings/me"); },
       setAppearance: function (palette) { return send("PUT", "/settings/appearance", { palette: palette }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
-      connectAi: function (client) { return post("/settings/connect-ai", { client: client }); },
-      connectPhone: function () { return post("/settings/connect-phone", {}); }
+      connectAi: function (client, kind) { return post("/settings/connect-ai", kind ? { client: client, kind: kind } : { client: client }); },
+      connectAiClients: function () { return get("/settings/connect-ai"); },
+      reach: function () { return get("/settings/reach"); },
+      setReach: function (body) { return send("PUT", "/settings/reach", body); },
+      restart: function () { return post("/settings/restart", {}); },
+      // Liveness, read while the desktop app restarts its server.
+      alive: function () { return NM.api("/healthz"); },
+      update: function () { return get("/settings/update"); },
+      checkUpdate: function () { return post("/settings/update/check", {}); },
+      installUpdate: function () { return post("/settings/update/install", {}); },
+      uninstall: function (deleteData, confirm) { return post("/settings/uninstall", { delete_data: deleteData, confirm: confirm }); },
+      setStartAtSignIn: function (enabled) { return send("PUT", "/settings/start-at-sign-in", { enabled: enabled }); },
+      connectPhone: function () { return post("/settings/connect-phone", {}); },
+      webhooks: function () { return get("/settings/webhooks"); },
+      addWebhook: function (body) { return post("/settings/webhooks", body); },
+      updateWebhook: function (id, body) { return send("PATCH", "/settings/webhooks/" + enc(id), body); },
+      deleteWebhook: function (id) { return send("DELETE", "/settings/webhooks/" + enc(id)); },
+      rotateWebhookSecret: function (id) { return post("/settings/webhooks/" + enc(id) + "/secret", {}); },
+      testWebhook: function (id) { return post("/settings/webhooks/" + enc(id) + "/test", {}); },
+      webhookAttempts: function (id) { return get("/settings/webhooks/" + enc(id) + "/attempts"); }
     },
     sources: {
       list: function () { return get("/sources"); },

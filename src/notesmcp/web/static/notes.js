@@ -31,9 +31,16 @@
     var widen = q && pager.next
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
       : "";
-    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
+    if (!list.length) {
+      $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer();
+      // The reader never shows a note the list does not; an edit in progress stays.
+      if (q && !state.editing) { $("note-pane").innerHTML = ""; state.hidden = true; }
+      return;
+    }
+    if (state.hidden && state.sel && !state.editing) { state.hidden = false; open(state.sel); return; }
     var pinned = list.filter(function (i) { return i.pinned; }).sort(function (a, b) { return a.pinned_at < b.pinned_at ? 1 : a.pinned_at > b.pinned_at ? -1 : 0; });
     list = pinned.concat(list.filter(function (i) { return !i.pinned; }));
+    NM.listContext.remember(list.map(function (i) { return i.id; }));
     var last = null;
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
@@ -47,8 +54,10 @@
   }
 
   function bar(v, id) {
-    var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span><span class="hstack">' +
+    // A phone keeps the bar to the actions plus one line, so tags stop at two then "+n" as on rows.
+    var narrow = window.matchMedia && window.matchMedia("(max-width: 900px)").matches;
+    var i = v.item, tags = NM.tagLine(v.tag_names, narrow ? 2 : v.tag_names.length);
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
@@ -185,6 +194,13 @@
     return !row || !state.view || row.updated_at !== state.view.item.updated_at;
   }
   var refresh = NM.page({ host: function () { return $("note-list"); }, load: fetchNotes, render: paintNotes });
+  // A note made from this page opens in the reader once the list (refreshed by the same event) has it.
+  document.addEventListener("nm:created", function (e) {
+    var made = e.detail;
+    if (!made || made.is_task || state.editing) return;
+    state.sel = made.id; state.view = null; state.hidden = false;
+    history.replaceState(null, "", "/notes?note=" + made.id);
+  });
   var load = refresh.load;
 
   // Typing redraws once, a moment after the last key, not once per key.

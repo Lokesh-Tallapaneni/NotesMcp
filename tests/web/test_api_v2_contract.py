@@ -118,12 +118,16 @@ def test_uploading_an_attachment_answers_201_with_its_file_url(client: TestClien
 
 
 def test_saving_a_view_answers_201(client: TestClient) -> None:
-    response = client.post(f"{API}/saved-views", json={"name": "Mine", "state": {}}, headers=H)
+    response = client.post(
+        f"{API}/saved-views", json={"scope": "tasks", "name": "Mine", "state": {}}, headers=H
+    )
     assert response.status_code == 201, response.text
 
 
 def test_deleting_a_saved_view_answers_204_with_no_body(client: TestClient) -> None:
-    made = client.post(f"{API}/saved-views", json={"name": "Mine", "state": {}}, headers=H)
+    made = client.post(
+        f"{API}/saved-views", json={"scope": "tasks", "name": "Mine", "state": {}}, headers=H
+    )
     response = client.delete(f"{API}/saved-views/{made.json()['id']}", headers=H)
     assert response.status_code == 204 and response.content == b""
 
@@ -249,14 +253,18 @@ def test_a_retried_duplicate_makes_one_copy(client: TestClient) -> None:
 
 def test_the_idempotency_key_header_works_like_the_body_field(client: TestClient) -> None:
     headers = {**H, "Idempotency-Key": "view-1"}
-    first = client.post(f"{API}/saved-views", json={"name": "A", "state": {}}, headers=headers)
-    second = client.post(f"{API}/saved-views", json={"name": "A", "state": {}}, headers=headers)
+    first = client.post(
+        f"{API}/saved-views", json={"scope": "tasks", "name": "A", "state": {}}, headers=headers
+    )
+    second = client.post(
+        f"{API}/saved-views", json={"scope": "tasks", "name": "A", "state": {}}, headers=headers
+    )
     assert first.json()["id"] == second.json()["id"]
-    assert len(client.get(f"{API}/saved-views", headers=H).json()["items"]) == 1
+    assert len(client.get(f"{API}/saved-views?scope=tasks", headers=H).json()["items"]) == 1
 
 
 def test_a_header_and_body_key_that_differ_are_refused(client: TestClient) -> None:
-    body = {"name": "A", "state": {}, "idempotency_key": "one"}
+    body = {"scope": "tasks", "name": "A", "state": {}, "idempotency_key": "one"}
     headers = {**H, "Idempotency-Key": "two"}
     response = client.post(f"{API}/saved-views", json=body, headers=headers)
     assert response.status_code == 422
@@ -265,9 +273,11 @@ def test_a_header_and_body_key_that_differ_are_refused(client: TestClient) -> No
 
 def test_a_key_reused_for_another_request_is_a_409(client: TestClient) -> None:
     client.post(
-        f"{API}/saved-views", json={"name": "A", "state": {}, "idempotency_key": "k"}, headers=H
+        f"{API}/saved-views",
+        json={"scope": "tasks", "name": "A", "state": {}, "idempotency_key": "k"},
+        headers=H,
     )
-    other = {"name": "B", "state": {}, "idempotency_key": "k"}
+    other = {"scope": "tasks", "name": "B", "state": {}, "idempotency_key": "k"}
     assert client.post(f"{API}/saved-views", json=other, headers=H).status_code == 409
 
 

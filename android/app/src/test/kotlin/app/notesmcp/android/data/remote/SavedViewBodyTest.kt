@@ -30,4 +30,10 @@ class SavedViewBodyTest {
         assertEquals("pay", state(body).getValue("q").jsonPrimitive.content)
         assertFalse(state(body).containsKey("mine"))
     }
+
+    @Test
+    fun `a view made on the phone is saved on the Tasks page`() {
+        val body = Json.parseToJsonElement(savedViewBody("Sprint", emptyMap(), idempotencyKey = "k3")).jsonObject
+        assertEquals("tasks", body.getValue("scope").jsonPrimitive.content)
+    }
 }

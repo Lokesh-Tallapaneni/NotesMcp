@@ -7,22 +7,21 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import LOCAL_SOURCE, Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.locks import KeyedLocks
-    from notesmcp.cache.unified import UnifiedCache
 
 
 logger = logging.getLogger(__name__)
 
 
-class RecurrenceWrites:
+class RecurrenceWrites(CallerCache):
     """Repeating-task follow-ups, mixed into ``WritesCollaborator`` (its cache, clock and zone)."""
 
-    _cache: UnifiedCache
     _clock: Callable[[], datetime]
     _zone: tzinfo
     _spawn_locks: KeyedLocks

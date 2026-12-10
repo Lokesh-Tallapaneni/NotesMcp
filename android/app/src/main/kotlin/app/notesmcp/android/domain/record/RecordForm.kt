@@ -1,8 +1,11 @@
 package app.notesmcp.android.domain.record
 
+import app.notesmcp.android.domain.format.RecordValueText
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** What the person has typed or picked for one field. The phone never judges it: the server does. */
 sealed interface FieldInput {
@@ -18,6 +21,10 @@ sealed interface FieldInput {
 /** Turns form inputs into the values a record write sends, and a stored record back into inputs. */
 object RecordForm {
     private object Absent
+
+    /** The two inputs of a money field, inside its [FieldInput.Group]. */
+    const val AMOUNT = "amount"
+    const val CURRENCY = "currency"
 
     /**
      * The `values` of a write: only what was filled in, with a field that was emptied sent as null so the
@@ -47,13 +54,14 @@ object RecordForm {
         return fields.filter { it.required && values[it.name] == null }.map { it.name }
     }
 
-    /** The inputs for an edit form: stored values as text, and the records already picked. */
+    /** The inputs for an edit form: stored values as text (a datetime on the server's [zone]), and picked records. */
     fun initial(
         fields: List<RecordFieldDef>,
         values: Map<String, Any?>,
-        picked: Map<String, List<RecordRef>>
+        picked: Map<String, List<RecordRef>>,
+        zone: ZoneId = ZoneOffset.UTC
     ): Map<String, FieldInput> = fields.associate { field ->
-        field.name to inputFor(field, values[field.name], picked[field.name].orEmpty())
+        field.name to inputFor(field, values[field.name], picked[field.name].orEmpty(), zone)
     }
 
     /** A copy of [inputs] with the input at [path] (a field, or a field inside groups) replaced. */
@@ -69,6 +77,7 @@ object RecordForm {
         field.kind == RecordFieldKind.OBJECT -> readGroup(field, input)
         field.kind == RecordFieldKind.BOOLEAN -> readFlag(field, input, had)
         field.kind == RecordFieldKind.LIST -> readList(field, input)
+        field.kind == RecordFieldKind.MONEY -> readMoney(input)
         else -> readScalar(field, input)
     }
 
@@ -109,18 +118,40 @@ object RecordForm {
         return when {
             raw.isEmpty() -> Absent
             field.kind == RecordFieldKind.NUMBER -> numberOrText(raw)
+            field.kind == RecordFieldKind.PERCENT -> RecordValueText.percentValue(raw) ?: raw
+            field.kind in TRIMMED -> raw.trim()
             else -> raw
+        }
+    }
+
+    /** `{"amount": "12.50", "currency": "EUR"}`; a comma decimal is taken as typed, the API itself stays strict. */
+    private fun readMoney(input: FieldInput?): Any {
+        val parts = (input as? FieldInput.Group)?.fields.orEmpty()
+        val typed = (parts[AMOUNT] as? FieldInput.Text)?.value.orEmpty().trim()
+        if (typed.isEmpty()) return Absent
+        val amount = if ('.' in typed) typed else typed.replace(',', '.')
+        val currency = (parts[CURRENCY] as? FieldInput.Text)?.value.orEmpty().trim().uppercase()
+        return buildMap {
+            put(AMOUNT, amount)
+            if (currency.isNotEmpty()) put(CURRENCY, currency)
         }
     }
 
     /** A number when it reads as one; otherwise the text, so the server's own refusal reaches the person. */
     private fun numberOrText(text: String): Any = text.toLongOrNull() ?: text.toDoubleOrNull() ?: text
 
-    private fun inputFor(field: RecordFieldDef, value: Any?, picked: List<RecordRef>): FieldInput = when {
+    private fun inputFor(field: RecordFieldDef, value: Any?, picked: List<RecordRef>, zone: ZoneId): FieldInput = when {
         field.picksRecords -> FieldInput.Picked(picked)
         field.kind == RecordFieldKind.BOOLEAN -> FieldInput.Flag(value == true)
         field.kind == RecordFieldKind.OBJECT -> FieldInput.Group(
-            initial(field.fields, (value as? Map<*, *>).orEmpty().mapKeys { it.key.toString() }, emptyMap())
+            initial(field.fields, (value as? Map<*, *>).orEmpty().mapKeys { it.key.toString() }, emptyMap(), zone)
+        )
+        field.kind == RecordFieldKind.MONEY -> moneyInput(field, value as? Map<*, *>)
+        field.kind == RecordFieldKind.PERCENT && value is Number -> FieldInput.Text(
+            RecordValueText.percentInput(value.toDouble())
+        )
+        field.kind == RecordFieldKind.DATETIME && value is String -> FieldInput.Text(
+            RecordValueText.datetimeInput(value, zone)
         )
         field.kind == RecordFieldKind.LIST -> FieldInput.Text(
             (value as? List<*>).orEmpty().joinToString("\n") {
@@ -129,6 +160,15 @@ object RecordForm {
         )
         else -> FieldInput.Text(text(value))
     }
+
+    private fun moneyInput(field: RecordFieldDef, value: Map<*, *>?): FieldInput = FieldInput.Group(
+        mapOf(
+            AMOUNT to FieldInput.Text(value?.get(AMOUNT)?.toString().orEmpty()),
+            CURRENCY to FieldInput.Text(value?.get(CURRENCY)?.toString() ?: field.currency.orEmpty())
+        )
+    )
+
+    private val TRIMMED = setOf(RecordFieldKind.DATETIME, RecordFieldKind.URL, RecordFieldKind.EMAIL)
 
     private fun text(value: Any?): String = when (value) {
         null -> ""

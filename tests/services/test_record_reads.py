@@ -180,6 +180,25 @@ async def test_referenced_by_returns_count_and_a_three_title_preview(
     assert len(entry["preview"]) == 3
 
 
+async def test_include_violations_maps_each_broken_row_to_what_it_breaks(
+    agg: AggregatorService,
+) -> None:
+    project = str((await agg.create_project("Jobs")).id)
+    for name in ("Company", "Contact", "Job"):
+        await record_types.define_type(agg, project, job_types("report")[name], author=AUTHOR)
+    company = (await _write(agg, project, "Company", {"name": "Google"}))["id"]
+    good = await _job(agg, project, company, "Backend Engineer")
+    broken = str((await _write(agg, project, "Job", {"title": "No company"}, upsert=False))["id"])
+    page = await _find(agg, project, "Job", include=["violations"])
+    assert set(page["violations"]) == {broken}
+    assert [(e["path"], e["rule"]) for e in page["violations"][broken]] == [("company", "required")]
+    assert {row["id"] for row in page["items"]} == {good, broken}
+    one = await _find(agg, project, "Job", record_id=broken, include=["violations"])
+    assert set(one["violations"]) == {broken}
+    plain = await _find(agg, project, "Job")
+    assert "violations" not in plain
+
+
 async def test_get_by_id_returns_the_full_record(agg: AggregatorService) -> None:
     project = await _jobs_project(agg)
     made = await _write(

@@ -3,15 +3,24 @@
 {% block content %}
 <style>
 .settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.wh-card{display:grid;gap:6px;margin-bottom:12px}
+.wh-head{justify-content:space-between}
+.wh-url{overflow-wrap:anywhere}
+.wh-top{align-items:flex-start;margin-bottom:12px}
+.wh-events{display:grid;gap:4px;border:0;padding:0;margin:12px 0}
+.wh-excerpt{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wh-note:empty{display:none}
 @media (min-width:900px){
   .settings-layout{grid-template-columns:220px minmax(0,1fr);gap:40px;align-items:start}
   .settings-layout .tabs{flex-direction:column;border-bottom:0;gap:2px;position:sticky;top:16px}
   .settings-layout .tab{justify-content:flex-start;text-align:left;border-radius:var(--r-ctl);border-bottom:0;padding:8px 12px;width:100%}
   .settings-layout .tab::after{display:none}
-  .settings-layout .tab[aria-selected="true"]{background:var(--selected);box-shadow:none}
+  @media (hover:hover){.settings-layout .tab:not([aria-selected="true"]):hover{background:var(--hover)}}
+  .settings-layout .tab{transition:background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+  .settings-layout .tab[aria-selected="true"]{background:var(--selected);box-shadow:inset 2px 0 0 var(--accent)}
 }
 </style>
-{{ page_head("Settings", sub="Changes save as you make them.", sub_id=none) }}
+{{ page_head("Settings", sub="Theme and palette apply at once; the other sections have their own Save.", sub_id=none) }}
 <div class="settings-layout">
 <div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
   <button type="button" class="tab" role="tab" id="tab-mcp" data-tab="mcp" aria-selected="true" aria-controls="pane" tabindex="0">MCP server</button>
@@ -19,16 +28,20 @@
   <button type="button" class="tab" role="tab" id="tab-access" data-tab="access" aria-selected="false" aria-controls="pane" tabindex="-1">Access</button>
   <button type="button" class="tab" role="tab" id="tab-keys" data-tab="keys" aria-selected="false" aria-controls="pane" tabindex="-1">API keys</button>
   <button type="button" class="tab" role="tab" id="tab-master" data-tab="master" aria-selected="false" aria-controls="pane" tabindex="-1">Master key</button>
+  <button type="button" class="tab" role="tab" id="tab-webhooks" data-tab="webhooks" aria-selected="false" aria-controls="pane" tabindex="-1">Webhooks</button>
   <button type="button" class="tab" role="tab" id="tab-data" data-tab="data" aria-selected="false" aria-controls="pane" tabindex="-1">Data</button>
   <button type="button" class="tab" role="tab" id="tab-reminders" data-tab="reminders" aria-selected="false" aria-controls="pane" tabindex="-1">Reminders</button>
   <button type="button" class="tab" role="tab" id="tab-appearance" data-tab="appearance" aria-selected="false" aria-controls="pane" tabindex="-1">Appearance</button>
 </div>
 <div class="settings-main">
 <dialog id="revoke-dialog" class="panel dialog-box" aria-label="Revoke key" style="--dialog-w:460px"></dialog>
+<dialog id="limits-dialog" class="panel dialog-box" aria-label="Key limits" style="--dialog-w:520px"></dialog>
+<dialog id="uninstall-dialog" class="panel dialog-box" aria-label="Uninstall NotesMCP" style="--dialog-w:460px"></dialog>
+<dialog id="webhook-dialog" class="panel dialog-box" aria-label="Webhook" style="--dialog-w:520px"></dialog>
 <div id="err" class="due-over s-d870e82" role="alert"></div>
 <div id="ok" class="meta s-afff922" role="status"></div>
 <section class="s-78ae078" id="pane" role="tabpanel" aria-labelledby="tab-mcp"></section>
 </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/reach.js?v={{ asset_v }}"></script><script src="/static/webhooks.js?v={{ asset_v }}"></script><script src="/static/updates.js?v={{ asset_v }}"></script><script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}

@@ -70,3 +70,6 @@ reports/
 research_notes/
 claudedocs/
 .impeccable/
+# Written by scripts/release.py build; Releases/ is vpk pack output.
+src/notesmcp/desktop/release_info.json
+Releases/

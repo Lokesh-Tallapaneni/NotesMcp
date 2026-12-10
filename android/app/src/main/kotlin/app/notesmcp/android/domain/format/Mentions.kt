@@ -10,6 +10,7 @@ data class MentionTrigger(val start: Int, val query: String)
 object Mentions {
     private const val LONGEST_QUERY = 40
     private val TRAILING = Regex("(^|[\\s(])@([^@\\n]*)$")
+    private val STORED = Regex("@\\[([^\\]\\n]+)]\\(person:[^)\\n]+\\)")
 
     /** The mention being typed at the end of [text], or null; `@[` is a finished mention, not a new one. */
     fun trailing(text: String): MentionTrigger? {
@@ -27,6 +28,9 @@ object Mentions {
         person.id.none { it == ')' || it == '\n' }
 
     fun token(person: Person): String = "@[${person.name}](person:${person.id})"
+
+    /** [text] with each stored mention shown as "@Name", as the web's NM.mentionNames does. */
+    fun names(text: String): String = STORED.replace(text) { "@" + it.groupValues[1] }
 
     /** [text] with the trigger replaced by [person]'s token and a space, ready for more typing. */
     fun insert(text: String, trigger: MentionTrigger, person: Person): String =

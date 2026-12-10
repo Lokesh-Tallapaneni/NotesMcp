@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 95_250
+LISTING_MAX_CHARS = 100_750
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -18,6 +18,7 @@ RECORD_TOOLS = {
     "write_record",
     "link_record",
     "unlink_record",
+    "bulk_records",
 }
 RECORD_TOOL_MAX_CHARS = 3_500
 NEW_TOOL_MAX_CHARS = 3_000
@@ -38,13 +39,24 @@ NEW_TOOL_MAX_CHARS = 3_000
 # counts its hidden matches (hidden_matches, B-B1): bulk_update_items 4,289, find_items 7,157.
 # list_project_people (with can_add and its page fields) and assignee_id on item answers took
 # the full listing to 95,182.
+# get_agent_context answers the calling key's limits (scoped keys), kept a plain object so it
+# costs one property: the full listing to 95,274.
+# get_record_type answers filterable and sortable, what a records table offers (1,538), and the
+# find_records description names the sortable fields and ne's empty-field rule: 95,508 in all.
+# bulk_records (one action on many records, #13) took the full listing to about 98,300.
+# Kept comments (#8): edit_comment and comment_record, and id, author_kind, edited and editable on
+# every comment answer, took the full listing to 100,438.
+# find_records include=["violations"] (which rows break a rule, for the records table) took it to
+# 100,684.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
     "broadcast_message": 950,
+    "bulk_records": 3_000,
     "bulk_update_items": 4_550,
     "check_source_health": 900,
-    "create_comment": 1_100,
+    "comment_record": 1_000,
+    "create_comment": 1_300,
     "create_dependency": 1_100,
     "create_item": 3_200,
     "create_link": 1_050,
@@ -55,16 +67,17 @@ TOOL_MAX_CHARS = {
     "delete_tag": 500,
     "drain_messages": 1_400,
     "duplicate_item": 2_650,
+    "edit_comment": 1_000,
     "find_items": 7_550,
     # fit: the rows that fit the size cap instead of an error (C-B18).
-    "find_records": 2_250,
+    "find_records": 2_500,
     "get_agent_context": 5_200,
     "get_current_agent": 900,
     "get_health": 1_100,
     "get_item": 5_550,
     "get_item_relationships": 2_700,
     "get_project": 1_050,
-    "get_record_type": 1_450,
+    "get_record_type": 1_650,
     "get_review": 3_550,
     "get_source": 1_300,
     "get_stats": 1_350,
@@ -73,7 +86,7 @@ TOOL_MAX_CHARS = {
     "link_record": 1_000,
     "list_activity": 1_300,
     "list_agents": 1_400,
-    "list_comments": 1_300,
+    "list_comments": 1_450,
     "list_item_history": 1_850,
     "list_links": 1_700,
     "list_messages": 1_650,

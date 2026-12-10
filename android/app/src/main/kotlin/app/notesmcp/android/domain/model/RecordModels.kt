@@ -39,7 +39,9 @@ data class RecordDetail(
     /** The stored values as plain Kotlin values, the starting point of an edit form. */
     val values: Map<String, Any?>,
     /** The records each reference field points at, by field name. */
-    val picked: Map<String, List<RecordRef>>
+    val picked: Map<String, List<RecordRef>>,
+    /** When it last changed; an edit sends it so a change made elsewhere meanwhile is not overwritten. */
+    val updatedAt: String? = null
 )
 
 /** What the toast after the form says: which type, which record, and whether it was changed or added. */

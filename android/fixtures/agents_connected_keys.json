@@ -9,7 +9,8 @@
       "last_used_at": null,
       "expires_at": null,
       "last_change": null,
-      "kind": "person"
+      "kind": "person",
+      "reach": ""
     },
     {
       "changes_today": 0,
@@ -20,7 +21,8 @@
       "last_used_at": "2026-11-13T18:38:42.018444+00:00",
       "expires_at": null,
       "last_change": null,
-      "kind": "person"
+      "kind": "person",
+      "reach": ""
     },
     {
       "changes_today": 6,
@@ -42,7 +44,8 @@
         "reviewed_at": null,
         "review_state": null
       },
-      "kind": "agent"
+      "kind": "agent",
+      "reach": "Payments revamp (write) · 3 action groups"
     },
     {
       "changes_today": 67,
@@ -64,7 +67,8 @@
         "reviewed_at": "2026-11-13T18:38:28.880449+00:00",
         "review_state": "accepted"
       },
-      "kind": "person"
+      "kind": "person",
+      "reach": ""
     }
   ],
   "toolset": "full",

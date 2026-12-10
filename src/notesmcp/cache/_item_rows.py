@@ -305,6 +305,7 @@ class ItemRowsMixin(CacheHost):
             include_archived=include_archived,
             include_snoozed=include_snoozed,
             archived_only=archived_only,
+            fence=self._fence,
         )
         wheres.extend(hidden)
         params.extend(hidden_params)
@@ -421,7 +422,7 @@ class ItemRowsMixin(CacheHost):
             return []
         phrase = 'body : "' + " ".join(words) + '"'
         # Offered only from what the lists show (the shared visibility rule).
-        hidden, hidden_params = visible_items_sql("i.")
+        hidden, hidden_params = visible_items_sql("i.", fence=self._fence)
         conn = self._require_conn()
         async with conn.execute(
             "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "

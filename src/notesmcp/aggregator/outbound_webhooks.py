@@ -1,0 +1,291 @@
+"""Outbound webhooks: queue what the change log recorded, then sign and send it.
+
+Each webhook reads ``item_changes`` after its cursor; queueing its events and moving the cursor is
+one transaction, so an event is queued once. Delivery is at least once: a crash after the POST
+but before its outcome is stored sends it again, with the same ``X-NotesMCP-Delivery`` id.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import httpx
+
+from notesmcp.core.change_log import actor_kind, webhook_event
+from notesmcp.core.errors import NotesMCPError, ValidationError
+from notesmcp.core.public_url import check_url, pinned_request, resolve_public
+from notesmcp.core.ulid import new_ulid
+
+if TYPE_CHECKING:
+    from notesmcp.cache import StoredAttempt, StoredWebhook
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.credentials.store import CredentialStore
+
+logger = logging.getLogger(__name__)
+
+# The credential row that holds a webhook's signing secret: source "webhook:<id>", key "secret".
+SECRET_SOURCE_PREFIX: Final[str] = "webhook:"
+SECRET_KEY: Final[str] = "secret"
+# After the first try fails, retry after these waits, then give up.
+RETRY_AFTER: Final[tuple[timedelta, ...]] = tuple(timedelta(minutes=m) for m in (1, 5, 15, 30))
+EXCERPT_CHARS: Final[int] = 500
+CHANGES_PER_READ: Final[int] = 500
+SENDS_PER_RUN: Final[int] = 32
+_CONCURRENT_SENDS: Final[int] = 4
+_TIMEOUT: Final = httpx.Timeout(10.0)
+_USER_AGENT: Final[str] = "NotesMCP-Webhooks"
+# The item fields a payload carries, the same names as the API's item.
+_ITEM_FIELDS: Final = (
+    "id", "title", "body", "is_task", "done", "done_at", "due_at", "snoozed_until", "project_id",
+    "archived", "source", "external_url", "created_at", "updated_at",
+)  # fmt: skip
+_BOOLEANS: Final = frozenset({"is_task", "done", "archived"})
+
+
+@dataclass(frozen=True, slots=True)
+class SendResult:
+    """One POST: ``failure`` is None when the receiver answered 2xx."""
+
+    code: int | None
+    excerpt: str
+    duration_ms: int
+    failure: str | None
+
+
+def secret_source(webhook_id: str) -> str:
+    return f"{SECRET_SOURCE_PREFIX}{webhook_id}"
+
+
+def signature(secret: str, body: bytes) -> str:
+    """The ``X-NotesMCP-Signature`` value: ``sha256=`` and the hex HMAC of the body."""
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def _item(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {f: bool(row[f]) if f in _BOOLEANS else row.get(f) for f in _ITEM_FIELDS}
+
+
+def _payload(change: dict[str, Any], event: str, row: dict[str, Any] | None) -> dict[str, Any]:
+    diff = json.loads(change["diff"]) if change["diff"] else None
+    payload: dict[str, Any] = {
+        "event": event,
+        "delivery_id": new_ulid(),
+        "occurred_at": change["at"],
+        "actor": {"kind": actor_kind(change), "label": change["actor_label"]},
+        "project_id": row["project_id"] if row else None,
+        "item_id": change["item_id"],
+        "item": _item(row),
+    }
+    if diff and "__created__" not in diff:
+        payload["changes"] = diff
+    return payload
+
+
+async def queue_events(cache: UnifiedCache, webhook: StoredWebhook, now: datetime) -> int:
+    """Queue the events after ``webhook``'s cursor that it asked for; returns how many."""
+    changes = await cache.list_changes_after(webhook.cursor, limit=CHANGES_PER_READ)
+    if not changes:
+        return 0
+    rows = {
+        str(r["id"]): r
+        for r in await cache.get_item_rows_by_ids(list({str(c["item_id"]) for c in changes}))
+    }
+    allowed: frozenset[str] | None = None
+    if webhook.project_id is not None:
+        tree = await cache.list_project_descendants([webhook.project_id])
+        allowed = tree.get(webhook.project_id, frozenset())
+    queued: list[tuple[str, str, str]] = []
+    for change in changes:
+        diff = json.loads(change["diff"]) if change["diff"] else None
+        event = webhook_event(str(change["item_id"]), str(change["op"]), diff)
+        if event is None or event not in webhook.events:
+            continue
+        row = rows.get(str(change["item_id"]))
+        # A project filter needs the item: one deleted before it was queued has no project left.
+        if allowed is not None and (row is None or row["project_id"] not in allowed):
+            continue
+        payload = _payload(change, event, row)
+        queued.append((payload["delivery_id"], event, json.dumps(payload)))
+    moved = await cache.add_webhook_attempts(
+        webhook.id,
+        read_from=webhook.cursor,
+        read_to=int(changes[-1]["id"]),
+        attempts=queued,
+        at=now,
+    )
+    return len(queued) if moved else 0
+
+
+async def send(
+    url: str,
+    secret: str,
+    event: str,
+    delivery_id: str,
+    body: bytes,
+    *,
+    allow_private: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SendResult:
+    """POST ``body`` to ``url``, signed; a redirect is not followed and counts as a failure."""
+    started = time.monotonic()
+
+    def done(code: int | None, excerpt: str, failure: str | None) -> SendResult:
+        took = int((time.monotonic() - started) * 1000)
+        return SendResult(code, excerpt[:EXCERPT_CHARS], took, failure)
+
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": _USER_AGENT,
+        "X-NotesMCP-Event": event,
+        "X-NotesMCP-Delivery": delivery_id,
+        "X-NotesMCP-Signature": signature(secret, body),
+    }
+    try:
+        target, host, port = check_url(url)
+        address = await resolve_public(host, port, allow_private=allow_private)
+        async with httpx.AsyncClient(
+            timeout=_TIMEOUT, follow_redirects=False, transport=transport
+        ) as http:
+            request = pinned_request(
+                http, "POST", target, host, port, address, headers=headers, content=body
+            )
+            response = await http.send(request)
+    except ValidationError as exc:
+        return done(None, "", exc.reason)
+    except NotesMCPError as exc:
+        return done(None, "", str(exc))
+    except httpx.TimeoutException:
+        return done(None, "", "the receiver did not answer within 10 seconds")
+    except httpx.HTTPError as exc:
+        return done(None, "", f"could not reach the receiver ({type(exc).__name__})")
+    text = response.text
+    if response.is_success:
+        return done(response.status_code, text, None)
+    if response.is_redirect:
+        return done(
+            response.status_code, text, f"redirects are not followed (HTTP {response.status_code})"
+        )
+    return done(response.status_code, text, f"the receiver answered HTTP {response.status_code}")
+
+
+def retry_at(attempt: StoredAttempt, now: datetime) -> datetime | None:
+    """When to try again after ``attempt`` failed, or None when it has used every retry."""
+    return now + RETRY_AFTER[attempt.attempt] if attempt.attempt < len(RETRY_AFTER) else None
+
+
+async def _secret(credentials: CredentialStore, webhook_id: str) -> str | None:
+    try:
+        return await credentials.get(secret_source(webhook_id), SECRET_KEY)
+    except NotesMCPError:
+        logger.warning("webhook_secret_unreadable", extra={"webhook_id": webhook_id})
+        return None
+
+
+async def deliver_due(
+    cache: UnifiedCache,
+    credentials: CredentialStore,
+    now: datetime,
+    *,
+    allow_private: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> int:
+    """Queue new events for every enabled webhook, then send the due ones; returns how many sent."""
+    webhooks = {w.id: w for w in await cache.list_webhooks()}
+    for webhook in webhooks.values():
+        if webhook.enabled:
+            await queue_events(cache, webhook, now)
+    due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
+    slots = asyncio.Semaphore(_CONCURRENT_SENDS)
+
+    async def one(attempt: StoredAttempt) -> bool:
+        webhook = webhooks.get(attempt.webhook_id)
+        if webhook is None:
+            return False
+        async with slots:
+            secret = await _secret(credentials, webhook.id)
+            result = (
+                await send(
+                    webhook.url,
+                    secret,
+                    attempt.event,
+                    attempt.delivery_id,
+                    attempt.payload.encode(),
+                    allow_private=allow_private,
+                    transport=transport,
+                )
+                if secret is not None
+                else SendResult(None, "", 0, "the signing secret could not be read")
+            )
+        turned_off = await cache.record_webhook_attempt(
+            attempt,
+            code=result.code,
+            excerpt=result.excerpt,
+            duration_ms=result.duration_ms,
+            at=now,
+            retry_at=retry_at(attempt, now) if result.failure else None,
+            failure=result.failure,
+        )
+        if result.failure:
+            logger.info(
+                "webhook_delivery_failed",
+                extra={"webhook_id": webhook.id, "event": attempt.event, "error": result.failure},
+            )
+        if turned_off:
+            logger.warning("webhook_disabled", extra={"webhook_id": webhook.id})
+        return result.failure is None
+
+    async def in_order(attempts: list[StoredAttempt]) -> int:
+        return sum([await one(a) for a in attempts])
+
+    # One webhook's deliveries go one after another, in log order; different webhooks overlap.
+    queues: dict[str, list[StoredAttempt]] = {}
+    for attempt in due:
+        queues.setdefault(attempt.webhook_id, []).append(attempt)
+    return sum(await asyncio.gather(*(in_order(q) for q in queues.values())))
+
+
+async def send_ping(
+    credentials: CredentialStore,
+    webhook: StoredWebhook,
+    now: datetime,
+    *,
+    allow_private: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> SendResult:
+    """Send a ``ping`` event to ``webhook`` now; nothing is queued or retried."""
+    secret = await _secret(credentials, webhook.id)
+    if secret is None:
+        return SendResult(None, "", 0, "the signing secret could not be read")
+    delivery_id = new_ulid()
+    body = json.dumps(
+        {"event": "ping", "delivery_id": delivery_id, "occurred_at": now.isoformat(),
+         "webhook_id": webhook.id}
+    ).encode()  # fmt: skip
+    return await send(
+        webhook.url, secret, "ping", delivery_id, body,
+        allow_private=allow_private, transport=transport,
+    )  # fmt: skip
+
+
+__all__ = [
+    "RETRY_AFTER",
+    "SECRET_KEY",
+    "SendResult",
+    "deliver_due",
+    "queue_events",
+    "retry_at",
+    "secret_source",
+    "send",
+    "send_ping",
+    "signature",
+]

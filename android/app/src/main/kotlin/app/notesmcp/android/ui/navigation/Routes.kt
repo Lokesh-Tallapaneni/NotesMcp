@@ -27,6 +27,20 @@ internal object BackStack {
     }
 
     fun pop(stack: List<DetailRoute>): List<DetailRoute> = stack.dropLast(1)
+
+    /**
+     * Whether [route] is opened from a list (a top-level screen, a record type, or the list beside an item), so the
+     * list it names becomes the one to step through; opened from a page, the list stays as it was.
+     */
+    fun opensFromList(stack: List<DetailRoute>, route: DetailRoute, twoPane: Boolean): Boolean =
+        stack.isEmpty() || stack.last() is DetailRoute.RecordType || twoPane && route is DetailRoute.Item
+
+    /** The next or previous row [id] replaces the open item or record, so Back still returns to the list. */
+    fun step(stack: List<DetailRoute>, id: String): List<DetailRoute>? = when (stack.lastOrNull()) {
+        is DetailRoute.Item -> stack.dropLast(1) + DetailRoute.Item(id)
+        is DetailRoute.Record -> stack.dropLast(1) + DetailRoute.Record(id)
+        else -> null
+    }
 }
 
 /** A page opened from another page: an item or a project. */

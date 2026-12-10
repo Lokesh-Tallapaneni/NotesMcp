@@ -39,10 +39,18 @@ async def _gate(request: Request, token: str) -> Any | None:
         return RedirectResponse(url="/settings/login", status_code=303)
     if await store.password_hash() is not None:
         return RedirectResponse(url="/settings/login", status_code=303)  # already done
-    if not login_is_loopback(request) or not _token_ok(request, token):
+    # A visitor on this computer only lacks the code; telling them to go to this computer misleads.
+    reason = (
+        "remote"
+        if not login_is_loopback(request)
+        else "no_token"
+        if not _token_ok(request, token)
+        else None
+    )
+    if reason is not None:
         return app_state.templates(request).TemplateResponse(
             "settings/setup.html",
-            {"request": request, "token": "", "error": None, "blocked": True},
+            {"request": request, "token": "", "error": None, "blocked": reason},
             status_code=403,
         )
     return None
@@ -84,7 +92,7 @@ async def setup_post(request: Request) -> Any:
         return await _page(
             request,
             token=token,
-            error=f"{refused.field.replace('_', ' ')}: {refused.reason}",
+            error=str(refused),
             status=400,
         )
     await store.set_password_hash(encoded)
@@ -93,7 +101,7 @@ async def setup_post(request: Request) -> Any:
     await store.save(
         replace(snapshot, require_master_key_for_dashboard=form.get("gate") != "this-computer")
     )
-    resp = RedirectResponse(url="/welcome", status_code=303)
+    resp = RedirectResponse(url="/settings/setup", status_code=303)
     await start_session(request, resp, mk, remember=False)
     return resp
 

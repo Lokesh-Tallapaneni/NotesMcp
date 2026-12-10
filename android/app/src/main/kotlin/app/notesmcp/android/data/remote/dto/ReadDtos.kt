@@ -261,7 +261,9 @@ data class AgentKeyDto(
     @SerialName("last_used_at") val lastUsedAt: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     /** "agent" (an AI tool, its changes can be held for review) or "person". */
-    val kind: String? = null
+    val kind: String? = null,
+    /** The projects and action groups the key is limited to, in one line; empty for a key with no limits. */
+    val reach: String = ""
 )
 
 @Serializable
@@ -363,18 +365,35 @@ data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated
 
 /** One saved Tasks view. Only the choices that were set are present in [state]; booleans arrive as JSON booleans. */
 @Serializable
-data class SavedViewDto(val id: String, val name: String, val state: Map<String, JsonElement> = emptyMap())
+data class SavedViewDto(
+    val id: String,
+    val name: String,
+    val state: Map<String, JsonElement> = emptyMap(),
+    /** The page the view belongs to: "tasks", or "record_type:<id>". */
+    val scope: String = TASKS_SCOPE,
+    /** What a record type no longer has, already left out of [state]. */
+    val dropped: List<String> = emptyList()
+)
+
+const val TASKS_SCOPE = "tasks"
 
 @Serializable
 data class SavedViewsDto(@SerialName("items") val views: List<SavedViewDto> = emptyList())
 
-/** Comments exist only on items from connected sources; every field is optional because sources differ. */
+/**
+ * A comment: a synced item's comes from its provider (no [id]); a local item's or a record's is kept by the server,
+ * which says whether this key may change it ([editable]).
+ */
 @Serializable
 data class CommentDto(
     val body: String = "",
     val author: String = "",
     val actor: String = "",
-    @SerialName("created_at") val createdAt: String = ""
+    @SerialName("created_at") val createdAt: String = "",
+    val id: String? = null,
+    @SerialName("author_kind") val authorKind: String = "source",
+    val edited: Boolean = false,
+    val editable: Boolean = false
 )
 
 @Serializable

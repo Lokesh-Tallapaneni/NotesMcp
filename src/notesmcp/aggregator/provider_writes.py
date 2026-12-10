@@ -17,7 +17,7 @@ from notesmcp.aggregator._idempotency import (
 from notesmcp.aggregator._row import (
     row_to_item,
 )
-from notesmcp.cache import StoredPerson
+from notesmcp.cache import StoredComment, StoredPerson
 from notesmcp.core.errors import (
     ConflictError,
     ValidationError,
@@ -25,14 +25,18 @@ from notesmcp.core.errors import (
 from notesmcp.core.ids import (
     ItemId,
 )
+from notesmcp.core.mentions import mentioned_ids
 from notesmcp.core.models import (
+    LOCAL_SOURCE,
     Item,
     is_local,
     normalize_tag_name,
     validate_assignee,
     validate_comment_body,
+    validate_kept_comment_body,
 )
 from notesmcp.providers.contract import Comment, people_capable, searchable
+from notesmcp.security.scope import Actor, current_actor
 
 if TYPE_CHECKING:
     pass
@@ -66,6 +70,13 @@ def _stored_comment(response: str | None, body: str) -> Comment:
     return Comment(**json.loads(response))
 
 
+def comment_author(actor: Actor | None) -> tuple[str, str, str]:
+    """Who a new kept comment is by: the calling key, or the server itself when there is none."""
+    if actor is None:
+        return ("system", "system", "system")
+    return (actor.prefix, actor.label, actor.kind)
+
+
 class ProviderWrites(WriteBase):
     """Writes sent to an item's provider; a local item answers where it has a local field."""
 
@@ -76,7 +87,7 @@ class ProviderWrites(WriteBase):
         *,
         idempotency_key: str | None = None,
         expected_updated_at: datetime | None = None,
-    ) -> Comment:
+    ) -> Comment | StoredComment:
         """Append a comment to the remote item and return it as the provider stored it.
 
         Comments are append-only on every supported remote and have no first-class
@@ -85,8 +96,12 @@ class ProviderWrites(WriteBase):
         the first call created. At least once, not exactly once: the provider has no key of its
         own, so a crash between its answer and saving the key lets a retry post the comment again.
         """
-        body = validate_comment_body(body)
         row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            return await self._add_kept_comment(
+                item_id, validate_kept_comment_body(body), idempotency_key, expected_updated_at
+            )
+        body = validate_comment_body(body)
         self._require_provider_item(row, "add_comment")
         await self._check_mentions(row, body, "body")
         await self._guard_row(row, "add_comment")
@@ -109,6 +124,40 @@ class ProviderWrites(WriteBase):
                     response=json.dumps(dataclasses.asdict(posted)),
                 )
             return posted
+
+    async def _add_kept_comment(
+        self,
+        item_id: ItemId,
+        body: str,
+        idempotency_key: str | None,
+        expected_updated_at: datetime | None,
+    ) -> StoredComment:
+        """A local item's comment is kept here; a replayed key answers the comment it first made."""
+        row = await self._require_item(str(item_id))
+        await self._guard_row(row, "add_comment")
+        key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
+        request_hash = _fingerprint({"item_id": str(item_id), "body": body})
+        async with self._locks[LOCAL_SOURCE]:
+            if key is not None:
+                record = await self._replayed_record("comment", key, request_hash)
+                kept = await self._cache.get_kept_comment(record.response or "") if record else None
+                if kept is not None:
+                    mark_replayed()
+                    return kept
+            await self._current_row(item_id, expected_updated_at)
+            kept = await self._cache.add_kept_comment(
+                "item",
+                str(item_id),
+                author=comment_author(current_actor()),
+                body=body,
+                at=self._clock().isoformat(),
+                mentions=mentioned_ids(body),
+            )
+            if key is not None:
+                await self._remember_key(
+                    "comment", key, str(item_id), request_hash, response=kept.id
+                )
+        return kept
 
     async def set_assignee(
         self,

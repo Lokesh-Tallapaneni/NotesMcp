@@ -23,6 +23,8 @@ TOOLS = {
     "write_record",
     "link_record",
     "unlink_record",
+    "bulk_records",
+    "comment_record",
 }
 READER = Actor(prefix="nmk_reader", label="reader", scope="read")
 

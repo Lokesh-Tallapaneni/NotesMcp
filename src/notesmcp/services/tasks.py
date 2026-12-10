@@ -201,11 +201,17 @@ async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
     """
     day = agg.local_day
     start_of_today = day.start_of(day.today())
+    now = day.now()
     figures: dict[str, dict[str, Any]] = {}
     for row in await agg.cache.list_open_task_figures(overdue_before=start_of_today):
         next_due = None
         if row["next_id"] is not None:
-            next_due = {"id": row["next_id"], "title": row["next_title"], "due_at": row["next_due"]}
+            next_due = {
+                "id": row["next_id"],
+                "title": row["next_title"],
+                "due_at": row["next_due"],
+                "days_overdue": days_overdue({"due_at": row["next_due"]}, now),
+            }
         figures[str(row["project_id"])] = {
             "open": int(row["open"]),
             "overdue": int(row["overdue"]),
@@ -217,7 +223,6 @@ async def tasks_by_project(agg: AggregatorService) -> TasksByProject:
     # Waiting needs the dependency graph: only tasks with an open blocker are read.
     graph = await agg.relationship_graph()
     blocked = sorted({b for _, b in graph.blocks if open_blockers(graph, b)})
-    now = day.now()
     for row in await agg.cache.get_item_rows_by_ids(blocked):
         entry = figures.get(str(row["project_id"]))
         hidden = row["done"] or row["archived"] or row["is_placeholder"]

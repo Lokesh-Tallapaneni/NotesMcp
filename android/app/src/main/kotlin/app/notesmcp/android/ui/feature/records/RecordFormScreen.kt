@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -15,8 +19,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.RecordFieldDef
@@ -24,6 +31,7 @@ import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.domain.record.RecordForm
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.PageHeader
@@ -34,15 +42,20 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.Divider
+import app.notesmcp.android.ui.designsystem.components.MenuItem
+import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What a field's input needs from the form: the search results and the two things a person can do. */
-private class FormHandle(
+internal class FormHandle(
     val matches: Map<String, List<RecordRef>>,
     val edit: (path: List<String>, input: FieldInput) -> Unit,
-    val search: (field: String, text: String) -> Unit
+    val search: (field: String, text: String) -> Unit,
+    /** The server's time zone, named under a datetime input. */
+    val zone: String
 )
 
 /** The form that adds a record or changes one: one input per field of the type, built from its definition. */
@@ -82,7 +95,7 @@ private fun RecordFormBody(
     viewModel: RecordFormViewModel,
     onBack: () -> Unit
 ) {
-    val form = FormHandle(state.matches, viewModel::edit, viewModel::search)
+    val form = FormHandle(state.matches, viewModel::edit, viewModel::search, state.zone)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg)
             .padding(bottom = listBottomPadding()),
@@ -105,19 +118,20 @@ private fun RecordFormBody(
 
 /** One field's input, chosen by the field's kind; [path] is where the input sits (inside a group, deeper). */
 @Composable
-private fun FieldEditor(
+internal fun FieldEditor(
     field: RecordFieldDef,
     path: List<String>,
     input: FieldInput?,
     form: FormHandle,
     error: String?
 ) {
-    val label = field.name.replace('_', ' ').replaceFirstChar { it.uppercase() } + if (field.required) " *" else ""
+    val label = fieldLabel(field.name) + if (field.required) " *" else ""
     when {
         field.picksRecords -> RecordPicker(field, label, path, input, form, error)
         field.kind == RecordFieldKind.BOOLEAN -> Flag(label, path, input, form, error)
         field.kind == RecordFieldKind.ENUM -> EnumChoice(field, label, path, input, form, error)
         field.kind == RecordFieldKind.OBJECT -> Group(field, label, path, input, form, error)
+        field.kind == RecordFieldKind.MONEY -> MoneyEditor(field, label, path, input, form, error)
         else -> TextEditor(field, label, path, input, form, error)
     }
 }
@@ -132,22 +146,83 @@ private fun TextEditor(
     error: String?
 ) {
     val multiLine = field.long || field.kind == RecordFieldKind.LIST
-    AppTextField(
-        value = (input as? FieldInput.Text)?.value.orEmpty(),
-        onValueChange = { form.edit(path, FieldInput.Text(it)) },
-        label = label,
-        placeholder = when (field.kind) {
-            RecordFieldKind.LIST -> stringResource(R.string.record_one_per_line)
-            RecordFieldKind.DATE -> stringResource(R.string.record_date_hint)
-            else -> ""
-        },
-        error = error,
-        singleLine = !multiLine,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (field.kind == RecordFieldKind.NUMBER) KeyboardType.Decimal else KeyboardType.Text
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        AppTextField(
+            value = (input as? FieldInput.Text)?.value.orEmpty(),
+            onValueChange = { form.edit(path, FieldInput.Text(it)) },
+            label = if (field.kind == RecordFieldKind.PERCENT) "$label (%)" else label,
+            placeholder = placeholderOf(field.kind),
+            error = error,
+            singleLine = !multiLine,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardOf(field.kind))
         )
-    )
+        if (field.kind == RecordFieldKind.DATETIME) {
+            AppText(
+                stringResource(R.string.record_datetime_help, form.zone),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+        }
+    }
 }
+
+@Composable
+private fun placeholderOf(kind: RecordFieldKind): String = when (kind) {
+    RecordFieldKind.LIST -> stringResource(R.string.record_one_per_line)
+    RecordFieldKind.DATE -> stringResource(R.string.record_date_hint)
+    RecordFieldKind.DATETIME -> stringResource(R.string.record_datetime_hint)
+    RecordFieldKind.URL -> stringResource(R.string.record_url_hint)
+    RecordFieldKind.EMAIL -> stringResource(R.string.record_email_hint)
+    else -> ""
+}
+
+private fun keyboardOf(kind: RecordFieldKind): KeyboardType = when (kind) {
+    RecordFieldKind.NUMBER, RecordFieldKind.PERCENT -> KeyboardType.Decimal
+    RecordFieldKind.URL -> KeyboardType.Uri
+    RecordFieldKind.EMAIL -> KeyboardType.Email
+    else -> KeyboardType.Text
+}
+
+/** A money field: the amount, and beside it the currency unless the field fixes one (then it is in the label). */
+@Composable
+private fun MoneyEditor(
+    field: RecordFieldDef,
+    label: String,
+    path: List<String>,
+    input: FieldInput?,
+    form: FormHandle,
+    error: String?
+) {
+    val parts = (input as? FieldInput.Group)?.fields.orEmpty()
+    fun part(name: String) = (parts[name] as? FieldInput.Text)?.value.orEmpty()
+    fun change(name: String, value: String) =
+        form.edit(path, FieldInput.Group(parts + (name to FieldInput.Text(value))))
+    val fixed = field.currency
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        AppTextField(
+            value = part(RecordForm.AMOUNT),
+            onValueChange = { change(RecordForm.AMOUNT, it) },
+            modifier = Modifier.weight(1f),
+            label = if (fixed != null) "$label ($fixed)" else label,
+            placeholder = stringResource(R.string.record_amount_hint),
+            error = error,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+        )
+        if (fixed == null) {
+            AppTextField(
+                value = part(RecordForm.CURRENCY),
+                onValueChange = { change(RecordForm.CURRENCY, it.take(CURRENCY_CODE_LENGTH).uppercase()) },
+                modifier = Modifier.width(CURRENCY_WIDTH),
+                label = stringResource(R.string.record_currency),
+                placeholder = stringResource(R.string.record_currency_hint),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
+            )
+        }
+    }
+}
+
+private const val CURRENCY_CODE_LENGTH = 3
+private val CURRENCY_WIDTH = 96.dp
 
 @Composable
 private fun Flag(label: String, path: List<String>, input: FieldInput?, form: FormHandle, error: String?) {
@@ -253,15 +328,26 @@ private fun RecordPicker(
     }
 }
 
+/**
+ * What a reference search found, as a list under the field like the web's open dropdown. A field that holds one
+ * record shows its current pick checked; one that holds many leaves out the records already picked.
+ */
 @Composable
 private fun Matches(found: List<RecordRef>?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
     if (found == null) return
-    val open = found.filter { !many || it !in picked }
+    val pickedIds = picked.map { it.id }.toSet()
+    val open = found.filter { !many || it.id !in pickedIds }
     if (open.isEmpty()) {
         AppText(stringResource(R.string.record_no_match), color = AppTheme.colors.ink3)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        open.forEach { ref -> AppButton(ref.title, { onPick(ref) }, style = ButtonStyle.QUIET, fillWidth = true) }
+    Panel(Modifier.fillMaxWidth().testTag(MATCHES_TAG), padding = PaddingValues(Spacing.xs)) {
+        open.forEachIndexed { index, ref ->
+            if (index > 0) Divider()
+            MenuItem(ref.title, R.drawable.ic_records, { onPick(ref) }, selected = !many && ref.id in pickedIds)
+        }
     }
 }
+
+/** The list a reference search draws its matches in (tests find it by this tag). */
+const val MATCHES_TAG = "record-matches"

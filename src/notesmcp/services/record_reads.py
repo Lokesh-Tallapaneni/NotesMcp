@@ -16,7 +16,20 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 from notesmcp.core.record_model import is_iso_day
-from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef
+from notesmcp.core.record_values import (
+    DATETIME_EXAMPLE,
+    FieldRef,
+    check_datetime,
+    has_offset,
+    is_decimal_amount,
+)
+from notesmcp.core.records import (
+    TEXT_KINDS,
+    FieldDef,
+    FieldKind,
+    RecordTypeDef,
+    is_sortable,
+)
 from notesmcp.services.pagination import (
     clip_limit,
     query_fingerprint,
@@ -37,12 +50,23 @@ _FILTERABLE = frozenset(
         FieldKind.DATE,
         FieldKind.ENUM,
         FieldKind.REFERENCE,
+        FieldKind.DATETIME,
+        FieldKind.URL,
+        FieldKind.EMAIL,
+        FieldKind.MONEY,
+        FieldKind.PERCENT,
     }
 )
-_OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains"})
+# Not a field: named in ``fields``, a compact row carries the version a write checks against.
+VERSION_FIELD = "updated_at"
+_OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"})
 # What a filter value must be for the fields stored as text.
-_TEXT_LIKE = {FieldKind.DATE: "a date", FieldKind.REFERENCE: "a record id"}
-Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains"]
+_TEXT_LIKE = {
+    FieldKind.DATE: "a date",
+    FieldKind.REFERENCE: "a record id",
+    FieldKind.DATETIME: DATETIME_EXAMPLE,
+}
+Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"]
 
 
 def _is_reference(field: FieldDef | None) -> bool:
@@ -146,6 +170,10 @@ class _Reader:
         clipped: list[str] = []
         for name in names:
             field, value = definition.field(name), record["data"].get(name)
+            if field is None and name == VERSION_FIELD:
+                # For a client that writes the row back without overwriting a newer change.
+                row[name] = record["updated_at"]
+                continue
             if field is None or value is None:
                 continue
             if _is_reference(field):
@@ -167,6 +195,8 @@ class _Reader:
         for name in include:
             if name == "referenced_by":
                 extra["referenced_by"] = await self.referenced_by(record["id"])
+                continue
+            if name == "violations":
                 continue
             value = record["data"].get(name)
             ids = value if isinstance(value, list) else [value]
@@ -262,24 +292,40 @@ def _unknown_field(definition: RecordTypeDef, path: str, name: str) -> RecordVal
     )
 
 
+def _compared(field: FieldDef, where: str) -> FieldRef:
+    """What a filter or sort on ``field`` compares; money only when one currency is fixed."""
+    if field.kind is not FieldKind.MONEY:
+        return field.name
+    if field.currency is None:
+        raise RecordValidationError.single(
+            where, "filter_needs_currency", "a money field with a fixed currency", field.name
+        )
+    return (field.name, "amount")
+
+
 def _check_filters(
     definition: RecordTypeDef, filters: Sequence[RecordFilter]
-) -> list[tuple[str, str, Any]]:
-    checked: list[tuple[str, str, Any]] = []
+) -> list[tuple[FieldRef, str, Any]]:
+    checked: list[tuple[FieldRef, str, Any]] = []
     for index, condition in enumerate(filters):
         field = definition.field(condition.field)
         where = f"filters[{index}]"
         if field is None or field.kind not in _FILTERABLE:
             raise _unknown_field(definition, f"{where}.field", condition.field)
         if condition.op not in _OPERATORS or (
-            condition.op == "contains" and field.kind is not FieldKind.TEXT
+            condition.op == "contains" and field.kind not in TEXT_KINDS
         ):
             raise RecordValidationError.single(
                 f"{where}.op",
                 "invalid_operator",
-                "eq, ne, lt, lte, gt, gte, or contains on text",
+                "eq, ne, lt, lte, gt, gte, is_empty, "
+                "or contains on text, a web address or an email",
                 condition.op,
             )
+        if condition.op == "is_empty":
+            # A record without the field, or with null, has no value; the board's "No value" column.
+            checked.append((_compared(field, f"{where}.field"), "is_empty", None))
+            continue
         if not isinstance(condition.value, str | int | float | bool):
             raise RecordValidationError.single(
                 f"{where}.value",
@@ -293,24 +339,53 @@ def _check_filters(
             raise RecordValidationError.single(
                 f"{where}.value", "invalid_value", expected, condition.value, list(field.options)
             )
-        checked.append((condition.field, condition.op, condition.value))
+        value = condition.value
+        if field.kind is FieldKind.DATETIME and isinstance(value, str):
+            value = check_datetime(value)  # stored in UTC, so compared in UTC
+        if field.kind is FieldKind.MONEY and isinstance(value, str):
+            value = float(value)
+        checked.append((_compared(field, f"{where}.field"), condition.op, value))
     return checked
 
 
 def _wrong_kind(field: FieldDef, value: str | int | float | bool) -> str | None:
     """What the field's values look like, when ``value`` cannot be one of them."""
-    if field.kind is FieldKind.NUMBER:
+    if field.kind in (FieldKind.NUMBER, FieldKind.PERCENT):
         is_number = isinstance(value, int | float) and not isinstance(value, bool)
         return None if is_number else "a number"
+    if field.kind is FieldKind.MONEY:
+        is_amount = isinstance(value, int | float) and not isinstance(value, bool)
+        is_amount = is_amount or (isinstance(value, str) and is_decimal_amount(value))
+        return None if is_amount else "an amount such as 12.50"
     if field.kind is FieldKind.BOOLEAN:
         return None if isinstance(value, bool) else "true or false"
     if not isinstance(value, str):
         return _TEXT_LIKE.get(field.kind, "text")
     if field.kind is FieldKind.DATE and not is_iso_day(value):
         return "a date"
+    if field.kind is FieldKind.DATETIME and not has_offset(value):
+        return DATETIME_EXAMPLE
     if field.kind is FieldKind.ENUM and value not in field.options:
         return f"one of: {', '.join(field.options)}"
     return None
+
+
+def _sort_ref(definition: RecordTypeDef, order_by: str) -> FieldRef:
+    """What ``order_by`` sorts on: a record column, or a field whose kind has an order."""
+    field = definition.field(order_by)
+    if field is None:
+        return order_by
+    if field.kind is FieldKind.MONEY:
+        return _compared(field, "order_by")
+    if not is_sortable(field):
+        sortable = [f.name for f in definition.fields if is_sortable(f)]
+        expected = (
+            "a field of the type it points at, by reading that type instead"
+            if _is_reference(field)
+            else ", ".join(sortable) or "a field that has an order"
+        )
+        raise RecordValidationError.single("order_by", "invalid_sort", expected, order_by, sortable)
+    return field.name
 
 
 def _short(value: Any) -> Any:
@@ -327,11 +402,33 @@ def _check_names(definition: RecordTypeDef, names: Sequence[str], where: str) ->
             raise _unknown_field(definition, where, name)
 
 
+# What ``include`` can ask for besides a reference field; violations come as one map per page.
+_ROW_EXTRAS = frozenset({"referenced_by", "violations"})
+
+
+def _broken_in(
+    broken: Mapping[str, list[dict[str, Any]]], rows: Sequence[Mapping[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    return {str(r["id"]): broken[str(r["id"])] for r in rows if str(r["id"]) in broken}
+
+
+async def _with_violations(
+    agg: AggregatorService, response: dict[str, Any], include: Sequence[str]
+) -> dict[str, Any]:
+    if "violations" not in include:
+        return response
+    ids = [str(row["id"]) for row in response["items"]]
+    return {**response, "violations": await agg.cache.get_violations_by_ids(ids)}
+
+
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
     for name in include:
-        if name != "referenced_by" and not _is_reference(definition.field(name)):
+        if name not in _ROW_EXTRAS and not _is_reference(definition.field(name)):
             raise RecordValidationError.single(
-                "include", "invalid_include", "a reference field, or 'referenced_by'", name
+                "include",
+                "invalid_include",
+                "a reference field, 'referenced_by' or 'violations'",
+                name,
             )
 
 
@@ -347,7 +444,8 @@ async def _one(
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
-    return {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
+    page = {"total": 1, "limit": 1, "next_cursor": None, "items": [row]}
+    return await _with_violations(reader.agg, page, include)
 
 
 def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) -> int:
@@ -361,6 +459,31 @@ def _rows_that_fit(page: Callable[[int], dict[str, Any]], count: int, cap: int) 
         else:
             high = middle - 1
     return min(low, count)
+
+
+async def matching_records(
+    agg: AggregatorService,
+    handle: TypeHandle,
+    filters: Sequence[RecordFilter],
+    q: str | None,
+    *,
+    include_archived: bool,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """The stored records of one type that match ``filters`` and ``q``, as ``find_records`` reads
+    them, oldest first; at most ``limit``."""
+    definition = handle.definition
+    words = (q or "").strip()
+    text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
+    rows, _ = await agg.cache.list_records(
+        handle.row["id"],
+        filters=_check_filters(definition, filters),
+        sort=None,
+        limit=limit,
+        include_archived=include_archived,
+        search=(words, text_fields) if words else None,
+    )
+    return rows
 
 
 async def find_records(
@@ -398,10 +521,10 @@ async def find_records(
         if order not in ("asc", "desc"):
             raise RecordValidationError.single("order", "invalid_order", "asc or desc", order)
         descending = order == "desc"
-        _check_names(definition, fields or [], "fields")
+        _check_names(definition, [n for n in fields or [] if n != VERSION_FIELD], "fields")
         conditions = _check_filters(definition, filters)
         words = (q or "").strip()
-        text_fields = [f.name for f in definition.fields if f.kind is FieldKind.TEXT]
+        text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
         query = query_fingerprint(
             "find_records",
             handle.row["id"],
@@ -417,7 +540,7 @@ async def find_records(
         fetched, total = await agg.cache.list_records(
             handle.row["id"],
             filters=conditions,
-            sort=(order_by, descending) if order_by else None,
+            sort=(_sort_ref(definition, order_by), descending) if order_by else None,
             limit=size + 1,
             include_archived=include_archived,
             search=(words, text_fields) if words else None,
@@ -430,12 +553,19 @@ async def find_records(
         for record in stored:
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
+        broken = (
+            await agg.cache.get_violations_by_ids([str(r["id"]) for r in stored])
+            if "violations" in include
+            else None
+        )
 
         def page(count: int) -> dict[str, Any]:
             # A keyset, not an offset: a record archived or re-sorted meanwhile shifts nothing.
             last = stored[count - 1] if count else None
             follows = count < len(stored) or more
+            shown = {} if broken is None else {"violations": _broken_in(broken, rows[:count])}
             return {
+                **shown,
                 "total": total,
                 "limit": size,
                 "next_cursor": (
@@ -449,6 +579,7 @@ async def find_records(
         response = page(len(rows))
         if fit:
             response = page(_rows_that_fit(page, len(rows), cap))
+
     # A record read by id is already bounded by the record size limit, so only pages are capped.
     if record_id is None and len(_text(response)) > cap:
         raise PageTooLargeError(total=int(response["total"]), cap=cap)

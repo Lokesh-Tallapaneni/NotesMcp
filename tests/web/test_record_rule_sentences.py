@@ -21,6 +21,7 @@ ANDROID_SENTENCES = (
 RULE_SOURCES = (
     "core/records.py",
     "core/record_model.py",
+    "core/record_values.py",
     "services/record_types.py",
     "services/records.py",
     "services/record_reads.py",
@@ -32,6 +33,7 @@ def _rules_raised() -> set[str]:
     for path in RULE_SOURCES:
         text = (SRC / path).read_text(encoding="utf-8")
         found |= set(re.findall(r'(?:_error|RecordError)\(\s*[^,()]+,\s*"([a-z_]+)"', text))
+        found |= set(re.findall(r'RuleError\(\s*"([a-z_]+)"', text))
     return found
 
 
@@ -82,8 +84,18 @@ def test_the_phone_says_each_rule_in_the_web_words() -> None:
 
 def _say_in_node(error: dict[str, object]) -> str:
     script = (SRC / "web" / "static" / "records.js").read_text(encoding="utf-8")
-    helpers = re.findall(r"^\s*(function (?:human|plural)\(.*)$", script, re.M)
-    program = "\n".join([*helpers, _say_body(), f"process.stdout.write(say({json.dumps(error)}));"])
+    shared = (SRC / "web" / "static" / "ds.js").read_text(encoding="utf-8")
+    helpers = re.findall(r"^\s*(function plural\(.*)$", script, re.M)
+    human = re.search(r"^\s*NM\.humanName = (function .*);$", shared, re.M)
+    assert human, "ds.js no longer defines NM.humanName on one line"
+    program = "\n".join(
+        [
+            *helpers,
+            f"var human = {human.group(1)};",
+            _say_body(),
+            f"process.stdout.write(say({json.dumps(error)}));",
+        ]
+    )
     done = subprocess.run(
         ["node", "-e", program], capture_output=True, text=True, timeout=30, check=True
     )

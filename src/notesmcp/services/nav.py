@@ -44,9 +44,8 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         }
         for c in await agg.list_sources(with_counts=False)
     ]
-    attention = sum(
-        1 for s in sources if s["state"] in {"not_configured", "never_synced", "failing", "stale"}
-    )
+    # A provider never connected is one Settings offers, not one that needs you.
+    attention = sum(1 for s in sources if s["state"] in {"never_synced", "failing", "stale"})
     return {
         "review": await agg.cache.count_unreviewed_changes(),
         "unsorted": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),

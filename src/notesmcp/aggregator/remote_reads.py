@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from notesmcp.aggregator._stub import is_unconfigured
+from notesmcp.aggregator.caller_cache import CallerCache
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -21,7 +22,7 @@ from notesmcp.registry import lookup
 from notesmcp.registry.spec import Capability
 
 
-class RemoteReads:
+class RemoteReads(CallerCache):
     """Comments and remote search, asked of the provider each time."""
 
     def __init__(
@@ -32,7 +33,7 @@ class RemoteReads:
         settings: Settings,
         clock: Clock,
     ) -> None:
-        self._cache = cache
+        self._base_cache = cache
         self._sources = sources
         self._settings = settings
         self._clock = clock

@@ -8,7 +8,7 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import kotlinx.serialization.SerializationException
 
 fun RecordTypeDefinitionDto.toDefinition() =
-    RecordTypeDefinition(name, fields.map { it.toField() }, shownFields)
+    RecordTypeDefinition(name, fields.map { it.toField() }, shownFields, filterable, sortable)
 
 private fun RecordFieldDefDto.toField(): RecordFieldDef = RecordFieldDef(
     name = name,
@@ -19,7 +19,9 @@ private fun RecordFieldDefDto.toField(): RecordFieldDef = RecordFieldDef(
     options = options,
     item = item?.toField(),
     fields = fields.map { it.toField() },
-    targetType = targetType
+    targetType = targetType,
+    currency = currency,
+    precision = precision
 )
 
 /** A kind the phone cannot draw is an error, not a silently missing input. */

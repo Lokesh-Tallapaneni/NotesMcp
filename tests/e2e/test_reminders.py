@@ -93,7 +93,10 @@ def _blocked(server: Server) -> str:
         page.get_by_role("button", name="Turn on reminders").click()
         expect(page.locator("#rem-state")).to_contain_text("blocked")
         text = page.locator("#rem-state").inner_text()
-        expect(page.get_by_role("button", name="Turn on reminders")).to_be_visible()
+        # The browser will not ask again, so the button cannot succeed: it is off and points at why.
+        on = page.get_by_role("button", name="Turn on reminders")
+        expect(on).to_be_disabled()
+        assert on.get_attribute("aria-describedby") == "rem-state"
         browser.close()
     return text
 
@@ -102,6 +105,31 @@ async def test_s02_a_refused_permission_stays_off_and_says_why(unlocked: Server)
     assert "browser's site settings" in await asyncio.to_thread(
         _in_browser_thread, lambda: _blocked(unlocked)
     )
+
+
+def _blocked_before(server: Server) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script("localStorage.setItem('__perm', 'denied');" + FAKE_NOTIFICATION)
+        page = context.new_page()
+        _sign_in(page, server)
+        expect(page.locator("#rem-state")).to_contain_text("blocked")
+        out = {"on_disabled": page.get_by_role("button", name="Turn on reminders").is_disabled()}
+        # Reminders left on from before the block: Turn off stays, a test that cannot show does not.
+        page.evaluate(
+            "localStorage.setItem('nm_reminders', JSON.stringify({ on: true, lead: 10 }))"
+        )
+        page.reload()
+        expect(page.get_by_role("button", name="Turn off")).to_be_visible()
+        out["test_buttons"] = page.get_by_role("button", name="Send a test").count()
+        browser.close()
+    return out
+
+
+async def test_s02_blocked_before_the_page_opened_the_button_is_off(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _blocked_before(unlocked))
+    assert out == {"on_disabled": True, "test_buttons": 0}
 
 
 def _capture(seeded: Seeded) -> dict[str, Any]:

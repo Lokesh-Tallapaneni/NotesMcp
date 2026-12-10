@@ -12,11 +12,13 @@ import aiosqlite
 from notesmcp.cache._types import (
     SYNCED_ASSIGNEE_SQL,
     ItemTally,
+    fence_sql,
     instant,
     utc_iso,
     visible_items_sql,
 )
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.fence import Fence
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -26,9 +28,16 @@ else:
 logger = logging.getLogger(__name__)
 
 
-def _add_visible(wheres: list[str], params: list[Any]) -> None:
+def _add_visible(wheres: list[str], params: list[Any], fence: Fence | None) -> None:
     """Narrow a count to what the lists show: no archived, archived-project or snoozed items."""
-    clauses, values = visible_items_sql()
+    clauses, values = visible_items_sql(fence=fence)
+    wheres.extend(clauses)
+    params.extend(values)
+
+
+def _add_fence(wheres: list[str], params: list[Any], fence: Fence | None, column: str) -> None:
+    """Narrow a count to a fenced key's projects (a no-op without a fence)."""
+    clauses, values = fence_sql(fence, column)
     wheres.extend(clauses)
     params.extend(values)
 
@@ -78,6 +87,8 @@ class AggregatesMixin(CacheHost):
         undated first).
         Snoozed tasks count; archived tasks and archived projects do not.
         """
+        clauses, fence_params = fence_sql(self._fence, "project_id")
+        fence = "".join(f" AND {c}" for c in clauses)
         async with self._require_conn().execute(
             f"""
             WITH open AS (
@@ -88,7 +99,7 @@ class AggregatesMixin(CacheHost):
               FROM items
               WHERE is_placeholder = 0 AND archived = 0 AND is_task = 1 AND done = 0
                 AND project_id IS NOT NULL
-                AND project_id NOT IN (SELECT id FROM projects WHERE archived = 1)
+                AND project_id NOT IN (SELECT id FROM projects WHERE archived = 1){fence}
             ),
             by_source AS (
               SELECT project_id, source, ROW_NUMBER() OVER (
@@ -111,7 +122,7 @@ class AggregatesMixin(CacheHost):
             LEFT JOIN next n ON n.project_id = o.project_id AND n.rank = 1
             GROUP BY o.project_id
             """,
-            (utc_iso(overdue_before),),
+            (*fence_params, utc_iso(overdue_before)),
         ) as cur:
             return [dict(r) async for r in cur]
 
@@ -147,7 +158,9 @@ class AggregatesMixin(CacheHost):
         if not include_archived:
             wheres.append("archived = 0")
         if visible_only:
-            _add_visible(wheres, params)
+            _add_visible(wheres, params, self._fence)
+        else:
+            _add_fence(wheres, params, self._fence, "project_id")
         async with conn.execute(
             "SELECT COUNT(*) AS n FROM items WHERE " + " AND ".join(wheres), params
         ) as cur:
@@ -173,6 +186,7 @@ class AggregatesMixin(CacheHost):
             params.append(int(done))
         if not include_archived:
             wheres.append("archived = 0")
+        _add_fence(wheres, params, self._fence, "project_id")
         async with conn.execute(
             "SELECT source, COUNT(*) AS n FROM items WHERE "
             + " AND ".join(wheres)
@@ -204,7 +218,9 @@ class AggregatesMixin(CacheHost):
         if not include_archived:
             wheres.append("archived = 0")
         if visible_only:
-            _add_visible(wheres, params)
+            _add_visible(wheres, params, self._fence)
+        else:
+            _add_fence(wheres, params, self._fence, "project_id")
         sql = (
             f"SELECT {column} AS grp, COUNT(*) AS total, "
             "SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open_all, "
@@ -235,6 +251,7 @@ class AggregatesMixin(CacheHost):
             params.append(source)
         if not include_archived:
             wheres.append("i.archived = 0")
+        _add_fence(wheres, params, self._fence, "i.project_id")
         # Pinned: a wider index covering these columns would be scanned instead, twice as slow.
         sql = (
             "SELECT it.tag_id AS tag_id, COUNT(*) AS n FROM item_tags it "
@@ -259,6 +276,7 @@ class AggregatesMixin(CacheHost):
         if source is not None:
             wheres.append("source = ?")
             params.append(source)
+        _add_fence(wheres, params, self._fence, "project_id")
         sql = (
             f"SELECT local_strftime({column}, '%Y-%m-%d', ?) AS day, COUNT(*) AS n FROM items "
             f"WHERE {' AND '.join(wheres)} GROUP BY day"
@@ -339,7 +357,7 @@ class AggregatesMixin(CacheHost):
         labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
         params: dict[str, Any] = {"today": today, "zone": zone}
         # What the lists show: no archived items, nothing in an archived project, nothing snoozed.
-        visible, shown_params = visible_items_sql("i.")
+        visible, shown_params = visible_items_sql("i.", fence=self._fence)
         for n, value in enumerate(shown_params):
             visible = [clause.replace("?", f":visible{n}", 1) for clause in visible]
             params[f"visible{n}"] = value

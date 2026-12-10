@@ -7,13 +7,15 @@ old per-backend caches.
 from __future__ import annotations
 
 import asyncio
+import copy as _copy
 import logging
 import re
 import sqlite3
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import aiosqlite
 
@@ -31,6 +33,7 @@ from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
+from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._idempotency import IdempotencyMixin
 from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
@@ -49,13 +52,16 @@ from notesmcp.cache._remote_keys import RemoteKeysMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
-from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
+from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
+from notesmcp.cache._webhooks import WebhooksMixin
+from notesmcp.core.fence import Fence
 from notesmcp.core.mentions import mentioned_ids
 
 logger = logging.getLogger(__name__)
 
 # The migration after which the bodies already cached are indexed for mention: searches.
 _MENTION_BACKFILL_VERSION = 47
+_FENCED_COPIES_KEPT = 8
 
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BACKEND = "unified_cache"
@@ -84,6 +90,7 @@ class UnifiedCache(
     AssigneesMixin,
     AttachmentsMixin,
     AgentRulesMixin,
+    CommentsMixin,
     ItemRowsMixin,
     PinsMixin,
     ProjectPeopleMixin,
@@ -103,6 +110,7 @@ class UnifiedCache(
     RemoteKeysMixin,
     SearchMixin,
     SnapshotMixin,
+    WebhooksMixin,
     SqliteCacheBase,
 ):
     """Async SQLite cache shared across all sources."""
@@ -121,6 +129,27 @@ class UnifiedCache(
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
         self._source_stores: dict[str, SourceStore] = {}
+        # Set on a copy from fenced(): every read it makes keeps to these projects.
+        self._fence: Fence | None = None
+        self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
+
+    def get_fenced_copy(self, fence: Fence) -> UnifiedCache:
+        """This cache narrowed to a fenced key's projects: shares every connection, opens none.
+
+        Copies are kept for the last few fences, so a request that asks for the cache many times
+        builds one.
+        """
+        root = cast(UnifiedCache, self._root)
+        copy = root._fenced_copies.get(fence)
+        if copy is None:
+            copy = _copy.copy(root)
+            copy._fence = fence
+            root._fenced_copies[fence] = copy
+            while len(root._fenced_copies) > _FENCED_COPIES_KEPT:
+                root._fenced_copies.popitem(last=False)
+        else:
+            root._fenced_copies.move_to_end(fence)
+        return copy
 
     def set_change_listener(self, listener: Callable[[dict[str, Any]], None] | None) -> None:
         """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
@@ -294,7 +323,7 @@ class UnifiedCache(
                 f"SELECT *, {ASSIGNEES} FROM items WHERE id IN ({placeholders})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
-        return rows
+        return [r for r in rows if in_fence(self._fence, r["project_id"])]
 
     async def delete_attachment_files(self, names: Iterable[str]) -> None:
         """Delete the stored files of attachments whose rows were removed."""
@@ -313,16 +342,17 @@ class UnifiedCache(
         One store a source, so the changes it records outlive a provider rebuilt with new
         credentials and reach the sync that follows.
         """
-        store = self._source_stores.get(name)
+        root = cast(UnifiedCache, self._root)
+        store = root._source_stores.get(name)
         if store is None:
-            store = self._source_stores[name] = SourceStore(self, name)
+            store = root._source_stores[name] = SourceStore(root, name)
         return store
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (id,)) as cur:
             async for row in cur:
-                return dict(row)
+                return dict(row) if in_fence(self._fence, row["project_id"]) else None
         return None
 
     async def get_item_by_external(self, *, source: str, external_id: str) -> dict[str, Any] | None:

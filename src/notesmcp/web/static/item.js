@@ -5,8 +5,9 @@
   var $ = function (id) { return document.getElementById(id); };
   var id = $("page").getAttribute("data-item");
   var v = null;
+  NM.listPager($("list-pager"), id, function (next) { return "/item/" + encodeURIComponent(next); });
 
-  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file" };
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file", sync: "changed this", sync_create: "created this", sync_update: "changed this", sync_complete: "completed this", sync_reopen: "reopened this", sync_delete: "deleted this" };
   /* "refused:mark_done:write" reads "tried to complete this (refused: needs write access)". */
   function opText(op) {
     var p = op.split(":");
@@ -14,8 +15,15 @@
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
   function who(c) { return NM.actorBadge(c); }
+  /* A side-list row's text: the pill above the title, the title clamped to two lines with the whole of it on hover. */
+  function relBody(id, title, pill, sub, fallback) {
+    return '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(title) || fallback || "") + '" href="/item/' + encodeURIComponent(id) + '"><span>' + NM.title(title, fallback) + "</span></a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>";
+  }
   function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div class="rel-body">' + (pill ? '<span class="pill">' + pill + "</span>" : "") + '<a class="link rel-title" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div></div>";
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + relBody(n.id, n.title, pill, sub) + "</div>";
+  }
+  function linkRel(l) {
+    return '<div class="rel">' + relBody(l.item_id, l.item_title, l.link_type ? NM.esc(l.link_type) : "", "", l.item_id) + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
   /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
@@ -118,12 +126,15 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
+    var completes = it.is_task && !it.done && can.done, reopens = it.done && can.undone;
     if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(NM.srcName(v.source)) + " ↗</a>";
-    if (it.is_task && !it.done && can.done) acts += '<button class="btn" data-do="done">Complete</button>';
-    if (it.done && can.undone) acts += '<button class="btn" data-do="undone">Reopen</button>';
+    if (completes) acts += '<button class="btn" data-do="done">Complete</button>';
+    if (reopens) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task && can.snooze) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
     if (can.archive) acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
+    // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
+    $("actions").classList.toggle("bar", !!(completes || reopens));
     applySourceState();
 
     $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
@@ -144,42 +155,42 @@
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
     capped("mentioned", (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.title(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+      return '<div class="rel">' + relBody(m.id, m.title) + '<button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
     }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
-    capped("linked-in", inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
-    capped("linked-out", out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
+    capped("linked-in", inc.map(linkRel));
+    capped("linked-out", out.map(linkRel));
 
     $("why").hidden = !r.waits_on.length;
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
   }
 
+  var thread = NM.comments.mount({
+    title: function () { return NM.plainTitle(v.item.title); },
+    // A thread this server keeps posts here; a synced one posts to its provider under your name there.
+    list: function () {
+      return NM.server.items.comments(id).then(function (c) {
+        $("cm-note").textContent = c.kept ? "" : "Posts to " + NM.srcName(v.source) + " as you";
+        $("cm-src").textContent = c.kept ? "" : "synced with " + NM.srcName(v.source);
+        return c;
+      });
+    },
+    add: function (text) { return NM.server.items.addComment(id, text); },
+    edit: function (cid, text) { return NM.server.items.editComment(id, cid, text); },
+    remove: function (cid) { return NM.server.items.deleteComment(id, cid); },
+    restore: function (cid) { return NM.server.items.restoreComment(id, cid); },
+    failed: function (e) {
+      var unconnected = e.code === "source_not_configured";
+      $("cm-form").hidden = unconnected || !v.can.add_comment;
+      return unconnected ? NM.esc(e.message) + ' <a class="link" href="/settings/connect">Connect</a>' : null;
+    }
+  });
   function loadComments() {
     if (!v.can.comments) { $("comments").hidden = true; return; }
-    NM.server.items.comments(id).then(function (c) {
-      $("comments").hidden = false;
-      $("cm-form").hidden = !v.can.add_comment;
-      $("cm-note").textContent = "Posts to " + (NM.srcName(v.source)) + " as you";
-      $("cm-src").textContent = "synced with " + NM.srcName(v.source); $("cm-list").innerHTML = c.items.length ? c.items.map(function (m) {
-        return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(NM.mentionNames(m.body)) + "</div></div></div>";
-      }).join("") : '<p class="muted">No comments yet.</p>';
-    }).catch(function (e) {
-      $("comments").hidden = false;
-      var unconnected = e.code === "source_not_configured";
-      $("cm-form").hidden = unconnected;
-      $("cm-list").innerHTML = '<p class="muted">' + (unconnected ? NM.esc(e.message) + ' <a class="link" href="/settings/connect">Connect</a>' : "Could not load comments: " + NM.esc(e.message)) + "</p>";
-    });
+    $("comments").hidden = false;
+    $("cm-form").hidden = !v.can.add_comment;
+    thread.load();
   }
-
-  document.addEventListener("submit", function (e) {
-    if (e.target.id !== "cm-form") return;
-    e.preventDefault();
-    var box = $("cm-text"), text = box.value.trim();
-    if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
-    $("cm-err").textContent = "";
-    $("cm-send").disabled = true;
-    NM.server.items.addComment(id, text).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
-  });
 
   var refresh = NM.page({
     host: function () { return $("err"); },
@@ -205,11 +216,18 @@
   var load = refresh.load;
 
   var changes = [], histFilter = "all";
+  /* What the change did, from its diff ("Renamed to “Pay rent today”"); names cover this item's project. */
+  function said(c) {
+    var names = {};
+    if (v && v.item.project_id) names[v.item.project_id] = v.project_name;
+    var line = c.diff ? NM.diffLine(c.diff, c.op, names) : "";
+    return line ? "<div>" + line + "</div>" : "";
+  }
   function paintHistory() {
     // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
     var kindOf = function (c) { return NM.actorName(c) === "NotesMCP" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
-    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + said(c) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   function snoozeItem(until) {
     NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], until).then(function (res) {

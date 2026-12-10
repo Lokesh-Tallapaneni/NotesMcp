@@ -23,6 +23,9 @@ import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
+import app.notesmcp.android.di.recordBatchFactory
+import app.notesmcp.android.di.recordBoardFactory
+import app.notesmcp.android.di.recordCommentsFactory
 import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
@@ -40,6 +43,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.ListStepper
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
@@ -139,7 +143,8 @@ internal fun DetailScreen(
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) },
-                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) }
+                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) },
+                headerEnd = { ListStepper(route.id) }
             )
         }
         is DetailRoute.Attachment -> {
@@ -158,23 +163,51 @@ internal fun DetailScreen(
             onBack = onBack
         )
         is DetailRoute.RecordType -> RecordTypeRoute(
-            resourceModel(
-                "records:${route.projectId}:${route.typeName}",
+            definition = resourceModel(
+                "record-type:${route.projectId}:${route.typeName}",
                 scope,
                 container,
-                container.records.rows(route.projectId, route.typeName)
+                container.records.definition(route.projectId, route.typeName)
             ),
+            views = resourceModel(
+                "record-views:${route.projectId}:${route.typeName}",
+                scope,
+                container,
+                container.records.views(route.projectId, route.typeName)
+            ),
+            rows = { query ->
+                resourceModel(
+                    "records:${route.projectId}:${route.typeName}:${query.encode()}",
+                    scope,
+                    container,
+                    container.records.rows(route.projectId, route.typeName, query)
+                )
+            },
+            onLoadMore = { query -> container.records.loadMoreRows(route.projectId, route.typeName, query) },
             title = route.typeName,
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
-            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) }
+            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) },
+            batch = viewModel(
+                key = "record-batch:$scope:${route.projectId}:${route.typeName}",
+                factory = container.recordBatchFactory(route.projectId, route.typeName)
+            ),
+            board = viewModel(
+                key = "record-board:$scope:${route.projectId}:${route.typeName}",
+                factory = container.recordBoardFactory(route.projectId)
+            )
         )
         is DetailRoute.Record -> RecordRoute(
             resourceModel("record:${route.id}", scope, container, container.records.record(route.id)),
+            comments = viewModel(
+                key = "record-comments:$scope:${route.id}",
+                factory = container.recordCommentsFactory(route.id)
+            ),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
             onOpenItem = { onOpen(DetailRoute.Item(it)) },
-            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) }
+            onEdit = { onOpen(DetailRoute.RecordForm(it.projectId, it.typeName, it.id)) },
+            headerEnd = { ListStepper(route.id) }
         )
         is DetailRoute.RecordForm -> RecordFormRoute(
             viewModel = viewModel(

@@ -31,6 +31,16 @@
     var s = String(url == null ? "" : url).trim();
     return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
   };
+  /* Plain text as escaped HTML with each web address a link that opens in a new tab; a trailing full stop,
+     comma or closing bracket stays text. */
+  NM.linkify = function (text) {
+    return String(text == null ? "" : text).split(/(https?:\/\/[^\s<>"']+)/i).map(function (part, i) {
+      if (i % 2 === 0) return NM.esc(part);
+      var url = part.replace(/[.,;:!?)\]]+$/, ""), rest = part.slice(url.length);
+      if (!NM.safeUrl(url)) return NM.esc(part);
+      return '<a class="link" href="' + NM.esc(url) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(url) + "</a>" + NM.esc(rest);
+    }).join("");
+  };
   /* An href or src value ready for markup: a path on this server or a safe web link, else "#". */
   NM.href = function (url) {
     var s = String(url == null ? "" : url).trim();
@@ -117,6 +127,9 @@
   };
   NM.loadFailed = function (host, err, retry, what) {
     host.innerHTML = NM.loadFailedHtml(err, what);
+    // The page head must not go on saying it is loading once the load has failed.
+    var sub = document.getElementById("sub");
+    if (sub && sub.textContent.trim() === "Loading…") sub.textContent = "";
     var block = host.querySelector(".load-failed");
     if (block) block.__nmRetry = retry;
   };
@@ -531,15 +544,18 @@
     );
   };
 
+  /* The glyph inside a Complete button: a control, not a warning, so overdue (said by the due text) draws the open circle. */
+  NM.completeGlyph = function (s) { return NM.status(s === "overdue" ? "open" : s); };
+
   NM.srcName = function (name) { var p = NM.provider(name); return p && p.title ? p.title : name; };
   /* The one table of source-state words (label: Sources page, note: sidebar, why: item page, attention: banner).
      A state this table or the catalog's "states" lacks reads as itself, never as healthy. */
   var STATE_WORDS = {
-    ok: { label: "Healthy", note: "", why: "", attention: "", shape: "done" },
-    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", shape: "waiting" },
-    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", shape: "overdue" },
-    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", shape: "waiting" },
-    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", shape: "placeholder" }
+    ok: { label: "Healthy", note: "", why: "", attention: "", attentionMany: "", shape: "done" },
+    stale: { label: "Stale", note: "stale", why: "has not synced recently", attention: " data is old.", attentionMany: " data is old.", shape: "waiting" },
+    failing: { label: "Sync failing", note: "sync failing", why: "sync is failing", attention: " stopped syncing.", attentionMany: " stopped syncing.", shape: "overdue" },
+    never_synced: { label: "Not synced yet", note: "not synced yet", why: "has not synced yet", attention: " has not synced yet.", attentionMany: " have not synced yet.", shape: "waiting" },
+    not_configured: { label: "Needs setup", note: "needs setup", why: "is not connected", attention: " was added but never set up.", attentionMany: " were added but never set up.", shape: "placeholder" }
   };
   NM.sourceState = function (s) {
     var state = String((s && s.state) || ""), listed = NM.catalog().states;
@@ -548,6 +564,13 @@
     if (words) return { label: words.label, note: words.note, why: words.why, attention: words.attention, shape: words.shape, known: true };
     var said = state.replace(/_/g, " ").trim() || "unknown";
     return { label: said.charAt(0).toUpperCase() + said.slice(1), note: said, why: "is " + said, attention: " is " + said + ".", shape: "waiting", known: false };
+  };
+  /* The banner over the Sources table: one sentence per reason, naming every source it holds
+     ("A and B were added but never set up."), in the order the reasons first appear. */
+  NM.sourcesAttention = function (sources) {
+    var groups = [], by = {};
+    sources.forEach(function (s) { var w = NM.sourceState(s), one = w.attention; if (!one) return; if (!by[one]) groups.push(by[one] = { one: one, many: w.known ? STATE_WORDS[s.state].attentionMany : one.replace(/^ is /, " are "), names: [] }); by[one].names.push(NM.srcName(s.name)); });
+    return groups.map(function (g) { var n = g.names; return n.length === 1 ? n[0] + g.one : n.slice(0, -1).join(", ") + " and " + n[n.length - 1] + g.many; }).join(" ");
   };
   NM.noteIcon = function () {
     return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
@@ -648,6 +671,8 @@
     return DAYS[NM.weekdayOf(key)] + " " + parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1];
   };
   var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
+  /* A machine name ("review_deal") as words ("Review deal"): record types and fields. */
+  NM.humanName = function (name) { var s = String(name == null ? "" : name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
   NM.fieldLabel = function (key) {
     return FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
   };
@@ -739,7 +764,8 @@
   })();
   NM.srcTag = function (name, ref) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
-    if (!NM.sourceNames || NM.sourceNames.length < 2) return "";
+    // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
+    if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
     // Some providers' ids are internal numbers or uuids, not references a person uses.
     var p = NM.provider(name);
     if (p && p.hide_ref) ref = "";
@@ -772,7 +798,7 @@
   };
 
   /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
-  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of" };
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of", sync: "changed", sync_create: "created", sync_update: "changed", sync_complete: "completed", sync_reopen: "reopened", sync_delete: "deleted" };
   NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
 
   /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
@@ -840,6 +866,10 @@
     });
     return out;
   };
+
+  /* A change's sentences as one escaped line; "" where the verb already says it ("completed", "created"). */
+  var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
+  NM.diffLine = function (diff, op, names) { return SAID_BY_VERB[op] ? "" : NM.diff(diff, names).map(NM.esc).join(" · "); };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
   var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
@@ -1052,13 +1082,6 @@
     NM.live.refreshers.concat(NM.live.background).forEach(function (fn) { fn(); });
   };
 
-  /* --- lists that update by id ----------------------------------------------------------------- */
-  /* Replace a list's content with ``html`` without redrawing what did not change: rows are matched by their
-     key (data-key, data-id, or the id on their first action button), identical rows are left alone (focus and
-     scroll stay), new rows fade in, rows that are gone fade out, the rest are moved into place. The first
-     paint of a list, and lists without keys, are plain replacements. */
-  NM.ROW_EXIT_MS = 120;
-  NM.ROW_ANIM_MAX = 8;
   /* A picture the server could not fetch (off, unreachable, not an image) becomes a link to the original. */
   document.addEventListener("error", function (e) {
     var img = e.target, link = img && img.tagName === "IMG" && img.closest ? img.closest("a.remote-image") : null;
@@ -1066,77 +1089,6 @@
     link.className = "ext-image";
     link.textContent = "Image: " + (img.getAttribute("alt") || link.getAttribute("href"));
   }, true);
-  function rowKey(node) {
-    var own = node.getAttribute("data-key") || node.getAttribute("data-id");
-    if (own) return own;
-    var inner = node.querySelector("[data-key],[data-id],[data-accept],[data-done],[data-restore]");
-    return inner ? (inner.getAttribute("data-key") || inner.getAttribute("data-id") || inner.getAttribute("data-accept") || inner.getAttribute("data-done") || inner.getAttribute("data-restore")) : null;
-  }
-  NM.reconcile = function (host, html) {
-    var tpl = document.createElement("template");
-    tpl.innerHTML = html;
-    var fresh = Array.prototype.slice.call(tpl.content.children);
-    var current = Array.prototype.slice.call(host.children).filter(function (n) { return !n.classList.contains("row-out"); });
-    var byKey = {};
-    current.forEach(function (n) { var k = rowKey(n); if (k) byKey[k] = n; });
-    var animate = Object.keys(byKey).length > 0 && fresh.some(function (n) { return rowKey(n); });
-    // A change that replaces a screenful (a new search, filter or grouping) swaps in one pass: fading the
-    // old rows out while the new ones are inserted would leave both in the page and make it jump.
-    var freshKeys = {};
-    fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
-    var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
-    if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
-    var kept = {}, cursor = null;
-    // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
-    // and a moved row loses keyboard focus.
-    var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
-    fresh.forEach(function (next) {
-      var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
-      if (!k) {
-        var at = spare.findIndex(function (n) { return n.isEqualNode(next); });
-        if (at !== -1) { node = spare.splice(at, 1)[0]; reused.push(node); }
-      }
-      if (existing) {
-        kept[k] = true;
-        if (existing.isEqualNode(next)) node = existing;
-        else existing.parentNode.replaceChild(next, existing);
-      } else if (k) {
-        next.classList.add("row-in");
-      }
-      var ref = cursor ? cursor.nextSibling : host.firstChild;
-      if (node !== ref) host.insertBefore(node, ref);
-      cursor = node;
-    });
-    current.forEach(function (n) {
-      var k = rowKey(n);
-      if (k && kept[k]) return;
-      if (!k && reused.indexOf(n) !== -1) return;
-      if (!k || !n.parentNode) { if (n.parentNode) n.parentNode.removeChild(n); return; }
-      // A leaving row is no longer a row of the list: it keeps only its look for the fade.
-      n.removeAttribute("data-id");
-      n.removeAttribute("data-key");
-      n.setAttribute("aria-hidden", "true");
-      n.classList.add("row-out");
-      setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, NM.ROW_EXIT_MS);
-    });
-  };
-
-  /* J and K move focus between the rows of a list page: the first control inside the next or previous row.
-     ``rows()`` returns the current row elements. Pages with their own cursor (Tasks, Inbox, Review) do not use this. */
-  NM.listKeys = function (rows) {
-    document.addEventListener("keydown", function (e) {
-      if ((e.key !== "j" && e.key !== "k") || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e)) return;
-      var list = rows();
-      if (!list.length) return;
-      var at = list.findIndex(function (r) { return r === document.activeElement || r.contains(document.activeElement); });
-      var next = list[Math.max(0, Math.min(list.length - 1, at === -1 ? 0 : at + (e.key === "j" ? 1 : -1)))];
-      var target = next.matches("a,button,input,[tabindex]") ? next : next.querySelector("a,button,input");
-      if (!target) return;
-      e.preventDefault();
-      target.focus();
-      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
-    });
-  };
 
   /* --- sidebar: counts and source states ------------------------------------------------- */
   function setCount(key, n) {
@@ -1180,8 +1132,10 @@
         setCount("today", d.today);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
-        NM.sourceNames = d.sources.map(function (s) { return s.name; });
-        renderSources(d.sources);
+        // A provider that was never connected holds nothing; Sources is where it is set up.
+        var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
+        NM.sourceNames = connected.map(function (s) { return s.name; });
+        renderSources(connected);
       })
       .catch(function () {
         var s = document.getElementById("side-sources");

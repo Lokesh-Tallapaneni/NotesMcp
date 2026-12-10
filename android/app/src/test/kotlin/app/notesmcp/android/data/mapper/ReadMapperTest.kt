@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.InboxDto
@@ -214,6 +215,10 @@ class ReadMapperTest {
         // Each key says whether it is an AI tool or a person's app, as the server sends it.
         assertEquals(ActorKind.AGENT, agents.keys.single { it.label == "Claude agent (test)" }.kind)
         assertEquals(ActorKind.PERSON, agents.keys.single { it.label == "Android app (test)" }.kind)
+        // A key limited to some projects and actions carries the server's one-line summary; others none.
+        val claude = agents.keys.single { it.label == "Claude agent (test)" }
+        assertEquals("Payments revamp (write) · 3 action groups", claude.reach)
+        assertEquals("", agents.keys.single { it.label == "Android app (test)" }.reach)
         assertTrue(agents.rules.isNotEmpty())
         val page = parse("graph", GraphPageDto.serializer())
         val graph = GraphDto(nodes = page.items, blocks = page.blocks).toGraph()
@@ -275,6 +280,14 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a record type's view is never a Tasks tab`() {
+        val both = parse("saved_views", SavedViewsDto.serializer()).let { tasks ->
+            tasks.copy(views = tasks.views + parse("saved_views_record", SavedViewsDto.serializer()).views)
+        }
+        assertEquals(listOf("Backend overdue", "Home errands"), both.toViews().map { it.name })
+    }
+
+    @Test
     fun `a list that carries tag names puts them on the note and an older server's list leaves them empty`() {
         val withNames = parse("find_items_with_tag_names", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
         assertEquals(listOf("alpha", "zeta"), withNames[0].tags)
@@ -327,5 +340,29 @@ class ReadMapperTest {
         assertFalse(older.toDetail().pinned)
         val view = Fixtures.load("item_view_note").replaceFirst("\"id\"", "\"pinned\": true, \"id\"")
         assertTrue(ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), view).toDetail().pinned)
+    }
+
+    @Test
+    fun `a kept thread says who wrote each comment and which ones this key may change`() {
+        val dto = ApiClient.defaultJson.decodeFromString(
+            CommentsDto.serializer(),
+            Fixtures.load("item_comments_local")
+        )
+        val (mine, agent) = dto.toComments()
+        assertEquals("01MC0MMENT0000000000000001", mine.id)
+        assertTrue(mine.byYou && mine.editable && mine.edited)
+        assertEquals("claude-desktop", agent.author)
+        assertTrue(!agent.byYou && !agent.editable && !agent.edited)
+    }
+
+    @Test
+    fun `a provider's comment has no id and is never editable`() {
+        val dto = ApiClient.defaultJson.decodeFromString(
+            CommentsDto.serializer(),
+            """{"items":[{"author":"octo","body":"lgtm","created_at":"2026-01-01T00:00:00Z","editable":true}]}"""
+        )
+        val only = dto.toComments().single()
+        assertNull(only.id)
+        assertTrue(!only.editable && !only.byYou)
     }
 }

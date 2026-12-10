@@ -236,6 +236,7 @@ async def serialize_agent_context(
             sources_unconfigured=ctx.counts.sources_unconfigured,
         ),
         partial=ctx.partial,
+        limits=None if ctx.limits is None else dict(ctx.limits),
     )
 
 
@@ -250,7 +251,7 @@ def serialize_bulk_result(result: BulkResult) -> BulkResultResponse:
                 id=r.item_id,
                 source=r.source,
                 ok=r.ok,
-                error=BulkItemError(code=r.error, message=r.message or r.error)
+                error=BulkItemError(code=r.error, message=r.message or r.error, details=r.details)
                 if r.error is not None
                 else None,
                 previous=r.previous,

@@ -8,6 +8,7 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.model.ItemAttachment
+import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -17,6 +18,9 @@ import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import app.notesmcp.android.ui.feature.records.RecordBatchViewModel
+import app.notesmcp.android.ui.feature.records.RecordBoardViewModel
+import app.notesmcp.android.ui.feature.records.RecordCommentsViewModel
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
@@ -86,7 +90,43 @@ fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvide
 
 fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId: String?): ViewModelProvider.Factory =
     viewModelFactory {
-        initializer { RecordFormViewModel(recordsModule.editor, projectId, typeName, recordId, records::detail) }
+        initializer {
+            RecordFormViewModel(
+                recordsModule.editor,
+                projectId,
+                typeName,
+                recordId,
+                ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone),
+                records::detail
+            )
+        }
+    }
+
+/** Picking a type's records and changing them together. */
+fun AppContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Factory = viewModelFactory {
+    initializer { RecordCommentsViewModel(recordsModule.comments, recordId) }
+}
+
+fun AppContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        RecordBoardViewModel(
+            recordsModule.editor,
+            projectId,
+            ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone)
+        )
+    }
+}
+
+fun AppContainer.recordBatchFactory(projectId: String, typeName: String): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            RecordBatchViewModel(
+                recordsModule.editor,
+                projectId,
+                typeName,
+                ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone)
+            )
+        }
     }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {

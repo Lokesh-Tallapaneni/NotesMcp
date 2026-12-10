@@ -86,8 +86,10 @@ def test_settings_tabs_are_complete_aria_tabs() -> None:
     assert 'role="tabpanel"' in page
     pane_line = next(line for line in page.splitlines() if 'id="pane"' in line)
     assert "aria-live" not in pane_line, "the whole pane must not be read out on every tab change"
-    script = _text(STATIC / "settings.js")
-    assert "ArrowRight" in script and "tabIndex" in script
+    assert "tabIndex" in _text(STATIC / "settings.js")
+    # Arrow keys, Home and End are the shared tablist keys every strip gets.
+    shared = _text(STATIC / "chrome.js")
+    assert all(key in shared for key in ("ArrowRight", "ArrowDown", "Home", "End"))
 
 
 def test_the_agents_page_explains_a_missing_admin_key() -> None:
@@ -155,7 +157,8 @@ def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
 def test_new_item_uses_a_fresh_session_per_opening_and_blocks_a_second_submit() -> None:
     ds = _text(STATIC / "ds.js")
     dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
-    assert "qa = NM.quickAdd.session()" in dialog.split("function open()")[1].split("}")[0]
+    opening = dialog.split("function open(")[1].split("dlg.showModal()")[0]
+    assert "qa = NM.quickAdd.session()" in opening
     assert "if (qa.busy()) return;" in dialog
     assert "NM.quickAdd.busyUi(form, form.elements.title, true)" in dialog
     assert "NM.quickAdd.busyUi(form, form.elements.title, false)" in dialog
@@ -207,10 +210,11 @@ def test_titles_are_isolated_from_the_text_around_them() -> None:
     assert 'id="note-title" dir="auto"' in _text(STATIC / "notes.js")
 
 
-def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
+def test_the_api_keys_table_stacks_inside_its_panel_on_a_narrow_screen() -> None:
     settings = _text(STATIC / "settings.js")
-    wrapped = '<div class="panel u-scroll-x"><table class="grid"><thead><tr><th>Key'
+    wrapped = '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key'
     assert wrapped in settings
+    assert 'NM.cellLabel("Last used")' in settings and 'NM.cellLabel("Expires")' in settings
 
 
 def test_the_peeked_task_row_is_marked_current_not_selected_without_a_role() -> None:
@@ -282,3 +286,9 @@ def test_shortcut_labels_are_not_hard_coded_per_platform() -> None:
         if "⌘" in text or "<kbd>Ctrl</kbd>" in text:
             offenders.append(path.name)
     assert offenders == []
+
+
+@pytest.mark.parametrize("script", sorted(STATIC.glob("*.js")), ids=lambda p: p.name)
+def test_waiting_for_a_restart_goes_through_the_shared_helper(script: Path) -> None:
+    # A bare waitForServer() is a ReferenceError: the first-run Done path then never reloads.
+    assert not re.search(r"(?<![.\w])waitForServer\(", _text(script)), script.name

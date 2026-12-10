@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._idempotency import _project_request_hash, validate_idempotency_key
 from notesmcp.aggregator._row import iso_to_dt, row_to_project, row_to_tag
 from notesmcp.aggregator.agent_rules import guard
-from notesmcp.aggregator.write_gate import check_expected
+from notesmcp.aggregator.caller_cache import CallerCache
+from notesmcp.aggregator.write_gate import check_expected, parent_for_write, project_for_write
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ProjectId, new_project_id
 from notesmcp.core.models import (
@@ -28,8 +29,6 @@ from notesmcp.security.scope import current_actor, current_request_id, is_agent
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from notesmcp.cache.unified import UnifiedCache
-
 
 class _Keep:
     """Marks "leave this field as it is" where ``None`` is a real value (a root project)."""
@@ -38,10 +37,9 @@ class _Keep:
 _KEEP = _Keep()
 
 
-class CatalogWrites:
+class CatalogWrites(CallerCache):
     """Project and tag mutations, mixed into ``WritesCollaborator`` (its cache and locks)."""
 
-    _cache: UnifiedCache
     _clock: Callable[[], datetime]
     _project_names: asyncio.Lock
 
@@ -61,7 +59,8 @@ class CatalogWrites:
 
     async def _read_back_project(self, project_id: str, when: str) -> dict[str, Any]:
         """The project row just written, or an ``AdapterError`` naming ``when`` if it is gone."""
-        row = await self._cache.get_project_row(project_id)
+        # Unfenced: a fence is worked out once per call, before a new sub-project existed.
+        row = await self._base_cache.get_project_row(project_id)
         if row is None:
             raise AdapterError(
                 backend=LOCAL_SOURCE, message=f"project {project_id} vanished {when}"
@@ -131,6 +130,8 @@ class CatalogWrites:
 
     async def _create_project_locked(self, name: str, parent_id: ProjectId | None) -> Project:
         name = validate_project_name(name)
+        target = project_for_write(parent_id, field="parent_id")
+        parent_id = ProjectId(target) if target is not None else None
         if parent_id is not None:
             parent = await self._cache.get_project_row(str(parent_id))
             if parent is None:
@@ -178,6 +179,8 @@ class CatalogWrites:
         check_expected(row, expected_updated_at, "project")
         old_parent = str(row["parent_id"]) if row["parent_id"] else None
         new_parent = old_parent if isinstance(parent_id, _Keep) else parent_id
+        if new_parent != old_parent:
+            new_parent = parent_for_write(new_parent, str(project_id))
         if new_parent is not None and new_parent != old_parent:
             await self._require_acyclic_parent(str(project_id), str(new_parent))
         if name is not None or (new_parent != old_parent and not row["archived"]):

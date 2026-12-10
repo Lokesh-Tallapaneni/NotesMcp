@@ -34,6 +34,8 @@ INSTRUCTIONS: Final[str] = (
     "  - People: an assignee or a mention names someone from the project's people list by id; "
     "mention them in a body or comment as @[Name](person:id), and find mentions with the query "
     "mention:<name>.\n"
+    "  - A key may be limited to some projects and actions. Anything outside them is "
+    "reported as not found; get_agent_context lists what this key can reach.\n"
     "\n"
     "Agent messaging: call `register_agent(display_name='...')` once per session; the "
     "answer lists recently active peers. Then:\n"

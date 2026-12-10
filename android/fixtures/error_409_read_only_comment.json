@@ -1,8 +1,0 @@
-{
-  "code": "read_only",
-  "message": "add_comment works on items synced from a provider (GitHub, Notion, Azure DevOps, Todoist); item 01M95THWNNHFFEMTNRR4AERKPD is a local item. Use update_item for local fields and tags.",
-  "details": {
-    "source": "local",
-    "item_id": "01M95THWNNHFFEMTNRR4AERKPD"
-  }
-}

@@ -101,7 +101,11 @@
       ? '<img id="v-img" data-att-img="' + NM.esc(a.id) + '" src="' + NM.href(a.url) + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
       : textual ? '<pre class="v-text" id="v-text" tabindex="0" aria-label="Contents of ' + NM.esc(a.file_name) + '">Loading…</pre>'
       : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>" + (a.inline ? "Opens in a new tab." : "No preview for this type. Download it to open it.") + '</p><a class="vbtn" href="' + NM.href(a.url) + '" ' + (a.inline ? 'target="_blank" rel="noopener">Open' : 'download="' + NM.esc(a.file_name) + '">Download') + "</a></div>";
-    var strip = list.map(function (x, k) { return '<button type="button" class="v-thumb" data-v-go="' + k + '" aria-current="' + (k === view.i) + '">' + NM.esc(kind(x).split(" ")[0]) + "</button>"; }).join("");
+    // A picture shows itself (the grid has loaded it already); any other file shows its name over its type.
+    var strip = list.map(function (x, k) {
+      var face = shows(x) ? '<img src="' + NM.href(x.url) + '" alt="">' : '<span class="v-thumb-name">' + NM.esc(x.file_name) + '</span><span class="v-thumb-kind">' + NM.esc(kind(x).split(" ")[0]) + "</span>";
+      return '<button type="button" class="v-thumb' + (shows(x) ? " pic" : "") + '" data-v-go="' + k + '" aria-current="' + (k === view.i) + '" aria-label="' + NM.esc(x.file_name) + '" title="' + NM.esc(x.file_name) + '">' + face + "</button>";
+    }).join("");
     var zoomBtns = shows(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
     el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 
 from veloce import APIRouter, StreamingResponse
 
+from notesmcp.security.scope import require_unfenced
 from notesmcp.services import export as service
 from notesmcp.web.deps import Agg, needs_scope
 
@@ -21,6 +22,7 @@ async def export_everything(agg: Agg) -> StreamingResponse:
     types with their versions, records and record-to-item links; ``export_version`` is 2.
     Attached files are not included: copy the attachments folder (each entry's ``stored_name``).
     """
+    require_unfenced("not found")  # the export is the whole server, which a fenced key cannot see
     chunks = service.export_chunks(agg)
     first = await anext(chunks)  # a failure before the first piece is a plain error response
 

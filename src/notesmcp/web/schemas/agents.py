@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 from notesmcp.web.schemas.items import ItemResponse
@@ -35,6 +37,10 @@ class AgentContextResponse(WireModel):
     sources: list[SourceCardResponse]
     counts: AgentContextCountsResponse
     partial: bool
+    # What this key is limited to ({projects: [{project_id, path, access}], action_groups:
+    # [{key, label, state}] | null, reach}); null when it reaches everything its scope allows.
+    # A plain object: a typed one would push this tool past its tools/list size budget.
+    limits: dict[str, Any] | None
 
 
 class AgentWhoamiResponse(WireModel):
@@ -126,6 +132,7 @@ class ConnectedKeyResponse(WireModel):
     status: str
     expires_at: str | None
     last_change: KeyLastChangeResponse | None
+    reach: str  # the key's projects and action groups in one line; empty: no limits
 
 
 class ConnectedKeysResponse(PageFields):

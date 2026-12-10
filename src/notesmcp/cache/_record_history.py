@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import fence_sql, in_fence
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -85,6 +86,10 @@ class RecordHistoryMixin(CacheHost):
         """Violating records of a type in record order, optionally those breaking one rule or one
         field; ``after`` is the keyset ``(record created_at, record id)`` a page continues from."""
         where, params = "v.type_id = ?", [type_id]
+        fence, fence_params = fence_sql(self._fence, "r.project_id")
+        if fence:
+            where += f" AND {fence[0]}"
+            params.extend(fence_params)
         if rule is not None:
             where += (
                 " AND EXISTS (SELECT 1 FROM json_each(v.errors_json) "
@@ -124,8 +129,21 @@ class RecordHistoryMixin(CacheHost):
         errors: list[dict[str, Any]] = json.loads(row["errors_json"]) if row else []
         return errors
 
+    async def get_violations_by_ids(
+        self, record_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """What each of these records breaks, for the ones that break something."""
+        if not record_ids:
+            return {}
+        marks = ",".join("?" * len(record_ids))
+        sql = f"SELECT record_id, errors_json FROM record_violations WHERE record_id IN ({marks})"
+        async with self._require_conn().execute(sql, tuple(record_ids)) as cur:
+            return {str(row["record_id"]): json.loads(row["errors_json"]) async for row in cur}
+
     async def count_violations(self, project_id: str) -> dict[str, int]:
         """Violating records per type id in a project."""
+        if not in_fence(self._fence, project_id):
+            return {}
         sql = (
             "SELECT v.type_id AS type_id, COUNT(*) AS n FROM record_violations v "
             "JOIN records r ON r.id = v.record_id WHERE r.project_id = ? GROUP BY v.type_id"
@@ -205,6 +223,8 @@ class RecordHistoryMixin(CacheHost):
     ) -> tuple[list[dict[str, Any]], int]:
         """Logged rejected writes, newest first, and the total; ``after`` is the keyset
         ``(last_at, id)`` a page continues from."""
+        if not in_fence(self._fence, project_id):
+            return [], 0
         where, params = "project_id = ?", [project_id]
         if type_name is not None:
             where += " AND lower(type_name) = lower(?)"

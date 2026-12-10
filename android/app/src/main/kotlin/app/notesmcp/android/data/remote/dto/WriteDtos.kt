@@ -64,6 +64,8 @@ data class ItemPatchDto(
     val repeat: String? = null,
     val assignee: String? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
+    @SerialName("add_labels") val addLabels: List<String>? = null,
+    @SerialName("remove_labels") val removeLabels: List<String>? = null,
     @Transient val clear: Set<ClearableField> = emptySet()
 ) {
     fun encode(json: Json): String {
@@ -74,6 +76,10 @@ data class ItemPatchDto(
 
 @Serializable
 data class CommentRequestDto(val body: String, @SerialName("idempotency_key") val idempotencyKey: String)
+
+/** A kept comment's new text, or a record's new comment (records take no idempotency key). */
+@Serializable
+data class CommentBodyDto(val body: String)
 
 /** POST tags and PATCH tags/{id}: the tag's name. */
 @Serializable

@@ -25,8 +25,10 @@ import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MentionSuggestions
+import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.label
 import app.notesmcp.android.ui.common.snoozeChoiceText
@@ -355,15 +357,4 @@ internal fun editFor(detail: ItemDetail, title: String, body: String): ItemActio
         bodyChanged -> ItemAction.EditBody(body, detail.updatedAt)
         else -> ItemAction.Rename(title, detail.updatedAt)
     }
-}
-
-@Composable
-private fun SheetTitle(text: String) {
-    AppText(text, style = AppTheme.type.dialogTitle, modifier = Modifier.padding(bottom = Spacing.sm))
-}
-
-/** One option in a choice sheet: a left-aligned row like a menu's, the current value checked. */
-@Composable
-private fun ChoiceButton(label: String, selected: Boolean = false, onClick: () -> Unit) {
-    MenuItem(label, null, onClick, selected = selected)
 }

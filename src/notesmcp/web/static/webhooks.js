@@ -1,0 +1,193 @@
+/* Settings › Webhooks: where this server sends its changes, signed, with a call log per webhook.
+   settings.js owns the tab strip; this file draws the pane and handles its buttons and dialogs. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var EVENT_LABELS = {
+    "item.created": "Item created", "item.updated": "Item changed", "item.completed": "Task completed",
+    "item.reopened": "Task reopened", "item.archived": "Item archived", "item.restored": "Item restored",
+    "item.deleted": "Item deleted", "comment.created": "Comment added"
+  };
+  var STATUS_WORDS = { sent: "Delivered", pending: "Will retry", failed: "Gave up" };
+  var data = null, pane = null, reload = null;
+  var secretShown = null; // { id, secret }: shown once, after a create or a new secret
+  var notes = {}; // webhook id -> the last test's sentence, kept across a repaint
+  var logs = {}; // webhook id -> its call log rows while open
+
+  function dialog() { return document.getElementById("webhook-dialog"); }
+  function projectPaths() {
+    return NM.projectTree(data.projects).reduce(function (m, e) { m[e.project.id] = e.path; return m; }, {});
+  }
+  function eventsText(events) {
+    if (events.length === data.events.length) return "Every event";
+    return events.map(function (e) { return EVENT_LABELS[e] || e; }).join(", ");
+  }
+  function statusText(w) {
+    if (!w.enabled) return w.disabled_reason ? "Off after 10 failed deliveries: " + w.disabled_reason : "Off";
+    if (w.consecutive_failures) return "On · last " + w.consecutive_failures + (w.consecutive_failures === 1 ? " try failed" : " tries failed");
+    return w.last_delivered_at ? "On · last delivered " + NM.ago(w.last_delivered_at) : "On · nothing sent yet";
+  }
+
+  function load() {
+    return Promise.all([NM.server.settings.webhooks(), NM.server.projects.all()]).then(function (r) {
+      return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
+    });
+  }
+
+  function logHtml(id) {
+    var rows = logs[id];
+    if (!rows) return "";
+    if (!rows.length) return '<p class="meta wh-log">Nothing sent yet.</p>';
+    return '<div class="u-scroll-x wh-log"><table class="grid stack-grid"><thead><tr><th>When</th><th>Event</th><th>Result</th><th>Took</th><th>Answer</th></tr></thead><tbody>' + rows.map(function (a) {
+      var result = STATUS_WORDS[a.status] + (a.status_code ? " · HTTP " + a.status_code : "") + (a.attempts > 1 ? " · " + a.attempts + " tries" : "");
+      var when = a.at ? NM.ago(a.at) : "queued";
+      return "<tr><td>" + NM.esc(when) + "</td><td>" + NM.esc(EVENT_LABELS[a.event] || a.event) + "</td><td>" + NM.esc(result) + "</td><td>" + (a.duration_ms != null ? a.duration_ms + " ms" : "") +
+        '</td><td class="mono wh-excerpt" title="' + NM.esc(a.response_excerpt || "") + '">' + NM.esc((a.response_excerpt || "").slice(0, 80)) + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+
+  function rowHtml(w, paths) {
+    var project = w.project_id ? paths[w.project_id] || "a removed project" : "Every project";
+    var held = w.held_changes ? '<p class="meta">Holding ' + w.held_changes.toLocaleString() + " change-log rows for this webhook until it is on again or deleted.</p>" : "";
+    return '<article class="panel u-pad-16 wh-card" data-wh="' + NM.esc(w.id) + '">' +
+      '<div class="hstack wrap wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.esc(statusText(w)) + "</span></div>" +
+      '<p class="meta mono wh-url">' + NM.esc(w.url) + "</p>" +
+      '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held +
+      '<div class="hstack wrap wh-actions"><button type="button" class="btn" data-wh-test>Send test</button>' +
+      '<button type="button" class="btn" data-wh-log aria-expanded="' + !!logs[w.id] + '">Call log</button>' +
+      '<button type="button" class="btn" data-wh-edit>Edit</button>' +
+      '<button type="button" class="btn" data-wh-toggle>' + (w.enabled ? "Turn off" : "Turn on") + "</button>" +
+      '<button type="button" class="btn quiet" data-wh-secret>New secret</button>' +
+      '<button type="button" class="btn quiet danger" data-wh-delete>Delete</button></div>' +
+      '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p>" + logHtml(w.id) + "</article>";
+  }
+
+  function paint(target, d, refresh) {
+    pane = target; data = d; reload = refresh;
+    var off = d.items.filter(function (w) { return !w.enabled && w.disabled_reason; }).length;
+    var paths = projectPaths();
+    var html = off ? '<p class="status-chip" id="webhooks-off" role="status"><span>' + (off === 1 ? "1 webhook is off" : off + " webhooks are off") + " after failed deliveries</span></p>" : "";
+    if (secretShown) {
+      html += '<div class="panel s-ec21eec"><b>Signing secret</b><p class="muted">Copy it now; it is shown once. Each delivery carries <span class="mono">X-NotesMCP-Signature: sha256=</span> and the HMAC-SHA256 of the body with this secret.</p>' +
+        '<div class="hstack wrap"><input class="field mono s-0466783" readonly value="' + NM.esc(secretShown.secret) + '" aria-label="Signing secret"><button type="button" class="btn" data-wh-copy>Copy</button></div></div>';
+    }
+    html += '<h2 class="h2 u-mb-8">Webhooks</h2><div class="hstack wrap wh-top"><p class="meta grow">NotesMCP posts each change to the addresses below as JSON, signed, and retries for about an hour. A receiver may get the same delivery twice; <span class="mono">X-NotesMCP-Delivery</span> tells them apart.</p>' +
+      (d.items.length < 20 ? '<button type="button" class="btn primary" data-wh-add>Add a webhook</button>' : "") + "</div>";
+    html += d.items.length ? d.items.map(function (w) { return rowHtml(w, paths); }).join("") : '<div class="empty">No webhooks yet.</div>';
+    pane.innerHTML = html;
+  }
+
+  function byId(id) { return data.items.filter(function (w) { return w.id === id; })[0]; }
+
+  function openForm(w) {
+    var dlg = dialog(), chosen = w ? w.events : data.events;
+    var hint = data.allow_private ? "" : '<span class="meta">Addresses on this computer or its network are refused unless NotesMCP runs with <span class="mono">NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1</span>.</span>';
+    dlg.innerHTML = '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-text-18">' + (w ? "Edit webhook" : "Add a webhook") + "</h2>" +
+      '<label class="s-fae00db"><span>Address</span><input class="field" name="url" type="url" required autocomplete="off" placeholder="https://hooks.example.com/notesmcp" value="' + NM.esc(w ? w.url : "") + '">' + hint + "</label>" +
+      '<fieldset class="wh-events"><legend class="s-22f4c29">Send these events</legend>' + data.events.map(function (e) {
+        return '<label class="hstack"><input type="checkbox" name="events" value="' + NM.esc(e) + '"' + (chosen.indexOf(e) >= 0 ? " checked" : "") + "> " + NM.esc(EVENT_LABELS[e] || e) + "</label>";
+      }).join("") + "</fieldset>" +
+      '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Every project</option>' + NM.projectOptions(data.projects, w ? w.project_id : "") + '</select><span class="meta">Sub-projects are included. A deleted item reaches only webhooks for every project.</span></label>' +
+      '<p class="due-over" id="webhook-form-err" role="alert"></p>' +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>";
+    dlg.showModal();
+    dlg.querySelector("[name=url]").focus();
+  }
+
+  function confirmDelete(w) {
+    var dlg = dialog();
+    dlg.innerHTML = '<h2 class="h2 u-text-18">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
+      '<p class="meta u-my-8-12">Nothing more is sent to <span class="mono">' + NM.esc(w.url) + "</span>. Its call log and signing secret are deleted too. This cannot be undone.</p>" +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>';
+    dlg.showModal();
+  }
+
+  function submit(form) {
+    var err = document.getElementById("webhook-form-err"), save = form.querySelector("[type=submit]");
+    var events = Array.prototype.map.call(form.querySelectorAll("[name=events]:checked"), function (i) { return i.value; });
+    if (!events.length) { err.textContent = "Pick at least one event."; return; }
+    var project = form.elements.project.value, id = form.getAttribute("data-id");
+    var body = { url: form.elements.url.value.trim(), events: events };
+    if (id) { if (project) body.project_id = project; else body.all_projects = true; } else if (project) body.project_id = project;
+    save.disabled = true; err.textContent = "";
+    var call = id ? NM.server.settings.updateWebhook(id, body) : NM.server.settings.addWebhook(body);
+    call.then(function (r) {
+      dialog().close();
+      if (!id) secretShown = { id: r.webhook.id, secret: r.secret };
+      NM.toast(id ? "Webhook saved: " + r.host : "Webhook added: " + r.webhook.host);
+      return reload();
+    }).catch(function (e) { save.disabled = false; err.textContent = e.message; });
+  }
+
+  function act(card, btn) {
+    var id = card.getAttribute("data-wh"), w = byId(id);
+    if (!w) return;
+    if (btn.matches("[data-wh-edit]")) { openForm(w); return; }
+    if (btn.matches("[data-wh-delete]")) { confirmDelete(w); return; }
+    if (btn.matches("[data-wh-log]")) {
+      if (logs[id]) { delete logs[id]; paint(pane, data, reload); return; }
+      btn.disabled = true;
+      NM.server.settings.webhookAttempts(id).then(function (r) { logs[id] = r.items; paint(pane, data, reload); }).catch(function (e) { btn.disabled = false; NM.showError(e); });
+      return;
+    }
+    btn.disabled = true;
+    if (btn.matches("[data-wh-test]")) {
+      card.querySelector(".wh-note").textContent = "Sending…";
+      NM.server.settings.testWebhook(id).then(function (r) {
+        notes[id] = r.ok ? "Test delivered: HTTP " + r.status_code + " in " + r.duration_ms + " ms." : "Test failed: " + r.failure;
+        card.querySelector(".wh-note").textContent = notes[id];
+        btn.disabled = false;
+      }).catch(function (e) { btn.disabled = false; NM.showError(e); });
+      return;
+    }
+    if (btn.matches("[data-wh-toggle]")) {
+      NM.server.settings.updateWebhook(id, { enabled: !w.enabled }).then(function (r) {
+        NM.toast((r.enabled ? "Turned on: " : "Turned off: ") + r.host, function () { return NM.server.settings.updateWebhook(id, { enabled: w.enabled }).then(reload); });
+        return reload();
+      }).catch(function (e) { btn.disabled = false; NM.showError(e); });
+      return;
+    }
+    if (btn.matches("[data-wh-secret]")) {
+      NM.server.settings.rotateWebhookSecret(id).then(function (r) {
+        secretShown = { id: id, secret: r.secret };
+        NM.toast("New secret for: " + r.webhook.host);
+        return reload();
+      }).catch(function (e) { btn.disabled = false; NM.showError(e); });
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var dlg = dialog();
+    if (!dlg) return;
+    if (e.target.closest("[data-wh-cancel]") || e.target === dlg) { dlg.close(); return; }
+    var go = e.target.closest("[data-wh-delete-go]");
+    if (go) {
+      go.disabled = true;
+      var w = byId(go.getAttribute("data-id"));
+      NM.server.settings.deleteWebhook(w.id).then(function () {
+        dlg.close(); delete logs[w.id]; delete notes[w.id];
+        if (secretShown && secretShown.id === w.id) secretShown = null;
+        NM.toast("Webhook deleted: " + w.host);
+        return reload();
+      }).catch(function (err) { go.disabled = false; dlg.close(); NM.showError(err); });
+      return;
+    }
+    if (e.target.closest("[data-wh-add]")) { openForm(null); return; }
+    if (e.target.closest("[data-wh-copy]")) { NM.copyText(secretShown.secret, "Secret copied"); return; }
+    var btn = e.target.closest("[data-wh-test], [data-wh-log], [data-wh-edit], [data-wh-toggle], [data-wh-secret], [data-wh-delete]");
+    var card = btn && btn.closest("[data-wh]");
+    if (card) act(card, btn);
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "webhook-form") return;
+    e.preventDefault();
+    submit(e.target);
+  });
+
+  NM.webhooksTab = {
+    load: load,
+    paint: paint,
+    /* The secret is shown until the tab is left. */
+    leave: function () { secretShown = null; logs = {}; notes = {}; }
+  };
+})();

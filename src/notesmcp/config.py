@@ -257,6 +257,9 @@ class Settings(BaseSettings):
     # Show images that notes link to on other sites: this server fetches them (never the browser or
     # the phone) with a strict guard; off turns them back into plain links.
     remote_images: bool = True
+    # Let an outbound webhook reach a LAN or loopback address (a self-hosted n8n); off by default,
+    # since a webhook could otherwise be pointed at a service only this computer can reach.
+    webhooks_allow_private: bool = False
     postgres_url: SecretStr | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
@@ -268,6 +271,18 @@ class Settings(BaseSettings):
     _timezone_source: Literal["setting", "detected", "fallback"] = PrivateAttr(default="setting")
     web_host: str = "127.0.0.1"
     web_port: int = 8765
+    # Who can reach this server, as chosen in Setup or Settings, Access: "local" (this computer),
+    # "home" (the local network) or "internet" (through public_url, via a tunnel or own domain).
+    access_mode: Literal["local", "home", "internet"] = "local"
+    public_url: str | None = None
+    internet_via: Literal["domain", "tunnel"] | None = None
+    # Loopback port where every caller counts as remote; Caddy or a tunnel connects to it.
+    public_port: int = 8766
+    # Own domain with Caddy's own certificate authority instead of Let's Encrypt (testing, or a
+    # private network whose devices trust that authority).
+    caddy_internal_ca: bool = False
+    # Hour (0-23, local time) a headless server installs a downloaded update.
+    update_hour: int = Field(default=4, ge=0, le=23)
     # Secure flag on the sign-in cookie: "auto" sets it when the browser used https (directly or
     # through a trusted proxy); "on" / "off" force it.
     cookie_secure: Literal["auto", "on", "off"] = "auto"
@@ -470,11 +485,11 @@ class Settings(BaseSettings):
         )
         raise ValueError(f"storage_backend must be one of {', '.join(known)}; got {v!r}")
 
-    @field_validator("web_port")
+    @field_validator("web_port", "public_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:
         if not 1 <= v <= 65535:
-            raise ValueError(f"web_port must be 1..65535, got {v}")
+            raise ValueError(f"a port must be 1..65535, got {v}")
         return v
 
     @field_validator("timezone")

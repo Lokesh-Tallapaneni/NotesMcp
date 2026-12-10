@@ -108,8 +108,8 @@ def _sidebar_sources(seeded: Seeded) -> dict[str, Any]:
 
 async def test_the_sidebar_reads_sources_by_the_shared_names(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _sidebar_sources(seeded))
-    github, notion, local = out["rows"]
-    assert "not_configured" in github["cls"] and "needs setup" in github["text"], github
+    # A provider never connected is set up from Sources; the sidebar lists the connected ones.
+    notion, local = out["rows"]
     assert "10 min" in notion["text"], notion
     assert "live" in local["text"], local
 

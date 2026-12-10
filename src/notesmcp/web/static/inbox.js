@@ -47,6 +47,8 @@
     var waiting = r.total != null ? r.total : r.changes.length;
     $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
+    // The key legend describes rows; an empty list shows only its empty state.
+    $("inbox-keys").hidden = !rows.length;
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
     var all = $("mark-all-read");
@@ -67,29 +69,14 @@
   var inboxFocus = null;
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
-    return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status || "open") + "</button>" +
+    return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
       '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
-      '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg></button></div>';
+      '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }
   /* Phones get one "…" button per row; it opens the same three actions the desktop row shows on hover. */
-  function closeRowMore() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
-  function rowMore(anchor, id) {
-    closeRowMore();
-    var menu = document.createElement("div"), row = anchor.closest(".row");
-    menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Inbox row actions");
-    menu.innerHTML = [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]].map(function (a) {
-      return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + a[1] + "</span></button>";
-    }).join("");
-    var box = anchor.getBoundingClientRect();
-    var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.right - m.offsetWidth, top: box.bottom + 4 }; } });
-    menu.addEventListener("click", function (e) {
-      var pick = e.target.closest("[data-pick-action]");
-      if (!pick) return;
-      stop(false);
-      var control = row.querySelector("[data-" + pick.getAttribute("data-pick-action") + "]");
-      if (control) control.click();
-    });
+  function rowMore(anchor) {
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
@@ -100,6 +87,8 @@
     // An empty Inbox says so once, in its empty state.
     $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "";
     $("list-foot").innerHTML = inboxPager.footer();
+    NM.listContext.remember(items.map(function (t) { return t.id; }), n);
+    $("inbox-keys").hidden = !items.length;
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
   if (kind === "inbox") {
@@ -138,7 +127,7 @@
       return;
     }
     var more = e.target.closest("[data-row-more]");
-    if (more) { rowMore(more, more.getAttribute("data-row-more")); return; }
+    if (more) { rowMore(more); return; }
     var mvOpen = e.target.closest("[data-move-open]");
     if (mvOpen) {
       inboxFocus = mvOpen.getAttribute("data-move-open");
@@ -197,7 +186,7 @@
     host: function () { return host; },
     load: review ? fetchReview : fetchInbox,
     render: review ? paintReview : paintInbox,
-    failed: fail,
+    what: review ? "changes to review" : "your inbox",
   });
   var load = refresh.load;
   NM.wireLoadMore(review ? reviewPager : inboxPager, function () {

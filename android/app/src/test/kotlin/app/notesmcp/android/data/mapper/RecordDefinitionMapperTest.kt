@@ -1,6 +1,7 @@
 package app.notesmcp.android.data.mapper
 
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.domain.model.RecordFieldKind
 import kotlinx.serialization.SerializationException
@@ -68,5 +69,23 @@ class RecordDefinitionMapperTest {
         } catch (expected: SerializationException) {
             assertTrue(expected.message.orEmpty().contains("hologram"))
         }
+    }
+
+    @Test
+    fun `the recorded record type keeps the new kinds with their currency and decimals`() {
+        val def = parse(Fixtures.load("record_type_deal")).toDefinition()
+        val byName = def.fields.associateBy { it.name }
+        assertEquals(RecordFieldKind.DATETIME, byName.getValue("closes").kind)
+        assertEquals(RecordFieldKind.URL, byName.getValue("site").kind)
+        assertEquals(RecordFieldKind.EMAIL, byName.getValue("contact").kind)
+        assertEquals("EUR", byName.getValue("price").currency)
+        assertEquals(null, byName.getValue("any_price").currency)
+        // A money field with no fixed currency cannot be compared, so the server offers neither filter nor sort.
+        assertEquals(listOf("contains", "eq", "ne"), def.filterable.getValue("name"))
+        assertEquals(false, "any_price" in def.filterable)
+        assertEquals(false, "any_price" in def.sortable)
+        assertEquals(true, "share" in def.sortable)
+        assertEquals(RecordFieldKind.PERCENT, byName.getValue("share").kind)
+        assertEquals(1, byName.getValue("share").precision)
     }
 }

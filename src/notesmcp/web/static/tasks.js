@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { views: [], activeView: null, data: null, complete: false, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
+  var state = { views: [], activeView: null, data: null, complete: false, tab: "all", group: "project", layout: "list", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -54,14 +54,16 @@
   /* Every enabled source, not only those among the loaded rows, so a paged list still offers each one. */
   function sourceOptions() {
     var names = (NM.sourceNames || []).concat(state.data.items.map(function (t) { return t.source; }), state.source === "all" ? [] : [state.source]);
-    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, s]; }));
+    return [["all", "All"]].concat(Array.from(new Set(names)).sort().map(function (s) { return [s, NM.srcName(s)]; }));
   }
   function renderSheet() {
     var sources = sourceOptions();
     document.getElementById("sheet-body").innerHTML =
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
+      (state.group === "status" ? '<div class="sheet-sec"><h3>Show as</h3>' + opts("data-sheet-layout", [["list", "List"], ["board", "Board"]], state.layout) + "</div>" : "") +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
-      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" +
+      // One source is nothing to choose between ("All" plus that one).
+      (sources.length > 2 ? '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" : "") +
       '<div class="sheet-sec"><label class="s-13313b1"><span>Assigned to me</span><input type="checkbox" role="switch" data-sheet-mine' + (state.mine ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><label class="s-13313b1"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
@@ -89,7 +91,7 @@
       if (inUse) state.activeView = null;
       // Undo saves the same name and settings again, and selects the view again if it was in use.
       NM.toast("Removed view: " + (gone ? gone.name : "view"), gone ? function () {
-        NM.server.savedViews.save(gone.name, gone.state).then(function (v) {
+        NM.server.savedViews.save("tasks", gone.name, gone.state).then(function (v) {
           if (inUse && !state.activeView) state.activeView = v.id;
           return loadViews();
         }).catch(function (err) { NM.toast(err.message); });
@@ -140,7 +142,8 @@
   }
 
   function dueCell(t) {
-    if (!t.due_at) return '<span class="muted">—</span>';
+    // No due date is the default: the cell stays empty (the column header already names it on desktop).
+    if (!t.due_at) return "";
     // The row's first line already says how late it is, so the date itself stays plain.
     return "<span>" + NM.esc(NM.day(t.due_at)) + "</span>";
   }
@@ -160,7 +163,7 @@
     return (
       '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
-      NM.status(t.status) +
+      (t.status === "done" ? NM.status(t.status) : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>") +
       '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
@@ -168,8 +171,45 @@
     );
   }
 
+  /* --- the board: shown for Group by Status when "Board" is picked ------------------------------- */
+  var board = null;
+  function onBoard() { return state.group === "status" && state.layout === "board"; }
+  function syncLayout() {
+    var seg = document.getElementById("layout");
+    seg.hidden = state.group !== "status";
+    seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-layout") === state.layout)); });
+  }
+  function showBoard(on) {
+    document.getElementById("task-board").hidden = !on;
+    document.getElementById("task-cols").hidden = on;
+  }
+  function renderBoard() {
+    if (!board) {
+      board = NM.taskBoard(document.getElementById("task-board"), {
+        rows: visible,
+        doneTotal: function () { return state.data.done_total; },
+        showDone: function () { return state.showDone; },
+        onShowDone: function () { state.showDone = true; document.getElementById("show-done").checked = true; narrow(); },
+        reload: function () { load(); },
+        subline: subline
+      });
+    }
+    showBoard(true);
+    board.paint();
+  }
+  function setLayout(layout) {
+    state.layout = layout;
+    syncLayout();
+    renderSheet();
+    renderList();
+  }
+
   function renderList() {
     var rows = visible();
+    syncLayout();
+    // A list with no task at all keeps its one empty state; the board would be three empty columns.
+    if (onBoard() && (rows.length || state.data.done_total)) { renderBoard(); return; }
+    showBoard(false);
     var host = document.getElementById("list");
     // Drop a column that would be blank on every row: Project when grouped by it or unused, Source with one source.
     var panel = host.closest ? host.closest(".task-list") : null;
@@ -186,7 +226,7 @@
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
       host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
-        ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
+        ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item="task">New task</button></div>'
         : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(localFilters());
       return;
     }
@@ -196,16 +236,12 @@
     rows.forEach(function (t) { var k = groupKey(t); inGroup[k] = (inGroup[k] || 0) + 1; });
     var signature = [state.tab, state.group, state.order, state.source, state.mine, state.q, state.activeView, state.showDone].join("|");
     if (signature !== state.signature) { state.signature = signature; state.shown = 100; }
+    // Every loaded row in the order shown, so the item page can step through them; the groups on this
+    // page reorder the server's rows, so a next page is read here rather than from the item page.
+    var all = grouped(rows);
+    NM.listContext.remember([].concat.apply([], all.order.map(function (k) { return all.groups[k]; })).map(function (t) { return t.id; }));
     rows = rows.slice(0, state.shown);
-    var order = [];
-    var groups = {};
-    rows.forEach(function (t) {
-      var k = groupKey(t);
-      if (!(k in groups)) { groups[k] = []; order.push(k); }
-      groups[k].push(t);
-    });
-    var rank = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
-    if (state.group === "due") order.sort(function (a, b) { return (rank[a] || 9) - (rank[b] || 9); });
+    var shown = grouped(rows), order = shown.order, groups = shown.groups;
     NM.reconcile(host, order.map(function (k) {
       var list = groups[k];
       var head = "";
@@ -214,6 +250,19 @@
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
       : nextPage(localFilters())));
+  }
+
+  /* Rows by their group heading, the headings in the order they are shown. */
+  var GROUP_RANK = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
+  function grouped(rows) {
+    var order = [], groups = {};
+    rows.forEach(function (t) {
+      var k = groupKey(t);
+      if (!(k in groups)) { groups[k] = []; order.push(k); }
+      groups[k].push(t);
+    });
+    if (state.group === "due") order.sort(function (a, b) { return (GROUP_RANK[a] || 9) - (GROUP_RANK[b] || 9); });
+    return { order: order, groups: groups };
   }
 
   /* A filter applied only to the loaded rows: a tab while every task is loaded. */
@@ -250,7 +299,9 @@
     var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
     bar.hidden = state.sel.size === 0;
     if (panel) panel.classList.toggle("selecting", state.sel.size > 0);
-    document.getElementById("bulk-n").textContent = state.sel.size + " selected";
+    // Picked rows another tab or filter hides still count; the bar says so, so an action never surprises.
+    var hidden = Array.from(state.sel).filter(function (id) { return !document.querySelector('.task[data-id="' + CSS.escape(id) + '"]'); }).length;
+    document.getElementById("bulk-n").textContent = state.sel.size + " selected" + (hidden ? ", " + hidden + " not shown" : "");
   }
 
   function peek(id) {
@@ -297,7 +348,9 @@
   });
 
   function currentState() {
-    return { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };
+    var st = { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };
+    if (onBoard()) st.layout = "board";
+    return st;
   }
   var searchTimer = null, searched = "";
   var SEARCH_PAUSE_MS = 150, searchSeq = 0;
@@ -318,6 +371,7 @@
     var keep = state.showDone, keepSource = state.source;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
     state.mine = !!st.mine; state.showDone = !!st.showDone; state.q = st.q || ""; state.source = st.source || "all";
+    state.layout = st.layout === "board" ? "board" : "list";
     document.getElementById("filter").value = state.q;
     document.getElementById("assigned-me").checked = state.mine;
     document.getElementById("show-done").checked = state.showDone;
@@ -327,7 +381,7 @@
     return load(true);
   }
   function loadViews() {
-    return NM.server.savedViews.list().then(function (d) { state.views = d.items; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.server.savedViews.list("tasks").then(function (d) { state.views = d.items; if (state.data) renderTabs(); }).catch(function () {});
   }
   /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
      NM.page makes sure only the newest request paints, so a slow answer to an old search never wins. */
@@ -423,6 +477,8 @@
       if (state.source !== sourceWas) narrow(); else paint();
       return;
     }
+    var lay = e.target.closest("[data-layout], [data-sheet-layout]");
+    if (lay) { setLayout(lay.getAttribute("data-layout") || lay.getAttribute("data-sheet-layout")); return; }
     var g = e.target.closest("#group button");
     if (g) {
       state.group = g.getAttribute("data-g");
@@ -510,9 +566,12 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
+    // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
+    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;
     if (NM.isTyping(e)) return;
-    if (!state.data || e.metaKey || e.ctrlKey || e.altKey) return;
+    // On the board the arrow keys walk the cards; the list's row keys would act on rows out of sight.
+    if (!state.data || e.metaKey || e.ctrlKey || e.altKey || onBoard()) return;
     var rows = Array.from(document.querySelectorAll(".task[data-id]"));
     var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
     if (e.key === "j" || e.key === "k") {
@@ -567,7 +626,7 @@
     rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key.toLowerCase() !== "h" || e.metaKey || e.ctrlKey || e.altKey || !state.focus) return;
+    if (e.key.toLowerCase() !== "h" || e.metaKey || e.ctrlKey || e.altKey || !state.focus || onBoard()) return;
     if (NM.isTyping(e)) return;
     var row = document.querySelector('.task[data-id="' + state.focus + '"]');
     if (!row) return;
@@ -597,7 +656,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.server.savedViews.save(name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();
