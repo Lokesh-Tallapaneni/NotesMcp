@@ -15,6 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADAPTER = ROOT / "src" / "notesmcp" / "adapters" / "postgres"
 # Read only by PyInstaller when someone freezes the app; PyInstaller is not a dependency.
 PYINSTALLER_HOOKS = ROOT / "src" / "notesmcp" / "_pyinstaller"
+# The packaged desktop app; its window, tray and updater come from the "desktop" extra.
+DESKTOP = ROOT / "src" / "notesmcp" / "desktop"
+DESKTOP_EXTRA = {
+    "PIL": "pillow",
+    "pystray": "pystray",
+    "velopack": "velopack",
+    "webview": "pywebview",
+}
 
 # import name -> distribution that provides it
 DISTRIBUTION = {
@@ -28,6 +36,7 @@ DISTRIBUTION = {
     "platformdirs": "platformdirs",
     "prometheus_client": "veloceframework",  # via the [metrics] extra
     "segno": "segno",
+    "tomlkit": "tomlkit",
     "pydantic": "pydantic",
     "pydantic_settings": "pydantic-settings",
     "pygments": "pygments",
@@ -37,13 +46,15 @@ DISTRIBUTION = {
 }
 
 
-def _imported_top_levels() -> set[str]:
+def _imported_top_levels(root: Path = ROOT / "src" / "notesmcp") -> set[str]:
     found: set[str] = set()
-    for path in (ROOT / "src" / "notesmcp").rglob("*.py"):
+    for path in root.rglob("*.py"):
         if POSTGRES_ADAPTER in path.parents:
             continue  # its driver is the optional "postgres" extra
         if PYINSTALLER_HOOKS in path.parents:
             continue
+        if DESKTOP in path.parents and root != DESKTOP:
+            continue  # checked against the "desktop" extra below
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 found.update(alias.name.split(".")[0] for alias in node.names)
@@ -73,6 +84,20 @@ def test_every_imported_package_is_a_declared_runtime_dependency() -> None:
         if DISTRIBUTION[module] not in declared
     )
     assert not missing, f"imported but not in [project.dependencies]: {missing}"
+
+
+def test_the_desktop_app_imports_only_runtime_and_desktop_dependencies() -> None:
+    extra = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "optional-dependencies"
+    ]["desktop"]
+    offered = {r.split(">", 1)[0].split("=", 1)[0].lower() for r in extra}
+    declared = _declared()
+    wrong = sorted(
+        module
+        for module in _imported_top_levels(DESKTOP)
+        if DESKTOP_EXTRA.get(module) not in offered and DISTRIBUTION.get(module) not in declared
+    )
+    assert not wrong, f"desktop imports neither a dependency nor the desktop extra: {wrong}"
 
 
 def _module_names(node: ast.Import | ast.ImportFrom) -> list[str]:
