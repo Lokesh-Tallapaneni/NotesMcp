@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import threading
+import time
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -25,17 +26,21 @@ from tests.e2e.test_connect_wizard import PASSPHRASE, Server  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 
 pytestmark = pytest.mark.e2e
+Got = list[tuple[dict[str, str], bytes]]
+# The status each receiver answers with, by its list of requests; a test flips it to 500.
+RECEIVERS: dict[int, dict[str, int]] = {}
 
 
 @pytest.fixture
 def receiver() -> Iterator[tuple[str, list[tuple[dict[str, str], bytes]]]]:
     got: list[tuple[dict[str, str], bytes]] = []
+    answer = {"status": 200}
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             body = self.rfile.read(int(self.headers["Content-Length"]))
             got.append((dict(self.headers), body))
-            self.send_response(200)
+            self.send_response(answer["status"])
             self.end_headers()
             self.wfile.write(b"thanks")
 
@@ -44,6 +49,7 @@ def receiver() -> Iterator[tuple[str, list[tuple[dict[str, str], bytes]]]]:
 
     http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=http.serve_forever, daemon=True).start()
+    RECEIVERS[id(got)] = answer
     yield f"http://127.0.0.1:{http.server_port}/hook", got
     http.shutdown()
 
@@ -61,6 +67,7 @@ async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Server]:
     svc = AggregatorService(cache=cache, sources=sources, settings=settings, credential_store=store)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", PASSPHRASE)
     async with LiveServer(create_app(service=svc)) as live:
+        svc.start_background_sync()
         yield Server(base_url=f"http://{live.authority}", saved=[])
 
 
@@ -121,3 +128,91 @@ async def test_a_webhook_is_added_tested_turned_off_and_deleted(
     secret = str(out["secret"]).encode()
     expected = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
     assert headers["X-NotesMCP-Signature"] == expected
+
+
+def _wait_for(got: list[object], n: int) -> None:
+    deadline = time.monotonic() + 20
+    while len(got) < n:
+        assert time.monotonic() < deadline, f"the receiver got {len(got)} of {n} deliveries"
+        time.sleep(0.05)
+
+
+def _events(got: list[tuple[dict[str, str], bytes]]) -> list[str]:
+    return [h["X-NotesMCP-Event"] for h, _ in got]
+
+
+def _deliveries(
+    server: Server, url: str, got: list[tuple[dict[str, str], bytes]]
+) -> dict[str, object]:
+    answer = RECEIVERS[id(got)]
+    out: dict[str, object] = {}
+    write = (
+        "(async (n) => { const ids = []; for (let i = 0; i < n; i++) {"
+        " const it = await NM.server.items.create({ title: 'Pay rent ' + i, is_task: true });"
+        " await NM.server.items.edit(it.id, { done: true }); ids.push(it.id); } return ids; })"
+    )
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=webhooks")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Add a webhook").click()
+        dialog = page.locator("#webhook-dialog")
+        dialog.locator("[name=url]").fill(url)
+        dialog.get_by_role("button", name="Add webhook").click()
+        secret = page.get_by_label("Signing secret").input_value()
+        page.evaluate(write, 1)
+        _wait_for(got, 2)
+        out["events"] = _events(got)
+        out["signed"] = (
+            got[0][0]["X-NotesMCP-Signature"]
+            == "sha256=" + hmac.new(secret.encode(), got[0][1], hashlib.sha256).hexdigest()
+        )
+        card = page.locator("[data-wh]")
+        card.get_by_role("button", name="Call log").click()
+        out["log"] = page.locator(".wh-log").inner_text()
+        card.get_by_role("button", name="Edit").click()
+        for box in dialog.locator("[name=events]").all():
+            box.uncheck()
+        dialog.get_by_label("Task completed").check()
+        dialog.get_by_role("button", name="Save").click()
+        page.locator(".toast-stack", has_text="Webhook saved: 127.0.0.1").wait_for()
+        out["edited"] = page.locator("[data-wh]").inner_text()
+        answer["status"] = 500
+        page.evaluate(write, 10)
+        _wait_for(got, 12)
+        out["after_failures"] = _events(got)[2:]
+        page.reload()
+        page.locator("[data-wh]").wait_for()
+        out["chip"] = page.locator("#webhooks-off").inner_text()
+        out["off"] = page.locator("[data-wh]").inner_text()
+        answer["status"] = 200
+        page.locator("[data-wh] [data-wh-toggle]").click()
+        page.locator(".toast-stack", has_text="Turned on: 127.0.0.1").wait_for()
+        _wait_for(got, 22)
+        out["resent"] = len({b for _, b in got[12:]})
+        page.reload()
+        page.locator("[data-wh]").wait_for()
+        out["chip_after"] = page.locator("#webhooks-off").count()
+        out["on"] = page.locator("[data-wh]").inner_text()
+        browser.close()
+    return out
+
+
+async def test_changes_reach_the_receiver_and_a_failing_one_is_turned_off_then_catches_up(
+    server: Server, receiver: tuple[str, list[tuple[dict[str, str], bytes]]]
+) -> None:
+    url, got = receiver
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _deliveries(server, url, got))
+    assert out["events"] == ["item.created", "item.completed"]
+    assert out["signed"] is True
+    log = str(out["log"])
+    assert "Item created" in log and "Task completed" in log and "Delivered · HTTP 200" in log
+    assert "Task completed · Every project" in str(out["edited"])
+    assert out["after_failures"] == ["item.completed"] * 10, "the edit dropped item.created"
+    assert out["chip"] == "1 webhook is off after failed deliveries"
+    assert "Off after 10 failed deliveries: the receiver answered HTTP 500" in str(out["off"])
+    assert out["resent"] == 10, "turning it on sends the ten it could not deliver"
+    assert out["chip_after"] == 0
+    assert "On · last delivered" in str(out["on"])

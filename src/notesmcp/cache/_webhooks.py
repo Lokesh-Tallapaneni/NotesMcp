@@ -120,8 +120,16 @@ class WebhooksMixin(CacheHost):
         enabled: bool,
         at: datetime,
     ) -> None:
-        """Turning a webhook on clears its failure count; it resumes from its cursor."""
-        await self._require_conn().execute(
+        """Turning a webhook on clears its failure count, makes its waiting retries due at ``at``
+        and resumes from its cursor."""
+        conn = self._require_conn()
+        if enabled:
+            await conn.execute(
+                "UPDATE webhook_attempts SET next_at = ? WHERE status = 'pending' AND webhook_id = "
+                "(SELECT id FROM webhooks WHERE id = ? AND NOT enabled)",
+                (at.isoformat(), webhook_id),
+            )
+        await conn.execute(
             "UPDATE webhooks SET url = ?, events = ?, project_id = ?, updated_at = ?, "
             "consecutive_failures = CASE WHEN ? AND NOT enabled THEN 0 "
             "ELSE consecutive_failures END, "

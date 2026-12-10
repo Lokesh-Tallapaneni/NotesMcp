@@ -98,7 +98,7 @@ class AggregatorService:
             events=self._events,
             hooks=self._hooks,
             people=self._people,
-            after_changes=self._wake_webhooks,
+            after_changes=self.deliver_webhooks_soon,
         )
         self._writes = WritesCollaborator(
             cache=cache,
@@ -151,9 +151,9 @@ class AggregatorService:
 
     def _item_changed(self, event: dict[str, Any]) -> None:
         self._events.publish_nowait(event)
-        self._wake_webhooks()
+        self.deliver_webhooks_soon()
 
-    def _wake_webhooks(self) -> None:
+    def deliver_webhooks_soon(self) -> None:
         """Deliver webhooks on a tick that starts now instead of within the minute."""
         if self._background_sync is not None:
             self._background_sync.run_job_soon(DELIVER_WEBHOOKS_JOB)

@@ -375,3 +375,16 @@ async def test_one_webhook_gets_its_events_in_the_order_they_happened() -> None:
         transport=httpx.MockTransport(slow_first),
     )
     assert arrived == [f"Step {n}" for n in range(6)]
+
+
+async def test_turning_a_webhook_back_on_sends_its_waiting_retries_at_once() -> None:
+    svc = await _service()
+    hook, _ = await webhooks.create_webhook(svc, url=URL, events=["item.created"], project_id=None)
+    for n in range(10):
+        await svc.add_item(title=f"Item {n}", is_task=True)
+    now = datetime.now(UTC)
+    await _deliver(svc, Receiver(status=500), now)
+    await webhooks.update_webhook(svc, hook.id, enabled=True)
+    back = Receiver()
+    await _deliver(svc, back, datetime.now(UTC))
+    assert len(back.requests) == 10, "the retries do not wait out their minute"

@@ -1825,3 +1825,17 @@ def test_a_list_keeps_at_most_two_thousand_rows_and_then_reads_no_further() -> N
         "})()"
     )
     assert out == [2000, None, False, None]
+
+
+@pytest.mark.parametrize(
+    ("op", "verb"),
+    [
+        ("sync_create", "created"),
+        ("sync_update", "changed"),
+        ("sync_complete", "completed"),
+        ("sync_reopen", "reopened"),
+        ("sync_delete", "deleted"),
+    ],
+)
+def test_a_change_a_sync_brought_in_reads_as_what_the_tool_did(op: str, verb: str) -> None:
+    assert run_ds(f"NM.verb({json.dumps(op)})") == verb

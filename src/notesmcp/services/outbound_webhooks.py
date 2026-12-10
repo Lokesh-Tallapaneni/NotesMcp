@@ -160,6 +160,8 @@ async def update_webhook(
         enabled=hook.enabled if enabled is None else enabled,
         at=agg.clock(),
     )
+    if enabled and not hook.enabled:
+        agg.deliver_webhooks_soon()
     return await _view(agg, await _webhook(agg, webhook_id))
 
 

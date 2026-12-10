@@ -66,7 +66,7 @@
     pane = target; data = d; reload = refresh;
     var off = d.items.filter(function (w) { return !w.enabled && w.disabled_reason; }).length;
     var paths = projectPaths();
-    var html = off ? '<p class="status-chip" role="status"><span>' + (off === 1 ? "1 webhook is off" : off + " webhooks are off") + " after failed deliveries</span></p>" : "";
+    var html = off ? '<p class="status-chip" id="webhooks-off" role="status"><span>' + (off === 1 ? "1 webhook is off" : off + " webhooks are off") + " after failed deliveries</span></p>" : "";
     if (secretShown) {
       html += '<div class="panel s-ec21eec"><b>Signing secret</b><p class="muted">Copy it now; it is shown once. Each delivery carries <span class="mono">X-NotesMCP-Signature: sha256=</span> and the HMAC-SHA256 of the body with this secret.</p>' +
         '<div class="hstack wrap"><input class="field mono s-0466783" readonly value="' + NM.esc(secretShown.secret) + '" aria-label="Signing secret"><button type="button" class="btn" data-wh-copy>Copy</button></div></div>';
