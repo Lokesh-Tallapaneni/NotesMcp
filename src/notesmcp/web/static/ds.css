@@ -744,6 +744,16 @@
   padding: 8px !important;
   cursor: grab !important;
 }
+/* Map svg text: the same roles as the page, so a palette's faces reach the cards. */
+.map-head {
+  font: var(--type-caption-strong);
+}
+.map-title {
+  font: var(--type-body-strong);
+}
+.map-line {
+  font: var(--type-caption);
+}
 .s-c678d60 {
   display: grid !important;
   grid-template-columns: auto 1fr !important;
@@ -4709,6 +4719,18 @@ table.schema-grid td:last-child {
 }
 .src-badge-off {
   border-style: dashed;
+}
+/* Sources table: the badge beside the name, and the state word beside its shape. */
+.src-cell {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.src-state {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: var(--fw-medium);
 }
 .task-group-head {
   margin: 12px 0 4px;

@@ -223,7 +223,7 @@
     var W = 240, H = 102, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
     for (var ci = 0; ci < cols.length; ci++) {
       if (!cols[ci]) continue;
-      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" font-size="12" font-weight="500" fill="var(--ink-2)">' + COLS[ci] + "</text>";
+      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + COLS[ci] + "</text>";
       cols[ci].forEach(function (n, ri) {
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
@@ -233,9 +233,9 @@
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
         boxes += '<a href="/item/' + encodeURIComponent(n.id) + '" aria-label="' + NM.esc([full, l2, l3].filter(Boolean).join(", ")) + '"><title>' + NM.esc(full) + '</title><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
           icon(n).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
-          '<text class="map-title" font-size="14" font-weight="500" fill="var(--ink)">' + t.map(function (line, i) { return '<tspan x="' + (x + 34) + '" y="' + (y + 26 + i * 18) + '">' + NM.esc(line) + "</tspan>"; }).join("") + "</text>" +
-          '<text x="' + (x + 14) + '" y="' + (y + 66) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
-          '<text x="' + (x + 14) + '" y="' + (y + 86) + '" font-size="12" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
+          '<text class="map-title" fill="var(--ink)">' + t.map(function (line, i) { return '<tspan x="' + (x + 34) + '" y="' + (y + 26 + i * 18) + '">' + NM.esc(line) + "</tspan>"; }).join("") + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 66) + '" class="map-line" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 86) + '" class="map-line" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
       });
     }
     var arrows = "";
