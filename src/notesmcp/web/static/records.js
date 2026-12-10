@@ -99,7 +99,12 @@
     var names = (v.preview || []).slice(0, 2), rest = v.count - names.length;
     return esc(names.join(", ")) + (rest > 0 ? ' <span class="meta">+' + rest + "</span>" : "");
   }
+  // Dates, amounts and numbers use tabular figures wherever they show: table, board card, record page.
   function cell(v, f, plain) {
+    var out = cellText(v, f, plain);
+    return out && kindClass(f) ? '<span class="nums">' + out + "</span>" : out;
+  }
+  function cellText(v, f, plain) {
     if (v === undefined || v === null) return "";
     var shown = f ? kindCell(v, f, plain) : null;
     if (shown !== null) return shown;
@@ -488,9 +493,14 @@
     boardNow.board.load().catch(function (e) { if (mine === tab.seq) rowsFailed(e); });
   }
 
-  /* A date, an amount or a number is read whole, so its cell and header never wrap inside it. */
+  /* A date, an amount or a number is read whole, so its cell and header never wrap inside it;
+     amounts and numbers also end on the right, so a column of them lines up by magnitude. */
   var ONE_LINE_KINDS = ["date", "datetime", "money", "number", "percent"];
-  function kindClass(f) { return f && ONE_LINE_KINDS.indexOf(f.kind) >= 0 ? "k-" + f.kind : ""; }
+  var RIGHT_KINDS = ["money", "number", "percent"];
+  function kindClass(f) {
+    if (!f || ONE_LINE_KINDS.indexOf(f.kind) < 0) return "";
+    return "k-" + f.kind + (RIGHT_KINDS.indexOf(f.kind) >= 0 ? " num" : "");
+  }
   function paintTable(tooBig) {
     var def = tab.def, cols = shownColumns(def), view = tab.view;
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";

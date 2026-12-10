@@ -110,3 +110,46 @@ def _phone_overflow(world: World) -> int:
 async def test_values_kept_whole_still_fit_a_small_phone(world: World) -> None:
     await _seed_deals(world)
     assert await asyncio.to_thread(_phone_overflow, world) <= 0
+
+
+_TABULAR = "(el) => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')"
+# Where each cell's text ends: a right-aligned column ends every value at the same x.
+_TEXT_RIGHT = """(tds) => tds.map((td) => { const r = document.createRange(); r.selectNodeContents(td);
+  return Math.round(Math.max(...[...r.getClientRects()].map((x) => x.right))); })"""
+
+
+def _number_columns(world: World, record: str) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Deal?cols={_COLS}")
+        page.wait_for_selector("#records-body tbody tr")
+        for i, name in enumerate(_COLS.split(","), start=2):
+            if name in ("amount", "seats", "share"):
+                cells = page.locator(f"#records-body tbody td:nth-child({i})")
+                head = page.locator(f"#records-body thead th:nth-child({i})")
+                out[name] = {
+                    "ends": len(set(cells.evaluate_all(_TEXT_RIGHT))),
+                    "tabular": all(cells.evaluate_all(f"tds => tds.map({_TABULAR})")),
+                    "head_align": head.evaluate("(th) => getComputedStyle(th).textAlign"),
+                }
+        page.goto(f"{world.base_url}/records/{world.project}/Deal?layout=board&by=stage")
+        # The element that draws the figures: the innermost one holding the amount.
+        figures = "(el) => [...el.querySelectorAll('*')].filter((x) => x.textContent.includes('€')).pop() || el"
+        amount = page.locator("#records-body .meta", has_text="Amount:").first
+        amount.wait_for()
+        out["board_tabular"] = amount.evaluate(f"(el) => ({_TABULAR})(({figures})(el))")
+        page.goto(f"{world.base_url}/record/{record}")
+        value = page.locator('[data-field="amount"] td')
+        value.wait_for()
+        out["record_tabular"] = value.evaluate(f"(el) => ({_TABULAR})(({figures})(el))")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_amounts_and_numbers_line_up_in_tabular_figures(world: World) -> None:
+    record = await _seed_deals(world)
+    out = await asyncio.to_thread(_number_columns, world, record)
+    for name in ("amount", "seats", "share"):
+        assert out[name] == {"ends": 1, "tabular": True, "head_align": "right"}, (name, out)
+    assert out["board_tabular"] and out["record_tabular"], out
