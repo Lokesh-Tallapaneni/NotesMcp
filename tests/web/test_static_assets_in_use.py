@@ -204,13 +204,18 @@ def test_the_loading_skeleton_moves_only_transform() -> None:
 def test_the_body_editor_loads_only_on_the_pages_that_use_it() -> None:
     templates = WEB / "templates"
     assert "bodyeditor.js" not in (templates / "shell.html").read_text(encoding="utf-8")
-    for page, script in (("itempage.html", "item.js"), ("notespage.html", "notes.js")):
+    pages = (
+        ("itempage.html", "item.js"),
+        ("notespage.html", "notes.js"),
+        ("recordspage.html", "comments.js"),
+    )
+    for page, script in pages:
         text = (templates / page).read_text(encoding="utf-8")
         assert text.index("/static/bodyeditor.js") < text.index(f"/static/{script}"), page
     users = sorted(
         p.name for p in STATIC.glob("*.js") if "NM.bodyEditor" in p.read_text(encoding="utf-8")
     )
-    assert users == ["bodyeditor.js", "item.js", "notes.js"]
+    assert users == ["bodyeditor.js", "comments.js", "item.js", "notes.js"]
 
 
 def test_no_tag_has_two_class_attributes() -> None:

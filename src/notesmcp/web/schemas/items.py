@@ -75,6 +75,7 @@ class CommentsResponse(PageFields):
     item_id: str
     source: str
     items: list[CommentResponse]
+    kept: bool = False  # true when this server keeps the thread (a local item's)
 
 
 class RecordCommentsResponse(PageFields):

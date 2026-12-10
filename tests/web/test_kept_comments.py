@@ -54,7 +54,7 @@ def test_a_local_item_keeps_its_comments_oldest_first(client: TestClient) -> Non
     assert made["id"] and made["editable"] is True and made["edited"] is False
     assert made["author_kind"] == "person"
     listed = client.get(f"/api/v1/items/{item}/comments", headers=H).json()
-    assert listed["source"] == "local"
+    assert listed["source"] == "local" and listed["kept"] is True
     assert [c["body"] for c in listed["items"]] == ["First", "Second"]
     can = client.get(f"/api/ui/items/{item}/view", headers=H).json()["can"]
     assert can["comments"] is True and can["add_comment"] is True

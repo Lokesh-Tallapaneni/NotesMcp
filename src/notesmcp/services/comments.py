@@ -46,6 +46,11 @@ def _may_change(comment: StoredComment) -> bool:
     return actor is None or actor.prefix == comment.author_prefix or actor.scope == "admin"
 
 
+def is_kept(source: str) -> bool:
+    """Whether this server keeps an item's comments (a local item's) rather than its provider."""
+    return is_local(source)
+
+
 def comment_view(comment: Comment | StoredComment) -> CommentView:
     if isinstance(comment, StoredComment):
         return CommentView(
@@ -82,7 +87,7 @@ async def _record_row(
 async def list_item_comments(
     agg: AggregatorService, item_id: str, limit: int
 ) -> tuple[str, list[CommentView]]:
-    """The item's source and its newest ``limit`` comments, oldest first."""
+    """The item's source and its newest ``limit`` comments, oldest first (kept here when local)."""
     row = await _item_row(agg, item_id)
     source = str(row["source"])
     if is_local(source):
@@ -198,6 +203,7 @@ __all__ = [
     "comment_view",
     "delete_comment",
     "edit_comment",
+    "is_kept",
     "list_item_comments",
     "list_record_comments",
     "restore_comment",

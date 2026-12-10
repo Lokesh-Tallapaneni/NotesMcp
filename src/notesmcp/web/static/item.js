@@ -155,32 +155,32 @@
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
   }
 
+  var thread = NM.comments.mount({
+    title: function () { return NM.plainTitle(v.item.title); },
+    // A thread this server keeps posts here; a synced one posts to its provider under your name there.
+    list: function () {
+      return NM.server.items.comments(id).then(function (c) {
+        $("cm-note").textContent = c.kept ? "" : "Posts to " + NM.srcName(v.source) + " as you";
+        $("cm-src").textContent = c.kept ? "" : "synced with " + NM.srcName(v.source);
+        return c;
+      });
+    },
+    add: function (text) { return NM.server.items.addComment(id, text); },
+    edit: function (cid, text) { return NM.server.items.editComment(id, cid, text); },
+    remove: function (cid) { return NM.server.items.deleteComment(id, cid); },
+    restore: function (cid) { return NM.server.items.restoreComment(id, cid); },
+    failed: function (e) {
+      var unconnected = e.code === "source_not_configured";
+      $("cm-form").hidden = unconnected || !v.can.add_comment;
+      return unconnected ? NM.esc(e.message) + ' <a class="link" href="/settings/connect">Connect</a>' : null;
+    }
+  });
   function loadComments() {
     if (!v.can.comments) { $("comments").hidden = true; return; }
-    NM.server.items.comments(id).then(function (c) {
-      $("comments").hidden = false;
-      $("cm-form").hidden = !v.can.add_comment;
-      $("cm-note").textContent = "Posts to " + (NM.srcName(v.source)) + " as you";
-      $("cm-src").textContent = "synced with " + NM.srcName(v.source); $("cm-list").innerHTML = c.items.length ? c.items.map(function (m) {
-        return '<div class="row s-a5ce598"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div class="s-a548ea7">' + NM.esc(NM.mentionNames(m.body)) + "</div></div></div>";
-      }).join("") : '<p class="muted">No comments yet.</p>';
-    }).catch(function (e) {
-      $("comments").hidden = false;
-      var unconnected = e.code === "source_not_configured";
-      $("cm-form").hidden = unconnected;
-      $("cm-list").innerHTML = '<p class="muted">' + (unconnected ? NM.esc(e.message) + ' <a class="link" href="/settings/connect">Connect</a>' : "Could not load comments: " + NM.esc(e.message)) + "</p>";
-    });
+    $("comments").hidden = false;
+    $("cm-form").hidden = !v.can.add_comment;
+    thread.load();
   }
-
-  document.addEventListener("submit", function (e) {
-    if (e.target.id !== "cm-form") return;
-    e.preventDefault();
-    var box = $("cm-text"), text = box.value.trim();
-    if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
-    $("cm-err").textContent = "";
-    $("cm-send").disabled = true;
-    NM.server.items.addComment(id, text).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
-  });
 
   var refresh = NM.page({
     host: function () { return $("err"); },

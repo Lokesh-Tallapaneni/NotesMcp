@@ -514,6 +514,7 @@
    "response": [
     "item_id",
     "items",
+    "kept",
     "limit",
     "next_cursor",
     "source",

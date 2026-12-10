@@ -825,8 +825,23 @@
       if (page.violations.length) out += '<div class="u-pad-16" data-section="violations"><h2 class="h2">Needs fixing</h2>' + page.violations.map(function (e) { return "<div>" + esc(say(e)) + "</div>"; }).join("") + "</div>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(g.type) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
-      body.innerHTML = out;
+      body.innerHTML = out + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+      recordThread(page);
     }).catch(function (e) { notFound(e, "Record"); });
+  }
+
+  // The record's comments; @ suggests the people of its project.
+  function recordThread(page) {
+    var people = null, api = NM.server.records;
+    NM.comments.mount({
+      title: function () { return page.title; },
+      list: function () { return api.comments(recordId); },
+      add: function (text) { return api.addComment(recordId, text); },
+      edit: function (cid, text) { return api.editComment(recordId, cid, text); },
+      remove: function (cid) { return api.deleteComment(recordId, cid); },
+      restore: function (cid) { return api.restoreComment(recordId, cid); },
+      people: function () { return people || (people = NM.server.projects.people(page.project.id)); }
+    }).load();
   }
 
   function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields, shown_fields: page.type.shown_fields }; }

@@ -321,7 +321,7 @@ async def test_health_reports_database_and_sources() -> None:
     assert out["not_configured"] == []
 
 
-async def test_get_comments_tool_returns_an_empty_thread_for_local_items() -> None:
+async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
     svc = await make_service()
     server = await make_server(svc)
     item = await add_item_via_service(svc, title="note")
@@ -329,6 +329,7 @@ async def test_get_comments_tool_returns_an_empty_thread_for_local_items() -> No
     assert out == {
         "item_id": item["id"],
         "source": "local",
+        "kept": True,
         "items": [],
         "next_cursor": None,
         "limit": 50,

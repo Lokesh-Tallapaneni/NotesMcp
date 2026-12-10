@@ -47,6 +47,7 @@ async def list_comments(agg: Agg, item_id: str, limit: int = _DEFAULT_LIMIT) -> 
     return CommentsResponse(
         item_id=item_id,
         source=source,
+        kept=comments.is_kept(source),
         next_cursor=None,
         limit=size,
         items=[_response(c) for c in found],

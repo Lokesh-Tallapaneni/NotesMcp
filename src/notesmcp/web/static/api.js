@@ -86,6 +86,10 @@
       history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
+      // A kept comment (a local item's) is edited, deleted and restored by its author.
+      editComment: function (id, cid, text) { return send("PATCH", "/items/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
+      deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
+      restoreComment: function (id, cid) { return post("/items/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
       authors: function (ids) { return post("/items/authors", { ids: ids }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
@@ -145,6 +149,11 @@
       get: function (id) { return get("/records/" + enc(id)); },
       archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
+      comments: function (id) { return get("/records/" + enc(id) + "/comments"); },
+      addComment: function (id, text) { return post("/records/" + enc(id) + "/comments", { body: text }); },
+      editComment: function (id, cid, text) { return send("PATCH", "/records/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
+      deleteComment: function (id, cid) { return send("DELETE", "/records/" + enc(id) + "/comments/" + enc(cid)); },
+      restoreComment: function (id, cid) { return post("/records/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       // One action on many records: { ids } or { filters, q }, a result per record.
       bulk: function (body) { return post("/records/bulk", body); },
       search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
