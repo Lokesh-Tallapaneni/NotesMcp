@@ -10,8 +10,9 @@
   ];
   var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
 
+  // The internet's sub-choices sit inside a card already, so they are plain rows (no border of their own).
   function card(name, value, title, text, checked) {
-    return '<label class="panel kind-card"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
+    return '<label class="' + (name === "via" ? "kind-card reach-via" : "panel kind-card") + '"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
   }
 
   function internetBlock(d) {
@@ -49,7 +50,7 @@
     if (d.locked_by) {
       return '<p>' + NM.esc(LABEL[d.mode]) + '.</p><p class="meta">Set by <span class="mono">' + NM.esc(d.locked_by) + "</span> where NotesMCP starts. Change it there.</p>";
     }
-    return '<form data-reach-form><fieldset class="reach-choices"><legend class="sr-only">Who can reach this NotesMCP</legend>' +
+    return '<form data-reach-form><fieldset class="reach-choices"><legend class="sr-only">Who can reach NotesMCP?</legend>' +
       MODES.map(function (m) { return card("mode", m[0], m[1], m[2], d.mode === m[0]); }).join("") +
       internetBlock(d) + '</fieldset><button class="btn primary" type="submit">Save</button></form>';
   }
@@ -81,7 +82,7 @@
       var signIn = d.start_at_sign_in === null ? "" :
         '<section class="panel u-pad-16"><label class="hstack"><input type="checkbox" data-sign-in' + (d.start_at_sign_in || first ? " checked" : "") + '> Start NotesMCP when I sign in</label><p class="meta">It opens in the tray, so your AI tools and phone can reach it without opening a window.</p></section>';
       el.innerHTML = (restartError ? '<p class="due-over" role="alert">NotesMCP could not start with the new choice, so it went back to the one before: ' + NM.esc(restartError) + "</p>" : "") +
-        '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Who can reach this NotesMCP</h2>' + reachForm(d) +
+        '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Who can reach NotesMCP?</h2>' + reachForm(d) +
         '<div class="reach-out u-mt-12" aria-live="polite" data-reach-out>' + (result ? phoneBlock(result) : "") + (d.firewall_note ? '<p class="meta">' + NM.esc(d.firewall_note) + "</p>" : "") + httpsBlock(d) + restartBlock(d) + "</div></section>" +
         signIn + (first ? aiBlock(clients) + '<div class="hstack u-mt-12"><button type="button" class="btn primary" data-reach-done>Done</button></div>' : "");
     }

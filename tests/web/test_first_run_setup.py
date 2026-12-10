@@ -92,6 +92,18 @@ def test_s02_setup_refuses_a_remote_visitor_even_with_the_token(
     assert page.status_code == 403 and "only on this computer" in page.text
 
 
+@pytest.mark.parametrize("query", ["", "?token=wrong"])
+def test_s02_on_this_computer_a_missing_code_is_named_not_the_place(
+    monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    app, _, _token = _app(monkeypatch)
+    page = TestClient(app).get(f"/setup{query}")
+    assert page.status_code == 403
+    assert "This setup link has expired or is missing its code" in page.text
+    assert "only on this computer" not in page.text
+    assert "Open the address printed in the terminal" in page.text
+
+
 @pytest.mark.parametrize(
     ("password", "confirm", "message"),
     [("short", "short", "at least 10"), (GOOD, "different-pass-9", "does not match")],

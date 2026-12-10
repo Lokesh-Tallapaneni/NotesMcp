@@ -354,6 +354,8 @@
 }
 .s-5c9f90e {
   display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px 12px !important;
   justify-content: space-between !important;
   align-items: center !important;
   margin-bottom: 8px !important;
@@ -829,9 +831,6 @@
 }
 .s-d8c0226 {
   padding: 8px 0 !important;
-}
-.s-da12f28 {
-  margin-bottom: 12px !important;
 }
 .s-da1bad3 {
   padding: 16px 20px !important;
@@ -2191,7 +2190,9 @@ body.v3 .field:focus-visible {
   background: var(--sidebar);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+/* A label breaking inside its 28 px segment would spill out; the row around the control wraps instead. */
 .seg button {
+  white-space: nowrap;
   height: 28px;
   padding: 0 12px;
   border: 0;
@@ -4469,13 +4470,54 @@ h2.palette-head {
   border-color: var(--accent);
   background: var(--selected);
 }
+/* Connect, step 1: the whole row picks its source. */
+.connect-row {
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
 @media (hover: hover) {
   .kind-card:not(:has(input:checked)):not(:has(input:disabled)):hover {
+    background: var(--hover);
+  }
+  .connect-row:hover {
     background: var(--hover);
   }
   .rec-table tbody tr.selectable:hover {
     background: var(--hover);
   }
+}
+/* Settings, Sources: one closed row per source (name, state, Edit); one form opens at a time.
+   The row opens at once: a details element never animates its height. */
+.src-cred {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.src-cred > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.src-cred > summary::-webkit-details-marker {
+  display: none;
+}
+.src-cred > summary .h2 {
+  margin: 0;
+}
+.src-cred-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.src-cred-act {
+  margin-left: auto;
+}
+.src-cred > form {
+  padding: 4px 16px 16px;
 }
 /* Who can reach NotesMCP (Settings, Access, and the first-run steps). */
 .reach-page {
@@ -4497,6 +4539,16 @@ h2.palette-head {
   gap: 8px;
   margin: 4px 0 0 28px;
 }
+/* A sub-choice inside the chosen card: a plain row, tinted when chosen, never a card in a card. */
+.reach-via {
+  padding: 8px;
+  border-radius: var(--r-ctl);
+}
+@media (max-width: 480px) {
+  .reach-sub {
+    margin-left: 0;
+  }
+}
 .reach-out:empty {
   display: none;
 }
@@ -4515,6 +4567,10 @@ h2.palette-head {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: 100%;
+}
+/* The key form lays its fields in a wrapping row; its title takes a line of its own. */
+#mint-form > h2 {
+  flex: 0 0 100%;
 }
 /* What an agent key may reach: project rows, then the action groups, one per line. */
 .key-limits {

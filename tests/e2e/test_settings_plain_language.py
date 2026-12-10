@@ -73,7 +73,7 @@ async def test_s01_access_reads_in_plain_words_and_the_key_form_is_readable(
         and out["cards"] == 2
     )
     assert "in 29 days" in out["row"] or "in 30 days" in out["row"]
-    assert "AI tool" in out["row"] and "never" in out["row"]
+    assert "AI tool" in out["row"] and "Never" in out["row"]
 
 
 def _locked_text(server: Server) -> str:
