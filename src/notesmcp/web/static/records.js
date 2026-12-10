@@ -368,7 +368,7 @@
     $("vd-save").disabled = true;
     NM.server.savedViews.save(viewScope(), name, NM.tableState.toView(tab.view)).then(function (v) {
       $("view-dialog").close();
-      NM.toast("Saved view " + v.name);
+      NM.toast("Saved view: " + v.name);
       return loadViews();
     }).catch(function (err) { $("vd-err").textContent = err.message; }).then(function () { $("vd-save").disabled = false; });
   }
@@ -527,7 +527,7 @@
         var why = pick.why[row.id] || (errs && errs.length ? breaks(errs.length) : "");
         return '<tr data-id="' + esc(row.id) + '" class="selectable' + (picked ? " is-picked" : "") + '"><td class="sel-col"><input type="checkbox" data-pick aria-label="Select ' + esc(rowTitle(row)) + '"' + (picked ? " checked" : "") + "></td>" + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
-          return "<td" + kinds[i] + ">" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
+          return "<td" + kinds[i] + ">" + (i === 0 ? '<a class="rec-title" href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
   }
@@ -950,7 +950,7 @@
     var v = page.record[f.name];
     if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "";
     if (isRef(f)) return (page.references[f.name] || []).map(function (r) { return '<a href="' + recordUrl(r.id) + '">' + esc(r.title) + "</a>" + (r.archived ? ' <span class="meta">(archived)</span>' : ""); }).join(", ");
-    if (f.kind === "list") return '<span class="chips">' + v.map(function (x) { return '<span class="chip">' + esc(String(x)) + "</span>"; }).join("") + "</span>";
+    if (f.kind === "list") return esc(v.map(String).join(", "));
     if (f.kind === "object") return Object.keys(v).map(function (k) { return '<div><span class="meta">' + esc(human(k)) + "</span> " + cell(v[k], fieldOf(f, k)) + "</div>"; }).join("");
     return cell(v, f);
   }
@@ -1050,8 +1050,10 @@
   function rowHtml(f) {
     // On a phone each row is a card, so "Required" is said next to its box (cell-label shows only there).
     return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
-      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="Remove field ' + esc(f.name || "") + '">Remove</button></td></tr>';
+      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="' + esc(removeLabel(f.name || "")) + '">Remove</button></td></tr>';
   }
+  // Each Remove names the field as it is typed now, so a screen reader can tell the buttons apart.
+  function removeLabel(name) { return name ? "Remove field " + name : "Remove the unnamed field"; }
 
   // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
   function baseField(tr) {
@@ -1177,7 +1179,16 @@
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
     else if (t.id === "rec-delete") askDelete();
     else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
-    else if (t.closest && t.closest("[data-remove-field]")) { t.closest("tr").remove(); }
+    else if (t.closest && t.closest("[data-remove-field]")) {
+      // The keyboard stays in the list: on the next row's Remove, else on Add field.
+      var gone = t.closest("tr"), after = gone.nextElementSibling || gone.previousElementSibling;
+      gone.remove();
+      (after ? after.querySelector("[data-remove-field]") : $("schema-add-field")).focus();
+    }
+  });
+  document.addEventListener("input", function (e) {
+    var tr = e.target.closest && e.target.closest("[data-field-row]");
+    if (tr && e.target.name === "name") tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }

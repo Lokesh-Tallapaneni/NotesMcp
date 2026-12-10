@@ -2476,6 +2476,25 @@ a.title {
 .rec-table .k-percent {
   white-space: nowrap;
 }
+/* A row's title is underlined only under the pointer or the keyboard, as in the other lists. */
+.rec-table a.rec-title {
+  text-decoration: none;
+}
+.rec-table a.rec-title:focus-visible {
+  text-decoration: underline;
+}
+@media (hover: hover) {
+  .rec-table a.rec-title:hover {
+    text-decoration: underline;
+  }
+}
+/* A record's field names stay on one line; the value column has the room to wrap. */
+@media (min-width: 601px) {
+  #records-body th[scope="row"] {
+    min-width: 120px;
+    white-space: nowrap;
+  }
+}
 @media (hover: hover) {
   .rec-table:not(.selecting) .sel-col input:not(:checked) {
     opacity: 0;

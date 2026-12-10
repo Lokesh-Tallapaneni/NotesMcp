@@ -30,12 +30,13 @@ _DEAL = RecordTypeDef(
         FieldDef("share", FieldKind.PERCENT),
         FieldDef("notes", FieldKind.TEXT, long=True),
         FieldDef("contact", FieldKind.EMAIL),
-        FieldDef("site", FieldKind.URL),
+        FieldDef("proposal_url", FieldKind.URL),
+        FieldDef("partners", FieldKind.LIST, item=FieldDef("item", FieldKind.TEXT)),
     ),
     summary_fields=("title", "company", "amount", "close_date"),
     mode="report",
 )
-_COLS = "title,company,stage,amount,close_date,next_call,seats,share,notes,contact,site"
+_COLS = "title,company,stage,amount,close_date,next_call,seats,share,notes,contact,proposal_url"
 _NOTE = "Renewal talks with procurement, legal and the platform team about seats and pricing tiers."
 
 
@@ -58,7 +59,8 @@ async def _seed_deals(world: World) -> str:
                 "share": 0.125 + index,
                 "notes": _NOTE,
                 "contact": "buyer@northwind.example.com",
-                "site": "https://northwind.example.com/deals/renewal",
+                "proposal_url": "https://northwind.example.com/deals/renewal",
+                "partners": ["Contoso", "Fabrikam"],
             },
             author="seed",
         )
@@ -207,3 +209,58 @@ async def test_the_record_form_has_room_to_type_and_shows_no_example_as_a_value(
     }
     assert looks_like_data == {}, out["placeholders"]
     assert out["help"] == "f-next_call-help", out
+
+
+def _schema_and_record_details(world: World, record: str) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(f"{world.base_url}/records/{world.project}/Deal/schema")
+        page.wait_for_selector("#schema-fields [data-field-row]")
+        # Each row's cells end on one line, so the row rules are unbroken.
+        out["row_bottoms"] = page.locator("#schema-fields tr").evaluate_all(
+            "(trs) => trs.map((tr) => new Set([...tr.cells].map((td) => Math.round(td.getBoundingClientRect().bottom))).size)"
+        )
+        page.locator('#schema-fields tr:nth-child(7) [name="name"]').fill("licences")
+        page.locator("#schema-add-field").click()
+        out["removes"] = page.locator("[data-remove-field]").evaluate_all(
+            "(bs) => bs.map((b) => b.getAttribute('aria-label'))"
+        )
+        table = f"{world.base_url}/records/{world.project}/Deal"
+        page.goto(table + "?sort=title:desc")
+        page.wait_for_selector("#records-body tbody tr")
+        title = page.locator("#records-body tbody td:nth-child(2) a").first
+        out["title_line"] = title.evaluate("(a) => getComputedStyle(a).textDecorationLine")
+        page.locator("#rec-save-view").click()
+        page.locator("#vd-name").fill("Newest first")
+        page.locator("#vd-save").click()
+        out["toast"] = page.locator(".toast.show", has_text="Newest first").inner_text()
+        title.click()
+        page.wait_for_selector('[data-field="partners"]')
+        out["labels"] = page.locator("#records-body th[scope=row]").evaluate_all(
+            f"(ths) => ths.filter((th) => ({_LINES})(th) > 1).map((th) => th.textContent)"
+        )
+        out["list_pills"] = page.locator('[data-field="partners"] .chip').count()
+        out["partners"] = page.locator('[data-field="partners"] td').inner_text()
+        back = page.get_by_role("link", name="Back to list")
+        back.wait_for()
+        out["back_hit"] = back.evaluate(
+            "(a) => Math.max(a.getBoundingClientRect().height, parseFloat(getComputedStyle(a, '::before').height) || 0)"
+        )
+        return out
+
+    return _browse(world, go)
+
+
+async def test_schema_rows_and_record_details_read_cleanly(world: World) -> None:
+    record = await _seed_deals(world)
+    out = await asyncio.to_thread(_schema_and_record_details, world, record)
+    assert set(out["row_bottoms"]) == {1}, out
+    removes = out["removes"]
+    assert len(set(removes)) == len(removes), removes
+    assert "Remove field licences" in removes and "Remove field seats" not in removes, removes
+    assert out["title_line"] == "none", out
+    assert out["toast"].startswith("Saved view: Newest first"), out
+    assert out["labels"] == [], out
+    assert out["list_pills"] == 0 and "Contoso" in out["partners"], out
+    assert out["back_hit"] >= 24, out
