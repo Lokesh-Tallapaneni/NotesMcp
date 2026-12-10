@@ -51,9 +51,10 @@ class CatalogNamedNoticeTest {
     }
 
     @Test
-    fun `switching an agent rule says which way, in the web's words`() {
-        assertEquals(R.string.notice_rule_on to emptyList<String>(), named(CatalogAction.SetRule("deletes", true)))
-        assertEquals(R.string.notice_rule_off to emptyList<String>(), named(CatalogAction.SetRule("deletes", false)))
+    fun `switching an agent rule names the rule and which way, in the web's words`() {
+        val label = "Hold deletes for review"
+        assertEquals(R.string.notice_rule_on to listOf(label), named(CatalogAction.SetRule("deletes", true, label)))
+        assertEquals(R.string.notice_rule_off to listOf(label), named(CatalogAction.SetRule("deletes", false, label)))
     }
 
     @Test

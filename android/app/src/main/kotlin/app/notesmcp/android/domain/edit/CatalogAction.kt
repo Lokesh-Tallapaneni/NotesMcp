@@ -49,7 +49,7 @@ sealed interface CatalogAction {
     data object EmptyArchive : CatalogAction
 
     /** Admin only: switch an agent review rule on or off. */
-    data class SetRule(val rule: String, val enabled: Boolean) : CatalogAction
+    data class SetRule(val rule: String, val enabled: Boolean, val label: String) : CatalogAction
 
     /** Admin only: sync one connected source now. */
     data class SyncSource(val name: String) : CatalogAction

@@ -223,7 +223,8 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("agents_rules"))
         reply(200, syncAnswer("github", "ok"))
         reply(200, Fixtures.load("sources_sync_all_wait"))
-        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SetRule("hold_deletes", true)))
+        val action = CatalogAction.SetRule("hold_deletes", true, "Hold deletes")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncSource("github")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncAll))
         val rule = server.takeRequest()
@@ -276,7 +277,7 @@ class CatalogEditorTest {
     fun `a write key without admin is refused for rules and sync before any request`() = runTest {
         admin = false
         val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
-        assertEquals(denied, editor.perform(CatalogAction.SetRule("hold_deletes", true)).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.SetRule("hold_deletes", true, "Hold deletes")).errorOrNull())
         assertEquals(denied, editor.perform(CatalogAction.SyncSource("github")).errorOrNull())
         assertEquals(denied, editor.perform(CatalogAction.SyncAll).errorOrNull())
         assertEquals(0, server.requestCount)

@@ -113,7 +113,7 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
     is CatalogAction.UnarchiveProject -> (R.string.notice_restored_named to listOf(name)).takeIf { name.isNotBlank() }
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
-    is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to emptyList()
+    is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     else -> null
 }
 

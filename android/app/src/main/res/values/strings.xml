@@ -813,8 +813,8 @@
     <string name="notice_archived_named">Archived: %1$s</string>
     <string name="notice_restored_named">Restored: %1$s</string>
     <string name="notice_saved_view_named">Saved view: %1$s</string>
-    <string name="notice_rule_on">Rule on</string>
-    <string name="notice_rule_off">Rule off</string>
+    <string name="notice_rule_on">Rule on: %1$s</string>
+    <string name="notice_rule_off">Rule off: %1$s</string>
     <string name="notice_removed_view">Removed view: %1$s</string>
     <string name="notice_restored_top">Restored at the top level: %1$s</string>
     <string name="project_name_taken">A project named %1$s already exists here</string>
