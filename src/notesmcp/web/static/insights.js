@@ -43,7 +43,6 @@
     host.__painted = true;
     NM.growIn(host);
   }
-  var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function fetchWorkload() {
     return NM.server.queries.summarize({ group_by: ["source", "status"], is_task: true });
   }
@@ -53,8 +52,10 @@
     $("load-sec").hidden = !list.length;
     $("open-sec").hidden = !list.length;
     $("load").innerHTML = list.length ? list.map(function (m) {
-      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
+      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i class="wl-' + c[0] + '" style="width:' + (m[c[0]] / max * 100) + '%"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
     }).join("") : '<div class="empty">No open tasks yet.</div>';
+    // The colours carry meaning, so the legend names them with the totals they stand for.
+    COLS.forEach(function (c) { $("lg-" + c[0]).textContent = list.reduce(function (sum, m) { return sum + m[c[0]]; }, 0); });
     firstPaint($("load"));
   }
   function fetchWho() {

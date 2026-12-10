@@ -71,3 +71,41 @@ async def test_open_work_shows_its_totals_and_expands_in_place(seeded: Seeded, w
     assert out["rows_after"] >= 14 and out["more_after"] == 0, out
     assert out["more"] == f"Show {out['rows_after'] - out['rows']} more", out
     assert out["inner_scroll_after"] <= 0 and out["focus"], out
+
+
+def _workload(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/insights")
+        expect(page.locator("#load .bar").first).to_be_visible()
+        out = {
+            "bars": page.locator("#load .bar").evaluate_all(
+                "(bs) => bs.map((b) => b.getAttribute('aria-label'))"
+            ),
+            "segments": page.locator("#load .bar-fill i").evaluate_all(
+                "(is) => [...new Set(is.map((i) => getComputedStyle(i).backgroundColor))]"
+            ),
+            "legend": page.locator("#load-sec .legend > span").evaluate_all(
+                "(ss) => ss.map((s) => [s.textContent.trim(), getComputedStyle(s.querySelector('.sw')).backgroundColor])"
+            ),
+        }
+        browser.close()
+    return out
+
+
+async def test_workload_colours_are_named_in_a_legend(seeded: Seeded) -> None:
+    await _seed_projects(seeded, 3)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _workload(seeded))
+    totals = {"overdue": 0, "waiting": 0, "ready": 0}
+    for label in out["bars"]:
+        for part in label.split(", "):
+            n, word = part.split(" ")
+            totals[word] += int(n)
+    names = [text for text, _ in out["legend"]]
+    assert names == [
+        f"Overdue {totals['overdue']}",
+        f"Waiting {totals['waiting']}",
+        f"Ready {totals['ready']}",
+    ], out
+    assert set(out["segments"]) <= {colour for _, colour in out["legend"]}, out

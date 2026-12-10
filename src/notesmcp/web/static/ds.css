@@ -3157,6 +3157,16 @@ bdi {
   margin-right: 6px;
   vertical-align: -1px;
 }
+/* Insights workload: one colour per status, shared by the bar segments and their legend. */
+.wl-overdue {
+  background: var(--signal);
+}
+.wl-waiting {
+  background: var(--wait);
+}
+.wl-open {
+  background: var(--line-strong);
+}
 .slow-note {
   position: fixed;
   left: 50%;
