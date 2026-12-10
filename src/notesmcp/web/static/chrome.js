@@ -119,8 +119,19 @@
     var menu = document.getElementById("tab-menu");
     var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
+    // An open phone menu is a modal sheet: everything else on the page is out of reach until it closes.
     function syncInert() {
-      if (side) side.inert = narrow.matches && !side.classList.contains("open");
+      if (!side) return;
+      var open = narrow.matches && side.classList.contains("open");
+      side.inert = narrow.matches && !open;
+      // The sheet's siblings at every level up to body, so nothing that holds the sheet turns inert itself.
+      for (var keep = side; keep && keep !== document.body; keep = keep.parentElement) {
+        Array.prototype.forEach.call(keep.parentElement.children, function (el) {
+          if (el !== keep && el.tagName !== "SCRIPT") el.inert = open;
+        });
+      }
+      if (open) { side.setAttribute("role", "dialog"); side.setAttribute("aria-modal", "true"); side.setAttribute("aria-label", "Menu"); }
+      else { side.removeAttribute("role"); side.removeAttribute("aria-modal"); side.removeAttribute("aria-label"); }
     }
     function toggle(open) {
       side.classList.toggle("open", open);
@@ -234,6 +245,43 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sync(document, true); });
     });
     return { sync: sync };
+  })();
+
+  /* Every tab strip follows the ARIA tabs pattern: only the chosen tab is a Tab stop, and the arrow keys
+     (Left or Up, Right or Down), Home and End choose another tab. A page that rebuilds its strip on the
+     click gets focus back on the same tab of the new strip, found by the strip's label. */
+  (function () {
+    function rove(list) {
+      var tabs = list.querySelectorAll('[role="tab"]');
+      var on = list.querySelector('[role="tab"][aria-selected="true"]') || tabs[0];
+      tabs.forEach(function (t) { t.tabIndex = t === on ? 0 : -1; });
+      return on;
+    }
+    document.addEventListener("focusin", function (e) {
+      var list = e.target && e.target.closest && e.target.closest('[role="tablist"]');
+      if (!list || !e.target.matches('[role="tab"]') || (e.relatedTarget && list.contains(e.relatedTarget))) return;
+      var on = rove(list);
+      if (on && on !== e.target) on.focus();
+    });
+    document.addEventListener("keydown", function (e) {
+      var list = e.target && e.target.closest && e.target.closest('[role="tablist"]');
+      if (!list || !e.target.matches('[role="tab"]') || e.altKey || e.ctrlKey || e.metaKey) return;
+      var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step && e.key !== "Home" && e.key !== "End") return;
+      var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+      var next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (tabs.indexOf(e.target) + step + tabs.length) % tabs.length;
+      var label = list.getAttribute("aria-label");
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+      if (!list.isConnected && label) {
+        list = document.querySelector('[role="tablist"][aria-label="' + label + '"]');
+        if (!list) return;
+      }
+      var target = list.querySelectorAll('[role="tab"]')[next];
+      rove(list);
+      if (target) target.focus();
+    });
   })();
 
   /* A list that changes because the user picked another tab enters from that tab's side. Never used

@@ -2141,6 +2141,10 @@ body.v3 .field:focus-visible {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* A screen reader says "Tasks, 19", not "Tasks19"; nothing is drawn. */
+.tab .count:not(:empty)::before {
+  content: "" / ", ";
+}
 .tab[aria-selected="true"] {
   color: var(--ink);
   font-weight: var(--fw-medium);

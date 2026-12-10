@@ -254,17 +254,11 @@
   function sources() { return load(); }
   function keys() { return load(); }
 
-  $("tabs").addEventListener("keydown", function (e) {
-    var keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
-    if (keys.indexOf(e.key) < 0) return;
-    var tabs = Array.prototype.slice.call(document.querySelectorAll("#tabs .tab"));
-    var at = tabs.indexOf(document.activeElement);
-    if (at < 0) return;
-    var next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-    e.preventDefault();
-    tabs[next].focus();
-    show(tabs[next].getAttribute("data-tab"));
-  });
+  // At 900 px and wider the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
+  var vertical = window.matchMedia("(min-width: 900px)");
+  function orient() { $("tabs").setAttribute("aria-orientation", vertical.matches ? "vertical" : "horizontal"); }
+  orient();
+  if (vertical.addEventListener) vertical.addEventListener("change", orient);
 
   // Limits are for agent keys; a person's app key reaches everything its scope allows.
   document.addEventListener("change", function (e) {

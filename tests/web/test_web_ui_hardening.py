@@ -86,8 +86,10 @@ def test_settings_tabs_are_complete_aria_tabs() -> None:
     assert 'role="tabpanel"' in page
     pane_line = next(line for line in page.splitlines() if 'id="pane"' in line)
     assert "aria-live" not in pane_line, "the whole pane must not be read out on every tab change"
-    script = _text(STATIC / "settings.js")
-    assert "ArrowRight" in script and "tabIndex" in script
+    assert "tabIndex" in _text(STATIC / "settings.js")
+    # Arrow keys, Home and End are the shared tablist keys every strip gets.
+    shared = _text(STATIC / "chrome.js")
+    assert all(key in shared for key in ("ArrowRight", "ArrowDown", "Home", "End"))
 
 
 def test_the_agents_page_explains_a_missing_admin_key() -> None:
