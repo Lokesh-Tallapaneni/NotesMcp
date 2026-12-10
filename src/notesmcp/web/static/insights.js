@@ -15,19 +15,24 @@
     });
     return Object.keys(by).map(function (k) { var m = by[k]; m.total = m.overdue + m.waiting + m.open; return m; }).filter(function (m) { return m.total > 0; }).sort(function (a, b) { return b.total - a.total || a.name.localeCompare(b.name); });
   }
+  /* The biggest groups first and the totals always in view; the rest open in place, never in an inner scroll. */
+  var PIVOT_TOP = 6;
+  var pivotAll = false;
   function pivotHtml(list, label) {
     if (!list.length) return '<div class="empty">No open tasks yet.</div>';
     var max = Math.max.apply(null, list.map(function (m) { return Math.max(m.overdue, m.waiting, m.open); })) || 1;
     var tot = { overdue: 0, waiting: 0, open: 0, total: 0 };
-    var body = list.map(function (m) {
-      COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total;
+    list.forEach(function (m) { COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total; });
+    var shown = pivotAll ? list : list.slice(0, PIVOT_TOP), rest = list.length - shown.length;
+    var body = shown.map(function (m) {
       return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
         return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + m.total + "</b></td></tr>";
     }).join("");
     return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
-      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num">' + NM.cellLabel(c[1]) + "<b>" + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + tot.total + "</b></td></tr></tfoot></table>";
+      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num">' + NM.cellLabel(c[1]) + "<b>" + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + tot.total + "</b></td></tr></tfoot></table>" +
+      (rest ? '<div class="load-more"><button type="button" class="btn" id="pivot-more">Show ' + rest + " more</button></div>" : "");
   }
   function csvRows(list, label) {
     return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));
@@ -97,7 +102,15 @@
     $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
   }
   document.addEventListener("change", function (e) {
-    if (e.target.id === "g1") pivotPage.load();
+    if (e.target.id === "g1") { pivotAll = false; pivotPage.load(); }
+  });
+  document.addEventListener("click", function (e) {
+    if (e.target.id !== "pivot-more") return;
+    pivotAll = true;
+    $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[$("g1").value]);
+    // The keyboard carries on at the first row that was hidden, not at the top of the page.
+    var next = $("pivot").querySelectorAll("tbody tr")[PIVOT_TOP];
+    if (next) { next.tabIndex = -1; next.focus(); }
   });
 
   var days = 28;

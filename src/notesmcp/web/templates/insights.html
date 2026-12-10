@@ -2,7 +2,7 @@
 {% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 /* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
-.insights-pivot{height:360px;overflow:auto}
+.insights-pivot{min-height:360px}
 .insights-flow{padding-top:12px;min-height:250px}
 .insights-who{min-height:150px}
 </style>{% endblock %}
