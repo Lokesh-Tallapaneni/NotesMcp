@@ -1,4 +1,4 @@
-# ruff: noqa: F811
+# ruff: noqa: E501, F811
 """Overview pages (Projects, Tags, Tree, Map) say what a row is in words a reader can act on."""
 
 from __future__ import annotations
@@ -78,3 +78,43 @@ async def test_tags_name_no_source_while_only_one_is_connected(seeded: Seeded) -
     assert out["chips"] == []
     assert "Comes from" not in out["heads"]
     assert out["cells"] == len(out["heads"])
+
+
+LONG = "Investigate flaky payment webhook retries on staging"
+
+# Each card's title lines: their text, and how far the widest runs past the card's right edge.
+MAP_CARD = """(title) => {
+  const card = [...document.querySelectorAll('#map-panel svg a')].find((a) => (a.getAttribute('aria-label') || '').startsWith(title));
+  if (!card) return null;
+  const rect = card.querySelector('rect').getBBox();
+  const lines = [...card.querySelectorAll('text.map-title tspan')];
+  return {
+    label: card.getAttribute('aria-label'),
+    text: lines.map((t) => t.textContent).join(' '),
+    overflow: Math.max(...lines.map((t) => { const b = t.getBBox(); return b.x + b.width - (rect.x + rect.width); })),
+    below: Math.max(...[...card.querySelectorAll('text')].map((t) => { const b = t.getBBox(); return b.y + b.height - (rect.y + rect.height); })),
+  };
+}"""
+
+
+def _map_card(seeded: Seeded) -> Any:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/map")
+        page.wait_for_selector("#map-panel svg a")
+        out = page.evaluate(MAP_CARD, LONG)
+        browser.close()
+    return out
+
+
+async def test_map_cards_show_two_lines_of_title_inside_the_card(seeded: Seeded) -> None:
+    first = await seeded.svc.add_item(title=LONG, is_task=True)
+    then = await seeded.svc.add_item(title="Ship the fix", is_task=True)
+    await seeded.svc.add_dependency(first.id, then.id)
+    card = await asyncio.to_thread(_in_browser_thread, lambda: _map_card(seeded))
+    # Titles were cut at 23 characters ("Investigate flaky paym…").
+    assert card is not None, "the card is named by its full title"
+    assert card["label"].startswith(LONG)
+    assert card["text"].startswith("Investigate flaky payment webhook")
+    assert card["overflow"] <= 0 and card["below"] <= 0
