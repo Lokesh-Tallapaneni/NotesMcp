@@ -1738,6 +1738,14 @@ body.v3 .nums {
   font: var(--type-caption-strong);
   color: var(--ink-2);
 }
+/* Shown only on a phone, where it stands in for controls marked phone-hide. */
+.phone-only {
+  display: none;
+}
+/* One 28 px row per connected source is kept while the list loads, so the footer below never jumps. */
+#side-sources {
+  min-height: calc(var(--src-rows, 0) * 28px);
+}
 .src-row {
   display: flex;
   align-items: center;
@@ -3303,6 +3311,59 @@ bdi {
 
   .page-head {
     flex-wrap: wrap;
+    row-gap: 12px;
+    margin-bottom: 12px;
+  }
+  /* Help text and links the Menu already offers; on a phone the list comes first. */
+  .phone-hide {
+    display: none !important;
+  }
+  .phone-only {
+    display: inline-flex !important;
+  }
+  /* Figures above a list read as one line ("3 of 12 Done · 2 Overdue") instead of stacked cards. */
+  .tile-strip {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 8px 12px;
+    margin-bottom: 12px !important;
+  }
+  .tile-strip > div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+  .tile-strip > div > .nums {
+    order: -1;
+    font: var(--type-body-strong) !important;
+  }
+  .tile-strip > div > .meta ~ .meta {
+    display: none;
+  }
+  /* Activity's two filters and Export share one row. */
+  #act-filters {
+    flex-wrap: nowrap;
+  }
+  #act-filters select.field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  #act-export {
+    flex: none;
+  }
+  .tasks-first {
+    display: flex;
+    flex-direction: column;
+  }
+  .tasks-first > [aria-labelledby="h-tasks"] {
+    order: -1;
+    margin-top: 0;
+  }
+  .tasks-first > [aria-labelledby="h-burn"] {
+    margin-top: 28px;
   }
   /* The actions always take their own row, so a longer or shorter count line never moves the page. */
   .page-head > :last-child:not(:first-child) {

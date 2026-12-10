@@ -36,6 +36,9 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         expect(page.locator("#title")).not_to_be_focused()
         out["enter_kept_one_line_break"] = "\n" not in page.locator("#title").input_value()
         page.goto(f"{seeded.base_url}/upcoming")
+        # A phone opens on Agenda; the month grid's chips still wrap when Month is chosen.
+        out["phone_mode"] = page.locator("[data-cal-mode][aria-pressed=true]").inner_text()
+        page.locator("[data-cal-mode=month]").click()
         chip = page.locator(".cal-chip", has_text="Finalize vendor").first
         expect(chip).to_be_visible()
         out["chip_tip"] = chip.get_attribute("title")
@@ -54,7 +57,7 @@ async def test_s01_titles_wrap_and_chips_use_two_lines(seeded: Seeded) -> None:
     assert out["title_fits"] and out["title_lines"] >= 2
     assert out["enter_kept_one_line_break"] is True
     assert out["chip_tip"] == LONG + " and sign it"
-    assert out["chip_lines"] == 2
+    assert out["chip_lines"] == 2 and out["phone_mode"] == "Agenda"
 
 
 def _fab(seeded: Seeded) -> dict[str, Any]:

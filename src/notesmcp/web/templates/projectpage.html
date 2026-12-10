@@ -3,10 +3,10 @@
 {% block content %}
 {% set crumbs %}<nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>{% endset %}
 {% call page_head("Project", title_id="title", before=crumbs) %}
-  <div class="hstack wrap" id="project-actions"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+  <div class="hstack wrap" id="project-actions"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn phone-hide" href="/tree">Open tree</a><a class="btn phone-hide" href="/map">Open map</a></div>
 {% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
-<div class="panel s-b7dc019" id="tiles"></div>
+<div class="panel s-b7dc019 tile-strip" id="tiles">{% for label in ("Done", "Overdue", "Waiting", "Open", "Days to target") %}<div class="s-db50155"><div class="meta">{{ label }}</div><div class="nums s-4bdfdaa">—</div></div>{% endfor %}</div>
 <div id="project-missing" hidden></div>
 <dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
@@ -20,14 +20,14 @@
   </form>
 </dialog>
 <div class="cols" id="project-body">
-  <div>
+  <div class="tasks-first">
     <section aria-labelledby="h-burn">
       <div class="section-head u-mt-0"><h2 class="h2" id="h-burn">Burn-up</h2><span class="meta">Weekly · last 4 weeks</span></div>
       <div id="burn"></div>
     </section>
     <section class="section" aria-labelledby="h-tasks">
       <div class="section-head u-mt-0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
-      <form class="s-ebf8416" id="add-task" aria-label="Add a task to this project">
+      <form class="s-ebf8416 phone-hide" id="add-task" aria-label="Add a task to this project">
         <input class="field s-97445a8" id="add-task-input" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
         <button type="submit" class="btn">Add</button>
       </form>

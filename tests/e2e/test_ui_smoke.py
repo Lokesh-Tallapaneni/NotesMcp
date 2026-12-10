@@ -2720,7 +2720,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()
-        page.get_by_role("button", name="Display").click()
+        page.get_by_role("button", name="Display", exact=True).click()
         pop.wait_for()
         out["sections"] = pop.locator("h3").all_inner_texts()
         pop.get_by_role("button", name="Title").click()
@@ -2732,7 +2732,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Escape")
         out["escape_closed"] = pop.is_hidden()
         out["focus_back"] = page.evaluate("document.activeElement.id") == "open-display"
-        page.get_by_role("button", name="Display").click()
+        page.get_by_role("button", name="Display", exact=True).click()
         page.locator("h1").click()
         out["outside_closed"] = pop.is_hidden()
         browser.close()

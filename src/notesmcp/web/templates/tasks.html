@@ -10,7 +10,11 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 .sheet-sec h3{margin:0 0 8px;font:var(--type-caption-strong);color:var(--ink-2)}
 .sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:860px){
-  .filter-btn{display:inline-flex}
+  .filter-btn{display:inline-flex;flex:none}
+  /* The filter button sits beside the search field, so the header needs no row of actions. */
+  .desk-actions{display:none!important}
+  .filter-bar{flex-wrap:nowrap!important}
+  .filter-bar #filter{flex:1 1 0;min-width:0;width:auto!important}
   .group-ctl{display:none}
   label.filter-row{display:none!important}
   .t-chk{display:none}
@@ -27,13 +31,14 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 </style>{% endblock %}
 {% block content %}
 {% call page_head("Tasks") %}
-  <div class="hstack"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
+  <div class="hstack desk-actions"><button type="button" class="btn" id="save-view">Save view</button></div>
 {% endcall %}
 
 <div class="tabs ink s-99fb937" role="tablist" aria-label="Task views" id="tabs"></div>
 
-<div class="s-aed5bfb">
+<div class="s-aed5bfb filter-bar">
   <input class="field s-3d7a598" id="filter" type="search" placeholder="Search title, #tag, project or assignee" aria-label="Search tasks">
+  <button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog" aria-label="Filter and display">Filter</button>
   <label class="muted filter-row s-25b5288"><input type="checkbox" id="assigned-me"> Assigned to me</label>
   <label class="muted filter-row s-25b5288"><input type="checkbox" id="show-done"> Show done</label>
   <span class="muted group-ctl s-6d00061">Group by</span>
