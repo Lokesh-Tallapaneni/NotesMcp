@@ -142,7 +142,8 @@
   }
 
   function dueCell(t) {
-    if (!t.due_at) return '<span class="muted">—</span>';
+    // No due date is the default: the cell stays empty (the column header already names it on desktop).
+    if (!t.due_at) return "";
     // The row's first line already says how late it is, so the date itself stays plain.
     return "<span>" + NM.esc(NM.day(t.due_at)) + "</span>";
   }

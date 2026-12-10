@@ -94,12 +94,17 @@
 
   /* A value as a row or the record page shows it; ``f`` (when known) picks the kind's format, and
      ``plain`` leaves links out (the first column is already a link to the record). */
+  /* A many-reference: nothing when empty, else two names and "+n", like a row's tags. */
+  function manyCell(v) {
+    var names = (v.preview || []).slice(0, 2), rest = v.count - names.length;
+    return esc(names.join(", ")) + (rest > 0 ? ' <span class="meta">+' + rest + "</span>" : "");
+  }
   function cell(v, f, plain) {
     if (v === undefined || v === null) return "";
     var shown = f ? kindCell(v, f, plain) : null;
     if (shown !== null) return shown;
     if (Array.isArray(v)) return esc(v.join(", "));
-    if (typeof v === "object") return v.count !== undefined ? esc(v.count + (v.preview && v.preview.length ? ": " + v.preview.join(", ") : "")) : esc(JSON.stringify(v));
+    if (typeof v === "object") return v.count !== undefined ? manyCell(v) : esc(JSON.stringify(v));
     if (typeof v === "boolean") return v ? "Yes" : "No";
     return esc(String(v));
   }

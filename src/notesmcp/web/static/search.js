@@ -39,7 +39,7 @@
   function hitInfo(i) { return (found && found.statuses && found.statuses[i.id]) || null; }
   function hitRow(i) {
     var info = hitInfo(i), late = info && info.status === "overdue";
-    var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : i.is_task ? '<span class="nums meta">No date</span>' : "";
+    var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
     return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
   function section(label, list) {
