@@ -811,6 +811,10 @@
     <string name="notice_merged_tag">Merged #%1$s into #%2$s</string>
     <string name="notice_deleted_tag">Deleted tag: #%1$s</string>
     <string name="notice_archived_named">Archived: %1$s</string>
+    <string name="notice_restored_named">Restored: %1$s</string>
+    <string name="notice_saved_view_named">Saved view: %1$s</string>
+    <string name="notice_rule_on">Rule on</string>
+    <string name="notice_rule_off">Rule off</string>
     <string name="notice_removed_view">Removed view: %1$s</string>
     <string name="notice_restored_top">Restored at the top level: %1$s</string>
     <string name="project_name_taken">A project named %1$s already exists here</string>
@@ -881,7 +885,6 @@
     <string name="settings_reminders_hint">A notification shortly before a task is due, from what was last synced.</string>
     <string name="settings_reminders_denied">Notifications are off for this app. Turn them on in the phone settings.</string>
     <string name="action_delete">Delete</string>
-    <string name="notice_done_view_saved">View saved.</string>
     <string name="tasks_view_title">Filter and display</string>
     <string name="tasks_group_by">Group by</string>
     <string name="tasks_group_loaded">%1$d loaded</string>

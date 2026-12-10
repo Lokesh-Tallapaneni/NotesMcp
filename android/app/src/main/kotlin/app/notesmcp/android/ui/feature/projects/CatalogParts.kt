@@ -111,6 +111,9 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, storedTagName(into))
     is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
     is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
+    is CatalogAction.UnarchiveProject -> (R.string.notice_restored_named to listOf(name)).takeIf { name.isNotBlank() }
+    is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
+    is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to emptyList()
     else -> null
 }
 
@@ -123,8 +126,11 @@ private fun renamedTag(name: String, stored: String): Pair<Int, List<String>> =
     }
 
 @Composable
-private fun namedText(res: Int, names: List<String>): String =
-    if (names.size == 1) stringResource(res, names[0]) else stringResource(res, names[0], names[1])
+private fun namedText(res: Int, names: List<String>): String = when (names.size) {
+    0 -> stringResource(res)
+    1 -> stringResource(res, names[0])
+    else -> stringResource(res, names[0], names[1])
+}
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
@@ -134,7 +140,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
-    is CatalogAction.SaveView -> R.string.notice_done_view_saved
+    is CatalogAction.SaveView -> R.string.notice_done_saved
     is CatalogAction.SetRule -> R.string.notice_done_saved
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
