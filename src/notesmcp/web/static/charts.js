@@ -50,7 +50,7 @@
     var L = FLOW_LAYOUTS[kind](buckets.length, W);
     var bars = buckets.map(function (b, idx) {
       var g = L.place(idx), c = b.c / max * L.span, d = b.d / max * L.span;
-      return flowRect(g.x1, L.base - c, g.w, c, "var(--line-strong)", L.title(b, "created")) +
+      return flowRect(g.x1, L.base - c, g.w, c, "var(--ink-3)", L.title(b, "created")) +
         flowRect(g.x2, L.base - d, g.w, d, "var(--accent)", L.title(b, "done")) + L.labels(b, idx, g, L.base - c, L.base - d);
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + L.H + '" role="img" aria-label="Created versus done per ' + L.aria + '">' + L.axis + L.head(max) + bars + "</svg>";
