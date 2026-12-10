@@ -110,7 +110,8 @@ fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
 
 private fun RelatedDto.toRelated() = RelatedItem(id, Markdown.plainTitle(title), done, source, statusOf(status))
 
-private fun LinkDto.toLink() = LinkInfo(itemId, Markdown.plainTitle(itemTitle), linkType, itemSource)
+private fun LinkDto.toLink() =
+    LinkInfo(itemId, Markdown.plainTitle(itemTitle), linkType, itemSource, itemIsTask, itemDone)
 
 fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     id = item.id,

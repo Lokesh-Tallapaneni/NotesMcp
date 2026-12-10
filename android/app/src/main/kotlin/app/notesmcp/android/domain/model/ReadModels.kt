@@ -84,7 +84,15 @@ data class RelatedItem(
     val status: TaskStatus?
 )
 
-data class LinkInfo(val id: String, val title: String, val type: String, val source: String)
+/** A link to another item; [isTask] and [done] are null when that item is gone. */
+data class LinkInfo(
+    val id: String,
+    val title: String,
+    val type: String,
+    val source: String,
+    val isTask: Boolean? = null,
+    val done: Boolean? = null
+)
 
 data class Progress(val done: Int, val total: Int, val overdue: Int)
 

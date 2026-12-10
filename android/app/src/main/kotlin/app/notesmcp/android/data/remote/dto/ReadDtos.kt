@@ -49,7 +49,10 @@ data class LinkDto(
     @SerialName("item_id") val itemId: String,
     @SerialName("link_type") val linkType: String = "",
     @SerialName("item_title") val itemTitle: String = "",
-    @SerialName("item_source") val itemSource: String = "local"
+    @SerialName("item_source") val itemSource: String = "local",
+    /** Null when the linked item is gone. */
+    @SerialName("item_is_task") val itemIsTask: Boolean? = null,
+    @SerialName("item_done") val itemDone: Boolean? = null
 )
 
 @Serializable

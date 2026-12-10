@@ -73,6 +73,19 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a link says whether it points at a task or a note, and whether that is done`() {
+        val detail = parse("item_view_note", ItemViewDto.serializer()).toDetail()
+        val runbook = detail.links.single()
+        assertEquals(true to false, runbook.isTask to runbook.done)
+        assertEquals(false, detail.backlinks.single().isTask)
+        val gone = ApiClient.defaultJson.decodeFromString(
+            ItemViewDto.serializer(),
+            Fixtures.load("item_view_note").replace("\"item_is_task\": true", "\"item_is_task\": null")
+        ).toDetail().links.single()
+        assertNull(gone.isTask)
+    }
+
+    @Test
     fun `a repeating task carries the server's phrase for its repeat`() {
         val json = Fixtures.load("item_view_overdue").trimEnd().removeSuffix("}") +
             ""","repeat": {"rule": "weeks:1", "label": "Weekly"}}"""
