@@ -58,6 +58,10 @@ internal object Endpoints {
 
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 
+    fun itemComment(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId"
+
+    fun itemCommentRestore(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId/restore"
+
     fun itemAttachments(id: String) = "$ITEMS/$id/attachments"
 
     fun itemBodyTask(id: String) = "$ITEMS/$id/body/task"
@@ -93,4 +97,10 @@ internal object Endpoints {
     fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
 
     fun record(id: String) = "$RECORDS/$id"
+
+    fun recordComments(id: String) = "$RECORDS/$id/comments"
+
+    fun recordComment(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId"
+
+    fun recordCommentRestore(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId/restore"
 }

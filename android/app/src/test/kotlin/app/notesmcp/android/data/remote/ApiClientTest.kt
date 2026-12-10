@@ -262,7 +262,7 @@ class ApiClientTest {
 
     @Test
     fun `a 409 read_only write is a read-only item`() = runTest {
-        enqueue(409, Fixtures.load("error_409_read_only_comment"))
+        enqueue(409, Fixtures.load("error_409_read_only"))
         val result = api.deleteAttachment("a1")
         assertEquals(AppError.ReadOnlyItem, (result as AppResult.Failure).error)
     }

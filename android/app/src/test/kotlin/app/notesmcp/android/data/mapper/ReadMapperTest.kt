@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.InboxDto
@@ -339,5 +340,29 @@ class ReadMapperTest {
         assertFalse(older.toDetail().pinned)
         val view = Fixtures.load("item_view_note").replaceFirst("\"id\"", "\"pinned\": true, \"id\"")
         assertTrue(ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), view).toDetail().pinned)
+    }
+
+    @Test
+    fun `a kept thread says who wrote each comment and which ones this key may change`() {
+        val dto = ApiClient.defaultJson.decodeFromString(
+            CommentsDto.serializer(),
+            Fixtures.load("item_comments_local")
+        )
+        val (mine, agent) = dto.toComments()
+        assertEquals("01MC0MMENT0000000000000001", mine.id)
+        assertTrue(mine.byYou && mine.editable && mine.edited)
+        assertEquals("claude-desktop", agent.author)
+        assertTrue(!agent.byYou && !agent.editable && !agent.edited)
+    }
+
+    @Test
+    fun `a provider's comment has no id and is never editable`() {
+        val dto = ApiClient.defaultJson.decodeFromString(
+            CommentsDto.serializer(),
+            """{"items":[{"author":"octo","body":"lgtm","created_at":"2026-01-01T00:00:00Z","editable":true}]}"""
+        )
+        val only = dto.toComments().single()
+        assertNull(only.id)
+        assertTrue(!only.editable && !only.byYou)
     }
 }

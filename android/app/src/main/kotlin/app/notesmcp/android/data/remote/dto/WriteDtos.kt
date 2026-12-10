@@ -77,6 +77,10 @@ data class ItemPatchDto(
 @Serializable
 data class CommentRequestDto(val body: String, @SerialName("idempotency_key") val idempotencyKey: String)
 
+/** A kept comment's new text, or a record's new comment (records take no idempotency key). */
+@Serializable
+data class CommentBodyDto(val body: String)
+
 /** POST tags and PATCH tags/{id}: the tag's name. */
 @Serializable
 data class TagNameRequestDto(val name: String)

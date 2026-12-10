@@ -380,13 +380,20 @@ const val TASKS_SCOPE = "tasks"
 @Serializable
 data class SavedViewsDto(@SerialName("items") val views: List<SavedViewDto> = emptyList())
 
-/** Comments exist only on items from connected sources; every field is optional because sources differ. */
+/**
+ * A comment: a synced item's comes from its provider (no [id]); a local item's or a record's is kept by the server,
+ * which says whether this key may change it ([editable]).
+ */
 @Serializable
 data class CommentDto(
     val body: String = "",
     val author: String = "",
     val actor: String = "",
-    @SerialName("created_at") val createdAt: String = ""
+    @SerialName("created_at") val createdAt: String = "",
+    val id: String? = null,
+    @SerialName("author_kind") val authorKind: String = "source",
+    val edited: Boolean = false,
+    val editable: Boolean = false
 )
 
 @Serializable

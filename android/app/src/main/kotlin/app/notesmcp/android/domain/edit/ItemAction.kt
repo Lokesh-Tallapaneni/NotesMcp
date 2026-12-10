@@ -49,6 +49,14 @@ sealed interface ItemAction {
     /** The key lets the server recognise a repeat of the same comment. */
     data class Comment(val body: String, val idempotencyKey: String = UUID.randomUUID().toString()) : ItemAction
 
+    /** Changes a comment the server keeps; [previous] is its text before, so Undo can put it back. */
+    data class EditComment(val commentId: String, val body: String, val previous: String) : ItemAction
+
+    /** Deletes a kept comment; the server keeps it so [RestoreComment] (Undo) brings it back. */
+    data class DeleteComment(val commentId: String) : ItemAction
+
+    data class RestoreComment(val commentId: String) : ItemAction
+
     /** This item points at [toId] (a "references" link). */
     data class AddLink(val toId: String) : ItemAction
 
@@ -108,7 +116,10 @@ fun ItemAction.queueable(): Boolean = when (this) {
 }
 
 /** Whether the item's comment thread can look different after this action. */
-fun ItemAction.touchesComments(): Boolean = this is ItemAction.Comment
+fun ItemAction.touchesComments(): Boolean = when (this) {
+    is ItemAction.Comment, is ItemAction.EditComment, is ItemAction.DeleteComment, is ItemAction.RestoreComment -> true
+    else -> false
+}
 
 /** Whether the Notes list can look different after this action. */
 fun ItemAction.touchesNotes(): Boolean = when (this) {

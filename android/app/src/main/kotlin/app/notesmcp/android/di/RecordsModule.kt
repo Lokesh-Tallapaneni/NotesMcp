@@ -4,8 +4,11 @@ import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.CommentsApi
 import app.notesmcp.android.data.remote.RecordsApi
+import app.notesmcp.android.data.repository.DefaultRecordComments
 import app.notesmcp.android.data.repository.DefaultRecordEditor
+import app.notesmcp.android.data.repository.RecordComments
 import app.notesmcp.android.data.repository.RecordEditor
 import app.notesmcp.android.data.repository.RecordsRepository
 import app.notesmcp.android.data.repository.SessionRepository
@@ -34,6 +37,12 @@ class RecordsModule(
         afterSave = repository::refreshAfterWrite,
         afterBatch = repository::refreshType,
         zone = { ServerDay.zoneOf(session.account.value?.serverTimezone) }
+    )
+
+    val comments: RecordComments = DefaultRecordComments(
+        CommentsApi(client),
+        canWrite = { session.account.value?.canWrite == true },
+        isOnline = { connectivity.isOnline }
     )
 
     /** What the page after the record form says once ("Added Job: Backend"). */

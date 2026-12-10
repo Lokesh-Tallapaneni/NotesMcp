@@ -307,12 +307,40 @@ class ItemEditorTest {
     }
 
     @Test
-    fun `clearing the due date sends a null due and a read only comment maps cleanly`() = runTest {
+    fun `clearing the due date sends a null due and a read only edit maps cleanly`() = runTest {
         reply(200, Fixtures.load("item_patch_due"))
         editor.perform("item1", ItemAction.ClearDue)
         assertEquals("""{"due":null}""", server.takeRequest().body.readUtf8())
-        reply(409, Fixtures.load("error_409_read_only_comment"))
-        assertEquals(AppError.ReadOnlyItem, editor.perform("item1", ItemAction.Comment("hi")).errorOrNull())
+        reply(409, Fixtures.load("error_409_read_only"))
+        assertEquals(AppError.ReadOnlyItem, editor.perform("item1", ItemAction.EditBody("new", null)).errorOrNull())
+    }
+
+    @Test
+    fun `a kept comment is edited deleted and restored on its own item`() = runTest {
+        reply(200, "{}")
+        reply(204, "")
+        reply(200, "{}")
+        assertEquals(
+            AppResult.Success(Unit),
+            editor.perform("item1", ItemAction.EditComment("c1", " Paid all ", "Paid"))
+        )
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.DeleteComment("c1")))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.RestoreComment("c1")))
+        val edit = server.takeRequest()
+        assertEquals("PATCH /api/v1/items/item1/comments/c1", "${edit.method} ${edit.path}")
+        assertEquals("""{"body":"Paid all"}""", edit.body.readUtf8())
+        assertEquals("DELETE /api/v1/items/item1/comments/c1", server.takeRequest().let { "${it.method} ${it.path}" })
+        assertEquals(
+            "POST /api/v1/items/item1/comments/c1/restore",
+            server.takeRequest().let { "${it.method} ${it.path}" }
+        )
+    }
+
+    @Test
+    fun `an emptied comment is refused before it is sent`() = runTest {
+        val result = editor.perform("item1", ItemAction.EditComment("c1", "  ", "Paid"))
+        assertEquals(AppError.Validation("body", "must not be empty"), result.errorOrNull())
+        assertEquals(0, server.requestCount)
     }
 
     @Test

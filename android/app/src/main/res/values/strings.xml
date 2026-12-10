@@ -706,6 +706,11 @@
     <!-- The board: Tasks by To do, Doing and Done, records by an enum field; the same words as the web. -->
     <string name="toast_doing">Doing: %1$s</string>
     <string name="toast_back_to_todo">Back to To do: %1$s</string>
+    <!-- The same words as the web's comment toasts (static/comments.js NM.COMMENT_SAID). -->
+    <string name="toast_comment_added">Comment added to: %1$s</string>
+    <string name="toast_comment_edited">Comment edited on: %1$s</string>
+    <string name="toast_comment_deleted">Comment deleted from: %1$s</string>
+    <string name="toast_comment_restored">Comment restored on: %1$s</string>
     <string name="board_list">List</string>
     <string name="tasks_show_as">Show as</string>
     <string name="board_table">Table</string>
@@ -890,6 +895,9 @@
     <string name="item_comments">Comments</string>
     <string name="item_add_comment">Add a comment</string>
     <string name="item_comment_label">Comment</string>
+    <string name="item_edit_comment">Edit comment</string>
+    <string name="item_delete_comment">Delete comment</string>
+    <string name="item_comment_edited">edited</string>
     <string name="item_add_link">Add a link</string>
     <string name="item_add_dependency">Add a dependency</string>
     <string name="picker_placeholder">Search your items</string>

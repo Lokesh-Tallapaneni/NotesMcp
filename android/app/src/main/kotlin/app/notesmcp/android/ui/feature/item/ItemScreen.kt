@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.CommentDialog
+import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LocalRecentProjects
@@ -120,14 +122,15 @@ fun ItemRoute(
     val projectList = (projectState as? ResourceState.Content)?.value.orEmpty()
     WhileVisible(projects) { projects.keepFresh() }
     val detail = (resource as? ResourceState.Content)?.value
-    val onProvider = detail != null && detail.source != "local"
     WhileVisible(history) { history.keepFresh() }
-    WhileVisible(onProvider) { if (onProvider) comments.keepFresh() }
+    WhileVisible(comments) { comments.keepFresh() }
+    var editingComment by remember { mutableStateOf<ItemComment?>(null) }
+    val canAct = actionState.canWrite && actionState.online && !actionState.busy
     val extras = ItemExtras(
         history = (historyState as? ResourceState.Content)?.value.orEmpty(),
-        comments = if (onProvider) (commentState as? ResourceState.Content)?.value.orEmpty() else null,
+        comments = (commentState as? ResourceState.Content)?.value.orEmpty(),
         checklist = Checklist(
-            available = actionState.canWrite && actionState.online && !actionState.busy,
+            available = canAct,
             onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
             onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
         ),
@@ -139,7 +142,13 @@ fun ItemRoute(
             removeWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
             removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
         ),
-        onAddComment = { sheet = ItemSheet.COMMENT },
+        commentActions = CommentThreadActions(
+            canWrite = canAct,
+            onAdd = { sheet = ItemSheet.COMMENT },
+            onEdit = { editingComment = it },
+            onDelete = { it.id?.let { id -> actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteComment(id))) } },
+            onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) }
+        ),
         projectPath = ProjectTree.pathOf(detail?.projectId, projectList),
         // Free text on local tasks, as on the web; a synced assignee is shown but changed in its source.
         onAssign = { name: String? -> actions.onEvent(ItemActionsEvent.Run(ItemAction.SetAssignee(name))) }
@@ -166,6 +175,9 @@ fun ItemRoute(
         detail?.let {
             ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
             ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
+            editingComment?.let { comment ->
+                EditCommentDialog(it.projectId, comment, { editingComment = null }, actions::onEvent)
+            }
             ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
         }
         ActionToast(
@@ -393,6 +405,27 @@ private fun LazyListScope.links(
             ListRow(content, { onOpen(link.id) }, Modifier.padding(horizontal = Spacing.md))
         }
     }
+}
+
+/** Edits a comment the server keeps; Undo in the toast puts its old text back. */
+@Composable
+private fun EditCommentDialog(
+    projectId: String?,
+    comment: ItemComment,
+    close: () -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    val id = comment.id ?: return
+    CommentDialog(
+        projectId,
+        onSave = { text ->
+            close()
+            onEvent(ItemActionsEvent.Run(ItemAction.EditComment(id, text, comment.body)))
+        },
+        onDismiss = close,
+        initial = comment.body,
+        title = stringResource(R.string.item_edit_comment)
+    )
 }
 
 /** The item picker and the comment box, opened from the More sheet and the Comments section. */

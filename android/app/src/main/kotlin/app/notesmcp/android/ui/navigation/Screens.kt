@@ -25,6 +25,7 @@ import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.recordBatchFactory
 import app.notesmcp.android.di.recordBoardFactory
+import app.notesmcp.android.di.recordCommentsFactory
 import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
@@ -198,6 +199,10 @@ internal fun DetailScreen(
         )
         is DetailRoute.Record -> RecordRoute(
             resourceModel("record:${route.id}", scope, container, container.records.record(route.id)),
+            comments = viewModel(
+                key = "record-comments:$scope:${route.id}",
+                factory = container.recordCommentsFactory(route.id)
+            ),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
             onOpenItem = { onOpen(DetailRoute.Item(it)) },

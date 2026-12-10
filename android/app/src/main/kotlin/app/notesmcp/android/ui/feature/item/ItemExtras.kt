@@ -21,10 +21,12 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.common.Checklist
+import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.actorName
+import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -47,12 +49,12 @@ private const val HISTORY_SHOWN = 10
 /** The parts of the item page that come from other endpoints and the controls that change relations. */
 class ItemExtras(
     val history: List<ChangeInfo>,
-    /** Null when the item lives on this server only: comments exist for items from connected sources. */
-    val comments: List<ItemComment>?,
+    /** A synced item's from its provider, a local item's kept by the server. */
+    val comments: List<ItemComment>,
     /** Ticking a box in the body is an online edit, so it follows the same availability as the buttons. */
     val checklist: Checklist,
     val relations: RelationEdits,
-    val onAddComment: () -> Unit,
+    val commentActions: CommentThreadActions,
     /** The item's project by full path ("Payments / Ledger"), when the project list is saved. */
     val projectPath: String? = null,
     /** Sets (or with null clears) the assignee; null when the item takes none here (a note, archived, synced). */
@@ -93,33 +95,11 @@ fun LazyListScope.historySection(history: List<ChangeInfo>) {
     }
 }
 
-fun LazyListScope.commentsSection(extras: ItemExtras) {
-    val comments = extras.comments ?: return
-    item(key = "comments-title", contentType = "section") {
-        SectionHeader(stringResource(R.string.item_comments), count = comments.size.toString())
-    }
-    items(comments.size, key = { "comment-$it" }, contentType = { "comment" }) { index ->
-        val comment = comments[index]
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
-            AppText(comment.body)
-            AppText(
-                listOf(comment.author, dateTime(comment.at)).filter { it.isNotBlank() }.joinToString(" · "),
-                style = AppTheme.type.caption,
-                color = AppTheme.colors.ink3
-            )
-        }
-    }
-    item(key = "comment-add", contentType = "actions") {
-        Guarded(extras.canEdit, extras.onExplain) {
-            AppButton(
-                stringResource(R.string.item_add_comment),
-                extras.onAddComment,
-                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                enabled = extras.canEdit
-            )
-        }
-    }
-}
+fun LazyListScope.commentsSection(extras: ItemExtras) = commentThread(
+    "comments",
+    extras.comments,
+    extras.commentActions
+)
 
 fun LazyListScope.attachmentsSection(extras: ItemExtras) {
     val files = extras.files

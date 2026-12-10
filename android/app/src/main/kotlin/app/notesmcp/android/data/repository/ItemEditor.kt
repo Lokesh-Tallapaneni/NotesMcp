@@ -9,6 +9,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.dto.ClearableField
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
+import app.notesmcp.android.domain.comment.CommentTarget
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
 import app.notesmcp.android.domain.edit.queueable
@@ -62,6 +63,7 @@ class DefaultItemEditor(
         action is ItemAction.EditTitleAndBody && action.title.isBlank() ->
             AppError.Validation("title", "must not be empty")
         action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        action is ItemAction.EditComment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
         action is ItemAction.AddAttachment && action.bytes.size > MAX_ATTACHMENT_BYTES ->
             AppError.Validation("file", "larger than 5 MB")
         action is ItemAction.AddAttachment && action.fileName.isBlank() -> AppError.Validation("file", "needs a name")
@@ -126,6 +128,14 @@ class DefaultItemEditor(
             api.editItem(itemId, ItemPatchDto(addTags = listOf(action.name.trim().removePrefix("#"))))
         is ItemAction.RemoveTag -> api.editItem(itemId, ItemPatchDto(removeTags = listOf(action.name)))
         is ItemAction.BoardMove -> api.editItem(itemId, boardPatch(action))
+        else -> sendComment(itemId, action)
+    }
+
+    /** Edits to a comment the server keeps on a local item. */
+    private suspend fun sendComment(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
+        is ItemAction.EditComment -> api.comments.edit(CommentTarget.item(itemId), action.commentId, action.body.trim())
+        is ItemAction.DeleteComment -> api.comments.delete(CommentTarget.item(itemId), action.commentId)
+        is ItemAction.RestoreComment -> api.comments.restore(CommentTarget.item(itemId), action.commentId)
         else -> AppResult.Failure(AppError.Validation(null, "unsupported action"))
     }
 

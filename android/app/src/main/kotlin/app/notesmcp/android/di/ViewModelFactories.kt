@@ -20,6 +20,7 @@ import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.records.RecordBatchViewModel
 import app.notesmcp.android.ui.feature.records.RecordBoardViewModel
+import app.notesmcp.android.ui.feature.records.RecordCommentsViewModel
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
@@ -102,6 +103,10 @@ fun AppContainer.recordFormFactory(projectId: String, typeName: String, recordId
     }
 
 /** Picking a type's records and changing them together. */
+fun AppContainer.recordCommentsFactory(recordId: String): ViewModelProvider.Factory = viewModelFactory {
+    initializer { RecordCommentsViewModel(recordsModule.comments, recordId) }
+}
+
 fun AppContainer.recordBoardFactory(projectId: String): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         RecordBoardViewModel(

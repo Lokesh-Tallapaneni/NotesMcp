@@ -148,6 +148,6 @@ class ErrorMapperTest {
 
     @Test
     fun `409 read_only is an item that cannot be changed from here`() {
-        assertEquals(AppError.ReadOnlyItem, map(409, "error_409_read_only_comment"))
+        assertEquals(AppError.ReadOnlyItem, map(409, "error_409_read_only"))
     }
 }

@@ -338,6 +338,8 @@ class NotesApi(private val client: ApiClient) {
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
 
+    val comments: CommentsApi = CommentsApi(client)
+
     val bulk: BulkApi = BulkApi(client)
 
     val tagEdits: TagsApi = TagsApi(client, ::tags)

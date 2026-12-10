@@ -34,6 +34,10 @@ fun ItemAction.namedDoneRes(): Int? = when (this) {
     ItemAction.Unpin -> R.string.toast_unpinned
     is ItemAction.SetAssignee -> if (name == null) R.string.toast_unassigned else R.string.toast_assigned
     is ItemAction.BoardMove -> boardMoveRes()
+    is ItemAction.Comment -> R.string.toast_comment_added
+    is ItemAction.EditComment -> R.string.toast_comment_edited
+    is ItemAction.DeleteComment -> R.string.toast_comment_deleted
+    is ItemAction.RestoreComment -> R.string.toast_comment_restored
     else -> null
 }
 

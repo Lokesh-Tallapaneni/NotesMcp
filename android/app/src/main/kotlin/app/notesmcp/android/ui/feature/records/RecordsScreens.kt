@@ -20,6 +20,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordRows
@@ -29,6 +30,7 @@ import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.domain.record.RecordView
+import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -36,6 +38,7 @@ import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.commentThread
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -205,6 +208,7 @@ fun RecordTypeRoute(
 @Composable
 fun RecordRoute(
     viewModel: ResourceViewModel<RecordDetail>,
+    comments: RecordCommentsViewModel,
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
     onOpenItem: (String) -> Unit,
@@ -212,10 +216,42 @@ fun RecordRoute(
     modifier: Modifier = Modifier,
     headerEnd: (@Composable () -> Unit)? = null
 ) {
+    val thread by comments.state.collectAsStateWithLifecycle()
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    val shown = (resource as? ResourceState.Content)?.value
+    var writing by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ItemComment?>(null) }
+    val actions = recordCommentActions(thread, comments) {
+        editing = it
+        writing = true
+    }
+    Box(modifier) {
+        RecordPage(viewModel, actions, thread.comments, onBack, onOpenRecord, onOpenItem, onEdit, headerEnd)
+        if (shown != null && writing) {
+            RecordCommentBox(shown.projectId, editing, comments) {
+                writing = false
+                editing = null
+            }
+        }
+        RecordCommentToast(thread.notice, shown?.title.orEmpty(), comments, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun RecordPage(
+    viewModel: ResourceViewModel<RecordDetail>,
+    commentActions: CommentThreadActions,
+    comments: List<ItemComment>,
+    onBack: () -> Unit,
+    onOpenRecord: (String) -> Unit,
+    onOpenItem: (String) -> Unit,
+    onEdit: (RecordDetail) -> Unit,
+    headerEnd: (@Composable () -> Unit)?
+) {
     ResourceRoute(
         viewModel,
         stringResource(R.string.record_title),
-        modifier,
+        Modifier,
         onBack,
         subtitle = { "${it.typeName} · ${it.projectName}" },
         headerEnd = headerEnd
@@ -231,6 +267,7 @@ fun RecordRoute(
         items(detail.fields, key = { "field:${it.name}" }) { FieldRow(it.name, it.text) }
         recordLinks(detail, onOpenRecord, onOpenItem)
         recordBreaks(detail)
+        commentThread("record-comments", comments, commentActions)
     }
 }
 

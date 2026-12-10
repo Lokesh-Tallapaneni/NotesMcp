@@ -50,7 +50,8 @@ fun ActionToast(
 private fun ItemAction.doneLabel(): Int = when (this) {
     is ItemAction.Complete, ItemAction.Reopen, is ItemAction.Snooze, ItemAction.Unsnooze, ItemAction.Archive,
     ItemAction.Restore, ItemAction.Pin, ItemAction.Unpin -> R.string.notice_done_saved
-    is ItemAction.Comment -> R.string.notice_done_comment
+    is ItemAction.Comment, is ItemAction.EditComment, is ItemAction.RestoreComment -> R.string.notice_done_comment
+    is ItemAction.DeleteComment -> R.string.notice_done_removed
     is ItemAction.AddLink, is ItemAction.AddWaitsOn, is ItemAction.AddTag, is ItemAction.AddAttachment ->
         R.string.notice_done_added
     is ItemAction.DeleteAttachment -> R.string.notice_done_removed

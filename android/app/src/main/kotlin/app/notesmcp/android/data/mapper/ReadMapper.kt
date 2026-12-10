@@ -357,7 +357,17 @@ fun SavedViewsDto.toViews(): List<SavedView> = views.filter { it.scope == TASKS_
 }
 
 fun CommentsDto.toComments(): List<ItemComment> =
-    comments.map { ItemComment(it.author.ifBlank { it.actor }, it.body, it.createdAt) }
+    comments.map {
+        ItemComment(
+            author = it.author.ifBlank { it.actor },
+            body = it.body,
+            at = it.createdAt,
+            id = it.id,
+            authorKind = it.authorKind,
+            edited = it.edited,
+            editable = it.editable && it.id != null
+        )
+    }
 
 fun HistoryDto.toChanges(): List<ChangeInfo> =
     changes.map { ChangeInfo(it.op, it.actor, it.at, ActorKind.parse(it.actorKind)) }

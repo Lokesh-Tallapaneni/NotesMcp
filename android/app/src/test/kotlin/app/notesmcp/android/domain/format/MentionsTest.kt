@@ -17,6 +17,12 @@ class MentionsTest {
     }
 
     @Test
+    fun `a stored mention reads as at name, like the web`() {
+        assertEquals("Ask @Ana Lima and @Sam", Mentions.names("Ask @[Ana Lima](person:u-1) and @[Sam](person:u-2)"))
+        assertEquals("no mention [x](y)", Mentions.names("no mention [x](y)"))
+    }
+
+    @Test
     fun `an email address or a finished mention is not a trigger`() {
         assertNull(Mentions.trailing("mail ana@example"))
         assertNull(Mentions.trailing("@[Ana Lima](person:u-1)"))

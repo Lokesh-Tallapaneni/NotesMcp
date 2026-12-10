@@ -59,8 +59,22 @@ data class ChangeInfo(val op: String, val actor: String, val at: String, val kin
 /** A file attached to an item. */
 data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long, val mimeType: String = "")
 
-/** A comment on an item that comes from a connected source. */
-data class ItemComment(val author: String, val body: String, val at: String)
+/**
+ * A comment on an item or a record. [id] is set on one the server keeps (a local item's or a record's); [editable]
+ * means this key wrote it (or is the owner's), so it can be edited or deleted.
+ */
+data class ItemComment(
+    val author: String,
+    val body: String,
+    val at: String,
+    val id: String? = null,
+    val authorKind: String = "source",
+    val edited: Boolean = false,
+    val editable: Boolean = false
+) {
+    /** Written by the person using this server, shown as "You" like on the web. */
+    val byYou: Boolean get() = authorKind == "person"
+}
 
 data class RelatedItem(
     val id: String,

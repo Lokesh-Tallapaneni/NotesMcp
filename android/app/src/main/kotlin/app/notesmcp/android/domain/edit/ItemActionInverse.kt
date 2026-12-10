@@ -13,5 +13,8 @@ fun ItemAction.inverse(): ItemAction? = when (this) {
     ItemAction.Pin -> ItemAction.Unpin
     ItemAction.Unpin -> ItemAction.Pin
     is ItemAction.BoardMove -> ItemAction.BoardMove(done?.not(), doing?.not(), label)
+    is ItemAction.EditComment -> ItemAction.EditComment(commentId, previous, body)
+    is ItemAction.DeleteComment -> ItemAction.RestoreComment(commentId)
+    is ItemAction.RestoreComment -> ItemAction.DeleteComment(commentId)
     else -> null
 }
