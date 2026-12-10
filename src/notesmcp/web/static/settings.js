@@ -196,11 +196,17 @@
     return NM.server.settings.masterKey();
   }
   function paintMaster(m) {
-    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
+    var file = '<span class="mono">' + NM.esc(m.path || "master.key") + "</span>";
+    // The variable wins at every start, so the server refuses a rotation: the card is information only.
+    if (m.source === "env") {
+      pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">Read from the <span class="mono">NOTESMCP_MASTER_KEY</span> setting where NotesMCP starts.</p><p class="meta u-mt-8">To change it, change that setting, restart, and enter your source credentials again.</p></div>';
+      return;
+    }
+    pane.innerHTML = '<form id="master-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Master key</h2><p class="muted">' + (m.source === "auto" ? "Made by NotesMCP on its first start and kept in " : "Kept in ") + file + ".</p>" +
       field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
       field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
-      field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs you out.") +
-      '<button class="btn primary" type="submit">Rotate</button></form>';
+      field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs every browser out, this one included.") +
+      '<button class="btn danger" type="submit">Rotate and sign everyone out</button></form>';
   }
 
   /* ---------------- appearance ---------------- */
