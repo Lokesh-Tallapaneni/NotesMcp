@@ -319,10 +319,9 @@
     if (ph) {
       ph.disabled = true;
       NM.server.settings.connectPhone().then(function (r) {
-        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + "</p>"; return; }
-        var warn = r.reachable ? "" : '<p class="due-over" role="alert">This address (' + NM.esc(r.address) + ") only works on this computer. Open Settings from an address your phone can reach, such as this computer's network or Tailscale address, and try again.</p>";
+        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=access">Open Access</a></p>'; return; }
         var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
-        $("phone-out").innerHTML = warn + '<div class="s-dc89d3d"><div class="s-00486df" id="phone-qr">' + r.qr_svg + '</div><div><p class="s-ad7f18b">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
+        $("phone-out").innerHTML = '<div class="s-dc89d3d"><div class="s-00486df" id="phone-qr">' + r.qr_svg + '</div><div><p class="s-ad7f18b">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
       }).catch(fail).then(function () { ph.disabled = false; });
       return;
     }

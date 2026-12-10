@@ -101,6 +101,7 @@ def _unreachable_flow(server: Server) -> dict[str, Any]:
         page.get_by_role("button", name="Show QR code").click()
         expect(page.locator("#phone-out [role=alert]")).to_be_visible()
         out["warning"] = page.locator("#phone-out").inner_text()
+        out["access_link"] = page.locator("#phone-out a").get_attribute("href")
         out["qr_shown"] = page.locator("#phone-qr").count() > 0
         page.get_by_role("tab", name="API keys").click()
         out["phone_key_made"] = (
@@ -114,5 +115,7 @@ async def test_n3_a_server_on_this_computer_only_warns_and_makes_no_key(
     unlocked: Server,
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _unreachable_flow(unlocked))
-    assert "listens on this computer only" in out["warning"]
+    assert "open on this computer only" in out["warning"]
+    assert "My home network" in out["warning"] and "NOTESMCP_WEB_HOST" not in out["warning"]
+    assert out["access_link"] == "/settings?tab=access"
     assert out["qr_shown"] is False and out["phone_key_made"] is False

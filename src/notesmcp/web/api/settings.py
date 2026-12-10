@@ -279,21 +279,11 @@ async def settings_connect_phone(request: Request, svc: Agg) -> ConnectPhoneResp
             other_addresses=[],
             key_prefix=None,
             note=(
-                "A phone cannot reach this server: it listens on this computer only. Start it with "
-                "NOTESMCP_WEB_HOST=0.0.0.0 (or your Tailscale address), open Settings from that "
-                "address, and try again. No key was created."
+                "A phone cannot reach NotesMCP yet: it is open on this computer only. In Settings, "
+                "Access, choose My home network, then try again. No key was created."
             ),
         )
-    for key in await key_service.list_keys(svc):
-        if (
-            key.label == connect_phone.PHONE_LABEL
-            and key.last_used_at is None
-            and not key.revoked_at
-        ):
-            await key_service.revoke(svc, prefix=key.prefix)
-    minted = await key_service.mint(
-        svc, label=connect_phone.PHONE_LABEL, scope="write", expires_at=None, kind="person"
-    )
+    minted = await connect_phone.mint_phone_key(svc)
     link = connect_phone.deep_link(base, minted.token)
     return ConnectPhoneResponse(
         link=link,
