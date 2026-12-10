@@ -5,6 +5,8 @@
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 .titlebar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .titlebar .st{width:22px;height:22px}
+/* A note has no status ring; its empty slot would still take the gap and indent the title. */
+#title-st:empty{display:none}
 body.v3 .title-in{flex:1;min-width:0;font:var(--type-title);border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;padding:2px 6px;margin-left:-6px;color:var(--ink)}
 .title-in{resize:none;overflow:hidden;display:block;overflow-wrap:anywhere;white-space:pre-wrap}
 @media (max-width:860px){body.v3 .title-in{font:var(--type-title-phone)}}
@@ -106,7 +108,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
     <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
     <section class="section" id="attachments" aria-labelledby="h-att">
-      <div class="section-head"><h2 class="h2" id="h-att">Attachments</h2><span class="meta" id="att-count"></span><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
+      <div class="section-head"><h2 class="h2" id="h-att">Attachments <span class="meta" id="att-count"></span></h2><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
       <div id="att-progress" class="panel s-ac9949e" role="status" hidden><progress class="s-97445a8" id="att-bar" max="100" value="0" aria-labelledby="att-progress-label"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
       <div id="att-list" aria-live="polite"><div class="skeleton s-dc39b8f"></div></div>
       <div id="remote-att" hidden></div>
