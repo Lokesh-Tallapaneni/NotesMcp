@@ -106,17 +106,16 @@ def _archive(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/archive")
-        page.wait_for_selector("#empty-archive")
-        page.wait_for_timeout(300)
-        out["disabled_when_empty"] = page.locator("#empty-archive").is_disabled()
-        out["why"] = page.locator("#empty-archive").get_attribute("title")
+        expect(page.locator("#list .empty")).to_be_visible()
+        out["button_shown"] = page.locator("#empty-archive").is_visible()
+        out["search_shown"] = page.locator("#filter").is_visible()
         browser.close()
     return out
 
 
-async def test_s03_empty_archive_is_off_while_there_is_nothing_to_empty(seeded: Seeded) -> None:
+async def test_s03_an_empty_archive_shows_only_its_empty_state(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive(seeded))
-    assert out == {"disabled_when_empty": True, "why": "The archive is empty"}
+    assert out == {"button_shown": False, "search_shown": False}
 
 
 def _archive_with_item(seeded: Seeded) -> bool:

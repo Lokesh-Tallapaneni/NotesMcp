@@ -1834,6 +1834,10 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
 async def test_agents_page_shows_the_thread_and_reports_when_nobody_can_receive(
     seeded: Seeded,
 ) -> None:
+    from notesmcp.security import api_keys as ak
+
+    # With no key the page is one empty state; the thread is for tools that hold a key.
+    await ak.mint(seeded.svc.cache, label="Claude laptop", scope="write", kind="agent")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_thread_ui(seeded))
     assert "No messages yet" in str(out["empty_hint"])
     assert "Type a message first" in str(out["blank"]) and out["kept_text"] == "hello agents"
@@ -1904,7 +1908,7 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
         page.locator("#title", has_text="Targeted").wait_for()
-        out["no_updates"] = page.locator("#updates").inner_text()
+        out["no_updates"] = page.locator("#updates-section").is_visible()
         out["burn"] = page.locator("#burn svg").get_attribute("aria-label")
         page.get_by_role("button", name="Post update").first.click()
         dialog = page.get_by_role("dialog", name="Post an update")
@@ -1931,7 +1935,8 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
 
 async def test_a_project_takes_updates_and_a_target(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_updates_ui(seeded))
-    assert "No updates yet" in str(out["no_updates"]) and "Burn-up" in str(out["burn"])
+    # Nothing posted yet: no Updates heading over an empty sentence.
+    assert out["no_updates"] is False and "Burn-up" in str(out["burn"])
     assert "Write what changed first" in str(out["blank_error"])
     assert out["badge"] == "Off track"
     assert "target" in str(out["sub"]) and "Days to target" in str(out["tiles"])

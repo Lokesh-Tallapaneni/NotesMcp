@@ -120,9 +120,9 @@
     // The server filters by name (q), so every page is searched, not just the loaded one.
     var all = r[0].items, rows = all, q = state.tagFilter.trim();
     var total = r[0].total == null ? all.length : r[0].total;
-    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
+    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags, with labels from synced sources. One task can count under two tags.";
     var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
-    var table = rows.length ? '<table class="grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th><th>Comes from</th><th></th></tr></thead><tbody>' + rows.map(function (t) {
+    var table = rows.length ? '<table class="grid stack-grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th><th>Comes from</th><th></th></tr></thead><tbody>' + rows.map(function (t) {
       var c = by[t.name] || { open: 0, overdue: 0, done: 0 };
       var name = state.editing === t.name
         ? '<form data-tagrename="' + NM.esc(t.name) + '" class="s-49cd092"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
@@ -130,7 +130,7 @@
       var used = t.item_count + (t.item_count === 1 ? " item" : " items");
       var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
       var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.esc(NM.srcCode(x)) + "</span>"; }).join(" ");
-      return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
+      return "<tr><td>" + name + '</td><td class="num">' + NM.cellLabel("Open") + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + c.overdue + '</td><td class="num">' + NM.cellLabel("Done") + c.done + '</td><td class="num">' + NM.cellLabel("Notes") + (notes[t.name] || 0) + '</td><td class="use-col"><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + (from ? NM.cellLabel("From") + from : "") + '</td><td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
     }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match “" + NM.esc(q) + "”." : "No tags yet. Add #tags to items.") + "</div>";
     var tidy = [];
     all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });

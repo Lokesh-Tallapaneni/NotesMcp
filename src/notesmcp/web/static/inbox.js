@@ -47,6 +47,8 @@
     var waiting = r.total != null ? r.total : r.changes.length;
     $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
+    // The key legend describes rows; an empty list shows only its empty state.
+    $("inbox-keys").hidden = !rows.length;
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
     var all = $("mark-all-read");
@@ -86,6 +88,7 @@
     $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "";
     $("list-foot").innerHTML = inboxPager.footer();
     NM.listContext.remember(items.map(function (t) { return t.id; }), n);
+    $("inbox-keys").hidden = !items.length;
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
   if (kind === "inbox") {

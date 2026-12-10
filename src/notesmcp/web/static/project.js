@@ -45,11 +45,13 @@
       var mine = u.author === "web" || u.author === "local";
       var h = u.health ? ' <span class="pill ' + NM.HEALTH[u.health][1] + '">' + NM.HEALTH[u.health][0] + "</span>" : "";
       return '<div class="row s-b168b8b"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div class="s-a548ea7">' + NM.esc(u.body) + "</div></div></div>";
-    }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
+    }).join("") : "";
+    // Nothing posted yet: the section stays hidden; Post update in the header is how one starts.
+    $("updates-section").hidden = !d.updates.length;
     $("tasks-n").textContent = d.tasks.length + " open";
     $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
-      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
-      return line(t, due + (t.waiting_on ? " · waits on " + t.waiting_on : ""));
+      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "";
+      return line(t, [due, t.waiting_on ? "waits on " + t.waiting_on : ""].filter(Boolean).join(" · "));
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.
     $("blocking-sec").hidden = !d.blocking.length;

@@ -3817,8 +3817,19 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     font: var(--type-body);
     color: var(--ink);
   }
-  table.stack-grid td:empty {
+  table.stack-grid td:empty,
+  table.stack-grid td.use-col {
     display: none;
+  }
+  /* A row that opens with a checkbox keeps the title beside it. */
+  table.stack-grid td.pick {
+    flex: none;
+  }
+  table.stack-grid td.pick + td {
+    flex: 1 1 calc(100% - 40px);
+    min-width: 0;
+    font: var(--type-body);
+    color: var(--ink);
   }
   .cell-label {
     display: inline;

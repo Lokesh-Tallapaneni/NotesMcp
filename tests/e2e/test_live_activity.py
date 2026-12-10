@@ -553,7 +553,7 @@ async def test_archive_keeps_restore_reachable_on_a_phone_and_all_columns_on_des
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_phone(seeded))
     assert out == {
         "phone_restore_on_screen": True,
-        "phone_columns": 5,
+        "phone_columns": 0,  # no table header on a phone: each value carries its own label
         "desktop_restore_on_screen": True,
         "desktop_columns": 7,
     }

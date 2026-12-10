@@ -29,8 +29,9 @@
     var emptyButton = document.getElementById("empty-archive");
     if (emptyButton) {
       var nothing = !archive.items.some(function (i) { return i.archived; });
-      emptyButton.disabled = nothing;
-      emptyButton.title = nothing ? "The archive is empty" : "";
+      // An empty archive shows only its empty state: no search box and no Empty archive button.
+      emptyButton.hidden = nothing;
+      document.getElementById("filter").parentElement.hidden = nothing && !state.q.trim();
     }
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; });
     var q = pager !== archive ? state.q.trim() : "", n = String(list.length) + (pager.next ? "+" : "");
@@ -51,10 +52,10 @@
   function renderArchive(list) {
     // The table is built once and its rows are reconciled, so a refresh does not take focus from a row.
     if (!host.querySelector('table.grid tbody')) {
-      host.innerHTML = '<table class="grid"><thead><tr><th class="s-3872989"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody></tbody></table><div id="archive-foot"></div>';
+      host.innerHTML = '<table class="grid stack-grid"><thead><tr><th class="s-3872989"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody></tbody></table><div id="archive-foot"></div>';
     }
     NM.reconcile(host.querySelector('table.grid tbody'), list.map(function (i) {
-      return '<tr data-key="' + NM.esc(i.id) + '"><td><input type="checkbox" data-pick="' + NM.esc(i.id) + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td class="s-54c2afb"><button class="btn quiet" data-restore="' + NM.esc(i.id) + '">Restore</button></td></tr>';
+      return '<tr data-key="' + NM.esc(i.id) + '"><td class="pick"><input type="checkbox" data-pick="' + NM.esc(i.id) + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + (archivedBy[i.id] ? NM.cellLabel("By") : "") + who(i.id) + '</td><td class="meta">' + NM.cellLabel("Archived") + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + NM.cellLabel("Removed in") + removedIn(i) + '</td><td class="s-54c2afb"><button class="btn quiet" data-restore="' + NM.esc(i.id) + '">Restore</button></td></tr>';
     }).join(""));
     document.getElementById('archive-foot').innerHTML = pager.footer();
     renderBar();
