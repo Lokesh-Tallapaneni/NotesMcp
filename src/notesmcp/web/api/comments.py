@@ -1,8 +1,5 @@
-"""Comments on a synced item: read and posted through its provider.
-
-Comments target items that live on a provider whose registry entry can take them; a local item
-has none and posting to one raises ReadOnlyError.
-"""
+"""Comments: a synced item's are read from and posted to its provider; a local item's and a
+record's are kept by this server, where their author can edit or delete them."""
 
 from __future__ import annotations
 
@@ -10,31 +7,30 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.core.ids import as_item_id
+from notesmcp.services import comments
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.api._responses import answer_created, request_idempotency_key
 from notesmcp.web.deps import Agg, needs_scope
-from notesmcp.web.schemas import CommentResponse, CommentsResponse
+from notesmcp.web.schemas import CommentResponse, CommentsResponse, RecordCommentsResponse
 
 router = APIRouter(prefix="/items", tags=["comments"])
+record_router = APIRouter(prefix="/records", tags=["comments"])
+routers = (router, record_router)
 
-MAX_COMMENTS = 100  # every provider's comment read stops here
+MAX_COMMENTS = comments.MAX_COMMENTS
 _DEFAULT_LIMIT = 50
 
 
-async def _newest(agg: Agg, item_id: str, limit: int) -> CommentsResponse:
-    size = clip_limit(limit, MAX_COMMENTS)
-    found = await agg.comments(as_item_id(item_id), limit=size)
-    view = await agg.get_item(as_item_id(item_id))
-    return CommentsResponse(
-        item_id=item_id,
-        source=view.item.source,
-        next_cursor=None,
-        limit=size,
-        items=[
-            CommentResponse(author=c.author, body=c.body, created_at=c.created_at) for c in found
-        ],
+def _response(view: comments.CommentView) -> CommentResponse:
+    return CommentResponse(
+        id=view.id,
+        author=view.author,
+        author_kind=view.author_kind,
+        body=view.body,
+        created_at=view.created_at,
+        edited=view.edited,
+        editable=view.editable,
     )
 
 
@@ -42,18 +38,19 @@ async def _newest(agg: Agg, item_id: str, limit: int) -> CommentsResponse:
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
     summary="List comments",
-    mcp_description=(
-        "A synced item's newest comments from its provider (at most 100), oldest first. "
-        "Local items have none (empty list)."
-    ),
+    mcp_description="An item's newest comments (at most 100), oldest first.",
 )
-async def list_comments(
-    agg: Agg,
-    item_id: str,
-    limit: int = _DEFAULT_LIMIT,
-) -> CommentsResponse:
-    """The newest ``limit`` comments of one item; providers give no older pages."""
-    return await _newest(agg, item_id, limit)
+async def list_comments(agg: Agg, item_id: str, limit: int = _DEFAULT_LIMIT) -> CommentsResponse:
+    """The newest ``limit`` comments of one item; there are no older pages."""
+    size = clip_limit(limit, MAX_COMMENTS)
+    source, found = await comments.list_item_comments(agg, item_id, size)
+    return CommentsResponse(
+        item_id=item_id,
+        source=source,
+        next_cursor=None,
+        limit=size,
+        items=[_response(c) for c in found],
+    )
 
 
 @router.post(
@@ -63,9 +60,9 @@ async def list_comments(
     summary="Create comment",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Comment on a synced provider item (local items: read_only; no edits); answers the stored "
-        "comment. idempotency_key: a retry posts once and gets the first answer (other body: "
-        "409). expected_updated_at: 409 if the item changed since you read it."
+        "Comment on an item (a synced one posts to its provider, a local one is kept here). "
+        "idempotency_key: a retry posts once (other body: 409); expected_updated_at: 409 if "
+        "the item changed."
     ),
 )
 async def create_comment(
@@ -76,15 +73,94 @@ async def create_comment(
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> CommentResponse:
-    """Add a comment to the remote item; a repeated ``idempotency_key`` posts nothing new."""
-    posted = await svc.add_comment(
-        as_item_id(item_id),
+    """Add a comment; a repeated ``idempotency_key`` posts nothing new."""
+    posted = await comments.add_item_comment(
+        svc,
+        item_id,
         body,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         expected_updated_at=parse_expected(expected_updated_at),
     )
     answer_created()
-    return CommentResponse(author=posted.author, body=posted.body, created_at=posted.created_at)
+    return _response(posted)
 
 
-__all__ = ["router"]
+@router.patch(
+    "/{item_id}/comments/{comment_id}",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Edit comment",
+    mcp_description="Edit a kept comment (its author or the owner only).",
+)
+async def edit_comment(
+    agg: Agg, item_id: str, comment_id: str, body: Annotated[str, Body(embed=True)]
+) -> CommentResponse:
+    return _response(await comments.edit_comment(agg, "item", item_id, comment_id, body))
+
+
+@router.delete(
+    "/{item_id}/comments/{comment_id}", dependencies=[needs_scope("write")], status_code=204
+)
+async def delete_comment(agg: Agg, item_id: str, comment_id: str) -> None:
+    """Delete a local item's comment; restore brings it back."""
+    await comments.delete_comment(agg, "item", item_id, comment_id)
+
+
+@router.post("/{item_id}/comments/{comment_id}/restore", dependencies=[needs_scope("write")])
+async def restore_comment(agg: Agg, item_id: str, comment_id: str) -> CommentResponse:
+    """Undo deleting a local item's comment."""
+    return _response(await comments.restore_comment(agg, "item", item_id, comment_id))
+
+
+@record_router.get("/{record_id}/comments")
+async def list_record_comments(
+    agg: Agg, record_id: str, limit: int = _DEFAULT_LIMIT
+) -> RecordCommentsResponse:
+    """A record's newest ``limit`` comments, oldest first."""
+    size = clip_limit(limit, MAX_COMMENTS)
+    found = await comments.list_record_comments(agg, record_id, size)
+    return RecordCommentsResponse(
+        record_id=record_id, next_cursor=None, limit=size, items=[_response(c) for c in found]
+    )
+
+
+@record_router.post(
+    "/{record_id}/comments",
+    dependencies=[needs_scope("write")],
+    expose_as_mcp_tool=True,
+    summary="Comment on record",
+    mcp_description="Comment on a record; @[Name](person:id) mentions someone.",
+)
+async def comment_record(
+    agg: Agg, record_id: str, body: Annotated[str, Body(embed=True)]
+) -> CommentResponse:
+    posted = await comments.add_record_comment(agg, record_id, body)
+    answer_created()
+    return _response(posted)
+
+
+@record_router.patch("/{record_id}/comments/{comment_id}", dependencies=[needs_scope("write")])
+async def edit_record_comment(
+    agg: Agg, record_id: str, comment_id: str, body: Annotated[str, Body(embed=True)]
+) -> CommentResponse:
+    """Change a record's comment (its author's key or the owner only)."""
+    return _response(await comments.edit_comment(agg, "record", record_id, comment_id, body))
+
+
+@record_router.delete(
+    "/{record_id}/comments/{comment_id}", dependencies=[needs_scope("write")], status_code=204
+)
+async def delete_record_comment(agg: Agg, record_id: str, comment_id: str) -> None:
+    """Delete a record's comment; restore brings it back."""
+    await comments.delete_comment(agg, "record", record_id, comment_id)
+
+
+@record_router.post(
+    "/{record_id}/comments/{comment_id}/restore", dependencies=[needs_scope("write")]
+)
+async def restore_record_comment(agg: Agg, record_id: str, comment_id: str) -> CommentResponse:
+    """Undo deleting a record's comment."""
+    return _response(await comments.restore_comment(agg, "record", record_id, comment_id))
+
+
+__all__ = ["record_router", "router", "routers"]

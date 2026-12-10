@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime
@@ -18,7 +19,7 @@ _LEFT_OUT = {"raw_payload", "local_assignee", "synced_assignee", "synced_assigne
 # Items and records are read and encoded this many at a time.
 EXPORT_PAGE = 500
 # Bumped when sections are added; existing keys and their shapes never change.
-EXPORT_VERSION = 2
+EXPORT_VERSION = 3
 # What the file holds, in order; the Settings page says the same.
 SECTIONS = (
     "items",
@@ -41,6 +42,7 @@ SECTIONS = (
     "record_type_versions",
     "records",
     "record_item_links",
+    "comments",
 )
 
 _Pages = AsyncIterator[list[dict[str, Any]]]
@@ -99,9 +101,23 @@ async def _record_pages(cache: UnifiedCache) -> _Pages:
         after = (str(rows[-1]["created_at"]), str(rows[-1]["id"]))
 
 
+async def _comment_pages(cache: UnifiedCache) -> _Pages:
+    """Every kept comment (on local items and records) that is not deleted, a page at a time."""
+    after = ""
+    while True:
+        rows = await cache.list_all_kept_comments(after=after, limit=EXPORT_PAGE)
+        if not rows:
+            return
+        yield [{k: v for k, v in dataclasses.asdict(c).items() if k != "deleted_at"} for c in rows]
+        if len(rows) < EXPORT_PAGE:
+            return
+        after = rows[-1].id
+
+
 _PAGED: dict[str, Callable[[UnifiedCache], _Pages]] = {
     "items": _item_pages,
     "records": _record_pages,
+    "comments": _comment_pages,
 }
 
 

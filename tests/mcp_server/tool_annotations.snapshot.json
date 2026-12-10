@@ -35,6 +35,12 @@
     "idempotentHint": true,
     "openWorldHint": true
   },
+  "comment_record": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
   "create_comment": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -98,6 +104,12 @@
   "duplicate_item": {
     "readOnlyHint": false,
     "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
+  "edit_comment": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },

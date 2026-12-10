@@ -1,0 +1,171 @@
+"""Comments kept by this server on local items and records; their author edits or deletes them."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+LEAD = {
+    "name": "Lead",
+    "purpose": "leads",
+    "fields": [{"name": "name", "kind": "text", "required": True}],
+    "key_fields": ["name"],
+    "mode": "enforce",
+}
+
+
+def _item(client: TestClient, title: str = "Plan") -> str:  # noqa: F811
+    r = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=H)
+    return str(r.json()["id"])
+
+
+def _record(client: TestClient) -> str:  # noqa: F811
+    project = client.post("/api/v1/projects", json={"name": "Sales"}, headers=H).json()["id"]
+    client.post("/api/v1/record-types", json={"project_id": project, "definition": LEAD}, headers=H)
+    r = client.post(
+        "/api/v1/records",
+        json={"project_id": project, "type_name": "Lead", "values": {"name": "Acme"}},
+        headers=H,
+    )
+    return str(r.json()["record"]["id"])
+
+
+def _writer(client: TestClient, label: str) -> dict[str, str]:  # noqa: F811
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label=label, scope="write")).token
+    return {**H, "Authorization": f"Bearer {token}"}
+
+
+def _bodies(client: TestClient, path: str) -> list[str]:  # noqa: F811
+    return [c["body"] for c in client.get(path, headers=H).json()["items"]]
+
+
+def test_a_local_item_keeps_its_comments_oldest_first(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    first = client.post(f"/api/v1/items/{item}/comments", json={"body": "First"}, headers=H)
+    client.post(f"/api/v1/items/{item}/comments", json={"body": "Second"}, headers=H)
+    assert first.status_code == 201, first.text
+    made = first.json()
+    assert made["id"] and made["editable"] is True and made["edited"] is False
+    assert made["author_kind"] == "person"
+    listed = client.get(f"/api/v1/items/{item}/comments", headers=H).json()
+    assert listed["source"] == "local"
+    assert [c["body"] for c in listed["items"]] == ["First", "Second"]
+    can = client.get(f"/api/ui/items/{item}/view", headers=H).json()["can"]
+    assert can["comments"] is True and can["add_comment"] is True
+
+
+def test_a_retried_comment_with_the_same_key_posts_once(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    a = client.post(path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
+    b = client.post(path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
+    assert a["id"] == b["id"]
+    assert _bodies(client, path) == ["Once"]
+    other = client.post(path, json={"body": "Other", "idempotency_key": "k-1"}, headers=H)
+    assert other.status_code == 409
+
+
+def test_a_comment_is_edited_deleted_and_restored(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    cid = client.post(path, json={"body": "Draft"}, headers=H).json()["id"]
+    edited = client.patch(f"{path}/{cid}", json={"body": "Final"}, headers=H).json()
+    assert edited["body"] == "Final" and edited["edited"] is True
+    assert client.delete(f"{path}/{cid}", headers=H).status_code == 204
+    assert _bodies(client, path) == []
+    assert client.delete(f"{path}/{cid}", headers=H).status_code == 404
+    back = client.post(f"{path}/{cid}/restore", headers=H)
+    assert back.status_code == 200 and back.json()["body"] == "Final"
+    assert _bodies(client, path) == ["Final"]
+
+
+def test_a_comment_is_reached_only_through_its_own_item(client: TestClient) -> None:  # noqa: F811
+    item, other = _item(client), _item(client, "Other")
+    cid = client.post(f"/api/v1/items/{item}/comments", json={"body": "Mine"}, headers=H).json()[
+        "id"
+    ]
+    r = client.patch(f"/api/v1/items/{other}/comments/{cid}", json={"body": "x"}, headers=H)
+    assert r.status_code == 404
+
+
+def test_only_the_author_or_the_owner_changes_a_comment(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    alice, bob = _writer(client, "alice"), _writer(client, "bob")
+    made = client.post(path, json={"body": "From Alice"}, headers=alice).json()
+    assert made["author"] == "alice" and made["author_kind"] == "agent"
+    seen_by_bob = client.get(path, headers=bob).json()["items"][0]
+    assert seen_by_bob["editable"] is False
+    refused = client.patch(f"{path}/{made['id']}", json={"body": "Bob was here"}, headers=bob)
+    assert refused.status_code == 403 and refused.json()["code"] == "not_comment_author"
+    assert client.delete(f"{path}/{made['id']}", headers=bob).status_code == 403
+    assert (
+        client.patch(f"{path}/{made['id']}", json={"body": "Ok"}, headers=alice).status_code == 200
+    )
+    assert client.delete(f"{path}/{made['id']}", headers=H).status_code == 204
+
+
+def test_an_empty_or_huge_comment_is_refused(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    assert client.post(path, json={"body": "   "}, headers=H).status_code == 422
+    assert client.post(path, json={"body": "x" * 16_001}, headers=H).status_code == 422
+    cid = client.post(path, json={"body": "ok"}, headers=H).json()["id"]
+    assert client.patch(f"{path}/{cid}", json={"body": ""}, headers=H).status_code == 422
+    assert _bodies(client, path) == ["ok"]
+
+
+def test_a_mention_in_a_kept_comment_finds_the_item(client: TestClient) -> None:  # noqa: F811
+    item = _item(client, "Ship it")
+    path = f"/api/v1/items/{item}/comments"
+    cid = client.post(path, json={"body": "Ask @[Mira](person:mira)"}, headers=H).json()["id"]
+
+    def found() -> list[str]:
+        r = client.get("/api/v1/queries/find-items?q=mention:mira", headers=H).json()
+        return [i["id"] for i in r["items"]]
+
+    assert found() == [item]
+    client.delete(f"{path}/{cid}", headers=H)
+    assert found() == []
+
+
+def test_a_record_keeps_comments_until_it_is_deleted(client: TestClient) -> None:  # noqa: F811
+    record = _record(client)
+    path = f"/api/v1/records/{record}/comments"
+    made = client.post(path, json={"body": "Called them"}, headers=H)
+    assert made.status_code == 201, made.text
+    cid = made.json()["id"]
+    assert client.patch(f"{path}/{cid}", json={"body": "Called twice"}, headers=H).json()["edited"]
+    assert _bodies(client, path) == ["Called twice"]
+    assert client.delete(f"/api/v1/records/{record}", headers=H).status_code == 204
+    assert client.get(path, headers=H).status_code == 404
+    cache = client.app.state.service.cache
+    assert asyncio.run(cache.get_kept_comment(cid)) is None
+
+
+def test_purging_an_item_removes_its_comments(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    cid = client.post(f"/api/v1/items/{item}/comments", json={"body": "Gone"}, headers=H).json()[
+        "id"
+    ]
+    client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
+    assert client.delete(f"/api/v1/archive/items?ids={item}", headers=H).status_code == 200
+    assert asyncio.run(client.app.state.service.cache.get_kept_comment(cid)) is None
+
+
+def test_the_export_carries_kept_comments_but_not_deleted_ones(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    client.post(path, json={"body": "Keep me"}, headers=H)
+    gone = client.post(path, json={"body": "Drop me"}, headers=H).json()["id"]
+    client.delete(f"{path}/{gone}", headers=H)
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    assert body["export_version"] == 3
+    assert [c["body"] for c in body["comments"]] == ["Keep me"]
+    assert body["comments"][0]["target_kind"] == "item"

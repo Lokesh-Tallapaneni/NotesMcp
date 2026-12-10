@@ -33,6 +33,7 @@ from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
+from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._idempotency import IdempotencyMixin
 from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
@@ -88,6 +89,7 @@ class UnifiedCache(
     AssigneesMixin,
     AttachmentsMixin,
     AgentRulesMixin,
+    CommentsMixin,
     ItemRowsMixin,
     PinsMixin,
     ProjectPeopleMixin,

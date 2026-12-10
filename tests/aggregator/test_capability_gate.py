@@ -113,6 +113,6 @@ async def test_a_provider_only_write_on_a_local_item_names_providers_by_title(
     svc = _svc(cache, {"local": _Local()})
     await _seed(cache, source="local")
     with pytest.raises(ReadOnlyError) as ei:
-        await svc.add_comment("A1", "hi")  # type: ignore[arg-type]
+        await svc.set_remote_status("A1", "closed")  # type: ignore[arg-type]
     assert "(GitHub, Notion, Azure DevOps, Todoist)" in str(ei.value)
     assert "local item" in str(ei.value)

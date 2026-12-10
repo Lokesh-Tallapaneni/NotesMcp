@@ -226,6 +226,13 @@ class ReviewNotAllowedError(NotesMCPError):
     status: ClassVar[int] = 403
 
 
+class NotCommentAuthorError(NotesMCPError):
+    """Only a comment's author (or the owner) may edit or delete it."""
+
+    code: ClassVar[str] = "not_comment_author"
+    status: ClassVar[int] = 403
+
+
 class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid (at startup, or a source refused it).
 
@@ -358,6 +365,7 @@ __all__ = [
     "CredentialsUnreadableError",
     "CycleError",
     "HeldByRuleError",
+    "NotCommentAuthorError",
     "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",

@@ -2,10 +2,12 @@ DELETE /api/v1/archive
 DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
 DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}
+DELETE /api/v1/items/{item_id}/comments/{comment_id}
 DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}
 DELETE /api/v1/projects/{project_id}/people/{person_id}
 DELETE /api/v1/record-history/failures/{failure_id}
 DELETE /api/v1/records/{record_id}
+DELETE /api/v1/records/{record_id}/comments/{comment_id}
 DELETE /api/v1/records/{record_id}/links/{item_id}/{link_type}
 DELETE /api/v1/saved-views/{view_id}
 DELETE /api/v1/settings/api-keys/{prefix}
@@ -65,6 +67,7 @@ GET /api/v1/record-history/violations
 GET /api/v1/record-search
 GET /api/v1/record-types
 GET /api/v1/records/{record_id}
+GET /api/v1/records/{record_id}/comments
 GET /api/v1/saved-views
 GET /api/v1/settings/api-keys
 GET /api/v1/settings/appearance
@@ -120,8 +123,10 @@ GET /tree
 GET /upcoming
 GET /welcome
 PATCH /api/v1/items/{item_id}
+PATCH /api/v1/items/{item_id}/comments/{comment_id}
 PATCH /api/v1/projects/{project_id}
 PATCH /api/v1/record-types/{type_id}
+PATCH /api/v1/records/{record_id}/comments/{comment_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/tags/{tag_id}
 POST /api/v1/agents/ack
@@ -142,6 +147,7 @@ POST /api/v1/items/import
 POST /api/v1/items/{item_id}/attachments
 POST /api/v1/items/{item_id}/body/task
 POST /api/v1/items/{item_id}/comments
+POST /api/v1/items/{item_id}/comments/{comment_id}/restore
 POST /api/v1/items/{item_id}/duplicate
 POST /api/v1/links
 POST /api/v1/projects
@@ -155,6 +161,8 @@ POST /api/v1/records
 POST /api/v1/records/bulk
 POST /api/v1/records/find
 POST /api/v1/records/{record_id}/archive
+POST /api/v1/records/{record_id}/comments
+POST /api/v1/records/{record_id}/comments/{comment_id}/restore
 POST /api/v1/records/{record_id}/links
 POST /api/v1/records/{record_id}/restore
 POST /api/v1/saved-views

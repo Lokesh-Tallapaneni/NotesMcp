@@ -143,11 +143,13 @@ async def test_add_comment_routes_to_provider(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_add_comment_local_item_rejected(cache: UnifiedCache) -> None:
-    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+async def test_add_comment_on_a_local_item_is_kept_here(cache: UnifiedCache) -> None:
+    local = _Source("local", is_remote=False)
+    svc = _make_svc(cache, {"local": local})
     await _seed_local(cache)
-    with pytest.raises(ReadOnlyError):
-        await svc.add_comment("L1", "lgtm")  # type: ignore[arg-type]
+    await svc.add_comment("L1", "lgtm")  # type: ignore[arg-type]
+    kept = await cache.list_kept_comments("item", "L1", limit=10)
+    assert [c.body for c in kept] == ["lgtm"] and local.calls == []
 
 
 # --- assignees --------------------------------------------------------
@@ -402,7 +404,6 @@ async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedC
 @pytest.mark.parametrize(
     ("op", "args"),
     [
-        ("add_comment", ("hi",)),
         ("set_remote_status", ("closed",)),
         ("add_remote_label", ("bug",)),
         ("remove_remote_label", ("bug",)),

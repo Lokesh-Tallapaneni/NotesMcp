@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 98_400
+LISTING_MAX_CHARS = 100_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -44,6 +44,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # get_record_type answers filterable and sortable, what a records table offers (1,538), and the
 # find_records description names the sortable fields and ne's empty-field rule: 95,508 in all.
 # bulk_records (one action on many records, #13) took the full listing to about 98,300.
+# Kept comments (#8): edit_comment and comment_record, and id, author_kind, edited and editable on
+# every comment answer, took the full listing to 100,438.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -51,7 +53,8 @@ TOOL_MAX_CHARS = {
     "bulk_records": 3_000,
     "bulk_update_items": 4_550,
     "check_source_health": 900,
-    "create_comment": 1_100,
+    "comment_record": 1_000,
+    "create_comment": 1_300,
     "create_dependency": 1_100,
     "create_item": 3_200,
     "create_link": 1_050,
@@ -62,6 +65,7 @@ TOOL_MAX_CHARS = {
     "delete_tag": 500,
     "drain_messages": 1_400,
     "duplicate_item": 2_650,
+    "edit_comment": 1_000,
     "find_items": 7_550,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_250,
@@ -80,7 +84,7 @@ TOOL_MAX_CHARS = {
     "link_record": 1_000,
     "list_activity": 1_300,
     "list_agents": 1_400,
-    "list_comments": 1_300,
+    "list_comments": 1_450,
     "list_item_history": 1_850,
     "list_links": 1_700,
     "list_messages": 1_650,

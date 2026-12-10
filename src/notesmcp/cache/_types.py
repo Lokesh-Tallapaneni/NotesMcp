@@ -188,12 +188,17 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         params.extend([contains_pattern(filters.assignee)] * 2)
     if filters.mention:
         # Mentions are indexed by person id; a name finds the ids that projects list it under.
+        # A local item's kept comments count too; a deleted comment mentions nobody.
+        named = "(SELECT person_id FROM project_people WHERE display_name = ? COLLATE NOCASE)"
         clauses.append(
-            "EXISTS (SELECT 1 FROM item_mentions m "
+            "(EXISTS (SELECT 1 FROM item_mentions m "
             f"WHERE m.item_id = {outer_id} AND (m.person_id = ? COLLATE NOCASE OR m.person_id IN "
-            "(SELECT person_id FROM project_people WHERE display_name = ? COLLATE NOCASE)))"
+            f"{named})) OR EXISTS (SELECT 1 FROM comment_mentions cm JOIN comments c "
+            "ON c.id = cm.comment_id AND c.deleted_at IS NULL "
+            f"WHERE cm.target_kind = 'item' AND cm.target_id = {outer_id} "
+            f"AND (cm.person_id = ? COLLATE NOCASE OR cm.person_id IN {named})))"
         )
-        params.extend([filters.mention, filters.mention])
+        params.extend([filters.mention] * 4)
     if filters.mine_name is not None:
         # "Assigned to me": what a source marks as mine, plus local items under my name.
         mine = fold_function(filters.mine_name)

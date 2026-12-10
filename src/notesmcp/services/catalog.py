@@ -29,9 +29,9 @@ CAN_KEYS: tuple[str, ...] = (*LOCAL_ONLY, *PROVIDER_FLAGS)
 
 
 def item_can(source: str) -> dict[str, bool]:
-    """Which controls an item from ``source`` may show; local items: all but provider comments."""
+    """Which controls an item from ``source`` may show; a local item keeps its own comments."""
     if is_local(source):
-        return {key: key not in ("comments", "add_comment") for key in CAN_KEYS}
+        return dict.fromkeys(CAN_KEYS, True)
     declared = lookup.capabilities(source) if lookup.is_registered(source) else frozenset()
     can = dict.fromkeys(LOCAL_ONLY, False)
     can.update({flag: VERB_CAPABILITY[verb] in declared for flag, verb in PROVIDER_FLAGS.items()})

@@ -36,6 +36,14 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/items/{item_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}": {
    "params": [
     "path:from_item_id*",
@@ -62,6 +70,14 @@
   },
   "DELETE /api/v1/records/{record_id}": {
    "params": [
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/records/{record_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
     "path:record_id*"
    ],
    "body": [],
@@ -873,6 +889,20 @@
     "violations"
    ]
   },
+  "GET /api/v1/records/{record_id}/comments": {
+   "params": [
+    "path:record_id*",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "record_id",
+    "total"
+   ]
+  },
   "GET /api/v1/saved-views": {
    "params": [
     "query:scope*"
@@ -1307,6 +1337,24 @@
     "warnings"
    ]
   },
+  "PATCH /api/v1/items/{item_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
   "PATCH /api/v1/projects/{project_id}": {
    "params": [
     "path:project_id*"
@@ -1347,6 +1395,24 @@
     "summary_fields",
     "updated_at",
     "version"
+   ]
+  },
+  "PATCH /api/v1/records/{record_id}/comments/{comment_id}": {
+   "params": [
+    "path:comment_id*",
+    "path:record_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
    ]
   },
   "PATCH /api/v1/settings/api-keys/{prefix}/fence": {
@@ -1710,8 +1776,28 @@
    ],
    "response": [
     "author",
+    "author_kind",
     "body",
-    "created_at"
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
+  "POST /api/v1/items/{item_id}/comments/{comment_id}/restore": {
+   "params": [
+    "path:comment_id*",
+    "path:item_id*"
+   ],
+   "body": [],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
    ]
   },
   "POST /api/v1/items/{item_id}/duplicate": {
@@ -1957,6 +2043,39 @@
     "created_at",
     "id",
     "updated_at"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/comments": {
+   "params": [
+    "path:record_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
+  "POST /api/v1/records/{record_id}/comments/{comment_id}/restore": {
+   "params": [
+    "path:comment_id*",
+    "path:record_id*"
+   ],
+   "body": [],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
    ]
   },
   "POST /api/v1/records/{record_id}/links": {
@@ -2213,6 +2332,7 @@
   "bulk_records",
   "bulk_update_items",
   "check_source_health",
+  "comment_record",
   "create_comment",
   "create_dependency",
   "create_item",
@@ -2224,6 +2344,7 @@
   "delete_tag",
   "drain_messages",
   "duplicate_item",
+  "edit_comment",
   "find_items",
   "find_records",
   "get_agent_context",

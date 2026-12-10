@@ -111,6 +111,14 @@
       }
     }
   },
+  "notesmcp.core.errors.NotCommentAuthorError": {
+    "status": 403,
+    "body": {
+      "code": "not_comment_author",
+      "message": "not yours",
+      "details": {}
+    }
+  },
   "notesmcp.core.errors.NotConfiguredError": {
     "status": 409,
     "body": {

@@ -43,6 +43,8 @@ EXCLUDED_FROM_PURGE: dict[tuple[str, str], str] = {
     ("item_recurrence_spawn", "next_id"): "the marker goes with item_id; a gone follow-up reads "
     "as closed",
     ("record_refs", "target_id"): "target_id is a record id (0036_records.sql), not an item id",
+    ("comments", "target_id"): "removed by the items delete trigger in 0050_comments.sql",
+    ("comment_mentions", "target_id"): "removed by the items delete trigger in 0050_comments.sql",
 }
 
 # Export section -> the tables it is read from (services/export.py, _small_sections).
@@ -67,6 +69,7 @@ EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
     "record_type_versions": ("record_type_versions",),
     "records": ("records",),
     "record_item_links": ("record_item_links",),
+    "comments": ("comments",),
 }
 
 NOT_EXPORTED: dict[str, str] = {
@@ -89,6 +92,7 @@ NOT_EXPORTED: dict[str, str] = {
     "record_violations": "recomputed from records against their type",
     "record_failures": "the rejected-write log, may hold rejected payloads",
     "item_mentions": "derived from item bodies whenever one is stored",
+    "comment_mentions": "derived from comment bodies whenever one is stored",
 }
 
 _INTERNAL_PREFIXES = ("sqlite_", "items_search")

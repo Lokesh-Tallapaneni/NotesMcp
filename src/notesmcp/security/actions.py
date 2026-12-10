@@ -89,6 +89,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "list_activity",
             "list_changes",
             "list_comments",
+            "list_record_comments",
             "list_item_attachments",
             "list_item_history",
             "list_links",
@@ -130,7 +131,18 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         }
     ),
     "complete": frozenset({COMPLETE_ITEM}),
-    "comments": frozenset({"create_comment"}),
+    "comments": frozenset(
+        {
+            "comment_record",
+            "create_comment",
+            "delete_comment",
+            "delete_record_comment",
+            "edit_comment",
+            "edit_record_comment",
+            "restore_comment",
+            "restore_record_comment",
+        }
+    ),
     "records_data": frozenset(
         {
             "bulk_records",

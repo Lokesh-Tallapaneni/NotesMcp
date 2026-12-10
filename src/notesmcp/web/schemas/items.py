@@ -65,11 +65,20 @@ class CommentResponse(WireModel):
     author: str
     body: str
     created_at: str
+    id: str | None = None
+    author_kind: str = "source"
+    edited: bool = False
+    editable: bool = False
 
 
 class CommentsResponse(PageFields):
     item_id: str
     source: str
+    items: list[CommentResponse]
+
+
+class RecordCommentsResponse(PageFields):
+    record_id: str
     items: list[CommentResponse]
 
 

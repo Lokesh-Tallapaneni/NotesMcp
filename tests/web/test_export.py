@@ -238,7 +238,7 @@ def test_local_only_features_are_in_the_export(client: TestClient) -> None:  # n
     cache = client.app.state.service.cache
     ids = asyncio.run(_seed_local_only_data(cache, item, project))
     body = json.loads(client.get("/api/v1/export", headers=H).body)
-    assert body["export_version"] == 2
+    assert body["export_version"] == 3
     assert body["plans"] == [{"item_id": item, "day": "2026-12-07", "evening": True}]
     assert body["repeat_rules"] == [{"item_id": item, "rule": "weeks:2"}]
     assert [t["project_id"] for t in body["project_targets"]] == [project]

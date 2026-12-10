@@ -37,7 +37,8 @@ def test_server_wide_tools_hidden_for_fenced_key() -> None:
 def test_groups_have_labels_and_read_is_always_on() -> None:
     assert GROUP_LABELS.keys() == ACTION_GROUPS.keys()
     assert expand_groups([]) == ACTION_GROUPS["read"]
-    assert expand_groups(["comments"]) == ACTION_GROUPS["read"] | {"create_comment"}
+    assert expand_groups(["comments"]) == ACTION_GROUPS["read"] | ACTION_GROUPS["comments"]
+    assert {"create_comment", "edit_comment", "comment_record"} <= ACTION_GROUPS["comments"]
     with pytest.raises(KeyError):
         expand_groups(["everything"])
 
