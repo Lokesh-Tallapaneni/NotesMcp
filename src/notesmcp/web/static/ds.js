@@ -664,6 +664,8 @@
     return DAYS[NM.weekdayOf(key)] + " " + parseInt(key.slice(8), 10) + " " + MONTHS[parseInt(key.slice(5, 7), 10) - 1];
   };
   var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
+  /* A machine name ("review_deal") as words ("Review deal"): record types and fields. */
+  NM.humanName = function (name) { var s = String(name == null ? "" : name).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
   NM.fieldLabel = function (key) {
     return FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
   };
