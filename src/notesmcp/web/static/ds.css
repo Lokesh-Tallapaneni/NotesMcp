@@ -4502,6 +4502,16 @@ h2.palette-head {
   gap: 8px;
   margin: 4px 0 0 28px;
 }
+/* A sub-choice inside the chosen card: a plain row, tinted when chosen, never a card in a card. */
+.reach-via {
+  padding: 8px;
+  border-radius: var(--r-ctl);
+}
+@media (max-width: 480px) {
+  .reach-sub {
+    margin-left: 0;
+  }
+}
 .reach-out:empty {
   display: none;
 }

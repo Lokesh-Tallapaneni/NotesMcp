@@ -10,8 +10,9 @@
   ];
   var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
 
+  // The internet's sub-choices sit inside a card already, so they are plain rows (no border of their own).
   function card(name, value, title, text, checked) {
-    return '<label class="panel kind-card"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
+    return '<label class="' + (name === "via" ? "kind-card reach-via" : "panel kind-card") + '"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
   }
 
   function internetBlock(d) {
