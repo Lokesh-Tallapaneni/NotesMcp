@@ -180,3 +180,49 @@ async def test_tasks_move_between_to_do_doing_and_done(seeded: Seeded) -> None:
     assert out["done"] is True
     assert out["reopened"] is True
     assert out["errors"] == []
+
+
+def _stale_form(seeded: Seeded, project: str, record_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/record/{record_id}")
+        page.locator("#rec-edit").click()
+        page.locator("#record-dialog").wait_for()
+        page.request.post(
+            f"{base}/api/v1/records",
+            data={
+                "project_id": project,
+                "type_name": "Deal",
+                "record_id": record_id,
+                "values": {"amount": 5},
+            },
+            headers=HDR,
+        )
+        page.locator("#f-amount").fill("7")
+        page.locator("#record-save").click()
+        expect(page.locator("#record-form-error")).to_contain_text("changed somewhere else")
+        out["still_open"] = page.locator("#record-dialog").is_visible()
+        stored = page.request.post(
+            f"{base}/api/v1/records/find",
+            data={"project_id": project, "type_name": "Deal", "record_id": record_id},
+            headers=HDR,
+        ).json()
+        out["amount"] = stored["items"][0]["amount"]
+        browser.close()
+    return out
+
+
+async def test_the_record_form_does_not_overwrite_a_change_made_since_it_opened(
+    seeded: Seeded,
+) -> None:
+    svc = seeded.svc
+    project = str((await svc.create_project("Sales")).id)
+    await record_types.define_type(svc, project, DEAL, author="seed")
+    made = await records.write_record(svc, project, "Deal", {"name": "Acme"}, author="seed")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _stale_form(seeded, project, made.record["id"])
+    )
+    assert out == {"still_open": True, "amount": 5}
