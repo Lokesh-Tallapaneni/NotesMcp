@@ -29,6 +29,7 @@
     var seg = $("proj-seg");
     if (seg) {
       seg.innerHTML = '<button type="button" class="tab" role="tab" data-show="active" aria-selected="' + !state.showArchived + '">Active</button><button type="button" class="tab" role="tab" data-show="archived" aria-selected="' + state.showArchived + '">Archived <span class="count">' + archived.length + "</span></button>";
+      NM.ink.sync(seg);
     }
     // Tree order and full paths come from every project, so a child of an archived parent still says where it sits.
     var tree = NM.projectTree(all), entryOf = {};

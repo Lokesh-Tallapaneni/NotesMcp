@@ -296,3 +296,14 @@ def test_deleting_a_tag_names_how_many_items_carry_it() -> None:
     admin = _static_js()["admin.js"]
     confirm = re.search(r"data-tagdel=.*?</button>", admin)
     assert confirm is not None and "item_count" in admin[confirm.start() - 200 : confirm.end()]
+
+
+def test_no_transition_animates_layout() -> None:
+    """Motion moves only transform and opacity (motion-audit principle 3), never layout."""
+    layout = re.compile(r"\b(width|height|left|right|top|bottom|margin|padding)\b")
+    found = [
+        " ".join(value.split())
+        for value in re.findall(r"transition(?:-property)?\s*:\s*([^;]+);", CSS)
+        if layout.search(value)
+    ]
+    assert found == []

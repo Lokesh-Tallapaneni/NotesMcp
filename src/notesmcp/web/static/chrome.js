@@ -167,8 +167,9 @@
 
   /* A tab strip or segmented control gets one persistent element that slides to the chosen button:
      an underline for ".tabs", a thumb for ".seg". The strip may be rebuilt with innerHTML (Tasks does),
-     so the last geometry is kept on the host and a new element starts from it. Only transform moves
-     (the thumb also eases its width, out of flow, so nothing around it reflows). */
+     so the last geometry is kept on the host and a new element starts from it. Only transform moves: a
+     thumb that changes width takes the new width at once and eases in from scaleX(old / new). It slides
+     only when the chosen button changes, never when a count inside the strip changes its width. */
   NM.ink = (function () {
     function geometry(host, on) {
       var seg = host.classList.contains("seg");
@@ -176,8 +177,8 @@
         ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }
         : { x: on.offsetLeft + 8, y: on.offsetTop + on.offsetHeight - 1, w: Math.max(on.offsetWidth - 16, 1), h: 2 };
     }
-    function apply(el, seg, g) {
-      el.style.transform = "translate(" + g.x + "px," + g.y + "px)" + (seg ? "" : " scaleX(" + g.w + ")");
+    function apply(el, seg, g, scale) {
+      el.style.transform = "translate(" + g.x + "px," + g.y + "px) scaleX(" + (seg ? scale || 1 : g.w) + ")";
       if (seg) { el.style.width = g.w + "px"; el.style.height = g.h + "px"; }
     }
     function place(host, instant) {
@@ -197,7 +198,14 @@
         host.classList.add("has-ink");
         void el.offsetWidth;
       }
-      var animate = !instant && prev && !NM.reduceMotion();
+      var at = Array.prototype.indexOf.call(host.querySelectorAll(seg ? "button" : '[role="tab"]'), on);
+      var animate = !instant && prev && host.__inkAt !== at && !NM.reduceMotion();
+      host.__inkAt = at;
+      if (animate && seg && prev.w !== target.w) {
+        el.style.transition = "none";
+        apply(el, seg, { x: prev.x, y: prev.y, w: target.w, h: target.h }, prev.w / target.w);
+        void el.offsetWidth;
+      }
       el.style.transition = animate ? "" : "none";
       apply(el, seg, target);
       host.__ink = target;

@@ -4035,9 +4035,8 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   border-radius: calc(var(--r-ctl) - 2px);
   background: var(--surface);
   box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
-  transition:
-    transform var(--t-base) var(--ease-out),
-    width var(--t-base) var(--ease-out);
+  transform-origin: left top;
+  transition: transform var(--t-base) var(--ease-out);
   pointer-events: none;
 }
 .seg button {
