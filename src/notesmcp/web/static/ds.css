@@ -2808,6 +2808,24 @@ body.v3 .status-chip .btn {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
+/* The burn-up chart is drawn at the panel's width and 200 px tall; its slot is kept while it loads. */
+#burn {
+  min-height: 200px;
+}
+/* Offline floats the same way: a lasting status that never pushes the title down. */
+#offline.status-chip {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  width: fit-content;
+  height: var(--chip-h);
+  margin: 0 auto calc(-1 * var(--chip-h));
+  box-shadow: var(--shadow-sm);
+}
+#offline.status-chip[hidden] {
+  display: none;
+}
 /* Read-only facts (the tool set agents see) are shown as information, never as a choice. */
 .info-card {
   padding: 12px 0;
@@ -2922,7 +2940,9 @@ bdi {
   background: var(--agent-bg);
   color: var(--ink);
 }
+/* A block, so a chart is exactly its drawn height (an inline SVG leaves a gap for the text baseline). */
 .chart {
+  display: block;
   width: 100%;
   height: auto;
 }

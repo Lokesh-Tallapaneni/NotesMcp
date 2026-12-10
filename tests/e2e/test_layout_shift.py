@@ -123,3 +123,80 @@ async def test_selecting_in_the_archive_does_not_move_the_list(seeded: Seeded) -
     await seeded.svc.archive_item(item.id)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_select(seeded))
     assert out["before"] == out["after"], out
+
+
+def _cls_per_page(seeded: Seeded, paths: list[str]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.add_init_script("(" + OBSERVER + ")()")
+        for path in paths:
+            page.goto(f"{seeded.base_url}{path}")
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(800)
+            out[path] = [round(page.evaluate("window.__cls"), 3), page.evaluate("window.__who")[:6]]
+        browser.close()
+    return out
+
+
+async def test_list_pages_and_the_sidebar_do_not_move_after_they_appear(seeded: Seeded) -> None:
+    from notesmcp.security import api_keys as ak
+
+    proj = await seeded.svc.create_project("Shift project")
+    for i in range(8):
+        await seeded.svc.add_item(title=f"Shift {i}", is_task=True, project_id=proj.id, tags=["s"])
+    await ak.mint(seeded.svc.cache, label="Claude laptop", scope="write", kind="agent")
+    paths = ["/projects", f"/projects/{proj.id}", "/agents", "/tags", "/activity", "/inbox"]
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _cls_per_page(seeded, paths))
+    moved = {path.split("/")[1]: v for path, v in out.items() if v[0] > 0.02}
+    assert not moved, str(moved)
+
+
+def _offline_chip(seeded: Seeded, width: int) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        context = browser.new_context(viewport={"width": width, "height": 900})
+        page = context.new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        expect(page.locator(".task[data-id]").first).to_be_visible()
+        before = page.locator("h1.page-title").bounding_box()["y"]
+        context.set_offline(True)
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        expect(page.locator("#offline")).to_be_visible()
+        out = {
+            "moved": page.locator("h1.page-title").bounding_box()["y"] - before,
+            "chip_height": page.locator("#offline").bounding_box()["height"],
+        }
+        context.set_offline(False)
+        browser.close()
+        return out
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_the_offline_chip_never_pushes_the_title(seeded: Seeded, width: int) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _offline_chip(seeded, width))
+    assert out["moved"] == 0 and out["chip_height"] <= 32, out
+
+
+def _side_sources(seeded: Seeded) -> list[float]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.add_init_script(
+            "document.addEventListener('DOMContentLoaded', () => { window.__first ="
+            " document.getElementById('side-sources').getBoundingClientRect().height; });"
+        )
+        page.goto(f"{seeded.base_url}/today")
+        page.locator("#side-sources .src-row").first.wait_for()
+        out = [
+            page.evaluate("window.__first"),
+            page.evaluate("document.getElementById('side-sources').getBoundingClientRect().height"),
+        ]
+        browser.close()
+        return out
+
+
+async def test_the_sidebar_sources_keep_their_height_while_they_load(seeded: Seeded) -> None:
+    first, loaded = await asyncio.to_thread(_in_browser_thread, lambda: _side_sources(seeded))
+    assert first == loaded, (first, loaded)

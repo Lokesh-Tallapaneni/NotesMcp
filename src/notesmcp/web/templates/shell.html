@@ -88,7 +88,7 @@
     {% if update_ready %}<div id="update-chip" class="status-chip update-chip" role="status" data-update-version="{{ update_ready }}"><span data-update-text>Update {{ update_ready }} ready</span><button type="button" class="btn quiet" data-update-install>Install</button></div>{% endif %}
     <section class="side-sources" aria-label="Sources">
       <h2>Sources</h2>
-      <div id="side-sources"></div>
+      <div id="side-sources" style="--src-rows:{{ (source_names or [])|length }}"></div>
       <div class="side-foot"><button type="button" class="btn quiet" id="theme-toggle" aria-label="Toggle theme">Theme</button>
         <form class="s-cccfa45" method="post" action="/settings/logout" id="account" hidden><button type="submit" class="btn quiet">Sign out</button></form></div>
     </section>
