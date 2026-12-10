@@ -3234,7 +3234,8 @@ bdi {
   body.has-fab .main {
     padding-bottom: var(--fab-clearance);
   }
-  .page-head {
+  .page-head,
+  .topbar {
     padding-right: 48px;
   }
   /* The banners, the status chip and the page head leave room for the search icon in the corner. */
