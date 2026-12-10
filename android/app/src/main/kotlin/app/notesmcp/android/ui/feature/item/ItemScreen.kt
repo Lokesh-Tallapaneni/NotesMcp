@@ -56,6 +56,7 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
+import app.notesmcp.android.ui.common.titleStyle
 import app.notesmcp.android.ui.common.toItemStatus
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -273,7 +274,7 @@ private fun Headline(detail: ItemDetail) {
     AppText(
         Markdown.plainTitle(detail.title),
         modifier = Modifier.padding(horizontal = Spacing.lg),
-        style = AppTheme.type.sectionTitle
+        style = titleStyle(AppTheme.type)
     )
 }
 

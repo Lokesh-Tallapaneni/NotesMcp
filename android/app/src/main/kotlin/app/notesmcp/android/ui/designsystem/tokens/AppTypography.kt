@@ -45,6 +45,9 @@ data class AppTypography(
     val secondary: TextStyle = inter(13.sp, 20.sp, FontWeight.Normal),
     val caption: TextStyle = inter(12.sp, 16.sp, FontWeight.Normal),
     val captionLabel: TextStyle = inter(12.sp, 20.sp, FontWeight.Medium),
+    /** Headings inside a rendered body (Markdown h1/h2, then h3), one level below the page title. */
+    val heading: TextStyle = inter(20.sp, 28.sp, FontWeight.Medium),
+    val subheading: TextStyle = inter(16.sp, 24.sp, FontWeight.Medium),
     val stat: TextStyle = inter(28.sp, 36.sp, FontWeight.SemiBold, tabular = true),
     val number: TextStyle = inter(14.sp, 20.sp, FontWeight.Normal, tabular = true),
     val mono: TextStyle = TextStyle(
@@ -52,5 +55,12 @@ data class AppTypography(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Medium
-    )
+    ),
+    val codeBlock: TextStyle = TextStyle(
+        fontFamily = MonoFamily,
+        fontSize = 14.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Normal
+    ),
+    val codeInline: TextStyle = TextStyle(fontFamily = MonoFamily, fontSize = 13.sp, fontWeight = FontWeight.Normal)
 )

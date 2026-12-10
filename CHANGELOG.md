@@ -43,6 +43,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: item and note titles are 24 sp and Markdown headings and code use the web's type roles (h1/h2 20, h3 16, h4-h6 14, all weight 500; code blocks 14/22, inline code 13), so no heading is as large as the title.
 - Android: an empty board column is only its header, as on the web, instead of a full-width "Nothing in …" lane.
 - Android: link rows show whether the linked item is an open task, a done task or a note, put the link type above the title, and let a long title take two lines, as on the web.
 - Android: web addresses in comments are links that open in the browser, with the same rule as the web (the cases are shared in `android/fixtures/linkify_cases.json`).
