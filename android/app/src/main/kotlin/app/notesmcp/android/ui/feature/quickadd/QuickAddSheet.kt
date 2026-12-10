@@ -90,11 +90,19 @@ fun ColumnScope.QuickAddContent(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusNow) { if (focusNow) focus.requestFocus() }
-    AppText(stringResource(R.string.quick_add_title), style = AppTheme.type.dialogTitle)
+    // Opened for one kind, the title then follows the kind chosen in the sheet.
+    val title = when {
+        state.openedAs == null -> R.string.quick_add_title
+        state.isTask -> R.string.quick_add_title_task
+        else -> R.string.quick_add_title_note
+    }
+    AppText(stringResource(title), style = AppTheme.type.dialogTitle)
     AppTextField(
         value = state.text,
         onValueChange = { onEvent(QuickAddEvent.TextChanged(it)) },
-        placeholder = stringResource(R.string.quick_add_placeholder),
+        placeholder = stringResource(
+            if (state.isTask) R.string.quick_add_placeholder else R.string.quick_add_placeholder_note
+        ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) }),
         focusRequester = focus

@@ -34,6 +34,7 @@ import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.common.ListSteps
 import app.notesmcp.android.ui.common.LocalListSteps
 import app.notesmcp.android.ui.common.OpenedList
+import app.notesmcp.android.ui.common.QuickAddLauncher
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
@@ -100,6 +101,7 @@ private fun Shell(
     var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
+    var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var added by remember { mutableStateOf<AddedItem?>(null) }
     val addScope = rememberCoroutineScope()
     var undoError by remember { mutableStateOf<AppError?>(null) }
@@ -192,7 +194,14 @@ private fun Shell(
         }
     }
 
-    val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    val openQuickAdd: QuickAddLauncher? = if (account.canWrite && !quickAddOpen) {
+        QuickAddLauncher { asTask ->
+            quickAddAsTask = asTask
+            quickAddOpen = true
+        }
+    } else {
+        null
+    }
     ShellLocals(
         container,
         account,
@@ -216,7 +225,8 @@ private fun Shell(
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,
-            onQuickAdd = openQuickAdd.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
+            onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
+                ?.let { add -> { add.open(asTask = Destination.addsAsTask(destination)) } }
         ) {
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
@@ -296,8 +306,9 @@ private fun Shell(
                     }
                 }
             }
-            QuickAdd(container, scope, quickAddSession, quickAddOpen, onSaved = { added = it }) {
+            QuickAdd(container, scope, quickAddSession, quickAddOpen, quickAddAsTask, onSaved = { added = it }) {
                 quickAddOpen = false
+                quickAddAsTask = null
                 quickAddSession++
                 container.sharedText.value = null
             }

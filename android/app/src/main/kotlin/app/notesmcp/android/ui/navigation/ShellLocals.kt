@@ -25,6 +25,7 @@ import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.LocalWikiLinks
 import app.notesmcp.android.ui.common.NoteImageLoader
+import app.notesmcp.android.ui.common.QuickAddLauncher
 import app.notesmcp.android.ui.common.RecentProjects
 import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
@@ -41,7 +42,7 @@ internal fun ShellLocals(
     container: AppContainer,
     account: Account,
     sources: List<SourceSummary>?,
-    openQuickAdd: (() -> Unit)?,
+    openQuickAdd: QuickAddLauncher?,
     openSearch: (() -> Unit)?,
     onOpen: (DetailRoute) -> Unit,
     /** A [[Title]] link to a note not on the phone becomes a search for the title. */

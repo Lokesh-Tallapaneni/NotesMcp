@@ -542,11 +542,14 @@
 
     <!-- M3: quick add and the queue -->
     <string name="quick_add_title">New item</string>
+    <string name="quick_add_title_task">New task</string>
+    <string name="quick_add_title_note">New note</string>
     <string name="quick_add_added">Added: %1$s</string>
     <string name="quick_add_added_to">Added to %1$s: %2$s</string>
     <string name="quick_add_added_offline">Added, not sent yet: %1$s</string>
     <string name="quick_add_offline_hint">You\'re offline. This will be sent when you\'re back.</string>
     <string name="quick_add_placeholder">Call Sam fri #payments !high</string>
+    <string name="quick_add_placeholder_note">Meeting notes #payments</string>
     <string name="quick_add_task">Task</string>
     <string name="quick_add_note">Note</string>
     <string name="quick_add_no_project">No project</string>

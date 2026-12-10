@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.QuickAddLauncher
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.notes.notesContent
 import app.notesmcp.android.ui.feature.today.TodayScreen
@@ -23,11 +24,12 @@ class EmptyStateActionTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private var opened = 0
+    private val opened = mutableListOf<Boolean?>()
+    private val launcher = QuickAddLauncher { opened += it }
 
     private fun today(canAdd: Boolean) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            CompositionLocalProvider(LocalQuickAdd provides if (canAdd) ({ opened++ }) else null) {
+            CompositionLocalProvider(LocalQuickAdd provides launcher.takeIf { canAdd }) {
                 TodayScreen(
                     TodayUiState.Empty(LocalDate.of(2026, 11, 14), Freshness.JustNow, refreshing = false),
                     onEvent = {}
@@ -38,7 +40,7 @@ class EmptyStateActionTest {
 
     private fun notes(canAdd: Boolean, filter: String = "") = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            CompositionLocalProvider(LocalQuickAdd provides if (canAdd) ({ opened++ }) else null) {
+            CompositionLocalProvider(LocalQuickAdd provides launcher.takeIf { canAdd }) {
                 LazyColumn { notesContent(emptyList(), LocalDate.of(2026, 11, 14), filter, {}, {}) }
             }
         }
@@ -48,7 +50,7 @@ class EmptyStateActionTest {
     fun anEmptyTodayOffersToAddATaskAndOpensQuickAdd() {
         today(canAdd = true)
         rule.onNodeWithText("Add a task").performClick()
-        assertEquals(1, opened)
+        assertEquals(listOf<Boolean?>(true), opened)
     }
 
     @Test
@@ -59,10 +61,10 @@ class EmptyStateActionTest {
     }
 
     @Test
-    fun anEmptyNotesListOffersToAddANote() {
+    fun anEmptyNotesListOffersToAddANoteAndOpensQuickAddAsANote() {
         notes(canAdd = true)
         rule.onNodeWithText("Add a note").performClick()
-        assertEquals(1, opened)
+        assertEquals(listOf<Boolean?>(false), opened)
     }
 
     @Test

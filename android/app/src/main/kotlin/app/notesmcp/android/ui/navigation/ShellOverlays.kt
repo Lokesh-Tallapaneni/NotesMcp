@@ -33,6 +33,7 @@ internal fun QuickAdd(
     scope: String,
     session: Int,
     visible: Boolean,
+    asTask: Boolean?,
     onSaved: (AddedItem) -> Unit,
     onClose: () -> Unit
 ) {
@@ -41,6 +42,7 @@ internal fun QuickAdd(
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
     val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    LaunchedEffect(visible) { if (visible) viewModel.onEvent(QuickAddEvent.Opened(asTask)) }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
         val text = shared ?: return@LaunchedEffect

@@ -31,6 +31,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Changed
+- Quick add is named for the kind its screen lists: on Android the empty Notes "Add a note" and the + button on Notes open "New note" with Note chosen (they opened a task), the task empty states open "New task", and the placeholder suits a note. On both surfaces, a dialog opened for one kind then follows the kind chosen in it.
 - The Records pages show a type's name in words (`review_deal` reads "Review deal"; a leading acronym keeps its capitals): the overview, the table title and search box, New and Edit, the record page, Pointed to by and the reference picker. Saving a type says "Saved type: <name>".
 - A failed database upgrade names the copy taken before it (`... Your data from before the upgrade is in notes.db.pre-migrate-...bak`).
 - `tzdata` is now a dependency on every system (it was Windows only): a Linux without the system zone files (a container, a bare system) failed to start.

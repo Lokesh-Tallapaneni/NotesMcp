@@ -18,6 +18,12 @@ import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
+import app.notesmcp.android.domain.record.RecordBatchAction
+import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoardColumn
+import app.notesmcp.android.domain.record.RecordColumnRead
+import app.notesmcp.android.domain.record.RecordFieldChange
+import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.records.RecordFormRoute
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
@@ -58,6 +64,23 @@ class RecordFormInputsTest {
 
         override suspend fun pick(projectId: String, typeName: String, text: String) =
             AppResult.Success(emptyList<RecordRef>())
+
+        override suspend fun boardColumn(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            column: RecordColumnRead
+        ): AppResult<RecordBoardColumn> = AppResult.Failure(AppError.Offline)
+
+        override suspend fun setField(projectId: String, typeName: String, change: RecordFieldChange) =
+            AppResult.Failure(AppError.Offline)
+
+        override suspend fun bulk(
+            projectId: String,
+            typeName: String,
+            action: RecordBatchAction,
+            ids: List<String>
+        ): AppResult<RecordBatchResult> = AppResult.Failure(AppError.Offline)
     }
 
     @Test

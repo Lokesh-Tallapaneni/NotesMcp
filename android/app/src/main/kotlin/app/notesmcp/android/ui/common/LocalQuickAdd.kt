@@ -3,8 +3,13 @@ package app.notesmcp.android.ui.common
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.time.ZoneId
 
-/** Opens the quick-add sheet, or null when the key cannot write: empty states offer "Add" only when it works. */
-val LocalQuickAdd = staticCompositionLocalOf<(() -> Unit)?> { null }
+/** Opens the quick-add sheet as a task (true), a note (false) or either (null), as the screen lists them. */
+fun interface QuickAddLauncher {
+    fun open(asTask: Boolean?)
+}
+
+/** The quick-add launcher, or null when the key cannot write: empty states offer "Add" only when it works. */
+val LocalQuickAdd = staticCompositionLocalOf<QuickAddLauncher?> { null }
 
 /** Opens Search from a page header; null on Search itself, where the icon would lead nowhere. */
 val LocalOpenSearch = staticCompositionLocalOf<(() -> Unit)?> { null }

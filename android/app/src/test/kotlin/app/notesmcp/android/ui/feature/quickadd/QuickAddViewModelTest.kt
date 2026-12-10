@@ -200,4 +200,39 @@ class QuickAddViewModelTest {
         assertEquals(AddedPlace.Notes, AddedPlace.of(isTask = false, projectName = null, hasDue = false))
         assertEquals(AddedPlace.InProject("Home"), AddedPlace.of(isTask = false, projectName = "Home", hasDue = false))
     }
+
+    @Test
+    fun opensAsANoteFromAScreenThatListsNotes() = runTest {
+        val model = viewModel()
+        model.onEvent(QuickAddEvent.Opened(asTask = false))
+        runCurrent()
+        assertFalse(model.state.value.isTask)
+        assertEquals(false, model.state.value.openedAs)
+        model.onEvent(QuickAddEvent.TextChanged("Trip ideas"))
+        model.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertTrue(model.state.value.saved)
+    }
+
+    @Test
+    fun aKindChosenInTheSheetSurvivesTheScreenBeingRebuilt() = runTest {
+        val model = viewModel()
+        model.onEvent(QuickAddEvent.Opened(asTask = false))
+        model.onEvent(QuickAddEvent.TypeChanged(isTask = true))
+        runCurrent()
+        val rebuilt = viewModel()
+        rebuilt.onEvent(QuickAddEvent.Opened(asTask = false))
+        runCurrent()
+        assertTrue(rebuilt.state.value.isTask)
+        assertEquals(false, rebuilt.state.value.openedAs)
+    }
+
+    @Test
+    fun openedWithoutAKindStaysATaskWithTheGeneralTitle() = runTest {
+        val model = viewModel()
+        model.onEvent(QuickAddEvent.Opened(asTask = null))
+        runCurrent()
+        assertTrue(model.state.value.isTask)
+        assertEquals(null, model.state.value.openedAs)
+    }
 }

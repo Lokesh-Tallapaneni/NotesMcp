@@ -7,6 +7,13 @@ import org.junit.Test
 
 class AddButtonTest {
     @Test
+    fun `the plus button on Notes adds a note and elsewhere leaves the kind open`() {
+        assertEquals(false, Destination.addsAsTask(Destination.NOTES))
+        listOf(Destination.TODAY, Destination.INBOX, Destination.TASKS, Destination.UPCOMING)
+            .forEach { assertEquals(it.name, null, Destination.addsAsTask(it)) }
+    }
+
+    @Test
     fun `lists where adding is natural keep the plus button`() {
         listOf(Destination.TODAY, Destination.INBOX, Destination.TASKS, Destination.NOTES, Destination.UPCOMING)
             .forEach { assertTrue(it.name, Destination.showsAddButton(it, null)) }

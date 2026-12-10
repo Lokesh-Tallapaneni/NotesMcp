@@ -439,7 +439,7 @@ private fun EmptyRows(hasAnyTasks: Boolean) {
             stringResource(R.string.tasks_empty_fresh_title),
             body = stringResource(R.string.tasks_empty_fresh_body),
             actionLabel = stringResource(R.string.empty_add_task),
-            onAction = LocalQuickAdd.current
+            onAction = LocalQuickAdd.current?.let { add -> { add.open(asTask = true) } }
         )
     }
 }
