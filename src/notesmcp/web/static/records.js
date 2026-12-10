@@ -99,7 +99,12 @@
     var names = (v.preview || []).slice(0, 2), rest = v.count - names.length;
     return esc(names.join(", ")) + (rest > 0 ? ' <span class="meta">+' + rest + "</span>" : "");
   }
+  // Dates, amounts and numbers use tabular figures wherever they show: table, board card, record page.
   function cell(v, f, plain) {
+    var out = cellText(v, f, plain);
+    return out && kindClass(f) ? '<span class="nums">' + out + "</span>" : out;
+  }
+  function cellText(v, f, plain) {
     if (v === undefined || v === null) return "";
     var shown = f ? kindCell(v, f, plain) : null;
     if (shown !== null) return shown;
@@ -363,7 +368,7 @@
     $("vd-save").disabled = true;
     NM.server.savedViews.save(viewScope(), name, NM.tableState.toView(tab.view)).then(function (v) {
       $("view-dialog").close();
-      NM.toast("Saved view " + v.name);
+      NM.toast("Saved view: " + v.name);
       return loadViews();
     }).catch(function (err) { $("vd-err").textContent = err.message; }).then(function () { $("vd-save").disabled = false; });
   }
@@ -488,6 +493,14 @@
     boardNow.board.load().catch(function (e) { if (mine === tab.seq) rowsFailed(e); });
   }
 
+  /* A date, an amount or a number is read whole, so its cell and header never wrap inside it;
+     amounts and numbers also end on the right, so a column of them lines up by magnitude. */
+  var ONE_LINE_KINDS = ["date", "datetime", "money", "number", "percent"];
+  var RIGHT_KINDS = ["money", "number", "percent"];
+  function kindClass(f) {
+    if (!f || ONE_LINE_KINDS.indexOf(f.kind) < 0) return "";
+    return "k-" + f.kind + (RIGHT_KINDS.indexOf(f.kind) >= 0 ? " num" : "");
+  }
   function paintTable(tooBig) {
     var def = tab.def, cols = shownColumns(def), view = tab.view;
     sub.textContent = plural(tab.total, "record") + " · " + def.mode + " mode";
@@ -502,18 +515,19 @@
       return;
     }
     var allShown = tab.rows.every(function (row) { return pick.all || pick.ids.has(row.id); });
-    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid rec-table' + (pick.all || pick.ids.size ? " selecting" : "") + '"><thead><tr><th class="sel-col"><input type="checkbox" data-pick-shown aria-label="Select every record shown"' + (allShown ? " checked" : "") + "></th>" + cols.map(function (c) {
-      if (def.sortable.indexOf(c) < 0) return "<th>" + esc(human(c)) + "</th>";
+    var kinds = cols.map(function (c) { var k = kindClass(fieldOf(def, c)); return k ? ' class="' + k + '"' : ""; });
+    body.innerHTML = note + '<div class="u-scroll-x"><table class="grid stack-grid rec-table' + (pick.all || pick.ids.size ? " selecting" : "") + '"><thead><tr><th class="sel-col"><input type="checkbox" data-pick-shown aria-label="Select every record shown"' + (allShown ? " checked" : "") + "></th>" + cols.map(function (c, i) {
+      if (def.sortable.indexOf(c) < 0) return "<th" + kinds[i] + ">" + esc(human(c)) + "</th>";
       var dir = view.sort && view.sort.field === c ? view.sort.dir : "";
       var mark = dir === "asc" ? "↑" : dir === "desc" ? "↓" : "";
-      return '<th aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
+      return "<th" + kinds[i] + ' aria-sort="' + (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") + '"><button type="button" class="sort-btn" data-sort="' + esc(c) + '">' + esc(human(c)) + '<span class="sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
     }).join("") + "</tr></thead><tbody>" +
       tab.rows.map(function (row) {
         var picked = pick.all || pick.ids.has(row.id), errs = (tab.broken || {})[row.id];
         var why = pick.why[row.id] || (errs && errs.length ? breaks(errs.length) : "");
         return '<tr data-id="' + esc(row.id) + '" class="selectable' + (picked ? " is-picked" : "") + '"><td class="sel-col"><input type="checkbox" data-pick aria-label="Select ' + esc(rowTitle(row)) + '"' + (picked ? " checked" : "") + "></td>" + cols.map(function (c, i) {
           var text = cell(row[c], fieldOf(def, c), i === 0);
-          return "<td>" + (i === 0 ? '<a href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
+          return "<td" + kinds[i] + ">" + (i === 0 ? '<a class="rec-title" href="' + recordUrl(row.id) + '">' + (text || esc(row.id)) + "</a>" + (why ? '<p class="due-over row-why">' + esc(why) + "</p>" : "") : text ? NM.cellLabel(human(c)) + text : "") + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" + (tab.next ? '<div class="u-pad-16"><button type="button" class="btn" id="rec-more">Show more</button></div>' : "");
   }
@@ -675,6 +689,9 @@
   function labelHtml(f, forId) { return '<label class="meta" for="' + forId + '">' + esc(human(f.name)) + (f.required ? " *" : "") + "</label>"; }
   function chipHtml(id, title) { return '<span class="pill" data-id="' + esc(id) + '">' + esc(title) + '<button type="button" data-ref-remove aria-label="Remove ' + esc(title) + '">×</button></span>'; }
 
+  /* An example goes in a help line under the field, never in a placeholder, where it reads as a value. */
+  function helpOf(id) { return ' data-help="' + id + '-help" aria-describedby="' + id + '-help"'; }
+  function helpHtml(id, text) { return '<p class="meta" id="' + id + '-help">' + text + "</p>"; }
   function inputHtml(f, value, ctx, prefix) {
     var name = (prefix ? prefix + "." : "") + f.name, id = "f-" + name.replace(/\./g, "-");
     var v = value === undefined || value === null ? "" : value;
@@ -687,16 +704,18 @@
     } else if (f.kind === "date") {
       input = '<input class="field" type="date" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '">';
     } else if (f.kind === "datetime") {
-      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(v ? whenInput(String(v)) : "") + '" placeholder="2026-12-09 09:30, or fri 3pm" autocomplete="off" aria-describedby="' + id + '-help"><p class="meta" id="' + id + '-help">A date and time on the server’s clock (' + esc(NM.zoneId()) + "), or words such as “tomorrow 9am”.</p>";
+      input = '<input class="field" type="text" name="' + esc(name) + '" id="' + id + '" value="' + esc(v ? whenInput(String(v)) : "") + '" autocomplete="off"' + helpOf(id) + ">" + helpHtml(id, "A date and time such as 2026-12-09 09:30 on the server’s clock (" + esc(NM.zoneId()) + "), or words such as “fri 3pm”.");
     } else if (f.kind === "url" || f.kind === "email") {
-      input = '<input class="field" type="' + f.kind + '" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off" placeholder="' + (f.kind === "url" ? "https://" : "name@example.com") + '">';
+      input = '<input class="field" type="' + f.kind + '" name="' + esc(name) + '" id="' + id + '" value="' + esc(String(v)) + '" autocomplete="off">';
     } else if (f.kind === "percent") {
       var pct = v === "" ? "" : String(Math.round(Number(v) * 1e6) / 1e4);
       input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(pct) + '" autocomplete="off"><span aria-hidden="true">%</span></span>';
     } else if (f.kind === "money") {
       var amount = v && v.amount !== undefined ? v.amount : "", held = (v && v.currency) || f.currency || "";
-      var pick = f.currency ? '<span class="meta">' + esc(f.currency) + "</span>" : '<input class="field" type="text" name="' + esc(name) + '#currency" value="' + esc(held) + '" maxlength="3" size="4" placeholder="EUR" aria-label="' + esc(human(f.name)) + ' currency" autocomplete="off">';
-      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(amount) + '" placeholder="12.50" autocomplete="off">' + pick + "</span>";
+      var free = !f.currency;
+      var pick = free ? '<input class="field" type="text" name="' + esc(name) + '#currency" value="' + esc(held) + '" maxlength="3" size="4" aria-label="' + esc(human(f.name)) + ' currency" autocomplete="off"' + helpOf(id) + ">" : '<span class="meta">' + esc(f.currency) + "</span>";
+      input = '<span class="hstack center"><input class="field" type="text" inputmode="decimal" name="' + esc(name) + '" id="' + id + '" value="' + esc(amount) + '" autocomplete="off"' + (free ? helpOf(id) : "") + ">" + pick + "</span>" +
+        (free ? helpHtml(id, "The amount, then its three-letter currency code, such as EUR.") : "");
     } else if (f.kind === "list" && !isRef(f)) {
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
@@ -723,6 +742,12 @@
     showErrors(ctx.violations || []);
   }
 
+  // A control is described by its help line (if any) and its error (if any), so an error never hides the help.
+  function describe(control, errorId) {
+    var ids = [control.getAttribute("data-help"), errorId].filter(Boolean).join(" ");
+    if (ids) control.setAttribute("aria-describedby", ids); else control.removeAttribute("aria-describedby");
+  }
+
   // Puts each error under its field and ties it to the control; the ones with no field go to the form's
   // own line. ``focus`` takes the cursor to the first field in error (not when a form opens).
   function showErrors(errs, focus) {
@@ -735,7 +760,7 @@
       var control = dlg.querySelector('[data-wrap="' + name + '"] :is([data-ref], input:not([type=hidden]), select, textarea)');
       if (!control) return;
       control.setAttribute("aria-invalid", "true");
-      control.setAttribute("aria-describedby", slot.id);
+      describe(control, slot.id);
       first = first || control;
     });
     $("record-form-error").textContent = loose.join(" ");
@@ -794,7 +819,7 @@
 
   function clearErrors() {
     [].forEach.call(dlg.querySelectorAll("[data-error-for]"), function (p) { p.textContent = ""; });
-    [].forEach.call(dlg.querySelectorAll("[aria-invalid]"), function (c) { c.removeAttribute("aria-invalid"); c.removeAttribute("aria-describedby"); });
+    [].forEach.call(dlg.querySelectorAll("[aria-invalid]"), function (c) { c.removeAttribute("aria-invalid"); describe(c, ""); });
     $("record-form-error").innerHTML = "";
   }
 
@@ -925,7 +950,7 @@
     var v = page.record[f.name];
     if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return "";
     if (isRef(f)) return (page.references[f.name] || []).map(function (r) { return '<a href="' + recordUrl(r.id) + '">' + esc(r.title) + "</a>" + (r.archived ? ' <span class="meta">(archived)</span>' : ""); }).join(", ");
-    if (f.kind === "list") return '<span class="chips">' + v.map(function (x) { return '<span class="chip">' + esc(String(x)) + "</span>"; }).join("") + "</span>";
+    if (f.kind === "list") return esc(v.map(String).join(", "));
     if (f.kind === "object") return Object.keys(v).map(function (k) { return '<div><span class="meta">' + esc(human(k)) + "</span> " + cell(v[k], fieldOf(f, k)) + "</div>"; }).join("");
     return cell(v, f);
   }
@@ -1025,8 +1050,10 @@
   function rowHtml(f) {
     // On a phone each row is a card, so "Required" is said next to its box (cell-label shows only there).
     return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
-      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="Remove field ' + esc(f.name || "") + '">Remove</button></td></tr>';
+      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="' + esc(removeLabel(f.name || "")) + '">Remove</button></td></tr>';
   }
+  // Each Remove names the field as it is typed now, so a screen reader can tell the buttons apart.
+  function removeLabel(name) { return name ? "Remove field " + name : "Remove the unnamed field"; }
 
   // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
   function baseField(tr) {
@@ -1152,7 +1179,16 @@
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
     else if (t.id === "rec-delete") askDelete();
     else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
-    else if (t.closest && t.closest("[data-remove-field]")) { t.closest("tr").remove(); }
+    else if (t.closest && t.closest("[data-remove-field]")) {
+      // The keyboard stays in the list: on the next row's Remove, else on Add field.
+      var gone = t.closest("tr"), after = gone.nextElementSibling || gone.previousElementSibling;
+      gone.remove();
+      (after ? after.querySelector("[data-remove-field]") : $("schema-add-field")).focus();
+    }
+  });
+  document.addEventListener("input", function (e) {
+    var tr = e.target.closest && e.target.closest("[data-field-row]");
+    if (tr && e.target.name === "name") tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }

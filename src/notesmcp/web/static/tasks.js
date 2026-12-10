@@ -656,7 +656,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();

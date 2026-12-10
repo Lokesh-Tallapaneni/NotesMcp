@@ -2,7 +2,7 @@
 {% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 /* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
-.insights-pivot{height:360px;overflow:auto}
+.insights-pivot{min-height:360px}
 .insights-flow{padding-top:12px;min-height:250px}
 .insights-who{min-height:150px}
 </style>{% endblock %}
@@ -22,7 +22,7 @@
       <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
   </div>
   <div id="pivot" class="insights-pivot"></div>
-  <p class="meta s-d870e82" id="pivot-note">Shading shows count. Overdue is the only column in red.</p>
+  <p class="meta s-d870e82" id="pivot-note">Darker shading means more, compared within each column. Overdue is the only column in red.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
 <div class="cols s-25fc3b8">
@@ -39,6 +39,7 @@
 </div>
 <section class="panel s-22aa4dc" aria-labelledby="h-load" id="load-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-load">Workload by source</h2><a class="link meta" href="/sources">Source health</a></div>
+  <div class="legend meta u-mb-12" id="load-legend"><span><i class="sw wl-overdue"></i>Overdue <b id="lg-overdue"></b></span><span><i class="sw wl-waiting"></i>Waiting <b id="lg-waiting"></b></span><span><i class="sw wl-open"></i>Ready <b id="lg-open"></b></span></div>
   <div id="load"></div>
 </section>
 {% endblock %}

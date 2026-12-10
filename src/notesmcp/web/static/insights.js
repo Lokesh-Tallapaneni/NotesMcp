@@ -15,19 +15,30 @@
     });
     return Object.keys(by).map(function (k) { var m = by[k]; m.total = m.overdue + m.waiting + m.open; return m; }).filter(function (m) { return m.total > 0; }).sort(function (a, b) { return b.total - a.total || a.name.localeCompare(b.name); });
   }
+  /* The biggest groups first and the totals always in view; the rest open in place, never in an inner scroll. */
+  var PIVOT_TOP = 6;
+  // Tint range in percent; the top keeps the figure on it at 4.5:1 or more in both themes.
+  var HEAT_MIN = 6, HEAT_MAX = 35;
+  var pivotAll = false;
   function pivotHtml(list, label) {
     if (!list.length) return '<div class="empty">No open tasks yet.</div>';
-    var max = Math.max.apply(null, list.map(function (m) { return Math.max(m.overdue, m.waiting, m.open); })) || 1;
+    // Each column shades against its own largest count, on a ramp wide enough to tell 1 from 6;
+    // one shared maximum left a small column all at the same faint tint.
+    var max = {};
+    COLS.forEach(function (c) { max[c[0]] = Math.max.apply(null, list.map(function (m) { return m[c[0]]; })) || 1; });
+    var tint = function (key, n) { return Math.round(HEAT_MIN + (HEAT_MAX - HEAT_MIN) * n / max[key]); };
     var tot = { overdue: 0, waiting: 0, open: 0, total: 0 };
-    var body = list.map(function (m) {
-      COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total;
+    list.forEach(function (m) { COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total; });
+    var shown = pivotAll ? list : list.slice(0, PIVOT_TOP), rest = list.length - shown.length;
+    var body = shown.map(function (m) {
       return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
+        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + tint(c[0], n) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + m.total + "</b></td></tr>";
     }).join("");
     return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
-      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num">' + NM.cellLabel(c[1]) + "<b>" + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + tot.total + "</b></td></tr></tfoot></table>";
+      '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num">' + NM.cellLabel(c[1]) + "<b>" + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num">' + NM.cellLabel("Total") + "<b>" + tot.total + "</b></td></tr></tfoot></table>" +
+      (rest ? '<div class="load-more"><button type="button" class="btn" id="pivot-more">Show ' + rest + " more</button></div>" : "");
   }
   function csvRows(list, label) {
     return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));
@@ -38,7 +49,6 @@
     host.__painted = true;
     NM.growIn(host);
   }
-  var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function fetchWorkload() {
     return NM.server.queries.summarize({ group_by: ["source", "status"], is_task: true });
   }
@@ -48,8 +58,10 @@
     $("load-sec").hidden = !list.length;
     $("open-sec").hidden = !list.length;
     $("load").innerHTML = list.length ? list.map(function (m) {
-      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
+      return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i class="wl-' + c[0] + '" style="width:' + (m[c[0]] / max * 100) + '%"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
     }).join("") : '<div class="empty">No open tasks yet.</div>';
+    // The colours carry meaning, so the legend names them with the totals they stand for.
+    COLS.forEach(function (c) { $("lg-" + c[0]).textContent = list.reduce(function (sum, m) { return sum + m[c[0]]; }, 0); });
     firstPaint($("load"));
   }
   function fetchWho() {
@@ -97,7 +109,15 @@
     $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
   }
   document.addEventListener("change", function (e) {
-    if (e.target.id === "g1") pivotPage.load();
+    if (e.target.id === "g1") { pivotAll = false; pivotPage.load(); }
+  });
+  document.addEventListener("click", function (e) {
+    if (e.target.id !== "pivot-more") return;
+    pivotAll = true;
+    $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[$("g1").value]);
+    // The keyboard carries on at the first row that was hidden, not at the top of the page.
+    var next = $("pivot").querySelectorAll("tbody tr")[PIVOT_TOP];
+    if (next) { next.tabIndex = -1; next.focus(); }
   });
 
   var days = 28;

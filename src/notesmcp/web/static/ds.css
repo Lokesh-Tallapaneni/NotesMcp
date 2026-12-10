@@ -2468,6 +2468,33 @@ a.title {
   margin: 2px 0 0;
   font: var(--type-caption);
 }
+/* A date, an amount or a number broken across two lines doubles the row and cannot be read. */
+.rec-table .k-date,
+.rec-table .k-datetime,
+.rec-table .k-money,
+.rec-table .k-number,
+.rec-table .k-percent {
+  white-space: nowrap;
+}
+/* A row's title is underlined only under the pointer or the keyboard, as in the other lists. */
+.rec-table a.rec-title {
+  text-decoration: none;
+}
+.rec-table a.rec-title:focus-visible {
+  text-decoration: underline;
+}
+@media (hover: hover) {
+  .rec-table a.rec-title:hover {
+    text-decoration: underline;
+  }
+}
+/* A record's field names stay on one line; the value column has the room to wrap. */
+@media (min-width: 601px) {
+  #records-body th[scope="row"] {
+    min-width: 120px;
+    white-space: nowrap;
+  }
+}
 @media (hover: hover) {
   .rec-table:not(.selecting) .sel-col input:not(:checked) {
     opacity: 0;
@@ -3129,6 +3156,16 @@ bdi {
   border-radius: 2px;
   margin-right: 6px;
   vertical-align: -1px;
+}
+/* Insights workload: one colour per status, shared by the bar segments and their legend. */
+.wl-overdue {
+  background: var(--signal);
+}
+.wl-waiting {
+  background: var(--wait);
+}
+.wl-open {
+  background: var(--line-strong);
 }
 .slow-note {
   position: fixed;
