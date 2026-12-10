@@ -118,3 +118,29 @@ async def test_map_cards_show_two_lines_of_title_inside_the_card(seeded: Seeded)
     assert card["label"].startswith(LONG)
     assert card["text"].startswith("Investigate flaky payment webhook")
     assert card["overflow"] <= 0 and card["below"] <= 0
+
+
+def _tree_icons(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tree")
+        out: dict[str, Any] = {}
+        for title in ("Release plan", "Cut the branch"):
+            row = page.locator("table.tree-grid tr", has=page.locator("a.title", has_text=title))
+            expect(row).to_be_visible()
+            out[title] = row.locator("svg.st").first.get_attribute("aria-label")
+        out["legend"] = page.locator(".s-96dce40").inner_text()
+        browser.close()
+    return out
+
+
+async def test_the_tree_marks_a_note_as_a_note_not_an_open_task(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Release plan", body="Steps")
+    task = await seeded.svc.add_item(title="Cut the branch", is_task=True)
+    await seeded.svc.set_parent(task.id, note.id)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_icons(seeded))
+    # The note carried the open-task ring, labelled "Open".
+    assert out["Release plan"] == "Note"
+    assert out["Cut the branch"] == "Open"
+    assert "Note" in out["legend"]

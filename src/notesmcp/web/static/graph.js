@@ -8,6 +8,8 @@
   var data = null;
 
   function byId(d) { var m = {}; (d || data).nodes.forEach(function (n) { m[n.id] = n; }); return m; }
+  // A note is drawn as a page, as in Inbox and Search: the ring means an open task.
+  function icon(n) { return n.status === "placeholder" ? NM.status("placeholder") : NM.itemIcon(n, n); }
   function due(n) {
     if (n.status === "overdue") return '<span class="due-over">' + NM.overdueLabel(n.days_overdue) + "</span>";
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
@@ -103,7 +105,7 @@
       var toggle = n.children ? '<button class="btn quiet s-54fd089" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
       var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -129,7 +131,7 @@
         }
       }
     }
-    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
+    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + '<span class="meta s-4676fd4">' + NM.noteIcon() + "Note</span></div>";
     host.innerHTML = body ? legend + '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta s-412dcce">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
@@ -161,7 +163,7 @@
   }
   function listView(related, blockers, L) {
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
-      return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
+      return "<tr><td>" + icon(n) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.title(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
     return '<div class="panel"><table class="grid stack-grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta u-mt-12">The graph view needs a wider screen.</p>' : "");
   }
@@ -205,7 +207,7 @@
     var banner = "";
     if (chain.length > 1) {
       var pieces = chain.map(function (n, idx) {
-        var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(n.status) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
+        var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + icon(n) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
         return chip + (idx < chain.length - 1 ? '<span class="meta">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
       banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="s-0e184ba">' + pieces.join("") + "</div></div>";
@@ -230,7 +232,7 @@
         var l2 = n.status === "overdue" ? NM.overdueLabel(n.days_overdue) : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
         boxes += '<a href="/item/' + encodeURIComponent(n.id) + '" aria-label="' + NM.esc([full, l2, l3].filter(Boolean).join(", ")) + '"><title>' + NM.esc(full) + '</title><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
-          NM.status(n.status).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
+          icon(n).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
           '<text class="map-title" font-size="14" font-weight="500" fill="var(--ink)">' + t.map(function (line, i) { return '<tspan x="' + (x + 34) + '" y="' + (y + 26 + i * 18) + '">' + NM.esc(line) + "</tspan>"; }).join("") + "</text>" +
           '<text x="' + (x + 14) + '" y="' + (y + 66) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
           '<text x="' + (x + 14) + '" y="' + (y + 86) + '" font-size="12" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
