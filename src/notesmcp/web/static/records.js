@@ -667,7 +667,7 @@
       input = '<textarea class="field" rows="3" name="' + esc(name) + '" id="' + id + '" placeholder="One per line">' + esc(Array.isArray(value) ? value.join("\n") : "") + "</textarea>";
     } else if (isRef(f)) {
       var chosen = ((ctx.refs && ctx.refs[f.name]) || []).map(function (r) { return chipHtml(r.id, r.title); }).join("");
-      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" placeholder="Find ' + esc(refTarget(f)) + '" aria-label="Find ' + esc(refTarget(f)) + '"><div class="menu" data-ref-menu="' + esc(f.name) + '" hidden></div>';
+      input = '<div class="chips" data-ref-chosen="' + esc(f.name) + '">' + chosen + '</div><input class="field" type="search" data-ref="' + esc(f.name) + '" id="' + id + '" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-menu" placeholder="Find ' + esc(refTarget(f)) + '" aria-label="Find ' + esc(refTarget(f)) + '"><div class="menu" id="' + id + '-menu" role="listbox" aria-label="' + esc(refTarget(f)) + '" data-ref-menu="' + esc(f.name) + '" hidden></div>';
     } else if (f.kind === "object") {
       input = '<fieldset class="u-mb-8">' + (f.fields || []).map(function (sub) { return '<div class="u-mb-8">' + labelHtml(sub, "f-" + name.replace(/\./g, "-") + "-" + sub.name) + inputHtml(sub, v && typeof v === "object" ? v[sub.name] : undefined, ctx, name) + "</div>"; }).join("") + "</fieldset>";
     } else {
@@ -776,29 +776,84 @@
     });
   }
 
+  /* A reference search is a combobox: arrows move the active option, Enter picks it (never saves the
+     form), Escape closes the list (not the dialog), and focus stays in the search after a pick. */
+  function refMenu(input) { return dlg.querySelector('[data-ref-menu="' + input.getAttribute("data-ref") + '"]'); }
+
+  function setActive(input, at) {
+    var opts = refMenu(input).querySelectorAll("[data-ref-option]");
+    if (!opts.length) { input.removeAttribute("aria-activedescendant"); return; }
+    at = (at + opts.length) % opts.length;
+    [].forEach.call(opts, function (o, i) { o.setAttribute("aria-selected", String(i === at)); });
+    input.setAttribute("aria-activedescendant", opts[at].id);
+    opts[at].scrollIntoView({ block: "nearest" });
+  }
+
+  function activeAt(input) {
+    var opts = [].slice.call(refMenu(input).querySelectorAll("[data-ref-option]"));
+    return opts.indexOf(refMenu(input).querySelector('[aria-selected="true"]'));
+  }
+
+  function closeRefMenu(input) {
+    refMenu(input).hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+
   function refSearch(input) {
     var name = input.getAttribute("data-ref"), f = fieldOf(form.def, name), mine = ++form.refSeq;
     NM.server.records.find({ project_id: form.ctx.project, type_name: refTarget(f), q: input.value.trim() || null, limit: 8, fit: true }).then(function (r) {
       if (mine !== form.refSeq) return;
-      var menu = dlg.querySelector('[data-ref-menu="' + name + '"]');
-      menu.innerHTML = r.items.length ? r.items.map(function (row) { return '<button type="button" class="menu-item" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16">No match</div>';
+      var menu = refMenu(input);
+      menu.innerHTML = r.items.length ? r.items.map(function (row, i) { return '<button type="button" class="menu-item" role="option" aria-selected="false" tabindex="-1" id="' + esc(menu.id + "-" + i) + '" data-ref-option data-id="' + esc(row.id) + '" data-title="' + esc(rowTitle(row)) + '">' + esc(rowTitle(row)) + "</button>"; }).join("") : '<div class="meta u-pad-16" role="status">No match</div>';
       menu.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      setActive(input, 0);
     }).catch(fail);
   }
+
+  function pickRef(opt) {
+    var holder = opt.closest("[data-ref-menu]"), name = holder.getAttribute("data-ref-menu"), f = fieldOf(form.def, name);
+    var chosen = dlg.querySelector('[data-ref-chosen="' + name + '"]');
+    var input = dlg.querySelector('[data-ref="' + name + '"]');
+    if (!refMany(f)) chosen.innerHTML = "";
+    if (!chosen.querySelector('[data-id="' + opt.getAttribute("data-id") + '"]')) chosen.insertAdjacentHTML("beforeend", chipHtml(opt.getAttribute("data-id"), opt.getAttribute("data-title")));
+    input.value = "";
+    closeRefMenu(input);
+    input.focus();
+  }
+
+  dlg.addEventListener("keydown", function (e) {
+    var input = e.target.closest && e.target.closest("[data-ref]");
+    if (!input) return;
+    var open = !refMenu(input).hidden;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) { refSearch(input); return; }
+      setActive(input, activeAt(input) + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      var opt = open && refMenu(input).querySelector('[aria-selected="true"]');
+      if (opt) pickRef(opt); else if (input.value.trim()) refSearch(input);
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeRefMenu(input);
+    }
+  });
 
   dlg.addEventListener("input", debounce(function (e) { var input = e.target.closest && e.target.closest("[data-ref]"); if (input) refSearch(input); }, 150));
   dlg.addEventListener("submit", function (e) { e.preventDefault(); if (e.target.id === "record-form") saveForm(); });
   dlg.addEventListener("click", function (e) {
     var t = e.target, opt = t.closest("[data-ref-option]"), rm = t.closest("[data-ref-remove]");
     if (t.id === "record-cancel") { dlg.close(); return; }
-    if (opt) {
-      var holder = opt.closest("[data-ref-menu]"), name = holder.getAttribute("data-ref-menu"), f = fieldOf(form.def, name);
-      var chosen = dlg.querySelector('[data-ref-chosen="' + name + '"]');
-      if (!refMany(f)) chosen.innerHTML = "";
-      if (!chosen.querySelector('[data-id="' + opt.getAttribute("data-id") + '"]')) chosen.insertAdjacentHTML("beforeend", chipHtml(opt.getAttribute("data-id"), opt.getAttribute("data-title")));
-      holder.hidden = true;
-      dlg.querySelector('[data-ref="' + name + '"]').value = "";
-    } else if (rm) { rm.closest(".pill").remove(); }
+    if (opt) pickRef(opt);
+    else if (rm) {
+      // Focus goes back to the search, not to the page, once its chip is gone.
+      var search = rm.closest(".chips").nextElementSibling;
+      rm.closest(".pill").remove();
+      if (search) search.focus();
+    }
   });
 
   /* ---------------- one record ---------------- */

@@ -805,3 +805,48 @@ def _rejected_then_saved_once(world: World) -> dict[str, Any]:
 async def test_a_rejected_type_save_says_why_and_a_double_click_saves_once(world: World) -> None:
     out = await asyncio.to_thread(_rejected_then_saved_once, world)
     assert out == {"enabled_after_error": True, "posts": 1}
+
+
+def _reference_by_keyboard(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Job")
+        expect(page.locator("#records-body table.grid tbody tr")).to_have_count(1)
+        page.locator("#rec-new").click()
+        search = page.locator('[data-ref="company"]')
+        search.fill("Filler 0")
+        expect(page.locator("[data-ref-option]").first).to_be_visible()
+        out["role"] = search.get_attribute("role")
+        out["expanded"] = search.get_attribute("aria-expanded")
+        page.keyboard.press("ArrowDown")
+        active = search.get_attribute("aria-activedescendant")
+        out["active_text"] = page.locator(f"#{active}").inner_text()
+        page.keyboard.press("Enter")
+        out["dialog_open"] = page.locator("#record-dialog").is_visible()
+        out["picked"] = page.locator('[data-ref-chosen="company"]').inner_text()
+        out["focus_after_pick"] = page.evaluate("document.activeElement.getAttribute('data-ref')")
+        search.fill("Stri")
+        expect(page.locator("[data-ref-option]").first).to_be_visible()
+        page.keyboard.press("Escape")
+        out["menu_after_escape"] = page.locator('[data-ref-menu="company"]').is_visible()
+        out["dialog_after_escape"] = page.locator("#record-dialog").is_visible()
+        page.locator('[data-ref="company"]').fill("")
+        page.keyboard.press("Enter")
+        out["dialog_after_empty_enter"] = page.locator("#record-dialog").is_visible()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_reference_is_picked_by_keyboard_and_enter_never_saves_the_form(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_reference_by_keyboard, world)
+    assert out["role"] == "combobox" and out["expanded"] == "true"
+    assert out["active_text"] == "Filler 01", "ArrowDown moves from the first option to the second"
+    assert out["dialog_open"] is True, "Enter picks, it does not save"
+    assert out["picked"].startswith("Filler 01")
+    assert out["focus_after_pick"] == "company"
+    assert out["menu_after_escape"] is False and out["dialog_after_escape"] is True
+    assert out["dialog_after_empty_enter"] is True, "Enter in an empty search does not save"
+

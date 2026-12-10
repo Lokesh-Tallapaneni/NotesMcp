@@ -2570,6 +2570,10 @@ body.v3 .dp-day[aria-pressed="true"] {
     background: var(--hover);
   }
 }
+/* The option a combobox's arrow keys point at (search-and-pick lists). */
+.menu-item[role="option"][aria-selected="true"] {
+  background: var(--selected);
+}
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
