@@ -12,7 +12,8 @@ object SavedViews {
         showDone = state["showDone"] == "true",
         group = groupOf(state["group"]),
         order = TaskOrder.entries.firstOrNull { it.wire == state["order"] } ?: TaskOrder.DEFAULT,
-        mine = state["mine"] == "true"
+        mine = state["mine"] == "true",
+        board = state["layout"] == BOARD_LAYOUT
     )
 
     /** A view with no group was saved by something that groups by project unless told otherwise (the web). */
@@ -27,5 +28,8 @@ object SavedViews {
         put("group", query.group.wire)
         if (query.order != TaskOrder.DEFAULT) put("order", query.order.wire)
         if (query.mine) put("mine", "true")
+        if (query.board) put("layout", BOARD_LAYOUT)
     }
+
+    private const val BOARD_LAYOUT = "board"
 }

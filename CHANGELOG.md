@@ -5,6 +5,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Boards: Tasks grouped by status and a record type with an enum field can be shown as a board, on the web and the phone. Tasks have To do, Doing and Done (Doing is the tag "doing" on a local task and the label "doing" in the other tool for a synced one); records have one column per option, plus "No value" when the field may be empty, each column paged on its own. Cards move by drag, by Shift+arrow keys, or on a phone by long-press and "Move to…"; every move names the item in a toast with Undo ("Moved to Won: Acme", "Doing: Pay rent"). The layout and the field ride in the URL and in a saved view (`layout`, `group`).
+- `find_records` accepts the `is_empty` operator (a field with no value), and `updated_at` in `fields` returns each row's version for a later `expected_updated_at`.
 - The item and record pages step through the list they were opened from: Tasks, Inbox, Notes, Search and a records table remember their rows in the tab (at most 2000), and the page shows "Back to list ‹ 4 of 37 ›" with `[` `]` (or `K` `J`) on the web; past the last loaded record the table's next page is read. Android shows "‹ 4 of 37 ›" in the header, and a step replaces the page so Back returns to the list. A page reached another way shows none of it.
 - Records change together: `POST /api/v1/records/bulk` (MCP `bulk_records`) sets a field, archives, restores or deletes up to 1000 records of a type picked by `ids`, or every record matching `filters` and `q`. Each record is written on its own, so a refused one (a rule break, a record others point at) is left whole and answered with its reason and the rule errors in `details`; `previous` holds what a set field or archive replaced. The web table picks rows with a checkbox (Shift for a range, X on the focused row, Esc to clear) and Android with a long press; a delete confirms with the count, failed rows stay picked with their reason, and the other actions offer Undo.
 - Saved views for record tables: a saved view now belongs to a page (`scope`: `tasks` or `record_type:<id>`), with names unique and the cap of 30 counted per page. A record type's view keeps the table's sort, filters, columns and search; the records table shows All and its views as tabs (the one matching the URL selected), offers Save view while the table has unsaved choices, and removes a view with Undo. A view the type has partly outgrown is read without what is gone, named in `dropped`. Android lists a type's views as read-only tabs.
@@ -18,11 +20,13 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Changed
+- The record form (web and Android) sends the version it opened, so an edit made after someone else changed the record is refused with "This record changed somewhere else since you opened it…" instead of overwriting their change; a board move does the same and reads the board again.
 - An agent rule that holds deletes now also holds archiving and deleting a record and archiving a record type (one hold per bulk call, shown on each record it covers).
 - Archiving or restoring a record takes `expected_updated_at` (body or `If-Match`) and refuses a stale one with `stale_write`; archiving an archived record changes nothing.
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Todoist no longer offers a status change it cannot write (its source declared one; the write was refused).
 - Renaming a record onto a key another record already has is refused with that record named (`details.existing_id`), as a create is.
 - A records filter with `ne` now also matches records where the field is empty, as documented; it used to leave them out.
 - Android: after picking an `@` suggestion the cursor sits after the mention, so typing on no longer lands inside it; assigning shows "Assigned to Asha: Pay rent" as the web does, not "Assigned". The `android/` copy also gets the menu row the assignee picker needs, which the last sync missed.

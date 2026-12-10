@@ -29,6 +29,9 @@ import app.notesmcp.android.domain.model.RecordTypeSummary
 import app.notesmcp.android.domain.model.RecordViolation
 import app.notesmcp.android.domain.model.RecordsOverview
 import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoard
+import app.notesmcp.android.domain.record.RecordBoardCard
+import app.notesmcp.android.domain.record.RecordBoardColumn
 import app.notesmcp.android.domain.record.RecordRefusal
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -38,6 +41,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -81,6 +85,22 @@ fun RecordRowsDto.toRows(zone: ZoneId = ZoneOffset.UTC) = RecordRows(
     next = nextCursor
 )
 
+/** A column page of the board: each row's title, two of its other values, and its version, which is not shown. */
+fun RecordRowsDto.toBoardColumn(field: String, zone: ZoneId = ZoneOffset.UTC): RecordBoardColumn {
+    val versions = rows.associate { row ->
+        row.getValue(ID_KEY).jsonPrimitive.content to
+            (row[RecordBoard.VERSION_FIELD] as? JsonPrimitive)?.contentOrNull
+    }
+    val cards = toRows(zone).rows.map { row ->
+        val shown = row.cells.filter { it.name != field && it.name != RecordBoard.VERSION_FIELD }
+        val detail = shown.take(BOARD_CARD_VALUES).joinToString(" · ") { it.text }.ifEmpty { null }
+        RecordBoardCard(row.id, row.title, detail, versions[row.id])
+    }
+    return RecordBoardColumn(total, cards, nextCursor)
+}
+
+private const val BOARD_CARD_VALUES = 2
+
 fun RecordPageDto.toDetail(zone: ZoneId = ZoneOffset.UTC): RecordDetail {
     val shown = type.fields.filter { it.kind != REFERENCE_KIND }
     return RecordDetail(
@@ -106,7 +126,8 @@ fun RecordPageDto.toDetail(zone: ZoneId = ZoneOffset.UTC): RecordDetail {
             shownFields = type.shownFields
         ).toDefinition(),
         values = record.mapValues { (_, value) -> plainValue(value) },
-        picked = references.mapValues { (_, targets) -> targets.map { RecordRef(it.id, it.title) } }
+        picked = references.mapValues { (_, targets) -> targets.map { RecordRef(it.id, it.title) } },
+        updatedAt = (record["updated_at"] as? JsonPrimitive)?.contentOrNull
     )
 }
 

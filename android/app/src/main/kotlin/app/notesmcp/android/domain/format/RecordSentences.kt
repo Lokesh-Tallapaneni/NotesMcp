@@ -9,6 +9,10 @@ object RecordSentences {
     private const val VOWELS = "aeiou"
 
     /** Said once before a record with empty required fields is sent; a second Save sends it as it is. */
+    /** The same words as the web form when the record changed elsewhere after the form opened. */
+    const val STALE_FORM = "This record changed somewhere else since you opened it. Your edit was not saved; " +
+        "close the form and open it again to see the latest."
+
     const val MISSING_REQUIRED = "Some required fields are empty. Fill them in, or save again to send it as it is."
 
     /** A required field left empty, in the same words the server's rejection gets. */

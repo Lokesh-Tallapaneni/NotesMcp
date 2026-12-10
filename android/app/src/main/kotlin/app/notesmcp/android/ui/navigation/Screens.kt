@@ -24,6 +24,7 @@ import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.recordBatchFactory
+import app.notesmcp.android.di.recordBoardFactory
 import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
@@ -189,6 +190,10 @@ internal fun DetailScreen(
             batch = viewModel(
                 key = "record-batch:$scope:${route.projectId}:${route.typeName}",
                 factory = container.recordBatchFactory(route.projectId, route.typeName)
+            ),
+            board = viewModel(
+                key = "record-board:$scope:${route.projectId}:${route.typeName}",
+                factory = container.recordBoardFactory(route.projectId)
             )
         )
         is DetailRoute.Record -> RecordRoute(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import app.notesmcp.android.domain.model.RecordRows
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.model.RecordTypeSummary
 import app.notesmcp.android.domain.model.RecordsOverview
+import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.ui.common.FieldRow
@@ -90,9 +92,11 @@ fun RecordTypeRoute(
     onOpenRecord: (String) -> Unit,
     onAdd: () -> Unit,
     batch: RecordBatchViewModel,
+    board: RecordBoardViewModel,
     modifier: Modifier = Modifier
 ) {
     val picking by batch.state.collectAsStateWithLifecycle()
+    val boardState by board.state.collectAsStateWithLifecycle()
     BackHandler(enabled = picking.selecting, onBack = batch::clear)
     val definitionState by definition.state.collectAsStateWithLifecycle()
     WhileVisible(definition) { definition.keepFresh() }
@@ -106,6 +110,12 @@ fun RecordTypeRoute(
     var sheet by rememberSaveable { mutableStateOf<RecordTableSheet?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // The layout and its field, like the web's ?layout=board&by=; a type without an enum field has only the table.
+    var boardAsked by rememberSaveable { mutableStateOf(false) }
+    var groupBy by rememberSaveable { mutableStateOf<String?>(null) }
+    val boardType = type?.takeIf { boardAsked && RecordBoard.groupable(it).isNotEmpty() }
+    val onBoard = boardType != null
+    if (boardType != null) LaunchedEffect(boardType, query, groupBy) { board.show(boardType, query, groupBy) }
     Box(modifier) {
         ResourceRoute(
             rows(query),
@@ -116,6 +126,9 @@ fun RecordTypeRoute(
                     RecordSelectionArea(picking, batch, it) {
                         Column {
                             RecordViewTabs(savedViews, it, query, change)
+                            RecordLayoutControls(it, onBoard, boardState.field, { on -> boardAsked = on }) { field ->
+                                groupBy = field
+                            }
                             RecordTableControls(it, query, change) { open -> sheet = open }
                         }
                     }
@@ -129,6 +142,10 @@ fun RecordTypeRoute(
                     Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                     style = ButtonStyle.PRIMARY
                 )
+            }
+            if (onBoard) {
+                item(key = "board", contentType = "board") { RecordBoardView(boardState, board, onOpenRecord) }
+                return@ResourceRoute
             }
             if (page.rows.isEmpty()) {
                 item(key = "empty") {
@@ -180,6 +197,7 @@ fun RecordTypeRoute(
         }
         RecordDeleteConfirm(picking, batch)
         RecordBatchToast(picking, batch, Modifier.align(Alignment.BottomCenter))
+        RecordBoardToast(boardState.notice, board, Modifier.align(Alignment.BottomCenter))
     }
 }
 

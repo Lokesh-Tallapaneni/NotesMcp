@@ -135,6 +135,10 @@ class RecordFormViewModel(
     private fun fail(error: AppError) = mutableState.update { it.copy(loadError = error) }
 
     private fun rejected(definition: RecordTypeDefinition, error: AppError) {
+        if (error is AppError.Conflict) {
+            mutableState.update { it.copy(saving = false, formMessage = RecordSentences.STALE_FORM) }
+            return
+        }
         if (error !is AppError.RecordRejected) {
             mutableState.update { it.copy(saving = false, error = error) }
             return

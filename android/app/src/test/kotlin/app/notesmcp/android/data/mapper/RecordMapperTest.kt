@@ -116,6 +116,32 @@ class RecordMapperTest {
     }
 
     @Test
+    fun `a record page keeps its version for the edit to send`() {
+        val dto = json.decodeFromString(
+            RecordPageDto.serializer(),
+            """{"id":"r1","project":{"id":"p1","name":"P"},"type":{"name":"Job","fields":[]},"title":"T",
+              "record":{"id":"r1","updated_at":"2026-12-10T10:00:00+00:00"}}"""
+        )
+        assertEquals("2026-12-10T10:00:00+00:00", dto.toDetail().updatedAt)
+    }
+
+    @Test
+    fun `a board card shows two values, never its version or the column's own field`() {
+        val page = json.decodeFromString(
+            RecordRowsDto.serializer(),
+            """{"total":3,"next_cursor":"n","items":[{"id":"r1","title":"Acme","stage":"Won","owner":"Sam",
+              "city":"Oslo","size":"L","updated_at":"v1"}]}"""
+        )
+        val column = page.toBoardColumn("stage")
+        val card = column.cards.single()
+        assertEquals("Acme", card.title)
+        assertEquals("Sam · Oslo", card.detail)
+        assertEquals("v1", card.updatedAt)
+        assertEquals(3, column.total)
+        assertEquals("n", column.next)
+    }
+
+    @Test
     fun `a reference to an archived record is marked archived`() {
         val dto = json.decodeFromString(
             RecordPageDto.serializer(),

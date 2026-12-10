@@ -3,6 +3,7 @@ package app.notesmcp.android.data.repository
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
+import app.notesmcp.android.data.mapper.toBoardColumn
 import app.notesmcp.android.data.mapper.toDefinition
 import app.notesmcp.android.data.mapper.toRecordBatch
 import app.notesmcp.android.data.mapper.toRows
@@ -15,7 +16,16 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordBatchAction
 import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoard
+import app.notesmcp.android.domain.record.RecordBoardColumn
+import app.notesmcp.android.domain.record.RecordColumnRead
+import app.notesmcp.android.domain.record.RecordFieldChange
 import app.notesmcp.android.domain.record.RecordForm
+import app.notesmcp.android.domain.record.RecordTableQuery
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** Adding and changing records. Online only, write key required; the server alone judges the values. */
 interface RecordEditor {
@@ -31,6 +41,17 @@ interface RecordEditor {
 
     suspend fun pick(projectId: String, typeName: String, text: String): AppResult<List<RecordRef>>
 
+    /** One page of a board column: the records [filters] match, with their versions. */
+    suspend fun boardColumn(
+        projectId: String,
+        definition: RecordTypeDefinition,
+        query: RecordTableQuery,
+        column: RecordColumnRead
+    ): AppResult<RecordBoardColumn>
+
+    /** Sets one field of [recordId], refused as a conflict if it changed since [expectedUpdatedAt]; the new version. */
+    suspend fun setField(projectId: String, typeName: String, change: RecordFieldChange): AppResult<String?>
+
     /** One change to the records [ids] of a type, each refused one left whole and named in the result. */
     suspend fun bulk(
         projectId: String,
@@ -45,7 +66,9 @@ class DefaultRecordEditor(
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
     private val afterSave: suspend (projectId: String, typeName: String, recordId: String) -> Unit,
-    private val afterBatch: suspend (projectId: String, typeName: String) -> Unit = { _, _ -> }
+    private val afterBatch: suspend (projectId: String, typeName: String) -> Unit = { _, _ -> },
+    /** The server's zone, in which a board card's datetimes are read. */
+    private val zone: () -> ZoneId = { ZoneOffset.UTC }
 ) : RecordEditor {
     override suspend fun definition(projectId: String, typeName: String) =
         api.definition(projectId, typeName).map { it.toDefinition() }
@@ -58,13 +81,41 @@ class DefaultRecordEditor(
     ): AppResult<RecordSaved> {
         refusal()?.let { return AppResult.Failure(it) }
         val values = RecordForm.collect(definition.fields, inputs, editing?.values)
-        val result = api.write(projectId, definition.name, values, editing?.id).map { it.toSaved(definition) }
+        val result = api.write(projectId, definition.name, values, editing?.id, editing?.updatedAt).map {
+            it.toSaved(definition)
+        }
         if (result is AppResult.Success) afterSave(projectId, definition.name, result.value.id)
         return result
     }
 
     override suspend fun pick(projectId: String, typeName: String, text: String): AppResult<List<RecordRef>> =
         api.pick(projectId, typeName, text).map { page -> page.toRows().rows.map { RecordRef(it.id, it.title) } }
+
+    override suspend fun boardColumn(
+        projectId: String,
+        definition: RecordTypeDefinition,
+        query: RecordTableQuery,
+        column: RecordColumnRead
+    ): AppResult<RecordBoardColumn> = api.rows(
+        projectId,
+        definition.name,
+        query.sort?.field,
+        query.sort?.descending == true,
+        column.filters,
+        column.cursor,
+        query.text,
+        fields = RecordBoard.fields(definition, column.field),
+        limit = RecordBoard.PAGE
+    ).map { it.toBoardColumn(column.field, zone()) }
+
+    override suspend fun setField(projectId: String, typeName: String, change: RecordFieldChange): AppResult<String?> {
+        refusal()?.let { return AppResult.Failure(it) }
+        val values = mapOf(change.field to change.value)
+        val result = api.write(projectId, typeName, values, change.recordId, change.expectedUpdatedAt)
+            .map { (it.record[RecordBoard.VERSION_FIELD] as? JsonPrimitive)?.contentOrNull }
+        if (result is AppResult.Success) afterBatch(projectId, typeName)
+        return result
+    }
 
     override suspend fun bulk(
         projectId: String,

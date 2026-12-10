@@ -33,12 +33,15 @@ class RecordsApi(private val client: ApiClient) {
         descending: Boolean = false,
         filters: List<Triple<String, String, Any>> = emptyList(),
         cursor: String? = null,
-        text: String = ""
+        text: String = "",
+        fields: List<String>? = null,
+        limit: Int = ROWS_PAGE
     ): AppResult<RecordRowsDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
-            put("limit", ROWS_PAGE)
+            put("limit", limit)
+            fields?.let { put("fields", JsonArray(it.map(::JsonPrimitive))) }
             put("fit", true)
             cursor?.let { put("cursor", it) }
             if (text.isNotBlank()) put("q", text.trim())
@@ -82,17 +85,22 @@ class RecordsApi(private val client: ApiClient) {
             RecordSearchDto.serializer()
         )
 
-    /** Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. */
+    /**
+     * Creates a record, or changes [recordId]; the server checks every value, the phone only sends them. With
+     * [expectedUpdatedAt] the server refuses the change (a conflict) if the record changed since it was read.
+     */
     suspend fun write(
         projectId: String,
         typeName: String,
         values: Map<String, Any?>,
-        recordId: String?
+        recordId: String?,
+        expectedUpdatedAt: String? = null
     ): AppResult<RecordWriteDto> {
         val body = buildJsonObject {
             put("project_id", projectId)
             put("type_name", typeName)
             recordId?.let { put("record_id", it) }
+            expectedUpdatedAt?.let { put("expected_updated_at", it) }
             put("values", JsonObject(values.mapValues { (_, value) -> jsonOf(value) }))
         }
         return client.post(Endpoints.RECORDS, body.toString(), strategy = RecordWriteDto.serializer())

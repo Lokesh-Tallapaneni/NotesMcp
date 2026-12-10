@@ -30,8 +30,12 @@ data class TaskQuery(
     val group: TaskGroup = TaskGroup.NONE,
     val order: TaskOrder = TaskOrder.DEFAULT,
     /** Only tasks assigned to the signed-in person. */
-    val mine: Boolean = false
-)
+    val mine: Boolean = false,
+    /** Asked for a board of To do, Doing and Done; it shows only while grouped by status, as on the web. */
+    val board: Boolean = false
+) {
+    val onBoard: Boolean get() = board && group == TaskGroup.STATUS
+}
 
 /** Counts shown in the header ("N open · N done"); [listed] is how many open rows the phone actually holds. */
 data class TaskTotals(val open: Int, val done: Int, val listed: Int = open)

@@ -12,7 +12,11 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordBatchAction
 import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoardColumn
+import app.notesmcp.android.domain.record.RecordColumnRead
+import app.notesmcp.android.domain.record.RecordFieldChange
 import app.notesmcp.android.domain.record.RecordRefusal
+import app.notesmcp.android.domain.record.RecordTableQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -57,6 +61,16 @@ class RecordBatchViewModelTest {
 
         override suspend fun pick(projectId: String, typeName: String, text: String) =
             AppResult.Success(listOf(RecordRef("p1", "Ann")))
+
+        override suspend fun boardColumn(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            column: RecordColumnRead
+        ): AppResult<RecordBoardColumn> = AppResult.Failure(AppError.Offline)
+
+        override suspend fun setField(projectId: String, typeName: String, change: RecordFieldChange) =
+            AppResult.Failure(AppError.Offline)
 
         override suspend fun bulk(
             projectId: String,

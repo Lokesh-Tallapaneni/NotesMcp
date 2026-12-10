@@ -61,5 +61,5 @@ private fun ItemAction.doneLabel(): Int = when (this) {
     is ItemAction.SetPriority, is ItemAction.SetRepeat, is ItemAction.SetPlan,
     is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody,
     is ItemAction.TickBodyTask,
-    is ItemAction.SetDue, ItemAction.ClearDue -> R.string.notice_done_saved
+    is ItemAction.SetDue, ItemAction.ClearDue, is ItemAction.BoardMove -> R.string.notice_done_saved
 }

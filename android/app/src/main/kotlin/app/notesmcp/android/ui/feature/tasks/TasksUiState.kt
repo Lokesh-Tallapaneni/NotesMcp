@@ -61,6 +61,8 @@ sealed interface TasksUiEvent {
 
     data class OrderChanged(val order: TaskOrder) : TasksUiEvent
 
+    data class BoardChanged(val board: Boolean) : TasksUiEvent
+
     /** Replaces every choice with those of a saved view. */
     data class ViewApplied(val query: TaskQuery) : TasksUiEvent
 }

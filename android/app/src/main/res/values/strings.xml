@@ -703,6 +703,26 @@
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
+    <!-- The board: Tasks by To do, Doing and Done, records by an enum field; the same words as the web. -->
+    <string name="toast_doing">Doing: %1$s</string>
+    <string name="toast_back_to_todo">Back to To do: %1$s</string>
+    <string name="board_list">List</string>
+    <string name="tasks_show_as">Show as</string>
+    <string name="board_table">Table</string>
+    <string name="board_board">Board</string>
+    <string name="board_todo">To do</string>
+    <string name="board_doing">Doing</string>
+    <string name="board_done">Done</string>
+    <string name="board_no_value">No value</string>
+    <string name="board_by">By %1$s</string>
+    <string name="board_move_to">Move to…</string>
+    <string name="board_here_now">%1$s · here now</string>
+    <string name="board_show_all">Show all %1$d</string>
+    <string name="board_show_done">Show %1$d done</string>
+    <string name="board_empty_column">Nothing in %1$s. Long-press a card to move it here.</string>
+    <string name="board_moved_to">Moved to %1$s: %2$s</string>
+    <string name="board_move_stale">Changed somewhere else, so it was not moved: %1$s. The board shows the latest.</string>
+    <string name="board_move_failed">Could not move %1$s: %2$s</string>
     <!-- Stepping through the list a page was opened from; the same words as the web page's pager. -->
     <string name="list_previous">Previous</string>
     <string name="list_next">Next</string>

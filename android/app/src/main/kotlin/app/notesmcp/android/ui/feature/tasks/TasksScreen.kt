@@ -215,6 +215,9 @@ private fun ContentBody(
     val slide = rememberTabSlide(state.tabs.indexOfFirst { it.tab == state.query.tab })
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
+    // A board with only hidden done tasks still shows, so its Done column can offer them.
+    val boardHasDone = state.query.onBoard && state.totals.done > 0
+    val showEmpty = state.rows.isEmpty() && !searchingAll() && !boardHasDone
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         // The route's cache when there is one (tests draw the screen alone), else one for this list.
         val rowCache = LocalRowTextCache.current ?: rememberRowTextCache()
@@ -246,10 +249,14 @@ private fun ContentBody(
                     }
                 }
                 // While the server is still answering, "No tasks here" would be a guess.
-                if (state.rows.isEmpty() && !searchingAll()) {
+                if (showEmpty) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
+                } else if (state.query.onBoard) {
+                    item(key = "board", contentType = "board") { TaskBoardView(state, onEvent, onOpenItem, onBatch) }
                 }
-                taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit, partial = state.truncated)
+                if (!state.query.onBoard) {
+                    taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit, partial = state.truncated)
+                }
                 if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
                     item(key = "load-more", contentType = "load-more") {
                         LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }

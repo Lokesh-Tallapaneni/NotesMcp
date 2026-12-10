@@ -19,6 +19,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordTypeDefinition
+import app.notesmcp.android.domain.record.RecordBoard
 import app.notesmcp.android.domain.record.RecordFilter
 import app.notesmcp.android.domain.record.RecordFilterValue
 import app.notesmcp.android.domain.record.RecordSort
@@ -33,6 +34,7 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -165,6 +167,44 @@ private fun opWord(op: String): String = when (op) {
     "contains" -> stringResource(R.string.record_op_contains)
     else -> op
 }
+
+/**
+ * Table or Board, for a type with an enum field; on the board, which enum field makes the columns when there are
+ * several. The words are the web's ("Table", "Board", "By Stage").
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RecordLayoutControls(
+    definition: RecordTypeDefinition,
+    onBoard: Boolean,
+    field: String?,
+    onLayout: (Boolean) -> Unit,
+    onField: (String) -> Unit
+) {
+    val fields = RecordBoard.groupable(definition)
+    if (fields.isEmpty()) return
+    FlowRow(
+        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        SegmentedControl(
+            listOf(TABLE to stringResource(R.string.board_table), BOARD to stringResource(R.string.board_board)),
+            if (onBoard) BOARD else TABLE,
+            { onLayout(it == BOARD) }
+        )
+        if (onBoard && fields.size > 1) {
+            fields.forEach {
+                Chip(stringResource(R.string.board_by, fieldLabel(it.name)), selected = it.name == field, onClick = {
+                    onField(it.name)
+                })
+            }
+        }
+    }
+}
+
+private const val TABLE = "table"
+private const val BOARD = "board"
 
 /** The sort sheet: no sort, or each sortable field up or down. */
 @Composable

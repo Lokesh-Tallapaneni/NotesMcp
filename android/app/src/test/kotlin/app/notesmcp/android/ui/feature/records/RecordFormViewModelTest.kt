@@ -14,6 +14,10 @@ import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordBatchAction
 import app.notesmcp.android.domain.record.RecordBatchResult
+import app.notesmcp.android.domain.record.RecordBoardColumn
+import app.notesmcp.android.domain.record.RecordColumnRead
+import app.notesmcp.android.domain.record.RecordFieldChange
+import app.notesmcp.android.domain.record.RecordTableQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -57,6 +61,16 @@ class RecordFormViewModelTest {
         }
 
         override suspend fun pick(projectId: String, typeName: String, text: String) = AppResult.Success(matches)
+
+        override suspend fun boardColumn(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            column: RecordColumnRead
+        ): AppResult<RecordBoardColumn> = AppResult.Failure(AppError.Offline)
+
+        override suspend fun setField(projectId: String, typeName: String, change: RecordFieldChange) =
+            AppResult.Failure(AppError.Offline)
 
         override suspend fun bulk(
             projectId: String,
@@ -116,6 +130,15 @@ class RecordFormViewModelTest {
         val model = RecordFormViewModel(failing, "p1", "Job", null) { AppResult.Success(detail()) }
         assertEquals(AppError.Offline, model.state.value.loadError)
         assertNull(model.state.value.definition)
+    }
+
+    @Test
+    fun `an edit refused because the record changed elsewhere says so in the web's words`() {
+        val model = model("r1")
+        editor.saveResult = AppResult.Failure(AppError.Conflict("stale"))
+        model.submit()
+        assertEquals(RecordSentences.STALE_FORM, model.state.value.formMessage)
+        assertNull(model.state.value.error)
     }
 
     @Test

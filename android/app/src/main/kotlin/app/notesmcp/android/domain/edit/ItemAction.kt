@@ -78,6 +78,12 @@ sealed interface ItemAction {
     data class AddWaitsOn(val blockerId: String) : ItemAction
 
     data class RemoveWaitsOn(val blockerId: String) : ItemAction
+
+    /**
+     * A task moved on the board: [done] completes or reopens it, [doing] adds or removes the "doing" tag, as a label
+     * in the other tool when [label] (a synced task), so teammates see it there; a null part stays as it is.
+     */
+    data class BoardMove(val done: Boolean?, val doing: Boolean?, val label: Boolean) : ItemAction
 }
 
 /** The source of items made in NotesMCP itself; items from any other source are synced from a provider. */

@@ -10,6 +10,7 @@ import app.notesmcp.android.data.repository.RecordEditor
 import app.notesmcp.android.data.repository.RecordsRepository
 import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.time.ServerDay
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -31,7 +32,8 @@ class RecordsModule(
         canWrite = { session.account.value?.canWrite == true },
         isOnline = { connectivity.isOnline },
         afterSave = repository::refreshAfterWrite,
-        afterBatch = repository::refreshType
+        afterBatch = repository::refreshType,
+        zone = { ServerDay.zoneOf(session.account.value?.serverTimezone) }
     )
 
     /** What the page after the record form says once ("Added Job: Backend"). */

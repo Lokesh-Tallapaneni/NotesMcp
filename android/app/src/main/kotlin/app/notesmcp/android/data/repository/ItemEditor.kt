@@ -12,6 +12,7 @@ import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
 import app.notesmcp.android.domain.edit.queueable
+import app.notesmcp.android.domain.task.TaskBoard
 import java.util.Base64
 
 /**
@@ -124,7 +125,18 @@ class DefaultItemEditor(
         is ItemAction.AddTag ->
             api.editItem(itemId, ItemPatchDto(addTags = listOf(action.name.trim().removePrefix("#"))))
         is ItemAction.RemoveTag -> api.editItem(itemId, ItemPatchDto(removeTags = listOf(action.name)))
+        is ItemAction.BoardMove -> api.editItem(itemId, boardPatch(action))
         else -> AppResult.Failure(AppError.Validation(null, "unsupported action"))
+    }
+
+    private fun boardPatch(move: ItemAction.BoardMove): ItemPatchDto {
+        val added = listOf(TaskBoard.DOING_TAG).takeIf { move.doing == true }
+        val removed = listOf(TaskBoard.DOING_TAG).takeIf { move.doing == false }
+        return if (move.label) {
+            ItemPatchDto(done = move.done, addLabels = added, removeLabels = removed)
+        } else {
+            ItemPatchDto(done = move.done, addTags = added, removeTags = removed)
+        }
     }
 
     private fun projectPatch(projectId: String?) = if (projectId == null) {

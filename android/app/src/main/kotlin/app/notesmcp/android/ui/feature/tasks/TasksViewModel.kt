@@ -151,6 +151,7 @@ class TasksViewModel(
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
             is TasksUiEvent.MineChanged -> query.update { it.copy(mine = event.mine) }
             is TasksUiEvent.GroupChanged -> query.update { it.copy(group = event.group) }
+            is TasksUiEvent.BoardChanged -> query.update { it.copy(board = event.board) }
             is TasksUiEvent.OrderChanged -> query.update { it.copy(order = event.order) }
             is TasksUiEvent.ViewApplied -> {
                 query.value = event.query
@@ -234,6 +235,7 @@ private const val SAVED_SHOW_DONE = "tasks.showDone"
 private const val SAVED_GROUP = "tasks.group"
 private const val SAVED_ORDER = "tasks.order"
 private const val SAVED_MINE = "tasks.mine"
+private const val SAVED_BOARD = "tasks.board"
 
 internal fun savedQuery(state: SavedStateHandle): TaskQuery {
     val default = TaskQuery()
@@ -243,7 +245,8 @@ internal fun savedQuery(state: SavedStateHandle): TaskQuery {
         showDone = state.get<Boolean>(SAVED_SHOW_DONE) ?: default.showDone,
         group = state.enumOf<TaskGroup>(SAVED_GROUP) ?: default.group,
         order = state.enumOf<TaskOrder>(SAVED_ORDER) ?: default.order,
-        mine = state.get<Boolean>(SAVED_MINE) ?: default.mine
+        mine = state.get<Boolean>(SAVED_MINE) ?: default.mine,
+        board = state.get<Boolean>(SAVED_BOARD) ?: default.board
     )
 }
 
@@ -258,6 +261,7 @@ private fun saveQuery(state: SavedStateHandle, query: TaskQuery) {
     state[SAVED_GROUP] = query.group.name
     state[SAVED_ORDER] = query.order.name
     state[SAVED_MINE] = query.mine
+    state[SAVED_BOARD] = query.board
 }
 
 /** The server's answer to this very question: it gives the tab counts and how many matches remain to load. */

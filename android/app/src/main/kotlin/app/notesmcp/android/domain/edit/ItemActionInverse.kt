@@ -12,5 +12,6 @@ fun ItemAction.inverse(): ItemAction? = when (this) {
     ItemAction.Restore -> ItemAction.Archive
     ItemAction.Pin -> ItemAction.Unpin
     ItemAction.Unpin -> ItemAction.Pin
+    is ItemAction.BoardMove -> ItemAction.BoardMove(done?.not(), doing?.not(), label)
     else -> null
 }

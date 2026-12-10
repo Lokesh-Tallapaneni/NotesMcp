@@ -64,6 +64,8 @@ data class ItemPatchDto(
     val repeat: String? = null,
     val assignee: String? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
+    @SerialName("add_labels") val addLabels: List<String>? = null,
+    @SerialName("remove_labels") val removeLabels: List<String>? = null,
     @Transient val clear: Set<ClearableField> = emptySet()
 ) {
     fun encode(json: Json): String {
