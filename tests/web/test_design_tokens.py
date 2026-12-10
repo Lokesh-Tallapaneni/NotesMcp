@@ -122,6 +122,12 @@ def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
             "var(--fw-regular) var(--fs-caption) / 16px var(--font-meta)",
         ),
         ("h2.h2 {", "--type-h2", "var(--fw-medium) var(--fs-read) / 24px var(--font-display)"),
+        # Console's caption face is mono; a caption that is a sentence keeps the interface face.
+        (
+            ".meta.prose {",
+            "--type-caption-prose",
+            "var(--fw-regular) var(--fs-caption) / 16px var(--font-ui)",
+        ),
     ],
 )
 def test_type_roles_match_the_board(selector: str, role: str, definition: str) -> None:

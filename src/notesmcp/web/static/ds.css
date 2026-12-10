@@ -1236,6 +1236,8 @@
   --font-num: var(--font-ui);
   --type-caption: var(--fw-regular) var(--fs-caption) / 16px var(--font-meta);
   --type-caption-strong: var(--fw-medium) var(--fs-caption) / 16px var(--font-meta);
+  /* A caption that reads as a sentence or a list of names: caption size in the interface face, never mono. */
+  --type-caption-prose: var(--fw-regular) var(--fs-caption) / 16px var(--font-ui);
   --type-ui: var(--fw-regular) var(--fs-small) / 20px var(--font-ui);
   --type-small: var(--fw-regular) var(--fs-small) / 20px var(--font-ui);
   --type-small-strong: var(--fw-medium) var(--fs-small) / 20px var(--font-ui);
@@ -1627,6 +1629,9 @@ body.v3 .nums {
 .meta {
   font: var(--type-caption);
   color: var(--ink-3);
+}
+.meta.prose {
+  font: var(--type-caption-prose);
 }
 .sr-only {
   position: absolute;
@@ -2399,7 +2404,7 @@ a.title {
   flex: none;
   width: 52px;
   color: var(--ink-3);
-  font: var(--type-caption);
+  font: var(--type-caption-prose);
 }
 .chain-link {
   display: flex;
