@@ -354,6 +354,8 @@
 }
 .s-5c9f90e {
   display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px 12px !important;
   justify-content: space-between !important;
   align-items: center !important;
   margin-bottom: 8px !important;
@@ -2188,7 +2190,9 @@ body.v3 .field:focus-visible {
   background: var(--sidebar);
   box-shadow: inset 0 0 0 1px var(--line);
 }
+/* A label breaking inside its 28 px segment would spill out; the row around the control wraps instead. */
 .seg button {
+  white-space: nowrap;
   height: 28px;
   padding: 0 12px;
   border: 0;
