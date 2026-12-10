@@ -1,6 +1,6 @@
-/* Stepping through a list: J and K on a list page, and from the item and record pages what each list
-   remembers as it paints, with the "Back to list  < 4 of 37 >" control and its keys. Loaded after ds.js
-   and api.js. */
+/* Lists: J and K on a list page; from the item and record pages what each list remembers as it paints,
+   with the "Back to list  < 4 of 37 >" control and its keys; and NM.reconcile, which updates a list by
+   row id. Loaded after ds.js and api.js. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -117,6 +117,68 @@
       if (!done) return;
       e.preventDefault();
       done.click();
+    });
+  };
+
+  /* --- lists that update by id ----------------------------------------------------------------- */
+  /* Replace a list's content with ``html`` without redrawing what did not change: rows are matched by their
+     key (data-key, data-id, or the id on their first action button), identical rows are left alone (focus and
+     scroll stay), new rows fade in, rows that are gone fade out, the rest are moved into place. The first
+     paint of a list, and lists without keys, are plain replacements. */
+  NM.ROW_EXIT_MS = 120;
+  NM.ROW_ANIM_MAX = 8;
+  function rowKey(node) {
+    var own = node.getAttribute("data-key") || node.getAttribute("data-id");
+    if (own) return own;
+    var inner = node.querySelector("[data-key],[data-id],[data-accept],[data-done],[data-restore]");
+    return inner ? (inner.getAttribute("data-key") || inner.getAttribute("data-id") || inner.getAttribute("data-accept") || inner.getAttribute("data-done") || inner.getAttribute("data-restore")) : null;
+  }
+  NM.reconcile = function (host, html) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    var fresh = Array.prototype.slice.call(tpl.content.children);
+    var current = Array.prototype.slice.call(host.children).filter(function (n) { return !n.classList.contains("row-out"); });
+    var byKey = {};
+    current.forEach(function (n) { var k = rowKey(n); if (k) byKey[k] = n; });
+    var animate = Object.keys(byKey).length > 0 && fresh.some(function (n) { return rowKey(n); });
+    // A change that replaces a screenful (a new search, filter or grouping) swaps in one pass: fading the
+    // old rows out while the new ones are inserted would leave both in the page and make it jump.
+    var freshKeys = {};
+    fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
+    var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
+    if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
+    var kept = {}, cursor = null;
+    // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
+    // and a moved row loses keyboard focus.
+    var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
+    fresh.forEach(function (next) {
+      var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
+      if (!k) {
+        var at = spare.findIndex(function (n) { return n.isEqualNode(next); });
+        if (at !== -1) { node = spare.splice(at, 1)[0]; reused.push(node); }
+      }
+      if (existing) {
+        kept[k] = true;
+        if (existing.isEqualNode(next)) node = existing;
+        else existing.parentNode.replaceChild(next, existing);
+      } else if (k) {
+        next.classList.add("row-in");
+      }
+      var ref = cursor ? cursor.nextSibling : host.firstChild;
+      if (node !== ref) host.insertBefore(node, ref);
+      cursor = node;
+    });
+    current.forEach(function (n) {
+      var k = rowKey(n);
+      if (k && kept[k]) return;
+      if (!k && reused.indexOf(n) !== -1) return;
+      if (!k || !n.parentNode) { if (n.parentNode) n.parentNode.removeChild(n); return; }
+      // A leaving row is no longer a row of the list: it keeps only its look for the fade.
+      n.removeAttribute("data-id");
+      n.removeAttribute("data-key");
+      n.setAttribute("aria-hidden", "true");
+      n.classList.add("row-out");
+      setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, NM.ROW_EXIT_MS);
     });
   };
 })();
