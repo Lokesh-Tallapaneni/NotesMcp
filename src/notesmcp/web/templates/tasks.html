@@ -9,6 +9,8 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 .sheet-sec{padding:12px 0;border-top:1px solid var(--line)}
 .sheet-sec h3{margin:0 0 8px;font:var(--type-caption-strong);color:var(--ink-2)}
 .sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
+/* The label wraps with its control, never alone at the end of a line. */
+.group-by{display:flex;align-items:center;gap:8px}
 @media (max-width:860px){
   .filter-btn{display:inline-flex;flex:none}
   /* The filter button sits beside the search field, so the header needs no row of actions. */
@@ -41,12 +43,14 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog" aria-label="Filter and display">Filter</button>
   <label class="muted filter-row s-25b5288"><input type="checkbox" id="assigned-me"> Assigned to me</label>
   <label class="muted filter-row s-25b5288"><input type="checkbox" id="show-done"> Show done</label>
-  <span class="muted group-ctl s-6d00061">Group by</span>
-  <div class="seg group-ctl" id="group" role="group" aria-label="Group by">
-    <button type="button" data-g="project" aria-pressed="true">Project</button>
-    <button type="button" data-g="status" aria-pressed="false">Status</button>
-    <button type="button" data-g="due" aria-pressed="false">Due</button>
-    <button type="button" data-g="none" aria-pressed="false">None</button>
+  <div class="group-ctl group-by s-6d00061">
+    <span class="muted" aria-hidden="true">Group by</span>
+    <div class="seg" id="group" role="group" aria-label="Group by">
+      <button type="button" data-g="project" aria-pressed="true">Project</button>
+      <button type="button" data-g="status" aria-pressed="false">Status</button>
+      <button type="button" data-g="due" aria-pressed="false">Due</button>
+      <button type="button" data-g="none" aria-pressed="false">None</button>
+    </div>
   </div>
   <div class="seg group-ctl" id="layout" role="group" aria-label="Show as" hidden>
     <button type="button" data-layout="list" aria-pressed="true">List</button>
