@@ -436,6 +436,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `not_comment_author` | 403 | a key tried to edit or delete a comment another key wrote (the owner's admin key may) |
 | `local_caller_required` | 403 | a desktop-app control was called from another computer or without the running app's token |
+| `local_only` | 403 | creating, changing or deleting a managed agent was asked from another device; do it on the server's computer |
 | `update_not_trusted` | 409 | a downloaded update did not match the signed release manifest (or another key signed it); it is not installed |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |

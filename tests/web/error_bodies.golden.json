@@ -121,6 +121,16 @@
       }
     }
   },
+  "notesmcp.core.errors.LocalOnlyError": {
+    "status": 403,
+    "body": {
+      "code": "local_only",
+      "message": "You can create agents only on the computer NotesMCP runs on; open the dashboard there to do it.",
+      "details": {
+        "action": "create agents"
+      }
+    }
+  },
   "notesmcp.core.errors.NotCommentAuthorError": {
     "status": 403,
     "body": {

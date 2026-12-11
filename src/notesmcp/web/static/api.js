@@ -47,6 +47,19 @@
       messages: function (limit) { return get("/agents/messages?limit=" + limit); },
       broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
     },
+    agentSessions: {
+      list: function () { return get("/agent-sessions"); },
+      get: function (id) { return get("/agent-sessions/" + enc(id)); },
+      create: function (body) { return post("/agent-sessions", body); },
+      update: function (id, body) { return send("PATCH", "/agent-sessions/" + enc(id), body); },
+      remove: function (id) { return send("DELETE", "/agent-sessions/" + enc(id)); },
+      start: function (id) { return post("/agent-sessions/" + enc(id) + "/start", {}); },
+      stop: function (id) { return post("/agent-sessions/" + enc(id) + "/stop", {}); },
+      restart: function (id) { return post("/agent-sessions/" + enc(id) + "/restart", {}); },
+      turns: function (id, params) { return withQuery("/agent-sessions/" + enc(id) + "/turns", params); },
+      resumePair: function (pair) { return post("/agent-sessions/pairs/resume", { pair: pair }); },
+      runtimes: function () { return get("/agent-sessions/runtimes"); }
+    },
     archive: {
       empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },
       remove: function (ids) { return send("DELETE", "/archive/items?" + query({ ids: ids })); }

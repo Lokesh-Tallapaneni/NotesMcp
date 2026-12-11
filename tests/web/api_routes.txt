@@ -1,3 +1,4 @@
+DELETE /api/v1/agent-sessions/{agent_id}
 DELETE /api/v1/archive
 DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
@@ -31,6 +32,10 @@ GET /api/ui/today/close
 GET /api/ui/today/view
 GET /api/ui/tree
 GET /api/v1/activity/feed
+GET /api/v1/agent-sessions
+GET /api/v1/agent-sessions/runtimes
+GET /api/v1/agent-sessions/{agent_id}
+GET /api/v1/agent-sessions/{agent_id}/turns
 GET /api/v1/agents/connected-keys
 GET /api/v1/agents/list
 GET /api/v1/agents/messages
@@ -129,6 +134,7 @@ GET /today
 GET /tree
 GET /upcoming
 GET /welcome
+PATCH /api/v1/agent-sessions/{agent_id}
 PATCH /api/v1/items/{item_id}
 PATCH /api/v1/items/{item_id}/comments/{comment_id}
 PATCH /api/v1/projects/{project_id}
@@ -137,6 +143,11 @@ PATCH /api/v1/records/{record_id}/comments/{comment_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/settings/webhooks/{webhook_id}
 PATCH /api/v1/tags/{tag_id}
+POST /api/v1/agent-sessions
+POST /api/v1/agent-sessions/pairs/resume
+POST /api/v1/agent-sessions/{agent_id}/restart
+POST /api/v1/agent-sessions/{agent_id}/start
+POST /api/v1/agent-sessions/{agent_id}/stop
 POST /api/v1/agents/ack
 POST /api/v1/agents/broadcast
 POST /api/v1/agents/drain

@@ -24,6 +24,14 @@ from ``notesmcp.web.schemas``.
 
 from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, LooseModel, WireModel, omit_none
 from notesmcp.web.schemas._base import _iso_offset as _iso_offset
+from notesmcp.web.schemas.agent_sessions import (
+    AgentPausedThreadResponse,
+    AgentRuntimeResponse,
+    AgentSessionResponse,
+    AgentSessionsResponse,
+    AgentTurnResponse,
+    AgentTurnsResponse,
+)
 from notesmcp.web.schemas.agents import (
     AgentBroadcastResponse,
     AgentContextCountsResponse,
@@ -259,12 +267,18 @@ __all__ = [
     "AgentListResponse",
     "AgentMessageResponse",
     "AgentMessagesHistoryResponse",
+    "AgentPausedThreadResponse",
     "AgentPeerResponse",
     "AgentRecvResponse",
     "AgentRegisterResponse",
     "AgentResponse",
     "AgentRuleResponse",
     "AgentRulesResponse",
+    "AgentRuntimeResponse",
+    "AgentSessionResponse",
+    "AgentSessionsResponse",
+    "AgentTurnResponse",
+    "AgentTurnsResponse",
     "AgentWhoamiResponse",
     "ApiKeyRowResponse",
     "ApiKeysResponse",

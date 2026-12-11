@@ -1,5 +1,12 @@
 {
  "routes": {
+  "DELETE /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/archive": {
    "params": [
     "query:confirm"
@@ -348,6 +355,63 @@
     "items",
     "limit",
     "names",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/agent-sessions": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_manage",
+    "items",
+    "limit",
+    "next_cursor",
+    "running",
+    "runtimes",
+    "total"
+   ]
+  },
+  "GET /api/v1/agent-sessions/runtimes": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
+   ]
+  },
+  "GET /api/v1/agent-sessions/{agent_id}/turns": {
+   "params": [
+    "path:agent_id*",
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
     "next_cursor",
     "total"
    ]
@@ -952,6 +1016,13 @@
     "clients"
    ]
   },
+  "GET /api/v1/settings/database": {
+   "params": [],
+   "body": [],
+   "response": [
+    "database"
+   ]
+  },
   "GET /api/v1/settings/master-key": {
    "params": [],
    "body": [],
@@ -1348,6 +1419,38 @@
    "body": [],
    "response": []
   },
+  "PATCH /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [
+    "cap_s",
+    "idle_s",
+    "model",
+    "name",
+    "permission_mode",
+    "workdir"
+   ],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
+   ]
+  },
   "PATCH /api/v1/items/{item_id}": {
    "params": [
     "path:item_id*"
@@ -1543,6 +1646,126 @@
     "id",
     "item_count",
     "name"
+   ]
+  },
+  "POST /api/v1/agent-sessions": {
+   "params": [],
+   "body": [
+    "model",
+    "name*",
+    "permission_mode",
+    "projects",
+    "runtime*",
+    "workdir*"
+   ],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
+   ]
+  },
+  "POST /api/v1/agent-sessions/pairs/resume": {
+   "params": [],
+   "body": [
+    "pair*"
+   ],
+   "response": [
+    "can_manage",
+    "items",
+    "limit",
+    "next_cursor",
+    "running",
+    "runtimes",
+    "total"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/restart": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/start": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/stop": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir"
    ]
   },
   "POST /api/v1/agents/ack": {

@@ -1,0 +1,420 @@
+"""Managed agents: create, change, delete, list their turns, resume paused threads.
+
+Creating an agent mints its own agent key (without the inbox tools, since the supervisor owns its
+inbox), registers its name for other agents, keeps the key encrypted with the master key and
+starts it. Starting and stopping go through the supervisor, which runs only in ``--web``.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from notesmcp.agent_sessions.managed import TOKEN_KEY, token_source
+from notesmcp.agent_sessions.runtime import PERMISSION_MODES
+from notesmcp.agent_sessions.runtimes import (
+    RUNTIME_LABELS,
+    RUNTIMES,
+    find_runtime_program,
+    missing_text,
+)
+from notesmcp.agents import messaging
+from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.ulid import new_ulid
+from notesmcp.security import api_keys as ak
+
+if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.cache import StoredManagedAgent, StoredTurn
+
+logger = logging.getLogger(__name__)
+
+# The supervisor answers the agent's messages, so its key never reads or acks its own inbox.
+INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
+TURNS_PAGE: Final = 50
+MAX_TURNS_PAGE: Final = 200
+MIN_TIMEOUT_S: Final = 10
+MAX_CAP_S: Final = 4 * 3600
+STATE_TEXT: Final[dict[str, str]] = {
+    "stopped": "Stopped",
+    "starting": "Starting",
+    "idle": "Waiting for messages",
+    "working": "Answering a message",
+    "failed": "Stopped after an error",
+}
+_NOT_RUNNING: Final = "managed agents run only in the web server (notesmcp --web)"
+
+
+@dataclass(frozen=True, slots=True)
+class PausedThread:
+    pair: str
+    peer: str
+    peer_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class AgentView:
+    id: str
+    name: str
+    runtime: str
+    runtime_label: str
+    workdir: str
+    permission_mode: str
+    model: str | None
+    idle_s: int | None
+    cap_s: int | None
+    key_prefix: str
+    enabled: bool
+    state: str
+    state_text: str
+    last_error: str | None
+    paused: tuple[PausedThread, ...]
+    # Shown only to a caller on this computer (it carries the session's token).
+    attach_command: str | None
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class TurnView:
+    id: str
+    message_id: str
+    peer: str
+    peer_name: str
+    attempt: int
+    outcome: str
+    reply_message_id: str | None
+    error: str | None
+    started_at: str
+    ended_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TurnsPage:
+    items: tuple[TurnView, ...]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeStatus:
+    runtime: str
+    label: str
+    available: bool
+    reason: str | None
+
+
+def runtimes_status() -> list[RuntimeStatus]:
+    """Each runtime and whether its program is installed here (signing in is not checked)."""
+    out = []
+    for runtime in RUNTIMES:
+        found = find_runtime_program(runtime) is not None
+        reason = None if found else missing_text(runtime)
+        out.append(RuntimeStatus(runtime, RUNTIME_LABELS[runtime], found, reason))
+    return out
+
+
+async def _names(agg: AggregatorService, prefixes: set[str]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for prefix in prefixes:
+        if prefix == messaging.LOOPBACK_PREFIX:
+            names[prefix] = "You"
+            continue
+        agent = await agg.cache.get_agent(prefix)
+        names[prefix] = str(agent["display_name"]) if agent else prefix
+    return names
+
+
+def _int_setting(settings: dict[str, Any], name: str) -> int | None:
+    value = settings.get(name)
+    return int(value) if isinstance(value, int | float) else None
+
+
+async def _view(
+    agg: AggregatorService, row: StoredManagedAgent, sup: Supervisor | None, *, local: bool
+) -> AgentView:
+    paused = []
+    for pair in await agg.cache.list_paused_pairs():
+        sides = pair.split("|")
+        if row.key_prefix in sides:
+            peer = next((s for s in sides if s != row.key_prefix), row.key_prefix)
+            paused.append((pair, peer))
+    names = await _names(agg, {peer for _, peer in paused})
+    model = row.settings.get("model")
+    return AgentView(
+        id=row.id,
+        name=row.name,
+        runtime=row.runtime,
+        runtime_label=RUNTIME_LABELS.get(row.runtime, row.runtime),
+        workdir=row.workdir,
+        permission_mode=row.permission_mode,
+        model=model if isinstance(model, str) else None,
+        idle_s=_int_setting(row.settings, "idle_s"),
+        cap_s=_int_setting(row.settings, "cap_s"),
+        key_prefix=row.key_prefix,
+        enabled=row.enabled,
+        state=row.state,
+        state_text=STATE_TEXT.get(row.state, row.state),
+        last_error=row.last_error,
+        paused=tuple(PausedThread(pair, peer, names[peer]) for pair, peer in paused),
+        attach_command=sup.attach_command(row.id) if sup is not None and local else None,
+        created_at=row.created_at,
+    )
+
+
+async def _row(agg: AggregatorService, agent_id: str) -> StoredManagedAgent:
+    row = await agg.cache.get_managed_agent(agent_id)
+    if row is None:
+        raise NotFoundError(f"managed agent not found: {agent_id}")
+    return row
+
+
+async def list_agents(
+    agg: AggregatorService, sup: Supervisor | None, *, local: bool
+) -> list[AgentView]:
+    return [await _view(agg, r, sup, local=local) for r in await agg.cache.list_managed_agents()]
+
+
+async def get_agent(
+    agg: AggregatorService, sup: Supervisor | None, agent_id: str, *, local: bool
+) -> AgentView:
+    return await _view(agg, await _row(agg, agent_id), sup, local=local)
+
+
+def _checked_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise ValidationError(field="name", reason="Give the agent a name.")
+    if len(name) > messaging.DISPLAY_NAME_MAX or not name.isprintable():
+        raise ValidationError(
+            field="name",
+            reason=f"Use at most {messaging.DISPLAY_NAME_MAX} printable characters.",
+        )
+    return name
+
+
+def _checked_workdir(workdir: str) -> str:
+    path = Path(workdir.strip()).expanduser()
+    if not workdir.strip() or not path.is_absolute():
+        raise ValidationError(field="workdir", reason="Give the full path of a folder.")
+    if not path.is_dir():
+        raise ValidationError(
+            field="workdir", reason=f"There is no folder {path} on this computer."
+        )
+    return str(path.resolve())
+
+
+def _checked_mode(mode: str) -> str:
+    if mode not in PERMISSION_MODES:
+        raise ValidationError(field="permission_mode", reason="Use read-only, edit or full.")
+    return mode
+
+
+def _checked_seconds(value: int | None, field: str, default_max: int) -> int | None:
+    if value is not None and not MIN_TIMEOUT_S <= value <= default_max:
+        raise ValidationError(
+            field=field, reason=f"Use a number of seconds from {MIN_TIMEOUT_S} to {default_max}."
+        )
+    return value
+
+
+async def _require_free_name(
+    agg: AggregatorService, name: str, *, other_than: str | None = None
+) -> None:
+    taken = await agg.cache.get_managed_agent_by_name(name)
+    if taken is not None and taken.id != other_than:
+        raise ConflictError(f"An agent named {taken.name} already exists.")
+
+
+async def create_agent(
+    agg: AggregatorService,
+    sup: Supervisor | None,
+    *,
+    name: str,
+    runtime: str,
+    workdir: str,
+    permission_mode: str = "read-only",
+    projects: Sequence[str] = (),
+    model: str | None = None,
+    known_actions: frozenset[str],
+) -> AgentView:
+    """Add an agent with its own key and start it (when this server runs agents)."""
+    name = _checked_name(name)
+    if runtime not in RUNTIMES:
+        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    folder = _checked_workdir(workdir)
+    mode = _checked_mode(permission_mode)
+    await _require_free_name(agg, name)
+    cache = agg.cache
+    minted = await ak.mint(
+        cache,
+        label=f"Agent session: {name}",
+        scope="write",
+        kind="agent",
+        projects=[(p, "write") for p in projects],
+        actions=sorted(known_actions - INBOX_ACTIONS),
+        known_actions=known_actions,
+    )
+    agent_id = new_ulid()
+    settings: dict[str, Any] = {"model": model.strip()} if model and model.strip() else {}
+    try:
+        await messaging.register(cache, prefix=minted.prefix, display_name=name)
+        await agg.credential_store.set(token_source(agent_id), TOKEN_KEY, minted.token)
+        await cache.add_managed_agent(
+            agent_id=agent_id,
+            name=name,
+            runtime=runtime,
+            workdir=folder,
+            permission_mode=mode,
+            key_prefix=minted.prefix,
+            settings=settings,
+        )
+    except BaseException:
+        # Never leave a working key behind for an agent that does not exist.
+        await ak.revoke(cache, prefix=minted.prefix)
+        await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
+        raise
+    logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
+    if sup is not None:
+        await sup.start_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=True)
+
+
+async def update_agent(
+    agg: AggregatorService,
+    sup: Supervisor | None,
+    agent_id: str,
+    *,
+    name: str | None = None,
+    workdir: str | None = None,
+    permission_mode: str | None = None,
+    model: str | None = None,
+    idle_s: int | None = None,
+    cap_s: int | None = None,
+) -> AgentView:
+    """Change an agent's settings; a running agent restarts (resuming its session) to use them."""
+    row = await _row(agg, agent_id)
+    fields: dict[str, Any] = {}
+    if name is not None:
+        fields["name"] = _checked_name(name)
+        await _require_free_name(agg, fields["name"], other_than=agent_id)
+    if workdir is not None:
+        fields["workdir"] = _checked_workdir(workdir)
+    if permission_mode is not None:
+        fields["permission_mode"] = _checked_mode(permission_mode)
+    settings = dict(row.settings)
+    if model is not None:
+        settings.pop("model", None)
+        if model.strip():
+            settings["model"] = model.strip()
+    for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
+        if _checked_seconds(value, key, top) is not None:
+            settings[key] = value
+    if settings != row.settings:
+        fields["settings"] = settings
+    if fields:
+        await agg.cache.update_managed_agent(agent_id, **fields)
+    if "name" in fields:
+        await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
+    if fields and sup is not None and row.enabled:
+        await sup.restart_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=True)
+
+
+async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:
+    """Stop it, revoke its key and forget it; messages sent to it stay unread."""
+    row = await _row(agg, agent_id)
+    if sup is not None:
+        await sup.stop_agent(agent_id)
+    await ak.revoke(agg.cache, prefix=row.key_prefix)
+    await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
+    await agg.cache.delete_managed_agent(agent_id)
+    if sup is not None:
+        sup.forget_state_folder(agent_id)
+    logger.info("managed_agent_deleted", extra={"agent_id": agent_id})
+
+
+async def start_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
+    await _row(agg, agent_id)
+    await _running(sup).start_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=False)
+
+
+async def stop_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
+    await _row(agg, agent_id)
+    await _running(sup).stop_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=False)
+
+
+async def restart_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
+    await _row(agg, agent_id)
+    await _running(sup).restart_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=False)
+
+
+def _running(sup: Supervisor | None) -> Supervisor:
+    if sup is None:
+        raise ConfigError(_NOT_RUNNING)
+    return sup
+
+
+async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str) -> None:
+    """Let a thread paused by the reply limit run again."""
+    if pair not in await agg.cache.list_paused_pairs():
+        raise NotFoundError(f"no paused thread {pair}")
+    if sup is not None:
+        await sup.resume_pair(pair)
+    else:
+        await agg.cache.set_pair_paused(pair, False)
+
+
+async def list_turns(
+    agg: AggregatorService, agent_id: str, *, cursor: str | None = None, limit: int = TURNS_PAGE
+) -> TurnsPage:
+    """The agent's turns, newest first, a page at a time."""
+    await _row(agg, agent_id)
+    rows = await agg.cache.list_agent_turns(agent_id, after=cursor, limit=limit)
+    names = await _names(agg, {t.peer for t in rows})
+    items = tuple(_turn(t, names[t.peer]) for t in rows)
+    return TurnsPage(items, rows[-1].id if len(rows) == limit else None)
+
+
+def _turn(t: StoredTurn, peer_name: str) -> TurnView:
+    return TurnView(
+        id=t.id,
+        message_id=t.message_id,
+        peer=t.peer,
+        peer_name=peer_name,
+        attempt=t.attempt,
+        outcome=t.outcome,
+        reply_message_id=t.reply_message_id,
+        error=t.error,
+        started_at=t.started_at,
+        ended_at=t.ended_at,
+    )
+
+
+__all__ = [
+    "INBOX_ACTIONS",
+    "MAX_TURNS_PAGE",
+    "STATE_TEXT",
+    "TURNS_PAGE",
+    "AgentView",
+    "PausedThread",
+    "RuntimeStatus",
+    "TurnView",
+    "TurnsPage",
+    "create_agent",
+    "delete_agent",
+    "get_agent",
+    "list_agents",
+    "list_turns",
+    "restart_agent",
+    "resume_pair",
+    "runtimes_status",
+    "start_agent",
+    "stop_agent",
+    "update_agent",
+]

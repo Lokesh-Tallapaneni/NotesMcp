@@ -25,6 +25,7 @@ CAPPED = {
     "/api/v1/settings/webhooks",
     "/api/v1/settings/webhooks/{webhook_id}/attempts",
     "/api/v1/projects/{project_id}/people",
+    "/api/v1/agent-sessions",
 }
 # A ranked handful of matches for the command palette, not a list to page through.
 NOT_A_LIST = {"/api/ui/palette"}

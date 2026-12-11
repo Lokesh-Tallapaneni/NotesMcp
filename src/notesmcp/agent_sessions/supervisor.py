@@ -11,6 +11,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,6 +71,9 @@ class Supervisor:
         for row in await self._host.cache.list_managed_agents():
             if row.enabled:
                 await self._launch(row.id)
+            elif row.state not in ("stopped", "failed"):
+                # Left over from a server that did not stop cleanly.
+                await self._host.cache.update_managed_agent(row.id, state="stopped")
 
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
@@ -82,6 +86,25 @@ class Supervisor:
     def state_of(self, agent_id: str) -> str:
         worker = self._workers.get(agent_id)
         return worker[0].state if worker is not None else "stopped"
+
+    def attach_command(self, agent_id: str) -> str | None:
+        """The command that opens this agent's session in a terminal, when its runtime has one."""
+        worker = self._workers.get(agent_id)
+        runtime = worker[0].runtime if worker is not None else None
+        command = getattr(runtime, "attach_command", None)
+        return command if isinstance(command, str) else None
+
+    def forget_state_folder(self, agent_id: str) -> None:
+        """Remove a deleted agent's folder (its MCP config holds the now revoked key)."""
+        folder = self._host.state_root / agent_id
+        try:
+            shutil.rmtree(folder)
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            logger.warning(
+                "agent_state_folder_kept", extra={"folder": str(folder), "error": str(e)}
+            )
 
     async def start_agent(self, agent_id: str) -> None:
         await self._require(agent_id)

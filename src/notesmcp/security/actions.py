@@ -22,6 +22,17 @@ ARCHIVE_ITEM: Final = "archive_item"
 SERVER_WIDE: Final[frozenset[str]] = frozenset(
     {
         "accept_all",
+        "agent_sessions_create",
+        "agent_sessions_delete",
+        "agent_sessions_get",
+        "agent_sessions_list",
+        "agent_sessions_restart",
+        "agent_sessions_resume_pair",
+        "agent_sessions_runtimes",
+        "agent_sessions_start",
+        "agent_sessions_stop",
+        "agent_sessions_turns",
+        "agent_sessions_update",
         "accept_change",
         "api_connected_keys",
         "api_sync_rules",
