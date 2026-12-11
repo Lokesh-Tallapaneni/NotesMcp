@@ -1,0 +1,207 @@
+"""Codex kept in one app-server thread, over a loopback WebSocket with a capability token.
+
+The WebSocket (not stdio) lets a person attach a Codex terminal to the same thread with
+``codex --remote``; the runtime starts a turn only when the thread is idle, so its turns queue
+behind theirs. Each turn is ``turn/start``; it ends at ``turn/completed`` and the reply is the
+last ``agentMessage`` item.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import shutil
+import socket
+from typing import Any, Final
+
+from notesmcp.agent_sessions.process import ChildProcess
+from notesmcp.agent_sessions.runtime import MCP_SERVER_NAME, RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
+from notesmcp.agent_sessions.runtimes._transports import WebSocketTransport
+
+logger = logging.getLogger(__name__)
+
+_SANDBOX: Final[dict[str, str]] = {
+    "read-only": "read-only",
+    "edit": "workspace-write",
+    "full": "danger-full-access",
+}
+TOKEN_ENV: Final = "NOTESMCP_AGENT_TOKEN"
+ATTACH_TOKEN_ENV: Final = "NOTESMCP_CODEX_TOKEN"
+_MCP: Final = f"mcp_servers.{MCP_SERVER_NAME}"
+_CLIENT: Final = {"clientInfo": {"name": "notesmcp", "version": "1"}}
+_SETUP: Final = Limits(idle_s=60, cap_s=120)
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+class CodexRuntime:
+    """One Codex thread; see ``runtime.Runtime``."""
+
+    label: Final = "Codex"
+    program_name: Final = "codex"
+
+    def __init__(self, config: RuntimeConfig) -> None:
+        self._config = config
+        self._child = ChildProcess()
+        self._session_ref = config.session_ref
+        self._transport: WebSocketTransport | None = None
+        self._rpc: JsonRpc | None = None
+        self._port: int | None = None
+        self._token = ""
+        self._busy = False
+        self._turn_done: dict[str, Any] | None = None
+        self._last_text = ""
+        self._sent_to: set[str] = set()
+
+    @property
+    def session_ref(self) -> str | None:
+        return self._session_ref
+
+    @property
+    def alive(self) -> bool:
+        return self._child.alive
+
+    @property
+    def attach_command(self) -> str | None:
+        """How a person opens this thread in a Codex terminal (loopback only)."""
+        if self._port is None:
+            return None
+        return (
+            f"{ATTACH_TOKEN_ENV}={self._token} codex --remote ws://127.0.0.1:{self._port} "
+            f"--remote-auth-token-env {ATTACH_TOKEN_ENV}"
+        )
+
+    def _program(self) -> tuple[str, ...]:
+        if self._config.program is not None:
+            return self._config.program
+        found = shutil.which(self.program_name)
+        if found is None:
+            raise TurnError("crashed", "Codex (codex) is not installed on this computer")
+        return (found,)
+
+    def start(self) -> None:
+        cfg = self._config
+        cfg.state_dir.mkdir(parents=True, exist_ok=True)
+        self._token = secrets.token_urlsafe(32)
+        token_file = (cfg.state_dir / "codex-ws-token").resolve()
+        token_file.write_text(self._token, encoding="utf-8")
+        token_file.chmod(0o600)
+        self._port = _free_port()
+        argv = [*self._program(), "app-server",
+                "--listen", f"ws://127.0.0.1:{self._port}",
+                "--ws-auth", "capability-token", "--ws-token-file", str(token_file),
+                "-c", f'{_MCP}.url="{cfg.mcp_url}"',
+                "-c", f'{_MCP}.bearer_token_env_var="{TOKEN_ENV}"']  # fmt: skip
+        try:
+            self._child.start(argv, cwd=cfg.workdir, env={**os.environ, TOKEN_ENV: cfg.mcp_token})
+        except OSError as e:
+            raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
+        url = f"ws://127.0.0.1:{self._port}"
+        self._transport = WebSocketTransport.open(url, self._token, self._child, self.label)
+        self._rpc = JsonRpc(
+            self._transport,
+            header=False,
+            on_notification=self._on_notification,
+            on_request=self._on_request,
+        )
+        self._rpc.request("initialize", _CLIENT, _SETUP)
+        self._rpc.notify("initialized")
+        self._open_thread()
+
+    def _thread_params(self) -> dict[str, Any]:
+        cfg = self._config
+        params: dict[str, Any] = {
+            "cwd": str(cfg.workdir),
+            "sandbox": _SANDBOX[cfg.permission_mode],
+            "approvalPolicy": "never",
+        }
+        if cfg.model:
+            params["model"] = cfg.model
+        return params
+
+    def _open_thread(self) -> None:
+        assert self._rpc is not None
+        if self._session_ref:
+            try:
+                result = self._rpc.request(
+                    "thread/resume",
+                    {**self._thread_params(), "threadId": self._session_ref},
+                    _SETUP,
+                )
+            except RpcError as e:
+                logger.warning(
+                    "codex_resume_failed",
+                    extra={"thread_id": self._session_ref, "error": e.message},
+                )
+            else:
+                self._session_ref = str(result["thread"]["id"])
+                return
+        result = self._rpc.request("thread/start", self._thread_params(), _SETUP)
+        self._session_ref = str(result["thread"]["id"])
+
+    def _on_notification(self, method: str, params: dict[str, Any]) -> None:
+        if params.get("threadId") not in (None, self._session_ref):
+            return
+        if method == "thread/status/changed":
+            self._busy = (params.get("status") or {}).get("type") == "active"
+        elif method == "turn/completed":
+            self._turn_done = params.get("turn") or {}
+        elif method == "item/completed":
+            item = params.get("item") or {}
+            if item.get("type") == "agentMessage":
+                self._last_text = str(item.get("text") or "")
+            elif (
+                item.get("type") == "mcpToolCall"
+                and item.get("server") == MCP_SERVER_NAME
+                and item.get("tool") == "send_message"
+            ):
+                to = (item.get("arguments") or {}).get("to")
+                if to:
+                    self._sent_to.add(str(to))
+
+    def _on_request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        # approvalPolicy "never" means Codex should not ask; anything it asks is declined.
+        raise LookupError(method)
+
+    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+        rpc = self._rpc
+        if rpc is None or not self.alive:
+            raise TurnError("crashed", "Codex is not running")
+        limits = Limits(idle_s=idle_s, cap_s=cap_s)
+        rpc.drain()
+        if self._busy:
+            # A person's turn from an attached terminal is running: wait for it, not over it.
+            rpc.pump(lambda: True if not self._busy else None, Limits(idle_s=cap_s, cap_s=cap_s))
+        self._turn_done, self._last_text, self._sent_to = None, "", set()
+        try:
+            rpc.request(
+                "turn/start",
+                {"threadId": self._session_ref, "input": [{"type": "text", "text": text}]},
+                limits,
+            )
+        except RpcError as e:
+            raise TurnError("refused", e.message) from e
+        done = rpc.pump(lambda: self._turn_done, limits)
+        if done.get("status") == "failed":
+            error = done.get("error") or {}
+            raise TurnError("refused", str(error.get("message") or "the turn failed"))
+        return TurnResult(
+            text=self._last_text, session_ref=self._session_ref, sent_to=frozenset(self._sent_to)
+        )
+
+    def stop(self) -> None:
+        if self._transport is not None:
+            self._transport.close()
+            self._transport = None
+        # The app-server writes the thread as it goes; it has no clean way out over a socket.
+        self._child.kill_tree()
+        self._port = None
+
+
+__all__ = ["ATTACH_TOKEN_ENV", "CodexRuntime"]

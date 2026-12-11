@@ -1144,6 +1144,7 @@ dependencies = [
     { name = "tzlocal" },
     { name = "uvicorn", extra = ["standard"] },
     { name = "veloceframework", extra = ["metrics"] },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1224,6 +1225,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27" },
     { name = "veloceframework", extras = ["metrics"], specifier = "==0.24.2" },
     { name = "velopack", marker = "extra == 'desktop'", specifier = ">=0.0.1" },
+    { name = "websockets", specifier = ">=13" },
 ]
 provides-extras = ["postgres", "desktop", "build", "dev"]
 

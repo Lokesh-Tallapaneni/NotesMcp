@@ -1,0 +1,162 @@
+"""The ACP runtime (Hermes) against a fake ACP agent over stdio."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError
+from notesmcp.agent_sessions.runtimes import RUNTIMES
+from notesmcp.agent_sessions.runtimes.acp import HERMES, AcpAgent, AcpRuntime, find_program
+from tests.agent_sessions.conftest import fake_program
+
+
+def _config(tmp_path: Path, **over: object) -> RuntimeConfig:
+    values: dict[str, object] = {
+        "workdir": tmp_path,
+        "state_dir": tmp_path / "state",
+        "permission_mode": "read-only",
+        "mcp_url": "http://127.0.0.1:8765/mcp",
+        "mcp_token": "nmcp_abc.secret",
+        "program": fake_program("fake_acp.py"),
+    }
+    values.update(over)
+    return RuntimeConfig(**values)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "requests.jsonl"
+    monkeypatch.setenv("FAKE_ARGV_FILE", str(path))
+    return path
+
+
+def _sent(path: Path, method: str) -> list[dict[str, object]]:
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return [r for r in rows if r.get("method") == method]
+
+
+def _run(tmp_path: Path, *texts: str, **over: object) -> list[str]:
+    rt = AcpRuntime(_config(tmp_path, **over), HERMES)
+    rt.start()
+    try:
+        return [rt.run_turn(t, idle_s=10, cap_s=30).text for t in texts]
+    finally:
+        rt.stop()
+
+
+def test_hermes_is_registered() -> None:
+    rt = RUNTIMES["hermes"](_config(Path(".")))
+    assert isinstance(rt, AcpRuntime)
+    assert rt.label == "Hermes Agent"
+
+
+def test_two_turns_one_session_chunks_joined(tmp_path: Path, requests: Path) -> None:
+    assert _run(tmp_path, "hello", "again") == ["1:hello", "2:again"]
+    assert len(_sent(requests, "session/new")) == 1
+
+
+def test_new_session_gets_this_server_with_the_key(tmp_path: Path, requests: Path) -> None:
+    _run(tmp_path)
+    params = _sent(requests, "session/new")[0]["params"]
+    assert params["cwd"] == str(tmp_path)  # type: ignore[index]
+    assert params["mcpServers"] == [{  # type: ignore[index]
+        "type": "http",
+        "name": "notesmcp",
+        "url": "http://127.0.0.1:8765/mcp",
+        "headers": [{"name": "Authorization", "value": "Bearer nmcp_abc.secret"}],
+    }]  # fmt: skip
+    init = _sent(requests, "initialize")[0]["params"]
+    assert init["clientCapabilities"]["terminal"] is False  # type: ignore[index]
+
+
+def test_resume_loads_the_session_and_ignores_replayed_history(
+    tmp_path: Path, requests: Path
+) -> None:
+    rt = AcpRuntime(_config(tmp_path, session_ref="acp-old"), HERMES)
+    rt.start()
+    try:
+        assert rt.session_ref == "acp-old"
+        assert rt.run_turn("hi", idle_s=10, cap_s=30).text == "1:hi"
+    finally:
+        rt.stop()
+    assert _sent(requests, "session/new") == []
+
+
+def test_a_session_that_cannot_load_starts_fresh(tmp_path: Path, requests: Path) -> None:
+    rt = AcpRuntime(_config(tmp_path, session_ref="gone"), HERMES)
+    rt.start()
+    rt.stop()
+    assert rt.session_ref == "acp-session-1"
+
+
+def test_idle_cancels_then_raises(tmp_path: Path, requests: Path) -> None:
+    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt.start()
+    try:
+        with pytest.raises(TurnError) as caught:
+            rt.run_turn("SILENT", idle_s=1, cap_s=30)
+        assert caught.value.kind == "idle"
+    finally:
+        rt.stop()
+    assert len(_sent(requests, "session/cancel")) == 1
+
+
+def test_error_answer_is_refused(tmp_path: Path) -> None:
+    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt.start()
+    try:
+        with pytest.raises(TurnError) as caught:
+            rt.run_turn("ERROR", idle_s=10, cap_s=30)
+        assert (caught.value.kind, caught.value.message) == ("refused", "provider refused")
+    finally:
+        rt.stop()
+
+
+def test_crash_is_crashed(tmp_path: Path) -> None:
+    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt.start()
+    try:
+        with pytest.raises(TurnError) as caught:
+            rt.run_turn("CRASH", idle_s=10, cap_s=30)
+        assert caught.value.kind == "crashed"
+    finally:
+        rt.stop()
+
+
+@pytest.mark.parametrize(
+    ("mode", "kind", "inside", "answer"),
+    [
+        ("read-only", "read", True, "yes"),
+        ("read-only", "edit", True, "no"),
+        ("read-only", "read", False, "no"),
+        ("edit", "edit", True, "yes"),
+        ("edit", "edit", False, "no"),
+        ("edit", "execute", True, "no"),
+        ("full", "execute", False, "yes"),
+    ],
+)
+def test_permission_answers_follow_the_mode(
+    tmp_path: Path, mode: str, kind: str, inside: bool, answer: str
+) -> None:
+    path = tmp_path / "a.txt" if inside else tmp_path.parent / "elsewhere.txt"
+    assert _run(tmp_path, f"ASK:{kind}:{path}", permission_mode=mode) == [answer]
+
+
+def test_sent_to_from_send_message_tool_calls(tmp_path: Path) -> None:
+    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt.start()
+    try:
+        assert rt.run_turn("SEND:nmcp_bob", idle_s=10, cap_s=30).sent_to == frozenset({"nmcp_bob"})
+    finally:
+        rt.stop()
+
+
+def test_find_program_looks_in_extra_dirs(tmp_path: Path) -> None:
+    program = tmp_path / ("fake-acp.exe" if __import__("sys").platform == "win32" else "fake-acp")
+    program.write_text("", encoding="utf-8")
+    agent = AcpAgent(label="X", commands=(("fake-acp", ("--acp",)),), extra_dirs=(tmp_path,))
+    assert find_program(agent) == (str(program), "--acp")
+    assert find_program(AcpAgent(label="Y", commands=(("no-such-acp", ()),))) is None
