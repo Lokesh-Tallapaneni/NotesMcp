@@ -36,11 +36,11 @@ _LITE_KEYS = "SELECT name, coll FROM pragma_index_xinfo(?) WHERE key = 1 ORDER B
 _LITE_FKS = 'SELECT "from", "table", "to", on_delete FROM pragma_foreign_key_list(?)'
 _PG_TABLES = (
     "SELECT table_name FROM information_schema.tables "
-    "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+    "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
 )
 _PG_COLUMNS = (
     "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
-    "WHERE table_schema = 'public' AND table_name = ?"
+    "WHERE table_schema = current_schema() AND table_name = ?"
 )
 _PG_PK = (
     "SELECT a.attname FROM pg_index i "

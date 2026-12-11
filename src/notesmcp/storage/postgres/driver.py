@@ -33,7 +33,10 @@ logger = logging.getLogger(__name__)
 _SERVER_LOCK = 0x4E4F5445534D4350
 _MIN_SERVER = 160000
 _CONNECT_TIMEOUT_S = 10
+# NotesMCP's own schema: hosts grant their API roles rights on ``public`` (Supabase's anon key).
+SCHEMA = "notesmcp"
 _SESSION = (
+    f"SET search_path = {SCHEMA}",
     "SET lock_timeout = '5s'",
     "SET statement_timeout = '30s'",
     "SET TimeZone = 'UTC'",
@@ -136,6 +139,7 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
         try:
             await self._check_server(self._writer)
             await self._take_server_lock(self._writer)
+            await self._create_schema(self._writer)
             await self._install_functions(self._writer)
             self._shared = await self._connect()
             self._pool = ReaderPool(
@@ -201,6 +205,16 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
                 "another NotesMCP server is using this database (it holds the write lock); "
                 "stop that server, or point this one at its own database"
             )
+
+    async def _create_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        try:
+            await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+        except psycopg.errors.InsufficientPrivilege as e:
+            raise ConfigError(
+                f"the NOTESMCP_DATABASE_URL user cannot create the schema {SCHEMA!r}; "
+                f"create it once (CREATE SCHEMA {SCHEMA} AUTHORIZATION <user>) or grant CREATE "
+                "on the database"
+            ) from e
 
     async def _install_functions(self, conn: psycopg.AsyncConnection[Any]) -> None:
         sql = resources.files(__package__).joinpath("functions.sql").read_text(encoding="utf-8")

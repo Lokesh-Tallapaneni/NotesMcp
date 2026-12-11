@@ -25,10 +25,25 @@ if sys.platform == "win32":
         return asyncio.WindowsSelectorEventLoopPolicy()
 
 
+class _ExternalPostgres:
+    """A Postgres server that is already running (a hosted one), in place of a container."""
+
+    def __init__(self, admin_url: str) -> None:
+        self._admin_url = admin_url
+
+    def get_connection_url(self, driver: str | None = None) -> str:
+        return self._admin_url
+
+
 @pytest.fixture(scope="session")
 def postgres_container():
     if _SKIP_POSTGRES:
         pytest.skip("NOTESMCP_SKIP_POSTGRES=1")
+    # A hosted server (Supabase, Neon) whose user may create databases: postgresql://.../postgres.
+    external = os.environ.get("NOTESMCP_TEST_POSTGRES_URL")
+    if external:
+        yield _ExternalPostgres(external)
+        return
     from testcontainers.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine") as pg:

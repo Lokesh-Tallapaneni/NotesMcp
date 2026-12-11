@@ -103,7 +103,7 @@ async def _tables(cache: UnifiedCache) -> dict[str, list[tuple[Any, ...]]]:
             r[0]
             for r in await db.fetch_all(
                 "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+                "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
             )
         ]
     found: dict[str, list[tuple[Any, ...]]] = {}

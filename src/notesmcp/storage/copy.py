@@ -157,7 +157,7 @@ def _pk_order(column: Any) -> int:
 async def _postgres_catalog(db: Database) -> list[_Table]:
     names = await db.fetch_all(
         "SELECT table_name FROM information_schema.tables "
-        "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"
+        "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
     )
     tables = []
     for name in [str(r[0]) for r in names]:
@@ -165,7 +165,7 @@ async def _postgres_catalog(db: Database) -> list[_Table]:
             continue
         cols = await db.fetch_all(
             "SELECT column_name, data_type, is_identity FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position",
+            "WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position",
             (name,),
         )
         key = await db.fetch_all(

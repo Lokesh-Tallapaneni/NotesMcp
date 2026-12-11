@@ -20,6 +20,7 @@ uv run pytest tests/core/test_services.py::test_name   # single test
 NOTESMCP_SKIP_POSTGRES=1 uv run pytest       # skip testcontainers Postgres tests (needs Docker; always set on Windows)
 NOTESMCP_SKIP_POSTGRES=1 uv run pytest -n 6 --ignore=tests/e2e   # whole suite in parallel: about 80 s instead of about 260 s
 NOTESMCP_TEST_DATABASE=postgres uv run pytest -n 6 --ignore=tests/e2e   # the same suite on Postgres (Docker); sqlite_only tests skip with their reason
+NOTESMCP_TEST_DATABASE=postgres NOTESMCP_TEST_POSTGRES_URL=postgresql://USER:PASS@HOST:5432/postgres uv run pytest tests/storage   # a hosted Postgres instead of Docker (its user must create databases); one process: Supabase's free plan caps connections at 60
 WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 bash deploy/smoke.sh       # CI's second job: Docker image, key scopes, Caddy/nginx, agent long-poll (Linux + Docker)
 ```
 
