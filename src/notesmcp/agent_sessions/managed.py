@@ -41,8 +41,14 @@ CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
 RECHECK_S: Final = 5.0
 INTERRUPTED: Final = "the server stopped during this turn"
+STOPPED_MID_TURN: Final = "the agent was stopped during this turn"
+RESTARTED_MID_TURN: Final = "the agent was restarted during this turn"
 _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
+_ANSWER_GOES_BACK: Final = (
+    "Your answer is delivered to {to} automatically, so just answer here. "
+    "Use NotesMCP's send_message only to write to a different agent."
+)
 _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
     "cap": "it stopped responding",
@@ -115,7 +121,7 @@ class ManagedAgent:
 
     async def run(self) -> None:
         try:
-            await self._close_interrupted_turns()
+            await self.close_working_turns()
             if not await self._boot():
                 return
             while self.state != "failed":
@@ -159,13 +165,11 @@ class ManagedAgent:
         await self.shutdown()
         await self._set_state("failed", error=error)
 
-    async def _close_interrupted_turns(self) -> None:
-        """A turn left ``working`` by a stopped server is retried as its next attempt."""
+    async def close_working_turns(self, reason: str = INTERRUPTED) -> None:
+        """End a turn this agent left ``working``; its message stays unacked for the next start."""
         for turn in await self._host.cache.list_working_agent_turns():
             if turn.agent_id == self.agent_id:
-                await self._host.cache.update_agent_turn(
-                    turn.id, outcome="failed", error=INTERRUPTED
-                )
+                await self._host.cache.update_agent_turn(turn.id, outcome="failed", error=reason)
 
     async def _boot(self) -> bool:
         """Start the session (resuming the last one); False after failing the agent."""
@@ -230,12 +234,14 @@ class ManagedAgent:
     async def _frame(self, message: messaging.Message) -> str:
         sender = message.from_prefix
         if sender == messaging.LOOPBACK_PREFIX:
-            label = _PERSON_LABEL
+            label, to = _PERSON_LABEL, "them"
         else:
             agent = await self._host.cache.get_agent(sender)
             name = str(agent["display_name"]) if agent else sender
             label = sender if name == sender else f"{name} ({sender})"
-        return f"Message from {label}:\n{message.body}"
+            to = name
+        # Without this an agent hunts for a way to send its answer back.
+        return f"Message from {label}:\n{message.body}\n\n{_ANSWER_GOES_BACK.format(to=to)}"
 
     async def _answer(self, message: messaging.Message) -> None:
         cache = self._host.cache
@@ -353,6 +359,9 @@ def _retention_cutoff() -> str:
 
 __all__ = [
     "DEFAULT_PAIR_LIMIT",
+    "INTERRUPTED",
+    "RESTARTED_MID_TURN",
+    "STOPPED_MID_TURN",
     "TOKEN_KEY",
     "TOKEN_SOURCE_PREFIX",
     "AgentHost",

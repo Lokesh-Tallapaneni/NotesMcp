@@ -19,6 +19,9 @@ from typing import TYPE_CHECKING, Final
 
 from notesmcp.agent_sessions.managed import (
     DEFAULT_PAIR_LIMIT,
+    INTERRUPTED,
+    RESTARTED_MID_TURN,
+    STOPPED_MID_TURN,
     AgentHost,
     ManagedAgent,
     RuntimeFactory,
@@ -83,7 +86,7 @@ class Supervisor:
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
         for agent_id in list(self._workers):
-            await self._halt(agent_id)
+            await self._halt(agent_id, INTERRUPTED)
         if self._claimed:
             await self._host.cache.delete_app_setting(CLAIM_KEY)
             self._claimed = False
@@ -121,11 +124,11 @@ class Supervisor:
     async def stop_agent(self, agent_id: str) -> None:
         await self._require(agent_id)
         await self._host.cache.update_managed_agent(agent_id, enabled=False)
-        await self._halt(agent_id)
+        await self._halt(agent_id, STOPPED_MID_TURN)
 
     async def restart_agent(self, agent_id: str) -> None:
         await self._require(agent_id)
-        await self._halt(agent_id)
+        await self._halt(agent_id, RESTARTED_MID_TURN)
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
@@ -151,7 +154,7 @@ class Supervisor:
             task = asyncio.create_task(worker.run(), name=f"agent:{row.name}")
             self._workers[agent_id] = (worker, task)
 
-    async def _halt(self, agent_id: str) -> None:
+    async def _halt(self, agent_id: str, reason: str) -> None:
         async with self._lock:
             entry = self._workers.pop(agent_id, None)
         if entry is None:
@@ -161,6 +164,7 @@ class Supervisor:
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await worker.shutdown()
+        await worker.close_working_turns(reason)
         await self._host.cache.update_managed_agent(agent_id, state="stopped")
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 

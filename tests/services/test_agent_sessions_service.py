@@ -236,7 +236,7 @@ async def test_turns_carry_the_message_and_the_reply(env: Env) -> None:
     assert (
         turn.reply is not None
         and turn.reply.startswith("re:Message from")
-        and turn.reply.endswith("\nhi")
+        and ":\nhi\n\n" in turn.reply
     )
 
 

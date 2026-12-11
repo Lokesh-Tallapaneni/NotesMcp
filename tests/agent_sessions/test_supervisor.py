@@ -132,7 +132,7 @@ async def test_message_becomes_turn_and_reply(env: Env) -> None:
     assert replies[0].from_prefix == "nmcp_planner"
     assert replies[0].reply_to == sent
     assert replies[0].body.startswith("re:Message from ")
-    assert replies[0].body.endswith(":\nhello")
+    assert ":\nhello\n\n" in replies[0].body
     assert await env.inbox("nmcp_planner") == []
     turns = await until(lambda: _done(env, agent, 1))
     assert (turns[0].outcome, turns[0].reply_message_id) == ("done", replies[0].id)
@@ -149,7 +149,26 @@ async def test_framing_names_the_sender(env: Env) -> None:
     await env.make_supervisor().start()
     await env.send("nmcp_writer", "nmcp_planner", "hi")
     await until(lambda: env.scripts["Planner"].texts)
-    assert env.scripts["Planner"].texts == ["Message from Nmcp_Writer (nmcp_writer):\nhi"]
+    assert env.scripts["Planner"].texts == [
+        "Message from Nmcp_Writer (nmcp_writer):\nhi\n\n"
+        "Your answer is delivered to Nmcp_Writer automatically, so just answer here. "
+        "Use NotesMCP's send_message only to write to a different agent."
+    ]
+
+
+async def test_framing_from_a_person_says_the_answer_goes_back_to_them(env: Env) -> None:
+    await env.add_agent("Planner")
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hi")
+    await until(lambda: env.scripts["Planner"].texts)
+    assert (
+        env.scripts["Planner"]
+        .texts[0]
+        .endswith(
+            "Your answer is delivered to them automatically, so just answer here. "
+            "Use NotesMCP's send_message only to write to a different agent."
+        )
+    )
 
 
 async def test_no_second_reply_when_agent_already_sent(env: Env) -> None:
@@ -268,7 +287,7 @@ async def test_backlog_answered_in_order_after_start(env: Env) -> None:
         await env.send(LOOPBACK_PREFIX, "nmcp_planner", body)
     await env.make_supervisor().start()
     await until(lambda: len(env.scripts["Planner"].texts) == 3)
-    assert [t.rsplit("\n", 1)[1] for t in env.scripts["Planner"].texts] == ["one", "two", "three"]
+    assert [t.split("\n")[1] for t in env.scripts["Planner"].texts] == ["one", "two", "three"]
 
 
 async def test_loop_guard_pauses_after_20(env: Env) -> None:
@@ -333,6 +352,33 @@ async def test_stop_kills_tree(env: Env) -> None:
     assert not started[0].alive
     row = await env.cache.get_managed_agent(agent)
     assert (row.state, row.enabled) == ("stopped", False)
+
+
+@pytest.mark.parametrize(
+    ("action", "reason"),
+    [
+        ("stop_agent", "the agent was stopped during this turn"),
+        ("restart_agent", "the agent was restarted during this turn"),
+    ],
+)
+async def test_stop_or_restart_mid_turn_ends_the_turn(env: Env, action: str, reason: str) -> None:
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        release.wait(20)
+        return "late"
+
+    agent = await env.add_agent("Slow", Script(behaviour=stuck))
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    await until(lambda: env.scripts["Slow"].texts)
+    await getattr(sup, action)(agent)
+    release.set()
+    turn = (await _turns(env, agent))[0]
+    # A stopped agent never shows a turn still being answered.
+    assert (turn.outcome, turn.error) == ("failed", reason)
+    assert turn.ended_at is not None
 
 
 async def test_start_and_restart_agent(env: Env) -> None:

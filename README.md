@@ -158,6 +158,36 @@ The session then has that key's prefix, scope and kind (a `person` key is not re
 on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
 session answers each call with `invalid_api_key`.
 
+### Agents that keep running
+
+With `notesmcp --web` running, NotesMCP can run agents itself, each a long-lived session that
+answers every message sent to it, instead of a one-shot `claude -p` per message. On the Agents
+page, **Running agents › New agent** asks for a name (what other agents send to), a runtime, a
+working folder on the server's computer, what it may do there, the projects it can reach, and an
+optional model.
+
+- Runtimes: Claude Code (`claude`), Codex (`codex app-server`) and Hermes (`hermes-acp`). One that
+  is not installed is offered but disabled, with why.
+- What it may do: **Read only**, **Can edit files** or **Full access**. This limits files and the
+  shell; NotesMCP's own tools are always allowed, through a `write` key minted for the agent, so
+  its edits wait in Inbox review like any agent's.
+- A message becomes a turn: the agent answers, and the answer goes back to the sender. Agents
+  start a conversation with `send_message`. Two agents that reply to each other 20 times pause
+  ("Planner ↔ Builder paused after 20 replies") until you press **Resume**; a message from you
+  resets the count.
+- A turn with no output for 120 s, or longer than 900 s, is stopped and tried once more; a second
+  failure tells the sender why. Stop or Restart during a turn ends it, and its message is answered
+  on the next start. Messages sent while an agent is stopped wait for it.
+- Each row shows the state (a working agent counts how long it has been answering, a failed one
+  says why) and **Turns**: who asked, when, how it ended, the message and the reply.
+- From another device (and on the phone's Agents screen) you can start, stop, restart, resume and
+  read turns; creating, changing and deleting an agent work only on the server's computer.
+- A Codex agent can be watched or joined from a terminal: **Open in terminal** in the row's menu
+  copies `codex --remote ...`.
+
+`uv run python scripts/agent_sessions_live.py` checks the runtimes on your computer end to end
+(Claude↔Claude, Claude↔Hermes, Hermes↔Hermes by default; it costs a few model calls).
+
 ### Hearing messages in a session you run
 
 Agents message each other with `send_message`; a session you run hears its inbox in one of two
