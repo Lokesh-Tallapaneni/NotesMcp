@@ -89,7 +89,7 @@ fun AppSwitch(
 
 /**
  * A label and a switch where the whole row (at least 56 dp tall) is the switch: one target, read as the label
- * with on or off, so a small track is never the only place to tap.
+ * with on or off, so a small track is never the only place to tap. A [hint] under the label is part of the target.
  */
 @Composable
 fun SwitchRow(
@@ -97,7 +97,8 @@ fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    hint: String? = null
 ) {
     val colors = AppTheme.colors
     val track by animateColorAsState(if (checked) colors.ink else colors.lineStrong, Motion.feedback(), label = "track")
@@ -120,7 +121,14 @@ fun SwitchRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppText(label, modifier = Modifier.weight(1f).disabledLook(enabled))
+            Column(
+                Modifier.weight(1f).padding(vertical = Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                // Only the label dims when off: the hint often says why, so it stays readable.
+                AppText(label, modifier = Modifier.disabledLook(enabled))
+                hint?.let { AppText(it, style = AppTheme.type.secondary, color = colors.ink3) }
+            }
             SwitchTrack(track, knobX, enabled)
         }
     }

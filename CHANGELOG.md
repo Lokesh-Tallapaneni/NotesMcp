@@ -45,6 +45,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: Settings switches (app lock, reminders, wallpaper colours, black when dark) toggle from anywhere on the row, not only the small switch.
 - Android: a palette refresh that answers after a choice made on the phone no longer puts the old palette back.
 - Android: a note's page says "Note" once, as on the web.
 - Android: a refused record save scrolls back to the first field in error and reads the errors aloud, as the web form does; before, a failed Save at the bottom of a long form looked like nothing happened.

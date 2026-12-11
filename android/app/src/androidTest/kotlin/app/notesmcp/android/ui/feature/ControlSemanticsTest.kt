@@ -2,6 +2,9 @@ package app.notesmcp.android.ui.feature
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -70,6 +73,22 @@ class ControlSemanticsTest {
         row.assertHeightIsAtLeast(Sizes.listRow)
         row.performClick()
         assertTrue(value)
+    }
+
+    @Test
+    fun aSwitchRowWithAHintTogglesFromItsLabelOrItsHint() {
+        var value by mutableStateOf(false)
+        show {
+            SwitchRow(
+                "Black when dark",
+                checked = value,
+                onCheckedChange = { value = it },
+                hint = "Light or dark follows this phone's setting."
+            )
+        }
+        rule.onNodeWithText("Light or dark follows this phone's setting.", substring = true).performClick()
+        assertTrue(value)
+        rule.onNodeWithContentDescription("Black when dark").assertIsOn()
     }
 
     @Test

@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -70,7 +69,7 @@ class PalettePickerTest {
             "Light or dark follows this phone's setting. On: dark mode uses a black page, which uses less power on " +
                 "OLED screens."
         ).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithContentDescription("Black when dark").performScrollTo().performClick()
+        rule.onNodeWithText("Black when dark", substring = true).performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(listOf(LocalSettingsEvent.SetBlackWhenDark(true)), events)
     }
