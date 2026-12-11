@@ -35,7 +35,7 @@ PAIRS = {
     "claude-hermes": ("claude", "hermes"),
     "hermes-hermes": ("hermes", "hermes"),
 }
-TURNS_EACH = 2
+QUIET_S = 20  # a thread has ended when both agents stay idle this long
 PAIR_TIMEOUT_S = 600
 IS_WINDOWS = sys.platform == "win32"
 
@@ -212,19 +212,29 @@ def run_pair(server: Server, label: str, runtimes: tuple[str, str], workdir: Pat
     )
     server.call("POST", "/api/v1/agents/send", json={"to_prefix": a["key_prefix"], "body": kickoff})
 
-    def enough() -> bool:
-        done = [sum(t["outcome"] == "done" for t in turns(server, x)) for x in (a, b)]
-        failed = [
-            t for x in (a, b) for t in turns(server, x) if t["outcome"] in ("failed", "timed_out")
-        ]
+    last: dict[str, Any] = {"count": -1, "since": time.monotonic()}
+
+    def ended() -> bool:
+        rows = [turns(server, x) for x in (a, b)]
+        failed = [t for r in rows for t in r if t["outcome"] in ("failed", "timed_out")]
         if failed:
             raise SystemExit(
                 f"{label}: a turn did not finish: {failed[0]['outcome']} {failed[0]['error']}"
             )
-        return all(n >= TURNS_EACH for n in done)
+        done = [sum(t["outcome"] == "done" for t in r) for r in rows]
+        count = sum(len(r) for r in rows)
+        if count != last["count"]:
+            last.update(count=count, since=time.monotonic())
+        # A asked (kickoff) and heard back; B answered; then nothing more for QUIET_S.
+        answered = done[0] >= 2 and done[1] >= 1
+        idle = all(states().get(n) == "idle" for n in (a_name, b_name))
+        return answered and idle and time.monotonic() - last["since"] >= QUIET_S
 
-    wait_for(enough, PAIR_TIMEOUT_S, f"{label} to answer {TURNS_EACH} messages each", every=2)
-    took = time.monotonic() - started
+    wait_for(ended, PAIR_TIMEOUT_S, f"{label} to answer and go quiet", every=2)
+    took = time.monotonic() - started - QUIET_S
+    listed = {v["name"]: v for v in server.call("GET", P)["items"]}
+    if any(listed[n]["paused"] for n in (a_name, b_name)):
+        problems.append(f"{label}: the agents kept answering until the pair paused")
     children = server.runtime_processes()
     for agent in (a, b):
         server.call("POST", f"{P}/{agent['id']}/stop")
@@ -248,7 +258,8 @@ def run_pair(server: Server, label: str, runtimes: tuple[str, str], workdir: Pat
     for agent in (a, b):
         server.call("DELETE", f"{P}/{agent['id']}")
     print(
-        f"  {label}: {TURNS_EACH}+ turns each in {took:.0f} s; {len(children)} child processes, {len(left)} left"
+        f"  {label}: thread went quiet in {took:.0f} s; "
+        f"{len(children)} child processes, {len(left)} left"
     )
     return problems
 

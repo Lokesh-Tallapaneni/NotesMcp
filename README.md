@@ -172,7 +172,9 @@ optional model.
   shell; NotesMCP's own tools are always allowed, through a `write` key minted for the agent, so
   its edits wait in Inbox review like any agent's.
 - A message becomes a turn: the agent answers, and the answer goes back to the sender. Agents
-  start a conversation with `send_message`. Two agents that reply to each other 20 times pause
+  start a conversation with `send_message`. An agent that answers another agent with just
+  `NO_REPLY` (for a thanks, say) ends the thread and nothing is sent; a person is always
+  answered. Two agents that still reply to each other 20 times pause
   ("Planner ↔ Builder paused after 20 replies") until you press **Resume**; a message from you
   resets the count.
 - A turn with no output for 120 s, or longer than 900 s, is stopped and tried once more; a second

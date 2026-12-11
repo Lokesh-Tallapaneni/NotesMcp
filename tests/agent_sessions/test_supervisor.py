@@ -152,7 +152,9 @@ async def test_framing_names_the_sender(env: Env) -> None:
     assert env.scripts["Planner"].texts == [
         "Message from Nmcp_Writer (nmcp_writer):\nhi\n\n"
         "Your answer is delivered to Nmcp_Writer automatically, so just answer here. "
-        "Use NotesMCP's send_message only to write to a different agent."
+        "Use NotesMCP's send_message only to write to a different agent. "
+        "If it needs no answer, such as thanks or an acknowledgement, answer only NO_REPLY "
+        "and nothing is sent."
     ]
 
 
@@ -181,6 +183,43 @@ async def test_no_second_reply_when_agent_already_sent(env: Env) -> None:
     assert turns[0].reply_message_id is None
     assert await env.inbox(LOOPBACK_PREFIX) == []
     assert await env.inbox("nmcp_planner") == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "NO_REPLY",
+        " NO_REPLY.\n",
+        # Hermes appends its own notice after the marker.
+        "NO_REPLY\n\n\u26a0\ufe0f The model returned only a silence marker for a message that "
+        "needed a reply. Try again or rephrase.",
+    ],
+)
+async def test_no_reply_ends_a_thread_between_agents(env: Env, answer: str) -> None:
+    agent = await env.add_agent("Planner", Script(behaviour=lambda t, n: answer))
+    await env.make_supervisor().start()
+    await env.send("nmcp_writer", "nmcp_planner", "Thanks!")
+    turns = await until(lambda: _done(env, agent, 1))
+    assert turns[0].reply_message_id is None
+    assert await env.inbox("nmcp_writer") == []
+
+
+async def test_a_person_key_is_always_answered(env: Env) -> None:
+    await env.cache.insert_api_key(
+        prefix="nmcp_phone",
+        secret_sha256=b"x" * 32,
+        label="Phone",
+        created_at="2026-12-12T00:00:00+00:00",
+        scope="admin",
+        expires_at=None,
+        kind="person",
+    )
+    agent = await env.add_agent("Planner", Script(behaviour=lambda t, n: "NO_REPLY"))
+    await env.make_supervisor().start()
+    await env.send("nmcp_phone", "nmcp_planner", "Thanks!")
+    await until(lambda: _done(env, agent, 1))
+    assert "NO_REPLY" not in env.scripts["Planner"].texts[0]
+    assert [m.body for m in await env.inbox("nmcp_phone")] == ["NO_REPLY"]
 
 
 async def test_empty_text_sends_nothing(env: Env) -> None:

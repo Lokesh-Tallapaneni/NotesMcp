@@ -49,6 +49,12 @@ _ANSWER_GOES_BACK: Final = (
     "Your answer is delivered to {to} automatically, so just answer here. "
     "Use NotesMCP's send_message only to write to a different agent."
 )
+# Agents otherwise thank each other until the pair pauses; a person always gets an answer.
+NO_REPLY: Final = "NO_REPLY"
+_MAY_END_THREAD: Final = (
+    f" If it needs no answer, such as thanks or an acknowledgement, answer only {NO_REPLY} "
+    "and nothing is sent."
+)
 _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
     "cap": "it stopped responding",
@@ -231,8 +237,9 @@ class ManagedAgent:
         key = await self._host.cache.get_active_api_key(prefix)
         return key is not None and key.get("kind") == "person"
 
-    async def _frame(self, message: messaging.Message) -> str:
+    async def _frame(self, message: messaging.Message, *, person: bool) -> str:
         sender = message.from_prefix
+        ending = "" if person else _MAY_END_THREAD
         if sender == messaging.LOOPBACK_PREFIX:
             label, to = _PERSON_LABEL, "them"
         else:
@@ -241,7 +248,7 @@ class ManagedAgent:
             label = sender if name == sender else f"{name} ({sender})"
             to = name
         # Without this an agent hunts for a way to send its answer back.
-        return f"Message from {label}:\n{message.body}\n\n{_ANSWER_GOES_BACK.format(to=to)}"
+        return f"Message from {label}:\n{message.body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
 
     async def _answer(self, message: messaging.Message) -> None:
         cache = self._host.cache
@@ -261,7 +268,7 @@ class ManagedAgent:
         if runtime is None or not runtime.alive:
             await self._turn_failed(turn, message, TurnError("crashed", "the session had ended"))
             return
-        text = await self._frame(message)
+        text = await self._frame(message, person=person)
         try:
             result = await asyncio.to_thread(
                 runtime.run_turn,
@@ -281,6 +288,9 @@ class ManagedAgent:
         await self._save_session_ref(result.session_ref)
         reply_id = None
         text = result.text.strip()
+        # Only the first line counts: Hermes appends its own notice after the marker.
+        if text and not person and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
+            text = ""
         if text and message.from_prefix not in result.sent_to:
             reply_id = await self._send(message.from_prefix, fit_reply(text), reply_to=message.id)
         await messaging.ack(cache, prefix=self._prefix, message_id=message.id)
@@ -360,6 +370,7 @@ def _retention_cutoff() -> str:
 __all__ = [
     "DEFAULT_PAIR_LIMIT",
     "INTERRUPTED",
+    "NO_REPLY",
     "RESTARTED_MID_TURN",
     "STOPPED_MID_TURN",
     "TOKEN_KEY",
