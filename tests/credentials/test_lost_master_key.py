@@ -22,6 +22,7 @@ from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources._catalog import get_source
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.web.conftest import _attach_csrf
 
 OLD_KEY = "the-key-that-was-lost"
@@ -36,7 +37,7 @@ async def _fill_required(store: CredentialStore, source: str, value: str) -> Non
 
 @pytest.fixture
 async def cache(tmp_path: Path):  # type: ignore[no-untyped-def]
-    cache = UnifiedCache(path=str(tmp_path / "notes.db"))
+    cache = make_cache(str(tmp_path / "notes.db"))
     await cache.open()
     await cache.migrate()
     yield cache
@@ -74,7 +75,7 @@ def test_the_sources_settings_page_still_loads_and_shows_the_fields_as_unset(
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", NEW_KEY)
 
     async def build() -> AggregatorService:
-        cache = UnifiedCache(path=str(tmp_path / "web.db"))
+        cache = make_cache(str(tmp_path / "web.db"))
         await cache.open()
         await cache.migrate()
         await _fill_required(CredentialStore(cache=cache, master_key=OLD_KEY), "github", "old")

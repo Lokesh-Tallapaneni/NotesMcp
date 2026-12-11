@@ -27,6 +27,7 @@ from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
 from notesmcp.web.api.sources import get_source
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_azure_source import _TASK_STATES, _WORK_ITEM
 from tests.sources.test_github_source import _ISSUE
@@ -120,7 +121,7 @@ _SYSTEMS: dict[str, tuple[Callable[[UnifiedCache], Any], Callable[[], Any]]] = {
 
 @pytest.fixture
 async def cache(tmp_path: Any) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

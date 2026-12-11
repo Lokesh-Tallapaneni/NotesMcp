@@ -9,6 +9,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.contract import SyncResult
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 # Todoist Sync API v1 item shape — fields mirror the legacy adapter's
@@ -52,7 +53,7 @@ def _sync_response(
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

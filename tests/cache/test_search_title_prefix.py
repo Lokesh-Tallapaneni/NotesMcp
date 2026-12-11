@@ -10,11 +10,12 @@ import pytest
 import pytest_asyncio
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import ON_POSTGRES, make_cache
 
 
 @pytest_asyncio.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "t.db"))
+    c = make_cache(str(tmp_path / "t.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -66,7 +67,9 @@ async def test_index_hits_come_first_and_are_not_repeated(cache: UnifiedCache) -
 async def test_a_title_match_gets_a_highlighted_snippet(cache: UnifiedCache) -> None:
     await _add(cache, "p1", "Payments API contract")
     ((row, snippet),) = await cache.search_items_with_snippets("pay")
-    assert row["id"] == "p1" and snippet == "[Pay]ments API contract"
+    # SQLite marks the typed prefix (from the title fallback); Postgres's index marks the word.
+    marked = "[Payments] API contract" if ON_POSTGRES else "[Pay]ments API contract"
+    assert row["id"] == "p1" and snippet == marked
 
 
 async def test_no_match_returns_nothing(cache: UnifiedCache) -> None:
@@ -104,4 +107,8 @@ async def test_later_pages_do_not_repeat_title_matches(cache: UnifiedCache) -> N
         await _add(cache, f"p{n}", f"Payments {n}")
     first = await _ids(cache, "pay", limit=2)
     assert len(first) == 2
-    assert await _ids(cache, "pay", limit=2, offset=2) == []
+    # Page two never repeats page one; SQLite's index cannot match the prefix at all, so the
+    # titles appended to page one are all it finds, while Postgres's index pages on to "p2".
+    later = await _ids(cache, "pay", limit=2, offset=2)
+    assert not set(later) & set(first)
+    assert later == (["p2"] if ON_POSTGRES else [])

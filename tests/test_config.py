@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.config import Settings, reveal
+from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.registry import lookup
+from tests.databases import SQLITE_DEFAULT
 
 
 def _clear_notesmcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -19,7 +20,6 @@ def test_defaults_load(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     _clear_notesmcp_env(monkeypatch)
     s = Settings()
-    assert s.storage_backend == "sqlite"
     assert s.log_level == "INFO"
     assert s.log_format == "text"
     assert s.web_host == "127.0.0.1"
@@ -90,362 +90,65 @@ def test_display_timezone_without_any_zone_is_the_host_zone(
     assert s.display_timezone == s.timezone == "Asia/Tokyo"
 
 
-async def test_postgres_requires_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
-    monkeypatch.delenv("NOTESMCP_POSTGRES_URL", raising=False)
-    from pydantic import ValidationError
+# --- Retired settings ---
 
-    with pytest.raises(ValidationError):
+
+@pytest.mark.parametrize(
+    ("variable", "value", "named"),
+    [
+        ("NOTESMCP_POSTGRES_URL", "postgresql://a:b@h/d", "NOTESMCP_DATABASE_URL"),
+        ("NOTESMCP_POSTGRES_POOL_MAX", "4", "NOTESMCP_DATABASE_POOL_MAX"),
+        ("NOTESMCP_POSTGRES_POOL_MIN", "1", "NOTESMCP_DATABASE_POOL_MAX"),
+        ("NOTESMCP_STORAGE_BACKEND", "sqlite", "NOTESMCP_SOURCES=local"),
+        (
+            "NOTESMCP_STORAGE_BACKEND",
+            "postgres",
+            "NOTESMCP_SOURCES=local and NOTESMCP_DATABASE_URL",
+        ),
+        ("NOTESMCP_STORAGE_BACKEND", "dropbox", "NOTESMCP_SOURCES=local,dropbox"),
+        ("NOTESMCP_STORAGE_BACKEND", "github", "NOTESMCP_SOURCES=local,github"),
+    ],
+)
+def test_a_retired_setting_stops_startup_naming_its_replacement(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, variable: str, value: str, named: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ConfigError, match=f"{variable} is no longer read.*{named}"):
         Settings()
 
 
-async def test_postgres_pool_min_le_max(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
-    monkeypatch.setenv("NOTESMCP_POSTGRES_URL", "postgresql://a:b@h/d")
-    monkeypatch.setenv("NOTESMCP_POSTGRES_POOL_MIN", "5")
-    monkeypatch.setenv("NOTESMCP_POSTGRES_POOL_MAX", "2")
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError):
-        Settings()
-
-
-# --- GitHub backend validation ---
-
-
-def test_github_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
-    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat")
-    monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_TOKEN"):
-        Settings()
-
-
-def test_github_backend_requires_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
-    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat")
-    monkeypatch.delenv("NOTESMCP_GITHUB_LOGIN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_LOGIN"):
-        Settings()
-
-
-def test_github_backend_requires_owners(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
-    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
-    monkeypatch.delenv("NOTESMCP_GITHUB_OWNERS", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_OWNERS"):
-        Settings()
-
-
-def test_github_backend_loads_when_all_present(
+def test_a_retired_setting_in_the_env_file_stops_startup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
-    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat,anthropics")
-    s = Settings()
-    assert s.storage_backend == "github"
-    assert reveal(s.github_token) == "ghp_x"
-    assert s.github_login == "octocat"
-    assert s.github_owners == "octocat,anthropics"
-    assert s.github_request_timeout == 30.0
-
-
-def test_github_settings_unaffected_for_sqlite(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
-    s = Settings()
-    assert s.storage_backend == "sqlite"
-    assert s.github_token is None
-
-
-# --- Todoist backend validation ---
-
-
-def test_todoist_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
-    monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
-    monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_TODOIST_TOKEN"):
+    _clear_notesmcp_env(monkeypatch)
+    (tmp_path / ".env").write_text("NOTESMCP_POSTGRES_URL=postgresql://a:b@h/d\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="NOTESMCP_POSTGRES_URL is no longer read"):
         Settings()
 
 
-def test_todoist_backend_loads_when_token_present(
+@pytest.mark.usefixtures("config_toml")
+def test_a_retired_setting_in_config_toml_stops_startup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
-    monkeypatch.setenv("NOTESMCP_TODOIST_TOKEN", "td_test")
-    monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
-    s = Settings()
-    assert s.storage_backend == "todoist"
-    assert reveal(s.todoist_token) == "td_test"
-    assert s.todoist_request_timeout == 30.0
-
-
-def test_todoist_token_optional_for_other_backends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
-    s = Settings()
-    assert s.storage_backend == "sqlite"
-    assert s.todoist_token is None
-
-
-# --- Azure DevOps backend validation ---
-
-
-def test_azure_backend_requires_org(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
-    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
-    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
-    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
-    monkeypatch.delenv("NOTESMCP_AZURE_ORG", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_ORG"):
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(monkeypatch, tmp_path, 'storage_backend = "s3"\n')
+    with pytest.raises(ConfigError, match=r"storage_backend is no longer read.*local,s3"):
         Settings()
 
 
-def test_azure_backend_requires_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_the_retired_password_is_never_in_the_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
-    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
-    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
-    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
-    monkeypatch.delenv("NOTESMCP_AZURE_PROJECT", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_PROJECT"):
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_POSTGRES_URL", "postgresql://a:hunter2@h/d")
+    with pytest.raises(ConfigError) as caught:
         Settings()
-
-
-def test_azure_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
-    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
-    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
-    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
-    monkeypatch.delenv("NOTESMCP_AZURE_TOKEN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_TOKEN"):
-        Settings()
-
-
-def test_azure_backend_loads_when_all_present(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
-    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
-    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
-    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
-    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
-    s = Settings()
-    assert s.storage_backend == "azure"
-    assert s.azure_org == "o"
-    assert s.azure_project == "p"
-    assert reveal(s.azure_token) == "pat_x"
-    assert s.azure_upn == "u@org"
-    assert s.azure_request_timeout == 30.0
-
-
-def test_azure_vars_optional_for_other_backends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_AZURE_ORG", raising=False)
-    monkeypatch.delenv("NOTESMCP_AZURE_PROJECT", raising=False)
-    monkeypatch.delenv("NOTESMCP_AZURE_TOKEN", raising=False)
-    s = Settings()
-    assert s.storage_backend == "sqlite"
-    assert s.azure_token is None
-
-
-# --- Notion backend validation ---
-
-
-def test_notion_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
-    monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
-    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
-    monkeypatch.delenv("NOTESMCP_NOTION_TOKEN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_NOTION_TOKEN"):
-        Settings()
-
-
-def test_notion_backend_requires_database_id(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
-    monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
-    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
-    monkeypatch.delenv("NOTESMCP_NOTION_DATABASE_ID", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_NOTION_DATABASE_ID"):
-        Settings()
-
-
-def test_notion_backend_loads_when_all_present(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
-    monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
-    monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
-    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
-    s = Settings()
-    assert s.storage_backend == "notion"
-    assert reveal(s.notion_token) == "secret_x"
-    assert s.notion_database_id == "db_x"
-    assert s.notion_user_id == "user-x"
-    assert s.notion_request_timeout == 30.0
-
-
-def test_notion_vars_optional_for_other_backends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_NOTION_TOKEN", raising=False)
-    monkeypatch.delenv("NOTESMCP_NOTION_DATABASE_ID", raising=False)
-    s = Settings()
-    assert s.storage_backend == "sqlite"
-    assert s.notion_token is None
-
-
-# --- Dropbox backend validation ---
-
-
-def test_dropbox_backend_requires_the_refresh_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
-    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_KEY", "k")
-    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
-    monkeypatch.delenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_DROPBOX_REFRESH_TOKEN"):
-        Settings()
-
-
-def test_dropbox_backend_loads_with_key_secret_and_refresh_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
-    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_KEY", "k")
-    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
-    monkeypatch.setenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", "r")
-    s = Settings()
-    assert (s.dropbox_app_key, reveal(s.dropbox_app_secret), reveal(s.dropbox_refresh_token)) == (
-        "k",
-        "s",
-        "r",
-    )
-
-
-# --- S3 backend validation ---
-
-
-def test_s3_backend_requires_all_creds(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """One missing credential raises and names it."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
-    monkeypatch.setenv("NOTESMCP_S3_BUCKET", "my-bucket")
-    monkeypatch.setenv("NOTESMCP_S3_REGION", "us-east-1")
-    monkeypatch.setenv("NOTESMCP_S3_ACCESS_KEY_ID", "AKIAXXXX")
-    monkeypatch.delenv("NOTESMCP_S3_SECRET_ACCESS_KEY", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_S3_SECRET_ACCESS_KEY"):
-        Settings()
-
-
-def test_s3_backend_loads_when_all_present(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
-    monkeypatch.setenv("NOTESMCP_S3_BUCKET", "my-bucket")
-    monkeypatch.setenv("NOTESMCP_S3_REGION", "us-east-1")
-    monkeypatch.setenv("NOTESMCP_S3_ACCESS_KEY_ID", "AKIAXXXX")
-    monkeypatch.setenv("NOTESMCP_S3_SECRET_ACCESS_KEY", "secret")
-    s = Settings()
-    assert s.storage_backend == "s3"
-    assert s.s3_bucket == "my-bucket"
-    assert s.s3_region == "us-east-1"
-    assert s.s3_access_key_id == "AKIAXXXX"
-    assert s.s3_secret_access_key is not None
-    assert s.s3_secret_access_key.get_secret_value() == "secret"
-
-
-# --- Google Drive backend validation ---
-
-
-def test_gdrive_backend_requires_token_and_file_id(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "gdrive")
-    monkeypatch.setenv("NOTESMCP_GDRIVE_CLIENT_ID", "c")
-    monkeypatch.setenv("NOTESMCP_GDRIVE_CLIENT_SECRET", "s")
-    monkeypatch.setenv("NOTESMCP_GDRIVE_REFRESH_TOKEN", "r")
-    monkeypatch.delenv("NOTESMCP_GDRIVE_FILE_ID", raising=False)
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError, match="NOTESMCP_GDRIVE_FILE_ID"):
-        Settings()
-
-
-# --- Blob vars optional for other backends ---
-
-
-def test_blob_vars_optional_for_other_backends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", raising=False)
-    monkeypatch.delenv("NOTESMCP_S3_BUCKET", raising=False)
-    monkeypatch.delenv("NOTESMCP_GDRIVE_REFRESH_TOKEN", raising=False)
-    s = Settings()
-    assert s.storage_backend == "sqlite"
-    assert s.dropbox_refresh_token is None
-    assert s.s3_bucket is None
-    assert s.gdrive_refresh_token is None
+    assert "hunter2" not in str(caught.value)
 
 
 # --- Dashboard tunables ---
@@ -703,3 +406,56 @@ def test_startup_log_says_when_no_config_file_is_read(
         Settings().log_config_files()
     assert "config.toml: none" in caplog.text
     assert ".env: none" in caplog.text
+
+
+@SQLITE_DEFAULT
+def test_without_a_database_url_the_database_is_sqlite_at_sqlite_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "n.db"))
+    db = Settings().database()
+    assert db.backend.value == "sqlite"
+    assert db.path == tmp_path / "n.db"
+
+
+def test_a_sqlite_database_url_is_the_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DATABASE_URL", f"sqlite:///{(tmp_path / 'u.db').as_posix()}")
+    s = Settings()
+    assert s.database().path == tmp_path / "u.db"
+    assert s.sqlite_path == tmp_path / "u.db", "backups and attachments follow the file in use"
+
+
+def test_database_url_and_sqlite_path_naming_different_files_stop_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "a.db"))
+    monkeypatch.setenv("NOTESMCP_DATABASE_URL", f"sqlite:///{(tmp_path / 'b.db').as_posix()}")
+    with pytest.raises(ConfigError, match="NOTESMCP_DATABASE_URL"):
+        Settings()
+
+
+def test_a_bad_database_url_stops_startup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DATABASE_URL", "mysql://u@h/db")
+    with pytest.raises(ConfigError, match="NOTESMCP_DATABASE_URL"):
+        Settings()
+
+
+@pytest.mark.parametrize("bad", ["0", "51"])
+def test_database_pool_max_is_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_DATABASE_POOL_MAX", bad)
+    with pytest.raises(ConfigError, match="database_pool_max"):
+        Settings()

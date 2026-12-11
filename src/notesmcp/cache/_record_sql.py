@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from notesmcp.cache._search import parse_search
@@ -23,10 +24,41 @@ def _path(field: str) -> str:
 
 
 def _column(field: FieldRef) -> tuple[str, list[Any]]:
+    """The field's stored value, as JSON gives it (for presence and text matching)."""
     if isinstance(field, tuple):
         name, key = field
-        return "CAST(json_extract(data_json, ?) AS REAL)", [f'{_path(name)}."{key}"']
+        return "CAST(json_extract(data_json, ?) AS DOUBLE PRECISION)", [f'{_path(name)}."{key}"']
     return "json_extract(data_json, ?)", [_path(field)]
+
+
+def _number(field: FieldRef) -> tuple[str, list[Any]]:
+    """The field as a number (a flag is 1 or 0), NULL when it holds anything else.
+
+    Both backends then compare and sort numbers as numbers, never as text."""
+    if isinstance(field, tuple):
+        return _column(field)
+    path = _path(field)
+    return (
+        "CASE WHEN json_type(data_json, ?) IN ('integer', 'real', 'true', 'false') "
+        "THEN CAST(json_extract(data_json, ?) AS DOUBLE PRECISION) END",
+        [path, path],
+    )
+
+
+def _text(field: FieldRef) -> tuple[str, list[Any]]:
+    """The field as text, NULL when it holds anything else."""
+    if isinstance(field, tuple):
+        return "CAST(NULL AS TEXT)", []
+    path = _path(field)
+    return "CASE WHEN json_type(data_json, ?) = 'text' THEN json_extract(data_json, ?) END", [
+        path,
+        path,
+    ]
+
+
+def _typed(field: FieldRef, value: Any) -> tuple[str, list[Any]]:
+    """The field in the type of the value it is compared with."""
+    return _number(field) if isinstance(value, int | float) else _text(field)
 
 
 def where_sql(
@@ -50,9 +82,11 @@ def where_sql(
             clauses.append(f"instr(ulower({column}), ulower(?)) > 0")
         elif op == "ne":
             # A record without the value is "not" any value too.
+            column, column_params = _typed(field, value)
             clauses.append(f"({column} IS NULL OR {column} != ?)")
             column_params = [*column_params, *column_params]
         else:
+            column, column_params = _typed(field, value)
             clauses.append(f"{column} {_COMPARE[op]} ?")
         params.extend([*column_params, int(value) if isinstance(value, bool) else value])
     if search is not None and search[1]:
@@ -70,25 +104,74 @@ def where_sql(
     return " AND ".join(clauses), params
 
 
-def record_order(
-    sort: tuple[FieldRef, bool] | None, after: tuple[Any, str] | None
-) -> tuple[str, str, str, list[Any], list[Any]]:
-    """The sort value expression, ORDER BY, keyset clause (rows after ``after``) and their
-    parameters: ``(value, order, keyset, value_params, keyset_params)``.
+@dataclass(frozen=True, slots=True)
+class RecordOrder:
+    """How a record list is ordered: its sort columns, keyset clause and ORDER BY, each with the
+    parameters its ``?`` marks take, in that order."""
+
+    select: str
+    select_params: list[Any]
+    keyset: str
+    keyset_params: list[Any]
+    order: str
+    order_params: list[Any]
+
+
+def record_order(sort: tuple[FieldRef, bool] | None, after: tuple[Any, str] | None) -> RecordOrder:
+    """The order a record list pages in; ``after`` is the last row's ``(sort_value, id)``.
 
     Without ``sort`` a list runs in creation order. With it, missing values come first going up
-    and last going down, as SQLite sorts NULL; a flag keeps the keyset comparison working across
-    them, since a NULL compares as unknown. The id breaks ties in the same direction.
+    and last going down; numbers compare as numbers and text as text, under keys that are never
+    NULL, so the keyset comparison and the order agree on both backends. The id breaks ties in
+    the same direction. Each row selects ``sort_number`` and ``sort_text`` (see ``sort_value``).
     """
     if sort is None:
         keyset = "" if after is None else " AND (created_at, id) > (?, ?)"
-        return "created_at", "created_at, id", keyset, [], [] if after is None else list(after)
-    value, value_params = _column(sort[0])
-    way, beyond = ("DESC", "<") if sort[1] else ("ASC", ">")
-    order = f"({value} IS NOT NULL) {way}, COALESCE({value}, 0) {way}, id {way}"
-    if after is None:
-        return value, order, "", value_params, []
-    last, last_id = after
-    keyset = f" AND (({value} IS NOT NULL), COALESCE({value}, 0), id) {beyond} (?, ?, ?)"
-    position = [int(last is not None), 0 if last is None else last, last_id]
-    return value, order, keyset, value_params, [*value_params * 2, *position]
+        return RecordOrder(
+            "CAST(NULL AS DOUBLE PRECISION) AS sort_number, created_at AS sort_text",
+            [],
+            keyset,
+            [] if after is None else list(after),
+            "created_at, id",
+            [],
+        )
+    field, descending = sort
+    stored, stored_params = _column(field)
+    number, number_params = _number(field)
+    text, text_params = _text(field)
+    keys = [
+        (f"CASE WHEN {stored} IS NULL THEN 0 ELSE 1 END", stored_params),
+        (f"COALESCE({number}, 0)", number_params),
+        (f"COALESCE({text}, '')", text_params),
+        ("id", []),
+    ]
+    key_params = [p for _, params in keys for p in params]
+    way, beyond = ("DESC", "<") if descending else ("ASC", ">")
+    keyset, keyset_params = "", []
+    if after is not None:
+        last, last_id = after
+        is_number = isinstance(last, int | float)
+        keyset = f" AND ({', '.join(k for k, _ in keys)}) {beyond} (?, ?, ?, ?)"
+        keyset_params = [
+            *key_params,
+            int(last is not None),
+            last if is_number else 0,
+            last if isinstance(last, str) else "",
+            last_id,
+        ]
+    return RecordOrder(
+        f"{number} AS sort_number, {text} AS sort_text",
+        [*number_params, *text_params],
+        keyset,
+        keyset_params,
+        ", ".join(f"{k} {way}" for k, _ in keys),
+        key_params,
+    )
+
+
+def sort_value(row: dict[str, Any]) -> Any:
+    """A row's sort key from its ``sort_number`` / ``sort_text`` (removed from the row)."""
+    number, text = row.pop("sort_number"), row.pop("sort_text")
+    if number is None:
+        return text
+    return int(number) if float(number).is_integer() else float(number)

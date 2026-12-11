@@ -247,7 +247,7 @@ connected keys with their last activity.
 
 ## Remote sources
 
-Every source is read into the one SQLite database the server uses (the unified cache), next to your local items, and searched there. Enable sources with `NOTESMCP_SOURCES` (a comma list) or in Settings > Sources; the older `NOTESMCP_STORAGE_BACKEND=<name>` still works and enables only that source. Credentials can come from the environment (below) or be saved in Settings, where they are encrypted with the master key. Sync runs in the background and on demand: `POST /api/v1/sources/sync` (MCP `sync`, `source` omitted or `all` for every source) and `GET /api/v1/sources?detail=status` (MCP `sources`) for counts, last sync, errors and rate-limit state.
+Every source is read into the one database the server uses (the unified cache), next to your local items, and searched there. Enable sources with `NOTESMCP_SOURCES` (a comma list) or in Settings > Sources. Credentials can come from the environment (below) or be saved in Settings, where they are encrypted with the master key. Sync runs in the background and on demand: `POST /api/v1/sources/sync` (MCP `sync`, `source` omitted or `all` for every source) and `GET /api/v1/sources?detail=status` (MCP `sources`) for counts, last sync, errors and rate-limit state.
 
 A synced item belongs to its provider: its title and project come from the provider on every sync (a resync replaces the provider's tags and keeps tags you added here), and it cannot be archived or snoozed here. The fields listed per source can be changed from NotesMCP and are written to the provider first; anything else is read-only. By default an agent key's edit to a synced item is held for your review (the `hold_synced_edits` rule above).
 
@@ -325,7 +325,7 @@ NOTESMCP_NOTION_USER_ID=your_notion_user_id
 
 ### Blob files (Dropbox / S3 / Google Drive)
 
-A JSON file in a cloud store (`{"version": 1, "items": [...]}`) read as a source. NotesMCP only reads it: items written here are local items, and the file is never uploaded.
+A JSON file in a cloud store (`{"version": 1, "items": [...], "projects": [...], "tags": [...], "dependencies": [...]}`) read as a source; Settings › Connect lists these under **Imported files**, apart from the services you sign in to. NotesMCP only reads it: items written here are local items, and the file is never uploaded.
 
 ```bash
 NOTESMCP_SOURCES=local,dropbox
@@ -358,7 +358,7 @@ NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id
 ```
 Copy the file's ID from its URL. The refresh token (offline access) needs the `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
 
-- Only the file's items are read today; its projects, tags and dependencies are not (a known gap).
+- Items keep the file's projects, tags and dependencies. The file is checked whole before anything is written, so a bad entry changes nothing, and an item that is gone from the file is deleted here on the next sync.
 - The whole file is downloaded on every sync, so keep it small (personal scale, hundreds of items).
 
 ## Sync limits
@@ -472,13 +472,24 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 ## Data store
 
-A single SQLite file at `NOTESMCP_SQLITE_PATH`. This is a fixed decision: the server stores every item in this file, and every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. `NOTESMCP_STORAGE_BACKEND=postgres` is refused at startup; the Postgres adapter only serves `--doctor`'s legacy schema check. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
+All items live in one database: a SQLite file by default (`NOTESMCP_SQLITE_PATH`), or a Postgres 16+ database when `NOTESMCP_DATABASE_URL` names one (`postgresql://<user>:<password>@<host>/<db>`; install the driver with `uv sync --extra postgres`). Every other system connects as a source (`NOTESMCP_SOURCES`), never as the store. On Postgres one server owns the database: a second one is refused while the first holds its lock, and a transaction pooler (a `-pooler` host or port 6543) is refused because it would hand the lock to another session. Back up a SQLite file with `notesmcp --backup FILE`; back up Postgres with its host's tools (`pg_dump`, or the provider's snapshots). On Windows the stdio server (`notesmcp`) cannot use Postgres (the driver needs a different event loop than stdin): run `notesmcp --web` and point stdio-only clients at `notesmcp --mcp-bridge`, or use WSL.
 
-`notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It then checks every source that has credentials with a live call to its provider (sources without credentials print "not configured"), and exits with status 1 if the database or any of those sources fails, so run it where the providers are reachable. It is the first thing to run when something looks off, and it is safe to run before the first start and while the server is running. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup.
+### Moving to another database
+
+Stop the server, then copy everything to the new database:
+
+```bash
+notesmcp db copy --to "postgresql://notesmcp:<password>@db.example.com/notesmcp"
+notesmcp db copy --from "postgresql://..." --to "sqlite:///notes.db"   # and back
+```
+
+The command copies every table (credentials, API keys, settings and the change log as they are, so the same `master.key` still reads them), rebuilds the search index, then prints the row count of each table on both sides and exits with status 1 if any count differs. A target that already holds rows is refused unless `--force`, which asks before deleting them and names how many. A desktop app running on a SQLite file, or any server using a Postgres database, stops the copy before anything is written. It ends with the line to set next (`NOTESMCP_DATABASE_URL=...`, password left out) and the attachments folder with its size: attachments are files, so move that folder too.
+
+`notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It then checks every source that has credentials with a live call to its provider (sources without credentials print "not configured"), and exits with status 1 if the database or any of those sources fails, so run it where the providers are reachable. It is the first thing to run when something looks off, and it is safe to run before the first start. On a SQLite file it can also run while the server is running; a Postgres database takes one NotesMCP process at a time, so stop the server first. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup (on Postgres, your host's backup).
 
 ## Architecture
 
-The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Both delivery surfaces (MCP and the web app) are the same routes over one `AggregatorService`, built by `bootstrap.build_service`. It keeps every enabled source's items in one SQLite file (the unified cache); each system (local, GitHub, Notion, Azure DevOps, Todoist, Dropbox, S3, Google Drive) is a `SourceProvider` in `sources/` over its HTTP client in `adapters/`. A new source must pass the conformance suite in `tests/sources/_conformance.py`.
+The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Both delivery surfaces (MCP and the web app) are the same routes over one `AggregatorService`, built by `bootstrap.build_service`. It keeps every enabled source's items in one database, SQLite or Postgres (the unified cache); each system (local, GitHub, Notion, Azure DevOps, Todoist, Dropbox, S3, Google Drive) is a `SourceProvider` in `sources/` over its HTTP client in `adapters/`. A new source must pass the conformance suite in `tests/sources/_conformance.py`.
 
 ## Deploy (single-host Linux, personal use)
 
@@ -570,56 +581,18 @@ uv run mypy
 
 Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-secrets.
 
-## Postgres / Supabase backend (not used by the server)
+## Settings that are no longer read
 
-> **Status:** the running server (`notesmcp`, `notesmcp --web`) stores everything in a local
-> SQLite file and **refuses to start** with `NOTESMCP_STORAGE_BACKEND=postgres`, rather than
-> quietly keeping your data on disk. Only `notesmcp --doctor` can open a Postgres schema. A
-> Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
-> not something to configure today. The notes below describe the legacy adapter.
+These stop startup with a message naming what replaced them (in the environment, `.env` or `config.toml`):
 
-To use the legacy Postgres adapter (doctor only), install its driver with the `postgres` extra
-(`uv sync --extra postgres` or `pip install 'notesmcp[postgres]'`), then set:
-
-```bash
-NOTESMCP_STORAGE_BACKEND=postgres
-NOTESMCP_POSTGRES_URL=postgresql://user:password@host:5432/dbname?sslmode=require
-```
-
-Supabase, Neon, Amazon RDS, Turso (via libSQL HTTP) and self-hosted Postgres all
-work. **The URL is the credential** — encode SSL preferences via `?sslmode=...`
-in the URL itself (hosted providers' copy-paste connection strings already
-include `sslmode=require`).
-
-### Platform note
-
-The Postgres backend works on Linux and macOS. **On Windows it is unsupported
-for the MCP stdio server** because `psycopg3` async requires Python's
-`SelectorEventLoop`, while the MCP SDK's stdio transport requires
-`ProactorEventLoop` for stdin handling — the two loop policies are mutually
-exclusive on Windows. The web app (`notesmcp --web`) works with Postgres on
-Windows because it doesn't read from stdin. If you need Postgres + MCP on
-Windows, run inside WSL2.
-
-### Pool sizing (optional)
-
-```bash
-NOTESMCP_POSTGRES_POOL_MIN=1     # default
-NOTESMCP_POSTGRES_POOL_MAX=10    # default
-```
-
-### Schema
-
-Migrations apply automatically the first time the adapter opens. Run
-`notesmcp --doctor` to verify the schema version landed and that the redacted
-config matches what you expect. The `NOTESMCP_POSTGRES_URL` is redacted in
-`notesmcp --doctor` output so passwords never leak.
-
-### Validation
-
-If you set `NOTESMCP_STORAGE_BACKEND=postgres` without `NOTESMCP_POSTGRES_URL`,
-the process fails fast at startup with a clear message. No lazy-fail on first
-query.
+| Old setting | Use instead |
+|---|---|
+| `NOTESMCP_POSTGRES_URL` | `NOTESMCP_DATABASE_URL` (the same `postgresql://` URL) |
+| `NOTESMCP_POSTGRES_POOL_MIN`, `NOTESMCP_POSTGRES_POOL_MAX` | `NOTESMCP_DATABASE_POOL_MAX` |
+| `NOTESMCP_STORAGE_BACKEND=sqlite` | `NOTESMCP_SOURCES=local` (or leave it unset for every source) |
+| `NOTESMCP_STORAGE_BACKEND=postgres` | `NOTESMCP_SOURCES=local` and `NOTESMCP_DATABASE_URL=postgresql://...` |
+| `NOTESMCP_STORAGE_BACKEND=<source>` | `NOTESMCP_SOURCES=local,<source>` |
+| `blob` in `NOTESMCP_SOURCES` | the store itself: `dropbox`, `s3` or `gdrive` |
 
 ## License
 

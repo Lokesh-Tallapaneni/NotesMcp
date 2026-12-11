@@ -18,7 +18,7 @@ from notesmcp.providers.base import BaseSource, RateLimitedClient
 from notesmcp.providers.contract import HealthCheck, SyncResult, WebhookResult
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import is_assigned_to_me, resolve_or_mint
-from notesmcp.providers.sync import track_sync
+from notesmcp.providers.sync import in_pages, track_sync
 from notesmcp.providers.timestamps import ms_since
 from tests.registry.fake_provider.client import BASE_URL, AcmeClient
 from tests.registry.fake_provider.spec import ACME_SPEC, NAME
@@ -59,9 +59,12 @@ class AcmeSource(BaseSource):
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             tasks = await self._client.list_tasks()
-            for task in tasks:
-                await self._upsert(task, identity or self._user)
-                state.upserted += 1
+            # One transaction a page, as the real sources store a listing.
+            for page in in_pages(tasks):
+                async with self._store.transaction():
+                    for task in page:
+                        await self._upsert(task, identity or self._user)
+                state.upserted += len(page)
             state.deleted += len(
                 await self._store.remove_missing_upstream(str(t["id"]) for t in tasks)
             )

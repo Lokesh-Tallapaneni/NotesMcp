@@ -11,14 +11,10 @@ SRC = Path(notesmcp.__file__).resolve().parent
 
 # Imports of another package's private module that exist today; a new one fails the ratchet.
 KNOWN_PRIVATE = {
-    "adapters/_sqlite_cache.py:notesmcp.cache._protocols",
     "aggregator/overlay_writes.py:notesmcp.cache._priorities",
     "aggregator/build.py:notesmcp.sources._catalog",
     "aggregator/item_writes.py:notesmcp.cache._priorities",
     "bootstrap.py:notesmcp.aggregator._stub",
-    "cache/_protocols.py:notesmcp.adapters._sqlite_cache",
-    "cache/unified.py:notesmcp.adapters._sqlite_cache",
-    "config.py:notesmcp.sources._catalog",
     "credentials/trial.py:notesmcp.sources._catalog",
     "doctor.py:notesmcp.sources._catalog",
     "services/_shared.py:notesmcp.aggregator._row",

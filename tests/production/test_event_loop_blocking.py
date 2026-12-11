@@ -15,6 +15,7 @@ from veloce import TestClient
 
 from notesmcp.aggregator import link_writes as writes_module
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.web.conftest import _build_aggregator
 
@@ -135,7 +136,6 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
 ) -> None:
     import httpx
 
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
     from notesmcp.sources.github.source import GitHubSource
 
@@ -148,7 +148,7 @@ async def test_the_github_source_builds_its_http_client_off_the_loop(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", spy)
-    cache = UnifiedCache(path=str(tmp_path / "gh.db"))
+    cache = make_cache(str(tmp_path / "gh.db"))
     await cache.open()
     await cache.migrate()
     try:

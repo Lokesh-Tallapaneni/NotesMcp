@@ -74,12 +74,13 @@ _req_id = 10  # start after the handshake IDs
 def _start_server() -> None:
     global _proc
     env = dict(os.environ)
-    env["NOTESMCP_STORAGE_BACKEND"] = _BACKEND
+    # sqlite and postgres name the store; every other backend is a source beside the local one.
+    env["NOTESMCP_SOURCES"] = "local" if _BACKEND in ("sqlite", "postgres") else f"local,{_BACKEND}"
     if _BACKEND == "sqlite":
         env["NOTESMCP_SQLITE_PATH"] = str(DB_PATH)
     elif _BACKEND == "postgres":
         assert _POSTGRES_URL is not None
-        env["NOTESMCP_POSTGRES_URL"] = _POSTGRES_URL
+        env["NOTESMCP_DATABASE_URL"] = _POSTGRES_URL
     elif _BACKEND == "github":
         assert _GITHUB_TOKEN is not None
         assert _GITHUB_OWNER is not None

@@ -21,11 +21,11 @@ class ProjectUpdatesMixin(CacheHost):
     @writes
     async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:
         """Set the project's target date; ``None`` clears it."""
-        conn = self._require_conn()
+        db = self._db
         if target_at is None:
-            await conn.execute("DELETE FROM project_targets WHERE project_id = ?", (project_id,))
+            await db.execute("DELETE FROM project_targets WHERE project_id = ?", (project_id,))
             return
-        await conn.execute(
+        await db.execute(
             "INSERT INTO project_targets (project_id, target_at) VALUES (?, ?) "
             "ON CONFLICT(project_id) DO UPDATE SET target_at = excluded.target_at",
             (project_id, target_at.isoformat()),
@@ -34,8 +34,8 @@ class ProjectUpdatesMixin(CacheHost):
     async def get_project_target(self, project_id: str) -> str | None:
         if not in_fence(self._fence, project_id):
             return None
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT target_at FROM project_targets WHERE project_id = ?", (project_id,)
         ) as cur:
             row = await cur.fetchone()
@@ -46,7 +46,7 @@ class ProjectUpdatesMixin(CacheHost):
         self, project_id: str, *, author: str, body: str, health: str | None
     ) -> dict[str, Any]:
         """Append an update to the project's log."""
-        conn = self._require_conn()
+        db = self._db
         update = {
             "id": new_ulid(),
             "project_id": project_id,
@@ -55,7 +55,7 @@ class ProjectUpdatesMixin(CacheHost):
             "health": health,
             "created_at": datetime.now(UTC).isoformat(),
         }
-        await conn.execute(
+        await db.execute(
             "INSERT INTO project_updates (id, project_id, author, body, health, created_at) "
             "VALUES (:id, :project_id, :author, :body, :health, :created_at)",
             update,
@@ -64,8 +64,8 @@ class ProjectUpdatesMixin(CacheHost):
 
     async def get_reported_health(self) -> dict[str, str]:
         """``{project_id: health}`` from each project's newest update that set one."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT project_id, health FROM ("
             " SELECT project_id, health, ROW_NUMBER() OVER ("
             "  PARTITION BY project_id ORDER BY created_at DESC, id DESC) AS newest"
@@ -80,8 +80,8 @@ class ProjectUpdatesMixin(CacheHost):
 
     async def list_all_project_updates(self) -> list[dict[str, Any]]:
         """Every project's updates, oldest first (for the export)."""
-        conn = self._require_conn()
-        async with conn.execute("SELECT * FROM project_updates ORDER BY created_at, id") as cur:
+        db = self._db
+        async with db.query("SELECT * FROM project_updates ORDER BY created_at, id") as cur:
             return [dict(r) async for r in cur]
 
     async def list_project_updates(
@@ -90,9 +90,9 @@ class ProjectUpdatesMixin(CacheHost):
         """The project's updates, newest first; below ``(created_at, id)`` when given."""
         if not in_fence(self._fence, project_id):
             return []
-        conn = self._require_conn()
+        db = self._db
         below, params = ("AND (created_at, id) < (?, ?) ", list(before)) if before else ("", [])
-        async with conn.execute(
+        async with db.query(
             f"SELECT * FROM project_updates WHERE project_id = ? {below}"
             "ORDER BY created_at DESC, id DESC LIMIT ?",
             (project_id, *params, limit),
@@ -101,8 +101,8 @@ class ProjectUpdatesMixin(CacheHost):
 
     async def list_project_targets(self) -> list[dict[str, Any]]:
         """Every project's target date (for the export)."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT project_id, target_at FROM project_targets ORDER BY project_id"
         ) as cur:
             return [dict(r) async for r in cur]

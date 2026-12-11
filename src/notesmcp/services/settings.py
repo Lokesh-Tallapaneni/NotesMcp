@@ -8,12 +8,14 @@ import ipaddress
 import logging
 import weakref
 
+from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import MasterKey, commit_rotation, stage_rotation
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings, origin_of
+from notesmcp.storage.url import describe
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +144,11 @@ def _origin(entry: str) -> str:
             reason=f"not a website address like https://example.com: {entry}",
         )
     return origin
+
+
+def database_line(settings: Settings) -> str:
+    """The database in use, for people: backend and where, never a password."""
+    return describe(settings.database())
 
 
 def build_security_settings(

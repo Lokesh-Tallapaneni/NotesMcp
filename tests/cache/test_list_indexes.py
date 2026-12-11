@@ -12,12 +12,15 @@ from typing import Any
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from tests.databases import SQLITE_QUERY_PLAN, make_cache
+
+pytestmark = SQLITE_QUERY_PLAN
 
 
 @pytest.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     for n in range(3):
@@ -32,7 +35,7 @@ async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:
 async def _plans_of(cache: UnifiedCache, call: Any) -> list[str]:
     """Run ``call`` and return the query plan of every SELECT it issued."""
     # Hold one reader for the whole call, so the call's reads all run on the recorded connection.
-    async with cache._own_reader():
+    async with cache._db.reading():
         conn = cache._require_conn()
         seen: list[tuple[str, Any]] = []
         original = conn.execute
@@ -119,7 +122,7 @@ async def test_snooze_returns_are_found_through_an_index(cache: UnifiedCache) ->
     window = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC))
     plans = await _plans_of(
         cache,
-        lambda: cache.find_item_rows(snoozed_between=window, include_snoozed=True, limit=-1),
+        lambda: cache.find_item_rows(snoozed_between=window, include_snoozed=True, limit=NO_LIMIT),
     )
     assert "SEARCH items USING INDEX idx_items_snoozed" in plans[0], plans
 

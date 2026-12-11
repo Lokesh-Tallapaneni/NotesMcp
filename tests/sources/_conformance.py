@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 
 class SourceConformance:
@@ -38,7 +39,7 @@ class SourceConformance:
 
     @pytest.fixture
     async def cache(self, tmp_path: Any) -> AsyncIterator[UnifiedCache]:
-        c = UnifiedCache(path=str(tmp_path / "u.db"))
+        c = make_cache(str(tmp_path / "u.db"))
         await c.open()
         await c.migrate()
         yield c

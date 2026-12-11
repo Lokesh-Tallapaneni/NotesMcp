@@ -9,10 +9,11 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ValidationError
+from tests.databases import SQLITE_FILE_BACKUP, make_cache
 
 
 async def _open(path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(path))
+    cache = make_cache(str(path))
     await cache.open()
     await cache.migrate()
     return cache
@@ -30,6 +31,7 @@ async def _forget_newest_migration(cache: UnifiedCache) -> None:
     )
 
 
+@SQLITE_FILE_BACKUP
 async def test_p9_online_backup_is_restorable(tmp_path: Path) -> None:
     live = await _open(tmp_path / "live.db")
     await _add(live, 5)
@@ -50,6 +52,7 @@ async def _add_more(cache: UnifiedCache) -> None:
     await cache.upsert_item(id="late", source="local", external_id=None, title="after backup")
 
 
+@SQLITE_FILE_BACKUP
 async def test_p9_backup_refuses_to_overwrite_an_existing_file(tmp_path: Path) -> None:
     live = await _open(tmp_path / "live.db")
     target = tmp_path / "taken.db"
@@ -62,6 +65,7 @@ async def test_p9_backup_refuses_to_overwrite_an_existing_file(tmp_path: Path) -
         await live.close()
 
 
+@SQLITE_FILE_BACKUP
 async def test_p9_a_backup_that_fails_midway_says_so_and_leaves_no_half_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -83,6 +87,7 @@ async def test_p9_a_backup_that_fails_midway_says_so_and_leaves_no_half_file(
         await live.close()
 
 
+@SQLITE_FILE_BACKUP
 async def test_p9_pending_migration_takes_a_backup_first(tmp_path: Path) -> None:
     path = tmp_path / "live.db"
     cache = await _open(path)
@@ -109,12 +114,13 @@ async def test_p9_fresh_database_and_memory_take_no_backup(tmp_path: Path) -> No
     fresh = await _open(tmp_path / "new.db")
     await fresh.close()
     assert not list(tmp_path.glob("*.bak"))
-    mem = UnifiedCache(path=":memory:")
+    mem = make_cache(":memory:")
     await mem.open()
     await mem.migrate()
     await mem.close()
 
 
+@SQLITE_FILE_BACKUP
 async def test_p9_only_the_newest_pre_migrate_backups_are_kept(tmp_path: Path) -> None:
     path = tmp_path / "live.db"
     for n in range(5):

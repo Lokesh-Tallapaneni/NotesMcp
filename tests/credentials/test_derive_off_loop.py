@@ -14,6 +14,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials import crypto
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 _SLOW_SECS = 0.3
 
@@ -29,7 +30,7 @@ def _slow_derive(master_key: str, salt: bytes, iterations: int) -> bytes:
 async def cache(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[UnifiedCache]:
     _slow_derive.cache_clear()
     monkeypatch.setattr(crypto, "_derive_key_cached", _slow_derive)
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c

@@ -44,6 +44,8 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
         out["jargon_collapsed"] = page.locator("#access-form details").get_attribute("open") is None
         form.get_by_label("Only people who are signed in").check()
         form.get_by_role("button", name="Save").click()
+        # The choice is stored when the toast says so; a reload before that can beat the save.
+        expect(page.get_by_text("Saved: who can open NotesMCP")).to_be_visible()
         page.reload()
         out["choice_kept"] = page.locator("input[name=gate][value=signed-in]").is_checked()
         page.get_by_role("tab", name="API keys").click()

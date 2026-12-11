@@ -28,11 +28,12 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError, ValidationError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "agents.db"))
+    c = make_cache(str(tmp_path / "agents.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -132,7 +133,7 @@ async def test_recv_from_prefix_filters_by_sender(cache: UnifiedCache, wake: Wak
 async def test_messages_persist_across_restart(tmp_path) -> None:
     db_path = str(tmp_path / "agents.db")
     wake = WakeRegistry()
-    c1 = UnifiedCache(path=db_path)
+    c1 = make_cache(db_path)
     await c1.open()
     await c1.migrate()
     await register(c1, prefix="a", display_name="A")
@@ -140,7 +141,7 @@ async def test_messages_persist_across_restart(tmp_path) -> None:
     sent = await send(c1, wake, from_prefix="a", to_prefix="b", body="persists")
     await c1.close()
 
-    c2 = UnifiedCache(path=db_path)
+    c2 = make_cache(db_path)
     await c2.open()
     await c2.migrate()
     try:

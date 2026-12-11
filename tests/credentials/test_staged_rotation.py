@@ -15,6 +15,7 @@ from notesmcp.credentials import master_key as mk
 from notesmcp.credentials import rotation
 from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 @pytest.fixture
@@ -29,7 +30,7 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    unified = UnifiedCache(path=str(tmp_path / "notes.db"))
+    unified = make_cache(str(tmp_path / "notes.db"))
     await unified.open()
     await unified.migrate()
     yield unified
@@ -109,12 +110,13 @@ async def test_startup_promotes_a_committed_rotation(
     tmp_path: Path, config_dir: Path, cache: UnifiedCache
 ) -> None:
     await _save_secret(cache, "new-key")
+    await cache.close()  # one server per database: the one starting up must be the only one
     mk.stage_rotation(new_key="new-key", config_dir=config_dir)
     service, master_key = await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
     try:
         assert master_key.value == "new-key"
         assert not (config_dir / "master.key.new").exists()
-        reader = CredentialStore(cache=cache, master_key=master_key.value)
+        reader = CredentialStore(cache=service.cache, master_key=master_key.value)
         assert await reader.get("github", "token") == "secret"
     finally:
         await service.close()
@@ -125,8 +127,9 @@ async def test_startup_refuses_when_neither_key_reads(
     tmp_path: Path, config_dir: Path, cache: UnifiedCache
 ) -> None:
     await _save_secret(cache, "third-key")
+    await cache.close()
     mk.stage_rotation(new_key="new-key", config_dir=config_dir)
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError, match="decrypts the stored credentials"):
         await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
     assert (config_dir / "master.key").exists()
     assert (config_dir / "master.key.new").exists()

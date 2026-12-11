@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +14,7 @@ from notesmcp.core.mentions import mentioned_ids
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.storage.contract import Database
 else:
     CacheHost = object
 
@@ -32,11 +32,11 @@ class StoredPerson:
     origin: PersonOrigin
 
 
-def index_mentions(conn: sqlite3.Connection, item_id: str, body: str) -> None:
-    """Store who ``body`` mentions, on the connection the body itself was written with."""
-    conn.execute("DELETE FROM item_mentions WHERE item_id = ?", (item_id,))
-    conn.executemany(
-        "INSERT OR IGNORE INTO item_mentions (item_id, person_id) VALUES (?, ?)",
+async def index_mentions(db: Database, item_id: str, body: str) -> None:
+    """Store who ``body`` mentions, in the block the body itself was written in."""
+    await db.execute("DELETE FROM item_mentions WHERE item_id = ?", (item_id,))
+    await db.executemany(
+        "INSERT INTO item_mentions (item_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
         [(item_id, pid) for pid in sorted(mentioned_ids(body))],
     )
 
@@ -47,14 +47,18 @@ class ProjectPeopleMixin(CacheHost):
     @writes
     async def replace_source_people(self, project_id: str, people: Sequence[StoredPerson]) -> None:
         """Replace the people a source listed for the project; the owner's local rows stay."""
-        conn = self._require_conn()
+        db = self._db
         now = datetime.now(UTC).isoformat()
-        await conn.execute(
+        await db.execute(
             "DELETE FROM project_people WHERE project_id = ? AND origin = 'source'", (project_id,)
         )
-        await conn.executemany(
-            "INSERT OR REPLACE INTO project_people (project_id, person_id, display_name, detail, "
-            "native_id, origin, refreshed_at) VALUES (?, ?, ?, ?, ?, 'source', ?)",
+        await db.executemany(
+            "INSERT INTO project_people (project_id, person_id, display_name, detail, native_id, "
+            "origin, refreshed_at) VALUES (?, ?, ?, ?, ?, 'source', ?) "
+            "ON CONFLICT (project_id, person_id) DO UPDATE SET "
+            "display_name = excluded.display_name, detail = excluded.detail, "
+            "native_id = excluded.native_id, origin = excluded.origin, "
+            "refreshed_at = excluded.refreshed_at",
             [(project_id, p.person_id, p.display_name, p.detail, p.native_id, now) for p in people],
         )
 
@@ -62,8 +66,8 @@ class ProjectPeopleMixin(CacheHost):
         """The project's people, by name."""
         if not in_fence(self._fence, project_id):
             return []
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT person_id, display_name, detail, native_id, origin FROM project_people "
             "WHERE project_id = ? ORDER BY display_name COLLATE NOCASE, person_id",
             (project_id,),
@@ -82,8 +86,8 @@ class ProjectPeopleMixin(CacheHost):
     @writes
     async def add_local_person(self, project_id: str, name: str) -> StoredPerson:
         """Add a name to a local project's people; the same name in any case is a conflict."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT 1 FROM project_people WHERE project_id = ? AND person_id = ? COLLATE NOCASE",
             (project_id, name),
         ) as cur:
@@ -92,7 +96,7 @@ class ProjectPeopleMixin(CacheHost):
                     f"{name!r} is already one of this project's people",
                     details={"project_id": project_id, "name": name},
                 )
-        await conn.execute(
+        await db.execute(
             "INSERT INTO project_people (project_id, person_id, display_name, origin, "
             "refreshed_at) VALUES (?, ?, ?, 'local', ?)",
             (project_id, name, name, datetime.now(UTC).isoformat()),
@@ -104,19 +108,19 @@ class ProjectPeopleMixin(CacheHost):
     @writes
     async def remove_local_person(self, project_id: str, person_id: str) -> None:
         """Remove a name from a local project's people; assignments that use it stay."""
-        conn = self._require_conn()
-        cur = await conn.execute(
+        db = self._db
+        changed = await db.execute(
             "DELETE FROM project_people WHERE project_id = ? AND person_id = ? "
             "AND origin = 'local'",
             (project_id, person_id),
         )
-        if cur.rowcount == 0:
+        if changed == 0:
             raise NotFoundError(f"{person_id!r} is not one of this project's people")
 
     async def list_all_local_people(self) -> list[dict[str, str]]:
         """Every owner-kept person of every local project, for the export."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT project_id, person_id FROM project_people WHERE origin = 'local' "
             "ORDER BY project_id, person_id"
         ) as cur:
@@ -127,18 +131,18 @@ class ProjectPeopleMixin(CacheHost):
     @writes
     async def replace_item_mentions(self, item_id: str, person_ids: Collection[str]) -> None:
         """Set the people an item's body mentions (an empty set clears them)."""
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM item_mentions WHERE item_id = ?", (item_id,))
-        await conn.executemany(
-            "INSERT OR IGNORE INTO item_mentions (item_id, person_id) VALUES (?, ?)",
+        db = self._db
+        await db.execute("DELETE FROM item_mentions WHERE item_id = ?", (item_id,))
+        await db.executemany(
+            "INSERT INTO item_mentions (item_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
             [(item_id, pid) for pid in sorted(person_ids)],
         )
 
     async def list_items_mentioning(self, person_id: str) -> list[str]:
         """Ids of the items whose body mentions the person."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT item_id FROM item_mentions WHERE person_id = ?{fence} ORDER BY item_id",
             (person_id, *fence_params),
         ) as cur:

@@ -6,13 +6,13 @@ import asyncio
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 async def _service() -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -39,7 +39,7 @@ async def test_tagging_two_items_with_one_new_tag_at_once_succeeds() -> None:
 
 
 async def test_a_second_id_for_an_existing_tag_name_keeps_the_first() -> None:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     try:

@@ -8,7 +8,6 @@ from httpx import Response
 from pydantic import SecretStr
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
@@ -17,6 +16,7 @@ from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -35,7 +35,7 @@ def _settings() -> Settings:
 
 @pytest.fixture
 async def svc():
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = _settings()

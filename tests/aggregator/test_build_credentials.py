@@ -12,10 +12,11 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 async def _setup(tmp_path: Path) -> tuple[UnifiedCache, CredentialStore, Settings]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")

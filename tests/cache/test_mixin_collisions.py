@@ -1,17 +1,17 @@
 """No two ``UnifiedCache`` mixins define the same public name (audit P2-5).
 
 The class is assembled from many mixins; a second definition would silently shadow the first
-through the MRO. ``SqliteCacheBase`` and ``UnifiedCache`` may override on purpose.
+through the MRO. ``CacheBase`` and ``UnifiedCache`` may override on purpose.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 
-from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._host import CacheBase
 from notesmcp.cache.unified import UnifiedCache
 
-_MAY_OVERRIDE = {UnifiedCache, SqliteCacheBase, object}
+_MAY_OVERRIDE = {UnifiedCache, CacheBase, object}
 
 
 def test_no_two_mixins_define_the_same_public_name() -> None:

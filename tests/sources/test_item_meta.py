@@ -18,6 +18,7 @@ from notesmcp.sources.azure.source import _extract_metadata
 from notesmcp.sources.github.source import _extract_issue_metadata
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.sources.todoist.source import _extract_task_metadata
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 RESERVED = ("assignee", "state", "work_item_type")
@@ -130,7 +131,7 @@ _SCHEMA = {
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

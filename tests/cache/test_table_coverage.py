@@ -20,6 +20,11 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import export as export_service
+from tests.databases import make_cache
+
+pytestmark = pytest.mark.sqlite_only(
+    reason="reads SQLite's catalog; the schema parity test checks Postgres has the same schema"
+)
 
 # Columns that hold an item id, named after the migrations that create them.
 ITEM_ID_COLUMNS = frozenset(
@@ -80,6 +85,7 @@ NOT_EXPORTED: dict[str, str] = {
     "app_settings": "server settings, some secret",
     "agents": "registered agent prefixes, tied to this server's keys",
     "agent_messages": "transient agent messaging",
+    "agent_message_order": "transient agent messaging",
     "item_changes": "change history stays on this server",
     "idempotency_keys": "short-lived retry keys",
     "idempotent_responses": "the stored answers of those retry keys",
@@ -102,7 +108,7 @@ _INTERNAL_PREFIXES = ("sqlite_", "items_search")
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

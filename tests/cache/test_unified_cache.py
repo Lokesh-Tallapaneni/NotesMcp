@@ -4,24 +4,25 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 
 @pytest.mark.asyncio
 async def test_open_creates_schema(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
         tables = await cache.list_tables()
     finally:
         await cache.close()
-    assert "items" in tables
+    assert {"items", "items_search", "app_settings"} <= set(tables)
+    assert not [t for t in tables if t.startswith(("sqlite_", "pg_"))]
 
 
 @pytest.mark.asyncio
 async def test_upsert_item_with_source_and_external_id(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -57,7 +58,7 @@ async def test_upsert_item_with_source_and_external_id(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_filters_by_source(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -101,7 +102,7 @@ async def test_find_items_filters_by_source(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_assigned_to_me_indexed_query(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -133,7 +134,7 @@ async def test_assigned_to_me_indexed_query(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_local_item_re_upsert_overwrites(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -166,20 +167,18 @@ async def test_local_item_re_upsert_overwrites(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_migrate_is_idempotent(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
-        async with cache._conn.execute("SELECT COUNT(*) FROM _schema_version") as cur:  # type: ignore[union-attr]
-            (count_after_first,) = await cur.fetchone()  # type: ignore[misc]
+        (count_after_first,) = await cache._db.fetch_one("SELECT COUNT(*) FROM _schema_version")  # type: ignore[misc]
     except Exception:
         await cache.close()
         raise
     # Calling migrate() a second time must not raise and must not duplicate rows.
     await cache.migrate()
     try:
-        async with cache._conn.execute("SELECT COUNT(*) FROM _schema_version") as cur:  # type: ignore[union-attr]
-            (count_after_second,) = await cur.fetchone()  # type: ignore[misc]
+        (count_after_second,) = await cache._db.fetch_one("SELECT COUNT(*) FROM _schema_version")  # type: ignore[misc]
     finally:
         await cache.close()
     assert count_after_second == count_after_first
@@ -187,7 +186,7 @@ async def test_migrate_is_idempotent(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_projects_table_with_source_column(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -213,7 +212,7 @@ async def test_projects_table_with_source_column(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_tags_table_global(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -229,7 +228,7 @@ async def test_tags_table_global(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_dependencies_table(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -262,7 +261,7 @@ async def test_dependencies_table(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_is_task_filter(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -294,7 +293,7 @@ async def test_find_items_is_task_filter(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_done_filter(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -326,7 +325,7 @@ async def test_find_items_done_filter(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_due_before_filter(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     now = datetime(2026, 6, 14, 12, 0, tzinfo=UTC)
@@ -361,7 +360,7 @@ async def test_find_items_due_before_filter(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_hides_archived_by_default(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -396,7 +395,7 @@ async def test_find_items_hides_archived_by_default(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_hides_snoozed_by_default(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     future = datetime.now(UTC) + timedelta(days=30)
@@ -432,7 +431,7 @@ async def test_find_items_hides_snoozed_by_default(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_limit_offset_pagination(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     base = datetime(2026, 1, 1, tzinfo=UTC)
@@ -461,7 +460,7 @@ async def test_find_items_limit_offset_pagination(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_find_items_order_by_due_asc(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     base = datetime(2026, 1, 1, tzinfo=UTC)
@@ -496,7 +495,7 @@ async def test_find_items_order_by_due_asc(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_order_by_due_sorts_by_the_instant_across_offsets(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     plus_five = timezone(timedelta(hours=5))
@@ -552,9 +551,8 @@ async def _mk_item(cache, *, id_, title, body, source="local"):
 
 
 async def test_search_ranks_title_match_first(tmp_path):
-    from notesmcp.cache.unified import UnifiedCache
 
-    cache = UnifiedCache(path=str(tmp_path / "fts.db"))
+    cache = make_cache(str(tmp_path / "fts.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -567,9 +565,8 @@ async def test_search_ranks_title_match_first(tmp_path):
 
 
 async def test_search_fts_syntax_is_literal_not_error(tmp_path):
-    from notesmcp.cache.unified import UnifiedCache
 
-    cache = UnifiedCache(path=str(tmp_path / "fts2.db"))
+    cache = make_cache(str(tmp_path / "fts2.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -585,9 +582,7 @@ async def test_search_fts_syntax_is_literal_not_error(tmp_path):
 async def test_search_update_and_archive_reflected(tmp_path):
     from datetime import UTC, datetime
 
-    from notesmcp.cache.unified import UnifiedCache
-
-    cache = UnifiedCache(path=str(tmp_path / "fts3.db"))
+    cache = make_cache(str(tmp_path / "fts3.db"))
     await cache.open()
     await cache.migrate()
     try:

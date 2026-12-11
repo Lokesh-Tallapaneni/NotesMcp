@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 class _FakeSource:
@@ -32,7 +32,7 @@ class _FakeSource:
 
 @pytest.mark.asyncio
 async def test_identity_for_returns_provider_identity(tmp_path: Any) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -49,7 +49,7 @@ async def test_identity_for_returns_provider_identity(tmp_path: Any) -> None:
 
 @pytest.mark.asyncio
 async def test_identity_for_unknown_source_returns_empty(tmp_path: Any) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

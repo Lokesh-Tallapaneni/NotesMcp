@@ -9,13 +9,14 @@ from typing import Any
 
 import pytest
 
+from tests.databases import make_cache
+
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from veloce import LiveServer  # noqa: E402
 
 from notesmcp.aggregator.build import build_sources  # noqa: E402
 from notesmcp.aggregator.service import AggregatorService  # noqa: E402
-from notesmcp.cache.unified import UnifiedCache  # noqa: E402
 from notesmcp.config import Settings  # noqa: E402
 from notesmcp.credentials.store import CredentialStore  # noqa: E402
 from notesmcp.providers.contract import HealthCheck, SyncResult  # noqa: E402
@@ -40,7 +41,7 @@ class Server:
 
 
 async def _service(master_key: str | None) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

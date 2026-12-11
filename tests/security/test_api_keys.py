@@ -9,10 +9,11 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from tests.databases import make_cache
 
 
 async def _open(tmp_path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     return cache

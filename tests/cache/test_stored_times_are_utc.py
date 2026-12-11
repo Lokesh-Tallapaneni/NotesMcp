@@ -8,18 +8,17 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
+from tests.databases import make_cache
 
 IST = timezone(timedelta(hours=5, minutes=30))
 PST = timezone(timedelta(hours=-8))
-MIGRATION = (
-    Path(__file__).parents[2] / "src/notesmcp/cache/migrations/0039_utc_item_and_project_times.sql"
-)
+MIGRATION = _MIGRATIONS_DIR / "0039_utc_item_and_project_times.sql"
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -87,6 +86,9 @@ async def test_a_naive_time_is_refused(cache: UnifiedCache, field: str) -> None:
         )
 
 
+@pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 async def test_the_migration_rewrites_stored_offsets_to_utc(cache: UnifiedCache) -> None:
     await cache.upsert_item(id="I1", source="local", external_id=None, title="a")
     await cache.upsert_item(id="I2", source="local", external_id=None, title="b")

@@ -8,17 +8,17 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 @pytest.fixture
 async def svc() -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     service = AggregatorService(

@@ -3,38 +3,29 @@
 from __future__ import annotations
 
 import functools
-import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine
-from contextlib import _AsyncGeneratorContextManager
+from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Protocol, TypeVar
 
-import aiosqlite
-
-from notesmcp.adapters._sqlite_cache import RUNS_IN_TRANSACTION
+from notesmcp.cache._host import RUNS_IN_TRANSACTION
 
 if TYPE_CHECKING:
-    from notesmcp.adapters._sqlite_cache import TransactionBlock
     from notesmcp.core.fence import Fence
-
-
-_T = TypeVar("_T")
+    from notesmcp.storage.contract import Database
 
 
 class CacheHost(Protocol):
-    """Connection and transaction members provided by ``SqliteCacheBase``."""
+    """The database and blocks provided by ``CacheBase``."""
 
+    _db: Database
     # The fence of a copy from ``UnifiedCache.fenced``; None on the cache itself.
     _fence: Fence | None
 
-    def _require_conn(self) -> aiosqlite.Connection: ...
+    def transaction(self, *, commit: bool = True) -> AbstractAsyncContextManager[Database]: ...
 
-    def _current_transaction(self) -> TransactionBlock | None: ...
-
-    async def batch(self, fn: Callable[[sqlite3.Connection], _T]) -> _T: ...
-
-    def transaction(
-        self, *, commit: bool = True
-    ) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
+    async def defer_until_commit(
+        self, callback: Callable[[], Awaitable[object] | object]
+    ) -> None: ...
 
 
 _Host = TypeVar("_Host", bound=CacheHost)

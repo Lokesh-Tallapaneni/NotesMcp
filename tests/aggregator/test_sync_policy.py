@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import SyncPolicy, lookup
+from tests.databases import make_cache
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +35,7 @@ _BEFORE = {
 
 
 async def _service(tmp_path: Path, settings: Settings) -> tuple[AggregatorService, UnifiedCache]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     svc = AggregatorService(

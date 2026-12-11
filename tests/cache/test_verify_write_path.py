@@ -7,7 +7,10 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 from tests.legacy_standalone_db import make_standalone_app_database
 
 
@@ -21,7 +24,7 @@ async def _counts(cache: UnifiedCache) -> dict[str, int]:
 
 
 async def test_a_healthy_database_passes_and_keeps_nothing(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "n.db"))
+    cache = make_cache(str(tmp_path / "n.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -35,8 +38,9 @@ async def test_a_healthy_database_passes_and_keeps_nothing(tmp_path: Path) -> No
         await cache.close()
 
 
+@pytest.mark.sqlite_only(reason="breaks writes with a SQLite trigger")
 async def test_a_database_whose_writes_fail_is_reported_broken(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "broken.db"))
+    cache = make_cache(str(tmp_path / "broken.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -60,7 +64,7 @@ async def test_a_database_first_built_by_the_legacy_adapter_is_repaired_by_the_m
 ) -> None:
     path = tmp_path / "mixed.db"
     await make_standalone_app_database(path)
-    cache = UnifiedCache(path=str(path))
+    cache = make_cache(str(path))
     await cache.open()
     await cache.migrate()
     try:
@@ -71,7 +75,7 @@ async def test_a_database_first_built_by_the_legacy_adapter_is_repaired_by_the_m
 
 async def test_the_probe_waits_for_a_writer_that_finishes_soon(tmp_path: Path) -> None:
     path = tmp_path / "busy.db"
-    cache = UnifiedCache(path=str(path))
+    cache = make_cache(str(path))
     await cache.open()
     await cache.migrate()
 

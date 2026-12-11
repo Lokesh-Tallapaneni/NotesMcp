@@ -73,6 +73,7 @@ GET /api/v1/saved-views
 GET /api/v1/settings/api-keys
 GET /api/v1/settings/appearance
 GET /api/v1/settings/connect-ai
+GET /api/v1/settings/database
 GET /api/v1/settings/master-key
 GET /api/v1/settings/mcp
 GET /api/v1/settings/me

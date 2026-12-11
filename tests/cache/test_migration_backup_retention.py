@@ -8,9 +8,13 @@ import pytest
 from pydantic import ValidationError
 
 from notesmcp.bootstrap import build_service
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from tests.databases import make_cache
 from tests.production.test_migration_upgrade import _make_old_database
+
+pytestmark = pytest.mark.sqlite_only(
+    reason="copies the SQLite file before a migration; a Postgres host keeps its own backups"
+)
 
 
 async def _upgrade(tmp_path: Path, *, keep: int | None, older: int) -> list[Path]:
@@ -21,7 +25,7 @@ async def _upgrade(tmp_path: Path, *, keep: int | None, older: int) -> list[Path
     for n in range(older):
         (tmp_path / f"notes.db.pre-migrate-v9-2020010{n}T000000000000.bak").write_bytes(b"old")
     kwargs = {} if keep is None else {"keep_migration_backups": keep}
-    cache = UnifiedCache(path=str(db), **kwargs)  # type: ignore[arg-type]
+    cache = make_cache(str(db), **kwargs)  # type: ignore[arg-type]
     await cache.open()
     try:
         await cache.migrate()
@@ -68,7 +72,7 @@ async def test_the_server_passes_the_setting_to_its_cache(
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
     monkeypatch.setenv("NOTESMCP_MIGRATION_BACKUPS_KEEP", "7")
     service, _ = await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
-    assert service.cache._keep_migration_backups == 7  # type: ignore[attr-defined]
+    assert service.cache._db._keep_migration_backups == 7  # type: ignore[attr-defined]
 
 
 async def test_backups_are_ordered_by_time_not_by_the_version_in_their_name(tmp_path: Path) -> None:
@@ -79,7 +83,7 @@ async def test_backups_are_ordered_by_time_not_by_the_version_in_their_name(tmp_
     for version, day in ((8, 1), (9, 2), (10, 3), (11, 4)):
         stamp = f"2020010{day}T000000000000"
         (tmp_path / f"notes.db.pre-migrate-v{version}-{stamp}.bak").write_bytes(b"old")
-    cache = UnifiedCache(path=str(db), keep_migration_backups=3)
+    cache = make_cache(str(db), keep_migration_backups=3)
     await cache.open()
     try:
         await cache.migrate()

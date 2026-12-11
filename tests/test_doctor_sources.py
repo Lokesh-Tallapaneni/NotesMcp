@@ -13,6 +13,7 @@ from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.doctor import _check_sources, run_doctor
 from notesmcp.providers.contract import HealthCheck
+from tests.databases import make_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -35,7 +36,7 @@ def _make_fake_trial(
 
 def _set_github_backend_env(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_SOURCES", "github")
     monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
     monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
     monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
@@ -48,7 +49,7 @@ async def _prime_credentials(
     master_key: str,
     entries: dict[str, dict[str, str]],
 ) -> None:
-    cache = UnifiedCache(path=str(db_path))
+    cache = make_cache(str(db_path))
     await cache.open()
     await cache.migrate()
     try:
@@ -178,7 +179,7 @@ async def test_local_storage_is_probed_through_health_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _clean_env(monkeypatch, tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.setenv("NOTESMCP_SOURCES", "local")
     fake = _FakeSource(HealthCheck(healthy=True, latency_ms=2, exc_class=None))
 
     async def _build(name: str, creds: dict[str, str | None], **_: object) -> _FakeSource:
@@ -222,22 +223,6 @@ async def test_the_default_setup_probes_every_registered_source(
     assert failures == 1
     for name in lookup.names():
         assert f"  {name}: " in out
-
-
-async def test_the_postgres_store_skips_source_health(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _clean_env(monkeypatch, tmp_path)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
-    monkeypatch.setenv("NOTESMCP_POSTGRES_URL", "postgresql://u@localhost/db")
-
-    failures = await _check_sources(Settings())
-
-    assert failures == 0
-    assert "storage_backend=postgres, skipping source health" in capsys.readouterr().out
-    assert not (tmp_path / "doctor.db").exists()
 
 
 async def test_run_doctor_returns_nonzero_when_any_source_unhealthy(
@@ -307,5 +292,5 @@ def test_every_source_secret_is_redacted_and_plain_fields_are_not() -> None:
 def test_generic_secret_names_are_redacted() -> None:
     from notesmcp.doctor import _redact
 
-    out = _redact({"token": "t", "postgres_url": "p", "web_port": 8765})
-    assert out == {"token": "***", "postgres_url": "***", "web_port": 8765}
+    out = _redact({"token": "t", "database_url": "p", "web_port": 8765})
+    assert out == {"token": "***", "database_url": "***", "web_port": 8765}

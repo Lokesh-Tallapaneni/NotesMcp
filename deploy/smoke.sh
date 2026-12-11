@@ -6,6 +6,8 @@
 #   WITH_PROXY=1 deploy/smoke.sh   # also the compose stack behind Caddy (needs ports 80 and 443 free)
 #   WITH_NGINX=1 deploy/smoke.sh   # also deploy/nginx.conf.example in front of the image
 #   LONG_POLL=1  deploy/smoke.sh   # also a full 60 s agent_recv poll through each proxy tested
+#   WITH_POSTGRES=1 deploy/smoke.sh  # the image checks on a Postgres 16 container, not the file
+#   NOTESMCP_DATABASE_URL=postgresql://... deploy/smoke.sh  # the image checks on that database
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -50,6 +52,8 @@ long_poll() { # description url token: a 60 s agent_recv must come back 200, nev
 }
 
 cleanup() {
+  docker rm -f "nm-pg-$$" >/dev/null 2>&1 || true
+  docker network rm "nm-smoke-pg-$$" >/dev/null 2>&1 || true
   docker rm -f "nm-nginx-$$" "nm-app-$$" >/dev/null 2>&1 || true
   docker network rm "nm-smoke-net-$$" >/dev/null 2>&1 || true
   rm -rf deploy/.smoke-nginx
@@ -64,9 +68,27 @@ trap cleanup EXIT
 docker build -q -f deploy/Dockerfile -t "$IMAGE" . >/dev/null
 pass "image builds"
 
+# The database the image checks run on: the volume's SQLite file unless a Postgres URL is given.
+DB=()
+if [ "${WITH_POSTGRES:-0}" = "1" ]; then
+  docker network create "nm-smoke-pg-$$" >/dev/null
+  docker run -d --name "nm-pg-$$" --network "nm-smoke-pg-$$" -e POSTGRES_PASSWORD=smoke \
+    postgres:16-alpine >/dev/null
+  for _ in $(seq 1 30); do
+    docker exec "nm-pg-$$" pg_isready -q -U postgres >/dev/null 2>&1 && break
+    sleep 1
+  done
+  NOTESMCP_DATABASE_URL="postgresql://postgres:smoke@nm-pg-$$:5432/postgres"
+  DB=(--network "nm-smoke-pg-$$")
+fi
+if [ -n "${NOTESMCP_DATABASE_URL:-}" ]; then
+  DB+=(-e "NOTESMCP_DATABASE_URL=$NOTESMCP_DATABASE_URL")
+  pass "image checks run on Postgres"
+fi
+
 # 1. A public bind with no API key must be refused with a clean, non-zero exit.
 set +e
-REFUSAL="$(docker run --rm -e NOTESMCP_MASTER_KEY="$KEY" -v "$VOLUME:/data" "$IMAGE" \
+REFUSAL="$(docker run --rm "${DB[@]}" -e NOTESMCP_MASTER_KEY="$KEY" -v "$VOLUME:/data" "$IMAGE" \
   timeout 90 notesmcp --web 2>&1)"
 STATUS=$?
 set -e
@@ -78,11 +100,11 @@ else
 fi
 
 # 2. Mint a write key, start the server.
-TOKEN="$(docker run --rm -e NOTESMCP_MASTER_KEY="$KEY" -v "$VOLUME:/data" "$IMAGE" \
+TOKEN="$(docker run --rm "${DB[@]}" -e NOTESMCP_MASTER_KEY="$KEY" -v "$VOLUME:/data" "$IMAGE" \
   notesmcp --mint-key smoke --scope write 2>/dev/null | tail -1)"
 case "$TOKEN" in nmcp_*) pass "mints a key" ;; *) fail "mint-key output: $TOKEN" ;; esac
 
-docker run -d --name "nm-smoke-$$" -p "$PORT:8765" -e NOTESMCP_MASTER_KEY="$KEY" \
+docker run -d --name "nm-smoke-$$" "${DB[@]}" -p "$PORT:8765" -e NOTESMCP_MASTER_KEY="$KEY" \
   -e NOTESMCP_SOURCES=local -e NOTESMCP_MCP_TOOLSET=core -v "$VOLUME:/data" "$IMAGE" >/dev/null
 for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" && break; sleep 1; done
 
@@ -98,6 +120,12 @@ expect_code "write key can create" 200 -X POST -H "$AUTH" -H 'Content-Type: appl
 expect_code "write key cannot sync (admin only)" 403 -X POST -H "$AUTH" \
   -H 'Content-Type: application/json' -d '{"source":"local"}' "$BASE/api/v1/sources/sync"
 expect_code "metrics without a key" 401 "$BASE/metrics"
+if [ "${WITH_POSTGRES:-0}" = "1" ]; then
+  STORED="$(docker exec "nm-pg-$$" psql -U postgres -tAc \
+    "SELECT COUNT(*) FROM items WHERE title = 'docker smoke'" 2>&1 || true)"
+  if [ "$STORED" = "1" ]; then pass "the new item is stored in Postgres"
+  else fail "item in Postgres: $STORED"; fi
+fi
 expect_code "metrics with a key" 200 -H "$AUTH" "$BASE/metrics"
 
 # The HTTP transport keeps MCP sessions: initialize first, then send its Mcp-Session-Id.
@@ -174,7 +202,8 @@ if [ "${WITH_NGINX:-0}" = "1" ]; then
   expect_code "via nginx: spoofed X-Forwarded-For is still rejected" 401     -H 'X-Forwarded-For: 127.0.0.1' "$N/api/v1/sources"
   expect_code "via nginx: valid key" 200 -H "Authorization: Bearer $NTOKEN" "$N/api/v1/sources"
   # timeout ends the stream on purpose (exit 124), so the pipeline's status must not abort the script.
-  SSE="$( { timeout 5 curl -sk -N -H "Authorization: Bearer $NTOKEN" "$N/api/v1/events" || true; } | head -1 | tr -d '')"
+  SSE="$( { timeout 5 curl -sk -N -H "Authorization: Bearer $NTOKEN" "$N/api/v1/events" || true; } | head -1 | tr -d '
+')"
   if [ "$SSE" = "event: connected" ]; then pass "via nginx: SSE arrives unbuffered"
   else fail "via nginx: SSE first line was '$SSE'"; fi
   if [ "${LONG_POLL:-0}" = "1" ]; then

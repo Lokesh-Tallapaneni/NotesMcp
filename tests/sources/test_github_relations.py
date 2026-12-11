@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource, _closing_refs, _parent_ref
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -39,7 +40,7 @@ def _dependency(number: int, repo: str = "owner/repo") -> dict[str, object]:
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

@@ -10,10 +10,10 @@ import pytest_asyncio
 
 from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -53,7 +53,7 @@ async def test_one_name_is_exclusive_and_two_names_are_independent() -> None:
 
 @pytest_asyncio.fixture
 async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")

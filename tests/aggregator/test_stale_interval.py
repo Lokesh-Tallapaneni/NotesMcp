@@ -17,6 +17,7 @@ from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.registry import lookup
 from notesmcp.sources._catalog import all_sources
+from tests.databases import make_cache
 
 _REMOTE = [e.name for e in all_sources() if not is_local(e.name)]
 
@@ -51,7 +52,7 @@ class _StaleSource(BaseSource):
 
 
 async def _service(tmp_path: Path, src: _StaleSource) -> tuple[AggregatorService, UnifiedCache]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     svc = AggregatorService(

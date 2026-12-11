@@ -16,15 +16,15 @@ from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
 from notesmcp.web.serialization import serialize_item
+from tests.databases import make_cache
 
 
 async def make_service(clock: Any = None) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

@@ -10,10 +10,11 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import CredentialsLockedError, ValidationError
 from notesmcp.credentials.crypto import decrypt
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 async def _open(tmp_path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     return cache
@@ -94,8 +95,8 @@ async def test_rotation_is_atomic_under_corrupt_row(tmp_path: Path) -> None:
         async with cache.connect() as conn:
             await conn.execute(
                 "INSERT INTO credentials (source, key, value_encrypted, updated_at) "
-                "VALUES (?, ?, ?, datetime('now'))",
-                ("notion", "token", b"\x01garbage"),
+                "VALUES (?, ?, ?, ?)",
+                ("notion", "token", b"\x01garbage", "2026-01-01T00:00:00+00:00"),
             )
         with pytest.raises(CredentialsLockedError):
             await store.rotate_master_key(new_key="new-secret")

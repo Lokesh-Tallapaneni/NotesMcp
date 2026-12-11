@@ -12,6 +12,7 @@ from pathlib import Path
 
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
 from notesmcp.security import api_keys as ak
+from tests.databases import SQLITE_UPGRADE, make_cache
 
 
 class _SchemaNine(UnifiedCache):
@@ -44,13 +45,14 @@ async def _make_old_database(path: Path, migrations: Path) -> None:
     await old.close()
 
 
+@SQLITE_UPGRADE
 async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_path: Path) -> None:
     migrations = tmp_path / "old_migrations"
     migrations.mkdir()
     db = tmp_path / "notes.db"
     await _make_old_database(db, migrations)
 
-    upgraded = UnifiedCache(path=str(db))
+    upgraded = make_cache(str(db))
     await upgraded.open()
     try:
         await upgraded.migrate()

@@ -13,19 +13,19 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.databases import SQLITE_PRAGMA, make_cache
 from tests.providers._context import source_context
 
 
 @pytest.fixture
 async def svc(tmp_path: Any) -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     yield AggregatorService(
@@ -37,6 +37,7 @@ async def svc(tmp_path: Any) -> AsyncIterator[AggregatorService]:
     await cache.close()
 
 
+@SQLITE_PRAGMA
 async def test_unified_cache_runs_in_wal_mode_with_foreign_keys(svc: AggregatorService) -> None:
     conn = svc._cache._require_conn()
     async with conn.execute("PRAGMA journal_mode") as cur:

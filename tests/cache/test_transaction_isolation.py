@@ -13,10 +13,11 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import SQLITE_FILE_LOCK, SQLITE_FILE_READ, make_cache
 
 
 async def _open(tmp_path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "tx.db"))
+    cache = make_cache(str(tmp_path / "tx.db"))
     await cache.open()
     await cache.migrate()
     return cache
@@ -138,6 +139,7 @@ async def _record_change(cache: UnifiedCache, item_id: str) -> None:
     )
 
 
+@SQLITE_FILE_READ
 async def test_an_event_inside_a_transaction_is_delivered_after_the_rows_are_visible(
     tmp_path: Path,
 ) -> None:
@@ -213,6 +215,7 @@ async def test_cancelling_a_task_inside_a_block_rolls_back_and_frees_the_writer(
         await cache.close()
 
 
+@SQLITE_FILE_LOCK
 async def test_cancelling_a_task_waiting_to_begin_leaves_the_writer_usable(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     other = sqlite3.connect(tmp_path / "tx.db", isolation_level=None)
@@ -291,11 +294,11 @@ async def test_a_nested_block_joins_the_outer_one_and_rolls_back_alone(tmp_path:
             with pytest.raises(RuntimeError):
                 async with cache.transaction():
                     await cache.upsert_item(id="inner", source="local", external_id=None, title="b")
-                    cache._current_transaction().on_commit(lambda: committed.append("inner"))  # type: ignore[union-attr]
+                    cache._db.current_block().on_commit(lambda: committed.append("inner"))  # type: ignore[union-attr]
                     raise RuntimeError("one row failed")
             async with cache.transaction():
                 await cache.upsert_item(id="kept", source="local", external_id=None, title="c")
-                cache._current_transaction().on_commit(lambda: committed.append("kept"))  # type: ignore[union-attr]
+                cache._db.current_block().on_commit(lambda: committed.append("kept"))  # type: ignore[union-attr]
             assert conn.in_transaction
             assert committed == [], "nothing runs before the outer COMMIT"
         assert await _item_ids(cache) == {"outer", "kept"}

@@ -13,13 +13,13 @@ import pytest
 import pytest_asyncio
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.web.api.sources import get_source
+from tests.databases import make_cache
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,7 +60,7 @@ class _NoopSource(BaseSource):
 
 @pytest_asyncio.fixture
 async def svc_all_sources(tmp_path) -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -88,7 +88,7 @@ async def svc_without_remote_sources(tmp_path) -> AsyncIterator[AggregatorServic
     """AggregatorService with only the local pseudo-source — used to assert
     that absent backends still surface adapter_error rather than silently
     returning ok."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()

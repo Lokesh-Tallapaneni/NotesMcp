@@ -14,6 +14,11 @@ import aiosqlite
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
+
+pytestmark = pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 
 LEGACY_SCHEMA = (
     Path(__file__).resolve().parents[1] / "data" / "legacy_standalone_sqlite" / "0001_initial.sql"
@@ -34,7 +39,7 @@ async def _database_from_the_standalone_app(path: Path) -> None:
 async def migrated(tmp_path: Path):  # type: ignore[no-untyped-def]
     db = tmp_path / "legacy.db"
     await _database_from_the_standalone_app(db)
-    cache = UnifiedCache(path=str(db))
+    cache = make_cache(str(db))
     await cache.open()
     await cache.migrate()
     yield cache

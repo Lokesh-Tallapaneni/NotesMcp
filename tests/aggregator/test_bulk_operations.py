@@ -11,13 +11,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 
 
 class _NoopSource(BaseSource):
@@ -52,7 +52,7 @@ class _NoopSource(BaseSource):
 
 @pytest.fixture
 async def svc(tmp_path) -> AggregatorService:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     s = AggregatorService(

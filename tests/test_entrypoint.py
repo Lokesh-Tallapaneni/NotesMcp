@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-import notesmcp.cache.unified as unified
-from notesmcp import entrypoint
+from notesmcp import bootstrap, entrypoint
+from tests.databases import SQLITE_DEFAULT, assert_connections_closed, make_cache
 
 
 class _FakeCache:
@@ -70,19 +70,17 @@ async def test_stdio_shutdown_closes_the_cache(
 
 class _RealCacheService(_FakeService):
     def __init__(self, path: Path) -> None:
-        self.cache = unified.UnifiedCache(path=str(path))  # type: ignore[assignment]
+        self.cache = make_cache(path)  # type: ignore[assignment]
 
 
-def _connection_threads(cache: Any) -> list[Any]:
-    return [c._thread for c in (cache._conn, cache._writer) if c is not None]
+def _connections(cache: Any) -> list[Any]:
+    return [c for c in (cache._db._shared, cache._db._writer) if c is not None]
 
 
-def _assert_closed(cache: Any, threads: list[Any]) -> None:
-    assert len(threads) == 2
-    assert cache._conn is None and cache._writer is None
-    for thread in threads:
-        thread.join(timeout=5)
-        assert not thread.is_alive()
+def _assert_closed(cache: Any, connections: list[Any]) -> None:
+    assert len(connections) == 2
+    assert not cache._db.is_open
+    assert_connections_closed(connections)
 
 
 @pytest.mark.parametrize("refuse_bind", [False, True])
@@ -91,11 +89,11 @@ def test_web_shutdown_closes_both_cache_connections(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     service = _RealCacheService(tmp_path / "u.db")
-    threads: list[Any] = []
+    connections: list[Any] = []
 
     async def build_service(_: Any) -> tuple[_RealCacheService, None]:
         await service.cache.open()
-        threads.extend(_connection_threads(service.cache))
+        connections.extend(_connections(service.cache))
         return service, None
 
     async def check_bind_safety(*_: Any) -> None:
@@ -123,7 +121,7 @@ def test_web_shutdown_closes_both_cache_connections(
 
     with contextlib.suppress(SystemExit):
         entrypoint._run_web()
-    _assert_closed(service.cache, threads)
+    _assert_closed(service.cache, connections)
 
 
 async def test_stdio_shutdown_closes_both_cache_connections(
@@ -132,7 +130,7 @@ async def test_stdio_shutdown_closes_both_cache_connections(
     monkeypatch.chdir(tmp_path)
     service = _RealCacheService(tmp_path / "u.db")
     await service.cache.open()
-    threads = _connection_threads(service.cache)
+    connections = _connections(service.cache)
 
     async def build_service(_: Any) -> tuple[_RealCacheService, None]:
         return service, None
@@ -147,7 +145,7 @@ async def test_stdio_shutdown_closes_both_cache_connections(
     monkeypatch.setattr(entrypoint, "configure_logging", lambda **_: None)
 
     await entrypoint._stdio_async()
-    _assert_closed(service.cache, threads)
+    _assert_closed(service.cache, connections)
 
 
 def test_mint_key_closes_the_cache_when_migrate_fails(
@@ -156,11 +154,54 @@ def test_mint_key_closes_the_cache_when_migrate_fails(
     monkeypatch.chdir(tmp_path)
     caches: list[_FakeCache] = []
 
-    def make_cache(*args: Any, **kwargs: Any) -> _FakeCache:
+    def cache_for(*args: Any, **kwargs: Any) -> _FakeCache:
         caches.append(_FakeCache(fail_migrate=True))
         return caches[-1]
 
-    monkeypatch.setattr(unified, "UnifiedCache", make_cache)
+    monkeypatch.setattr(bootstrap, "cache_for", cache_for)
     with pytest.raises(RuntimeError, match="migration failed"):
         entrypoint._run_mint_key("laptop")
     assert [cache.closed for cache in caches] == [True]
+
+
+@pytest.mark.parametrize(
+    ("platform", "url", "refused"),
+    [
+        ("win32", "postgresql://u:secret@db.example.com/notes", True),
+        ("linux", "postgresql://u:secret@db.example.com/notes", False),
+        pytest.param("win32", None, False, marks=SQLITE_DEFAULT),
+    ],
+)
+def test_stdio_on_windows_refuses_a_postgres_database_naming_the_bridge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, url: str | None, refused: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    if url:
+        monkeypatch.setenv("NOTESMCP_DATABASE_URL", url)
+    else:
+        monkeypatch.delenv("NOTESMCP_DATABASE_URL", raising=False)
+    settings = entrypoint.Settings(sqlite_path=tmp_path / "notes.db")
+    if not refused:
+        entrypoint.check_stdio_database(settings, platform=platform)
+        return
+    with pytest.raises(entrypoint.ConfigError, match=r"--web.*--mcp-bridge") as caught:
+        entrypoint.check_stdio_database(settings, platform=platform)
+    assert "secret" not in str(caught.value)
+
+
+async def test_the_stdio_server_checks_its_database_before_opening_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(entrypoint, "configure_logging", lambda **_: None)
+
+    def refuse(_: Any) -> None:
+        raise entrypoint.ConfigError("refused")
+
+    async def build_service(_: Any) -> None:
+        raise AssertionError("must refuse before opening the database")
+
+    monkeypatch.setattr(entrypoint, "check_stdio_database", refuse)
+    monkeypatch.setattr(entrypoint, "build_service", build_service)
+    with pytest.raises(entrypoint.ConfigError, match="refused"):
+        await entrypoint._stdio_async()

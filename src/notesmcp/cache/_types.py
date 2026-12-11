@@ -10,8 +10,9 @@ from typing import Any
 from notesmcp.core.fence import Fence
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # noqa: F401
 
-# SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
-NO_LIMIT = -1
+# "No limit" for sets that must be exact (assigned-to-me): the largest LIMIT both backends take;
+# SQLite's -1 is an error on Postgres and a NULL limit is an error on SQLite.
+NO_LIMIT = 2**63 - 1
 # Ids bound per statement; SQLite refuses more than 32,766 variables in one.
 ID_CHUNK = 500
 
@@ -101,7 +102,7 @@ def fence_sql(fence: Fence | None, column: str) -> tuple[list[str], list[Any]]:
     if fence is None:
         return [], []
     if not fence.read:
-        return ["0"], []
+        return ["1 = 0"], []
     ids = sorted(fence.read)
     return [f"{column} IN ({','.join('?' * len(ids))})"], list(ids)
 

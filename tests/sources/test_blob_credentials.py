@@ -8,7 +8,6 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.blob.source import (
@@ -19,6 +18,7 @@ from notesmcp.sources.blob.source import (
     GDriveSource,
     S3Source,
 )
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -57,7 +57,7 @@ def test_gdrive_schema() -> None:
 
 
 async def test_dropbox_from_context(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -80,7 +80,7 @@ async def test_dropbox_from_context(tmp_path: Path) -> None:
 
 
 async def test_s3_missing_required(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -105,7 +105,7 @@ async def test_s3_missing_required(tmp_path: Path) -> None:
 
 
 async def test_gdrive_from_context(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -128,7 +128,7 @@ async def test_gdrive_from_context(tmp_path: Path) -> None:
 
 
 async def test_dropbox_without_an_app_secret_is_rejected(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -153,7 +153,7 @@ async def test_dropbox_sync_with_a_revoked_refresh_token_records_the_cause(
     respx.post("https://api.dropboxapi.com/oauth2/token").mock(
         return_value=Response(400, json={"error": "invalid_grant"})
     )
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -187,7 +187,7 @@ async def test_dropbox_connect_check_exchanges_the_token_and_probes(tmp_path: Pa
     respx.post("https://api.dropboxapi.com/2/files/get_metadata").mock(
         return_value=Response(409, json={"error_summary": "path/not_found/"})
     )
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

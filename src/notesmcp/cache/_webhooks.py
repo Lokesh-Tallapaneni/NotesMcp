@@ -76,15 +76,11 @@ class WebhooksMixin(CacheHost):
     """Webhooks and their attempts; sending and signing live in ``aggregator.outbound_webhooks``."""
 
     async def list_webhooks(self) -> list[StoredWebhook]:
-        async with self._require_conn().execute(
-            "SELECT * FROM webhooks ORDER BY created_at, id"
-        ) as cur:
+        async with self._db.query("SELECT * FROM webhooks ORDER BY created_at, id") as cur:
             return [_webhook(r) async for r in cur]
 
     async def get_webhook(self, webhook_id: str) -> StoredWebhook | None:
-        async with self._require_conn().execute(
-            "SELECT * FROM webhooks WHERE id = ?", (webhook_id,)
-        ) as cur:
+        async with self._db.query("SELECT * FROM webhooks WHERE id = ?", (webhook_id,)) as cur:
             row = await cur.fetchone()
         return _webhook(row) if row is not None else None
 
@@ -99,8 +95,8 @@ class WebhooksMixin(CacheHost):
         at: datetime,
     ) -> StoredWebhook:
         """A new webhook starts at the end of the change log: it sends what happens from now on."""
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             "INSERT INTO webhooks (id, url, events, project_id, cursor, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM item_changes), ?, ?)",
             (webhook_id, url, json.dumps(events), project_id, at.isoformat(), at.isoformat()),
@@ -122,31 +118,31 @@ class WebhooksMixin(CacheHost):
     ) -> None:
         """Turning a webhook on clears its failure count, makes its waiting retries due at ``at``
         and resumes from its cursor."""
-        conn = self._require_conn()
+        db = self._db
         if enabled:
-            await conn.execute(
+            await db.execute(
                 "UPDATE webhook_attempts SET next_at = ? WHERE status = 'pending' AND webhook_id = "
-                "(SELECT id FROM webhooks WHERE id = ? AND NOT enabled)",
+                "(SELECT id FROM webhooks WHERE id = ? AND enabled = 0)",
                 (at.isoformat(), webhook_id),
             )
-        await conn.execute(
+        await db.execute(
             "UPDATE webhooks SET url = ?, events = ?, project_id = ?, updated_at = ?, "
-            "consecutive_failures = CASE WHEN ? AND NOT enabled THEN 0 "
+            "consecutive_failures = CASE WHEN ? = 1 AND enabled = 0 THEN 0 "
             "ELSE consecutive_failures END, "
-            "disabled_reason = CASE WHEN ? THEN NULL ELSE disabled_reason END, enabled = ? "
+            "disabled_reason = CASE WHEN ? = 1 THEN NULL ELSE disabled_reason END, enabled = ? "
             "WHERE id = ?",
-            (url, json.dumps(events), project_id, at.isoformat(), enabled, enabled, enabled,
-             webhook_id),
+            (url, json.dumps(events), project_id, at.isoformat(), int(enabled), int(enabled),
+             int(enabled), webhook_id),
         )  # fmt: skip
 
     @writes
     async def delete_webhook(self, webhook_id: str) -> bool:
-        cur = await self._require_conn().execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
-        return cur.rowcount > 0
+        changed = await self._db.execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
+        return changed > 0
 
     async def list_changes_after(self, after_id: int, *, limit: int) -> list[dict[str, Any]]:
         """Change-log rows after ``after_id``, oldest first, as a webhook reads them."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT id, item_id, op, actor_prefix, actor_label, by_agent, at, diff "
             "FROM item_changes WHERE id > ? ORDER BY id LIMIT ?",
             (after_id, limit),
@@ -154,7 +150,7 @@ class WebhooksMixin(CacheHost):
             return [dict(r) async for r in cur]
 
     async def count_changes_after(self, after_id: int) -> int:
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT COUNT(*) FROM item_changes WHERE id > ?", (after_id,)
         ) as cur:
             row = await cur.fetchone()
@@ -175,14 +171,14 @@ class WebhooksMixin(CacheHost):
         Only when the cursor is still ``read_from``; False when another run moved it first, so
         two runs never queue the same change twice.
         """
-        conn = self._require_conn()
-        moved = await conn.execute(
+        db = self._db
+        moved = await db.execute(
             "UPDATE webhooks SET cursor = ? WHERE id = ? AND cursor = ?",
             (read_to, webhook_id, read_from),
         )
-        if moved.rowcount == 0:
+        if moved == 0:
             return False
-        await conn.executemany(
+        await db.executemany(
             "INSERT INTO webhook_attempts "
             "(webhook_id, delivery_id, event, payload, next_at, status) "
             "VALUES (?, ?, ?, ?, ?, 'pending')",
@@ -192,7 +188,7 @@ class WebhooksMixin(CacheHost):
 
     async def list_due_webhook_attempts(self, now: datetime, *, limit: int) -> list[StoredAttempt]:
         """Pending attempts whose time has come, of enabled webhooks, oldest first."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT a.* FROM webhook_attempts a JOIN webhooks w ON w.id = a.webhook_id "
             "WHERE a.status = 'pending' AND a.next_at <= ? AND w.enabled = 1 "
             "ORDER BY a.id LIMIT ?",
@@ -202,7 +198,7 @@ class WebhooksMixin(CacheHost):
 
     async def list_webhook_attempts(self, webhook_id: str, *, limit: int) -> list[StoredAttempt]:
         """The newest attempts of one webhook, newest first: its call log."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT * FROM webhook_attempts WHERE webhook_id = ? ORDER BY id DESC LIMIT ?",
             (webhook_id, limit),
         ) as cur:
@@ -224,21 +220,21 @@ class WebhooksMixin(CacheHost):
 
         Returns True when this failure was the one that turned the webhook off.
         """
-        conn = self._require_conn()
+        db = self._db
         status = "sent" if failure is None else ("pending" if retry_at is not None else "failed")
-        await conn.execute(
+        await db.execute(
             "UPDATE webhook_attempts SET attempt = attempt + 1, status = ?, response_code = ?, "
             "response_excerpt = ?, duration_ms = ?, at = ?, next_at = ? WHERE id = ?",
             (status, code, excerpt, duration_ms, at.isoformat(),
              (retry_at or at).isoformat(), attempt.id),
         )  # fmt: skip
         if failure is None:
-            await conn.execute(
+            await db.execute(
                 "UPDATE webhooks SET consecutive_failures = 0, last_delivered_at = ? WHERE id = ?",
                 (at.isoformat(), attempt.webhook_id),
             )
             return False
-        async with conn.execute(
+        async with db.query(
             "SELECT enabled, consecutive_failures FROM webhooks WHERE id = ?", (attempt.webhook_id,)
         ) as cur:
             row = await cur.fetchone()
@@ -246,7 +242,7 @@ class WebhooksMixin(CacheHost):
             return False
         failures = int(row["consecutive_failures"]) + 1
         turn_off = bool(row["enabled"]) and failures >= DISABLE_AFTER_FAILURES
-        await conn.execute(
+        await db.execute(
             "UPDATE webhooks SET consecutive_failures = ?, "
             "enabled = CASE WHEN ? THEN 0 ELSE enabled END, "
             "disabled_reason = CASE WHEN ? THEN ? ELSE disabled_reason END WHERE id = ?",
@@ -257,12 +253,12 @@ class WebhooksMixin(CacheHost):
     @writes
     async def prune_webhook_attempts(self, now: datetime) -> None:
         """Drop delivered attempts after a week and failed ones beyond the last 100 per webhook."""
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             "DELETE FROM webhook_attempts WHERE status = 'sent' AND at < ?",
             ((now - _SENT_KEPT).isoformat(),),
         )
-        await conn.execute(
+        await db.execute(
             "DELETE FROM webhook_attempts WHERE status = 'failed' AND id NOT IN ("
             "SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
             "(PARTITION BY webhook_id ORDER BY id DESC) AS n FROM webhook_attempts "

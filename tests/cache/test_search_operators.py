@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 TITLES = {
     "a": "Quarterly report",
@@ -21,7 +22,7 @@ TITLES = {
 
 @pytest_asyncio.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "t.db"))
+    c = make_cache(str(tmp_path / "t.db"))
     await c.open()
     await c.migrate()
     now = datetime.now(UTC)

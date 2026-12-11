@@ -13,10 +13,11 @@ from pathlib import Path
 import pytest
 
 from notesmcp.agents.wake_registry import WakeRegistry
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import MAX_BODY_LEN
+from tests.databases import make_cache
 from tests.web.conftest import _build_aggregator
 
 # --- body size is enforced on update_item ---------------------------------------------------
@@ -36,34 +37,18 @@ async def test_update_item_accepts_a_body_at_the_limit() -> None:
     assert len(updated.body) == MAX_BODY_LEN
 
 
-# --- .env credentials satisfy startup validation --------------------------------------------
+# --- .env credentials reach their source --------------------------------------------
 
 
-def test_env_file_credentials_satisfy_backend_validation(
+def test_env_file_credentials_are_configured_for_their_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
-    monkeypatch.delenv("NOTESMCP_GITHUB_OWNERS", raising=False)
-    monkeypatch.delenv("NOTESMCP_GITHUB_LOGIN", raising=False)
     (tmp_path / ".env").write_text(
-        "NOTESMCP_STORAGE_BACKEND=github\nNOTESMCP_GITHUB_TOKEN=ghp_x\n"
-        "NOTESMCP_GITHUB_OWNERS=acme\nNOTESMCP_GITHUB_LOGIN=me\n",
-        encoding="utf-8",
+        "NOTESMCP_SOURCES=local,github\nNOTESMCP_GITHUB_TOKEN=ghp_x\n", encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
-    assert Settings().storage_backend == "github"
-
-
-def test_missing_credentials_still_fail_loudly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
-    monkeypatch.delenv("NOTESMCP_GITHUB_OWNERS", raising=False)
-    monkeypatch.delenv("NOTESMCP_GITHUB_LOGIN", raising=False)
-    (tmp_path / ".env").write_text("NOTESMCP_STORAGE_BACKEND=github\n", encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(ValueError, match="NOTESMCP_GITHUB"):
-        Settings()
+    assert Settings().configured_credential("NOTESMCP_GITHUB_TOKEN") == "ghp_x"
 
 
 # --- today() is not capped at 100 -----------------------------------------------------------
@@ -72,7 +57,7 @@ def test_missing_credentials_still_fail_loudly(
 async def test_today_briefing_is_not_truncated_at_100(tmp_path: Path) -> None:
     from notesmcp.aggregator.views import ViewsCollaborator  # noqa: F401  (import path guard)
 
-    cache = UnifiedCache(path=str(tmp_path / "t.db"))
+    cache = make_cache(str(tmp_path / "t.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -91,13 +76,13 @@ async def test_today_briefing_is_not_truncated_at_100(tmp_path: Path) -> None:
         rows = await cache.find_item_rows(
             include_snoozed=True,
             snoozed_between=(wake - timedelta(hours=1), wake + timedelta(hours=1)),
-            limit=-1,
+            limit=NO_LIMIT,
         )
         assert len(rows) == 130
         none = await cache.find_item_rows(
             include_snoozed=True,
             snoozed_between=(wake + timedelta(days=2), wake + timedelta(days=3)),
-            limit=-1,
+            limit=NO_LIMIT,
         )
         assert none == []
     finally:
@@ -138,7 +123,7 @@ async def test_wake_registry_still_bounds_idle_prefixes() -> None:
 async def test_send_with_empty_reply_to_does_not_register_the_sender(tmp_path: Path) -> None:
     from notesmcp.agents import messaging
 
-    cache = UnifiedCache(path=str(tmp_path / "m.db"))
+    cache = make_cache(str(tmp_path / "m.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -167,7 +152,7 @@ async def test_unconfigured_source_sync_is_not_reported_ok(tmp_path: Path) -> No
     from notesmcp.credentials.schema import CredentialSchema
     from notesmcp.credentials.store import CredentialStore
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -213,7 +198,7 @@ def test_session_exemption_matches_whole_path_segments(path: str, session_checke
 
 
 async def _cache_with_items(tmp_path: Path, *ids: str) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "tx.db"))
+    cache = make_cache(str(tmp_path / "tx.db"))
     await cache.open()
     await cache.migrate()
     for item_id in ids:
@@ -299,7 +284,7 @@ async def test_transactions_do_not_interleave(tmp_path: Path) -> None:
 async def test_mint_rejects_a_key_that_is_already_expired(tmp_path: Path) -> None:
     from notesmcp.security import api_keys as ak
 
-    cache = UnifiedCache(path=str(tmp_path / "k.db"))
+    cache = make_cache(str(tmp_path / "k.db"))
     await cache.open()
     await cache.migrate()
     try:

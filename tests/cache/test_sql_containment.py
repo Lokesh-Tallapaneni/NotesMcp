@@ -1,4 +1,4 @@
-"""SQL runs only in ``cache/`` (and the ``adapters/`` SQLite base); the rest call cache methods.
+"""SQL runs only in ``cache/``, ``storage/`` and ``adapters/``; the rest call cache methods.
 
 A statement run elsewhere bypasses the store a Postgres port (WP9) would replace, and reads tables
 the cache owns. The allow-list holds today's sites (audit P1-4) and may only shrink.
@@ -12,7 +12,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "notesmcp"
 _SQL_CALLS = {"execute", "executemany", "executescript"}
-_OWNERS = ("cache/", "adapters/")
+_OWNERS = ("cache/", "storage/", "adapters/")
 
 ALLOWED = {}
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,12 @@ def _answers(out: io.StringIO) -> list[dict[str, Any]]:
     return [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
 
 
+# Each xdist worker scans its own 50 ports (servers from the first, a public listener from +25):
+# two workers scanning one range could pick the same free port, and a "nothing is running" test
+# would then find the other worker's server on it.
+_PORT_BASE = 19165 + 50 * int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+
+
 @pytest.fixture
 def server_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Settings]:
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "config"))
@@ -47,7 +54,7 @@ def server_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
     (tmp_path / "data").mkdir()
 
     def settings(**extra: Any) -> Settings:
-        port = next_free_port("127.0.0.1", 19165)
+        port = next_free_port("127.0.0.1", _PORT_BASE)
         monkeypatch.setenv("NOTESMCP_WEB_PORT", str(port))
         return Settings(**extra)
 
@@ -86,7 +93,7 @@ async def test_initialize_and_tools_list_round_trip_through_the_bridge(
 async def test_a_remote_without_a_key_is_a_json_rpc_error_and_exit_1(
     server_env: Callable[..., Settings],
 ) -> None:
-    public = next_free_port("127.0.0.1", 19265)
+    public = next_free_port("127.0.0.1", _PORT_BASE + 25)
     settings = server_env(
         access_mode="internet",
         internet_via="tunnel",

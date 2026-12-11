@@ -10,11 +10,12 @@ import pytest
 from notesmcp.agents.messaging import recv, register, send
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "m.db"))
+    c = make_cache(str(tmp_path / "m.db"))
     await c.open()
     await c.migrate()
     for prefix in ("a", "b"):
@@ -30,10 +31,15 @@ async def test_a_later_insert_with_a_lower_id_is_still_delivered(cache: UnifiedC
     assert [m.id for m in seen] == [first.id]
     # Another process minted its id in the same millisecond, so it sorts below the cursor.
     lower = first.id[:10] + "0" * 16  # same millisecond, lower random part
-    await cache._require_conn().execute(
-        "INSERT INTO agent_messages (id, from_prefix, to_prefix, body, created_at) "
-        "VALUES (?, 'a', 'b', 'late', ?)",
-        (lower, first.created_at),
+    await cache.insert_agent_message(
+        message_id=lower,
+        from_prefix="a",
+        to_prefix="b",
+        reply_to=None,
+        body="late",
+        created_at=first.created_at,
+        max_unacked=100,
+        prune_acked_before="2000-01-01T00:00:00+00:00",
     )
     after = await recv(cache, wake, recipient_prefix="b", after_message_id=first.id)
     assert [m.body for m in after] == ["late"]

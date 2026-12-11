@@ -50,6 +50,7 @@ from notesmcp.registry import lookup
 from notesmcp.security.public_listener import mark_remote
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
+from notesmcp.storage.contract import Backend
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
@@ -170,14 +171,21 @@ def _dispatch(args: argparse.Namespace) -> None:
 
 
 def _run_stdio() -> None:
-    """Start the stdio MCP subprocess.
-
-    On Windows keeps the default Proactor event loop — stdin reader needs it.
-    Postgres async requires Selector, so Postgres is unsupported here on
-    Windows; use ``--web`` (which flips to Selector) if you need Postgres
-    on Windows.
-    """
+    """Start the stdio MCP subprocess (on Windows on the Proactor loop its stdin reader needs)."""
     asyncio.run(_stdio_async())
+
+
+def check_stdio_database(settings: Settings, *, platform: str = sys.platform) -> None:
+    """Refuse Postgres for a stdio server on Windows, before anything is opened.
+
+    psycopg's async driver needs the Selector loop and the stdio reader the Proactor loop.
+    """
+    if platform == "win32" and settings.database().backend is Backend.POSTGRES:
+        raise ConfigError(
+            "a stdio MCP server cannot use a Postgres database on Windows: run "
+            "`notesmcp --web` on that database and point your MCP client at "
+            "`notesmcp --mcp-bridge` (it relays stdio to the running server), or run under WSL"
+        )
 
 
 def maybe_start_stdio_sync(service: AggregatorService, settings: Settings) -> None:
@@ -197,6 +205,7 @@ async def _stdio_async() -> None:
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     settings.log_timezone()
     settings.log_config_files()
+    check_stdio_database(settings)
     service, master_key = await build_service(settings)
     try:
         maybe_start_stdio_sync(service, settings)
@@ -482,13 +491,11 @@ async def _reindex(cache: Any) -> None:
 
 def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
     """Open the configured database, run one maintenance action, close it."""
-    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.bootstrap import cache_for
 
     async def _go() -> None:
         settings = Settings()
-        cache = UnifiedCache(
-            path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
-        )
+        cache = cache_for(settings)
         await cache.open()
         try:
             await cache.migrate()
@@ -532,14 +539,12 @@ def _run_mint_key(
     label: str, scope: str = "write", expires_days: int | None = None, kind: str = "agent"
 ) -> None:
     """Mint an API key before the server is reachable from other devices."""
-    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.bootstrap import cache_for
     from notesmcp.security import api_keys
 
     async def _mint() -> str:
         settings = Settings()
-        cache = UnifiedCache(
-            path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
-        )
+        cache = cache_for(settings)
         await cache.open()
         try:
             await cache.migrate()

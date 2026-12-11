@@ -8,10 +8,11 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.security import api_keys as ak
+from tests.databases import make_cache
 
 
 async def _open() -> UnifiedCache:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     return cache

@@ -12,6 +12,7 @@ from pydantic import SecretStr
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.github.source import GitHubSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _URL = "https://github.com/owner/repo/issues/42"
@@ -20,7 +21,7 @@ _EID = "owner/repo#42"
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

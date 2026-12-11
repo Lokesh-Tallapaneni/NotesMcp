@@ -11,11 +11,12 @@ import pytest
 from notesmcp.bootstrap import build_service
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache() -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c
@@ -94,7 +95,7 @@ async def test_starting_the_server_prunes_even_after_few_writes(
 ) -> None:
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
     monkeypatch.setenv("NOTESMCP_SOURCES", "local")
-    first = UnifiedCache(path=str(tmp_path / "notes.db"))
+    first = make_cache(str(tmp_path / "notes.db"))
     await first.open()
     await first.migrate()
     await _log(first, "old")

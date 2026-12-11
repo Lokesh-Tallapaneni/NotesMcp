@@ -8,16 +8,16 @@ from veloce import TestClient
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 
 H = {"X-Requested-With": "NotesMCP"}
 
 
 async def _aggregator_with_unconnected_github() -> tuple[AggregatorService, str]:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

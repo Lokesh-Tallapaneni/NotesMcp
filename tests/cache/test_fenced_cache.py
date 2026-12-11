@@ -14,6 +14,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.fence import Fence
 from notesmcp.core.models import LinkType
+from tests.databases import make_cache
 
 FENCE = Fence(roots=(("pa", "write"),), read=frozenset({"pa"}), write=frozenset({"pa"}))
 
@@ -22,7 +23,6 @@ SYNC_ONLY_SITES = {
     "_catalog.count_synced_items_with_tag",
     "_catalog.reconcile_provider_tags",
     "_changes.record_refusal",
-    "_item_rows.run",
     "_purge.delete_archived_items",
     "_purge._remove_item",
     "_purge.list_archived_local_ids",
@@ -31,7 +31,6 @@ SYNC_ONLY_SITES = {
     "_purge.remove_items_by_external_id",
     "_purge.remove_orphan_placeholders",
     "_relationships.is_self_or_ancestor",
-    "_search.reindex_tag_items",
     "_search.get_fts_status",
     "_types.search_filters_sql",
     "unified._index_cached_mentions",
@@ -43,7 +42,7 @@ SYNC_ONLY_SITES = {
 
 @pytest.fixture
 async def cache(tmp_path: pathlib.Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     for pid in ("pa", "pb"):

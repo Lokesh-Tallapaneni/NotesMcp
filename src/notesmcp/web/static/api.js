@@ -166,6 +166,7 @@
     },
     settings: {
       mcp: function () { return get("/settings/mcp"); },
+      database: function () { return get("/settings/database"); },
       sources: function () { return get("/settings/sources"); },
       connectSource: function (name, values, clear) { return post("/settings/sources/" + enc(name), clear && clear.length ? { values: values, clear: clear } : { values: values }); },
       security: function () { return get("/settings/security"); },

@@ -6,6 +6,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.providers.contract import HealthCheck
+from tests.databases import ON_POSTGRES
 
 _MARK = {"X-Requested-With": "NotesMCP"}
 
@@ -320,3 +321,9 @@ def test_a_key_below_admin_may_not_mint_or_revoke(client: TestClient, scope: str
     minted = client.post("/api/v1/settings/api-keys", json={"label": "x"}, headers=headers)
     revoked = client.delete(f"/api/v1/settings/api-keys/{other.prefix}", headers=headers)
     assert minted.status_code == revoked.status_code == 403
+
+
+def test_the_database_in_use_is_named_for_settings(authed_client: TestClient) -> None:
+    r = authed_client.get("/api/v1/settings/database")
+    assert r.status_code == 200
+    assert r.json()["database"].startswith("postgres (host " if ON_POSTGRES else "sqlite (")

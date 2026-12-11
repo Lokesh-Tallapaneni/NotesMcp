@@ -18,6 +18,7 @@ from notesmcp.services import items as items_service
 from notesmcp.services import nav, search, today
 from notesmcp.services import projects as projects_service
 from notesmcp.services import tasks as tasks_service
+from tests.databases import make_cache
 from tests.web.conftest import _build_aggregator, client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -222,16 +223,16 @@ async def test_any_write_rebuilds_the_graph(agg: AggregatorService, write: str) 
     assert expected[write]()
 
 
+@pytest.mark.sqlite_only(reason="writes from a second sqlite3 process")
 async def test_a_write_from_another_process_rebuilds_the_graph(tmp_path: Any) -> None:
     import sqlite3
 
     from notesmcp.aggregator.build import build_sources
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
 
     path = tmp_path / "shared.db"
-    cache = UnifiedCache(path=str(path))
+    cache = make_cache(str(path))
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -329,6 +330,9 @@ async def _item_selects(agg: AggregatorService, run: Any) -> list[str]:
     ],
     ids=["today", "close-the-day", "tasks", "nav-counts"],
 )
+@pytest.mark.sqlite_only(
+    reason="counts statements through SQLite's own connection; the SQL is the same on Postgres"
+)
 async def test_list_views_never_load_item_bodies(agg: AggregatorService, view: Any) -> None:
     await _seed(agg)
     selects = await _item_selects(agg, lambda: view(agg))
@@ -336,6 +340,9 @@ async def test_list_views_never_load_item_bodies(agg: AggregatorService, view: A
     assert not [s for s in selects if s.startswith("SELECT * FROM items")], selects
 
 
+@pytest.mark.sqlite_only(
+    reason="counts statements through SQLite's own connection; the SQL is the same on Postgres"
+)
 async def test_the_project_view_loads_no_bodies_and_still_lists_its_notes(
     agg: AggregatorService,
 ) -> None:

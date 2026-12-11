@@ -19,6 +19,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import Comment, HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 
 
 class _Source(BaseSource):
@@ -89,7 +90,7 @@ class _Source(BaseSource):
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

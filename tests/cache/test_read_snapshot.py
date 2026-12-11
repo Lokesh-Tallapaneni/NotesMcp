@@ -10,10 +10,11 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
+from tests.databases import make_cache
 
 
 async def _open(tmp_path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "snap.db"))
+    cache = make_cache(str(tmp_path / "snap.db"))
     await cache.open()
     await cache.migrate()
     return cache

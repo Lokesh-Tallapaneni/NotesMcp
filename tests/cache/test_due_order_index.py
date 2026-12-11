@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from notesmcp.services.tasks import tasks_view
 from notesmcp.services.today import today_view
+from tests.databases import SQLITE_QUERY_PLAN
 from tests.mcp_server._helpers import make_service
 
 _DUE_ORDER = "ORDER BY COALESCE(julianday(due_at), 0)"
 
 
+@SQLITE_QUERY_PLAN
 async def test_due_ordered_task_lists_do_not_sort_in_a_temporary_tree() -> None:
     svc = await make_service()
     for n in range(5):

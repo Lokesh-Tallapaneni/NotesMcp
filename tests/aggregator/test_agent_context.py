@@ -13,13 +13,13 @@ import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.services.agent_context import AGENT_CONTEXT_PRIMARY_CAP, agent_context
+from tests.databases import make_cache
 
 
 class _NoopSource(BaseSource):
@@ -63,7 +63,7 @@ def _stub(name: str) -> UnconfiguredSource:
 
 @pytest.fixture
 async def svc(tmp_path) -> AggregatorService:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     s = AggregatorService(
@@ -207,7 +207,7 @@ async def test_counts_are_full_bucket_sizes(svc) -> None:
 @pytest.mark.asyncio
 async def test_source_health_summary(tmp_path) -> None:
     """1 configured + 7 unconfigured stubs → 1 healthy + 7 amber."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

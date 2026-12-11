@@ -29,7 +29,7 @@ from notesmcp.providers.base import BaseSource
 from notesmcp.providers.context import ProviderContext
 from notesmcp.providers.contract import HealthCheck, SyncResult
 from notesmcp.providers.kit import resolve_or_mint, sync_tags
-from notesmcp.providers.sync import track_sync
+from notesmcp.providers.sync import in_pages, track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
 from notesmcp.sources.blob.spec import DROPBOX_SPEC, GDRIVE_SPEC, S3_SPEC
 
@@ -70,11 +70,16 @@ class BlobSource(BaseSource):
                 doc = _parse_document(_parse_payload(data))
                 project_ids = await self._sync_projects(doc.projects)
                 item_ids: dict[str, str] = {}
-                for row in doc.items:
-                    file_project = row["project_id"]
-                    row = {**row, "project_id": project_ids[file_project] if file_project else None}
-                    item_ids[row["external_id"]] = await self._upsert_item(row)
-                    state.upserted += 1
+                for page in in_pages(doc.items):
+                    async with self._store.transaction():
+                        for row in page:
+                            file_project = row["project_id"]
+                            row = {
+                                **row,
+                                "project_id": project_ids[file_project] if file_project else None,
+                            }
+                            item_ids[row["external_id"]] = await self._upsert_item(row)
+                    state.upserted += len(page)
                 for external_id, item_id in item_ids.items():
                     await sync_tags(self._store, item_id, doc.tag_names[external_id])
                     await self._store.replace_dependencies(

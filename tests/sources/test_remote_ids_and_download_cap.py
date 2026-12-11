@@ -14,6 +14,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.blob.gdrive_store import GoogleDriveStore
 from notesmcp.sources.blob.s3_store import S3Store
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _GUID = "6da27946-97d6-4b7a-93bf-2dfb086425a5"
@@ -23,7 +24,7 @@ _CAP = 25 * 1024 * 1024
 
 @pytest.fixture
 async def cache(tmp_path: Any) -> Any:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

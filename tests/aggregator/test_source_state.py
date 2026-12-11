@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
 from notesmcp.services.sources import health_report
+from tests.databases import make_cache
 
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
 BUDGET = Settings().stale_secs("todoist")
@@ -50,7 +50,7 @@ class _Source(BaseSource):
 
 
 async def _state(tmp_path: Path, source: _Source) -> tuple[str, str]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     svc = AggregatorService(

@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.adapters._migrations import pending_migrations
 from notesmcp.cache import unified
 from notesmcp.core.errors import ConfigError
+from notesmcp.storage.migrations import pending_migrations
 
-MIGRATIONS = Path(unified.__file__).with_name("migrations")
+MIGRATIONS = unified._MIGRATIONS_DIR
 _NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
 

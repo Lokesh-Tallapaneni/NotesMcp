@@ -12,6 +12,7 @@ from veloce import TestClient
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
 from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from tests.databases import SQLITE_UPGRADE, make_cache
 from tests.web.conftest import client  # noqa: F401
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -138,7 +139,7 @@ def test_connected_keys_list_each_keys_kind(client: TestClient) -> None:  # noqa
 
 
 async def test_mint_rejects_an_unknown_kind(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "k.db"))
+    cache = make_cache(str(tmp_path / "k.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -163,6 +164,7 @@ class _SchemaTwentyOne(UnifiedCache):
     _MIGRATIONS_DIR = None  # set per test
 
 
+@SQLITE_UPGRADE
 async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rule(
     tmp_path: Path,
 ) -> None:
@@ -190,7 +192,7 @@ async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rul
     assert (await old.list_schema_versions())[-1] == 21
     await old.close()
 
-    upgraded = UnifiedCache(path=str(db))
+    upgraded = make_cache(str(db))
     await upgraded.open()
     try:
         await upgraded.migrate()

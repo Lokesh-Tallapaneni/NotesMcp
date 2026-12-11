@@ -8,17 +8,17 @@ import pytest
 import pytest_asyncio
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
 @pytest_asyncio.fixture
 async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="k")

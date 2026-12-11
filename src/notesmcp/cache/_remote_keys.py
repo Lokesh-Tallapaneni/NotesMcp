@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.storage.contract import Database
 else:
     CacheHost = object
 
@@ -22,9 +22,9 @@ _BY_EXTERNAL = (
 )
 
 
-def _park(conn: sqlite3.Connection, item_id: str, remote_key: str | None) -> None:
+async def _park(db: Database, item_id: str, remote_key: str | None) -> None:
     """Move a row off an ``external_id`` another item now owns; its own sync files it again."""
-    conn.execute(
+    await db.execute(
         "UPDATE items SET external_id = external_id || '~' || ? WHERE id = ?",
         (remote_key or item_id, item_id),
     )
@@ -45,36 +45,36 @@ class RemoteKeysMixin(CacheHost):
         new to the cache.
         """
 
-        def run(conn: sqlite3.Connection) -> str | None:
-            keyed = conn.execute(_BY_KEY, (source, remote_key)).fetchone()
-            holder = conn.execute(_BY_EXTERNAL, (source, external_id)).fetchone()
-            if keyed is not None:
-                item_id = str(keyed[0])
-                if keyed[1] != external_id:
-                    if holder is not None:
-                        _park(conn, str(holder[0]), holder[1])
-                    conn.execute(
-                        "UPDATE items SET external_id = ? WHERE id = ?", (external_id, item_id)
-                    )
-                return item_id
-            if holder is None:
-                return None
-            if holder[1] is None:
-                return str(holder[0])
-            _park(conn, str(holder[0]), holder[1])
+        db = self._db
+        keyed = await db.fetch_one(_BY_KEY, (source, remote_key))
+        holder = await db.fetch_one(_BY_EXTERNAL, (source, external_id))
+        if keyed is not None:
+            item_id = str(keyed[0])
+            if keyed[1] != external_id:
+                if holder is not None:
+                    await _park(db, str(holder[0]), holder[1])
+                await db.execute(
+                    "UPDATE items SET external_id = ? WHERE id = ?", (external_id, item_id)
+                )
+            return item_id
+        if holder is None:
             return None
-
-        return await self.batch(run)
+        if holder[1] is None:
+            return str(holder[0])
+        await _park(db, str(holder[0]), holder[1])
+        return None
 
     @writes
     async def set_remote_key(self, *, source: str, item_id: str, remote_key: str) -> None:
         """Key ``item_id`` as ``remote_key``, replacing a key either of them had."""
-        await self.batch(
-            lambda conn: conn.execute(
-                "INSERT OR REPLACE INTO item_remote_keys (source, remote_key, item_id) "
-                "VALUES (?, ?, ?)",
-                (source, remote_key, item_id),
-            )
+
+        await self._db.execute(
+            "DELETE FROM item_remote_keys WHERE (source = ? AND remote_key = ?) OR item_id = ?",
+            (source, remote_key, item_id),
+        )
+        await self._db.execute(
+            "INSERT INTO item_remote_keys (source, remote_key, item_id) VALUES (?, ?, ?)",
+            (source, remote_key, item_id),
         )
 
 

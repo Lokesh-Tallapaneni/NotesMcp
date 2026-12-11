@@ -12,17 +12,17 @@ from veloce import TestClient
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.settings_store import AppSettings, AppSettingsStore
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 
 _TEST_PASSPHRASE = "test-master-key"
 
 
 async def _build_and_persist(db_path: Path, **security_kwargs: object) -> AggregatorService:
-    cache = UnifiedCache(path=str(db_path))
+    cache = make_cache(str(db_path))
     await cache.open()
     await cache.migrate()
     settings = Settings()

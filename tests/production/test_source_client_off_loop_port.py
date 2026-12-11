@@ -15,9 +15,9 @@ import pytest
 import respx
 from pydantic import SecretStr
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_todoist_source import _sync_response
 
@@ -34,7 +34,7 @@ async def test_the_todoist_source_builds_its_http_client_off_the_loop(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", spy)
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()

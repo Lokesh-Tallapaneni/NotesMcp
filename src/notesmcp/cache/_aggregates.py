@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
-from zoneinfo import ZoneInfo
-
-import aiosqlite
 
 from notesmcp.cache._types import (
     SYNCED_ASSIGNEE_SQL,
@@ -42,39 +39,6 @@ def _add_fence(wheres: list[str], params: list[Any], fence: Fence | None, column
     params.extend(values)
 
 
-def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
-    """SQL ``local_strftime(ts, fmt, zone)``: ``ts`` formatted in IANA ``zone``.
-
-    SQLite's own date functions only know UTC and fixed offsets, which puts items in the wrong
-    day, week or month for any other zone (and on DST days). A malformed ``ts`` gives NULL, so one
-    bad stored value cannot fail a whole summary.
-    """
-    if value is None:
-        return None
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError:
-        logger.debug("local_strftime_unparseable", extra={"value": value[:40]})
-        return None
-    aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
-    return aware.astimezone(ZoneInfo(zone)).strftime(fmt)
-
-
-async def register_time_functions(conn: aiosqlite.Connection) -> None:
-    """Make ``local_strftime`` available to queries on ``conn``."""
-    await conn.create_function("local_strftime", 3, _local_strftime, deterministic=True)
-
-
-def _unicode_lower(value: str | None) -> str | None:
-    """SQL ``ulower(text)``: lower-cased in every script (SQLite's ``lower`` is ASCII only)."""
-    return None if value is None else value.lower()
-
-
-async def register_text_functions(conn: aiosqlite.Connection) -> None:
-    """Make ``ulower`` available to queries on ``conn``."""
-    await conn.create_function("ulower", 1, _unicode_lower, deterministic=True)
-
-
 class AggregatesMixin(CacheHost):
     """Exact counts, tallies and group-by summaries computed in SQL."""
 
@@ -89,7 +53,7 @@ class AggregatesMixin(CacheHost):
         """
         clauses, fence_params = fence_sql(self._fence, "project_id")
         fence = "".join(f" AND {c}" for c in clauses)
-        async with self._require_conn().execute(
+        async with self._db.query(
             f"""
             WITH open AS (
               SELECT id, title, due_at, source, project_id,
@@ -114,13 +78,14 @@ class AggregatesMixin(CacheHost):
               FROM open WHERE due_at IS NOT NULL
             )
             SELECT o.project_id, COUNT(*) AS open,
-              SUM(o.due_at IS NOT NULL) AS dated,
-              SUM(o.due_at IS NOT NULL AND {instant("o.due_at")} < julianday(?)) AS overdue,
+              SUM(CASE WHEN o.due_at IS NOT NULL THEN 1 ELSE 0 END) AS dated,
+              SUM(CASE WHEN o.due_at IS NOT NULL AND {instant("o.due_at")} < julianday(?)
+                THEN 1 ELSE 0 END) AS overdue,
               s.source, n.id AS next_id, n.title AS next_title, n.due_at AS next_due
             FROM open o
             JOIN by_source s ON s.project_id = o.project_id AND s.rank = 1
             LEFT JOIN next n ON n.project_id = o.project_id AND n.rank = 1
-            GROUP BY o.project_id
+            GROUP BY o.project_id, s.source, n.id, n.title, n.due_at
             """,
             (*fence_params, utc_iso(overdue_before)),
         ) as cur:
@@ -140,7 +105,7 @@ class AggregatesMixin(CacheHost):
 
         ``visible_only`` counts what the lists show (:func:`visible_items_sql`).
         """
-        conn = self._require_conn()
+        db = self._db
         wheres = ["is_placeholder = 0"]
         params: list[Any] = []
         if source is not None:
@@ -161,7 +126,7 @@ class AggregatesMixin(CacheHost):
             _add_visible(wheres, params, self._fence)
         else:
             _add_fence(wheres, params, self._fence, "project_id")
-        async with conn.execute(
+        async with db.query(
             "SELECT COUNT(*) AS n FROM items WHERE " + " AND ".join(wheres), params
         ) as cur:
             row = await cur.fetchone()
@@ -175,7 +140,7 @@ class AggregatesMixin(CacheHost):
         include_archived: bool = True,
     ) -> dict[str, int]:
         """``count_items`` for every source at once, in one grouped query."""
-        conn = self._require_conn()
+        db = self._db
         wheres = ["is_placeholder = 0"]
         params: list[Any] = []
         if assigned_to_me is not None:
@@ -187,7 +152,7 @@ class AggregatesMixin(CacheHost):
         if not include_archived:
             wheres.append("archived = 0")
         _add_fence(wheres, params, self._fence, "project_id")
-        async with conn.execute(
+        async with db.query(
             "SELECT source, COUNT(*) AS n FROM items WHERE "
             + " AND ".join(wheres)
             + " GROUP BY source",
@@ -209,7 +174,7 @@ class AggregatesMixin(CacheHost):
         """
         if column not in {"source", "project_id"}:
             raise ValidationError(field="column", reason=f"cannot tally by {column!r}")
-        conn = self._require_conn()
+        db = self._db
         wheres = ["is_placeholder = 0", f"{column} IS NOT NULL"]
         params: list[Any] = []
         if source is not None:
@@ -228,7 +193,7 @@ class AggregatesMixin(CacheHost):
             "SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done "
             f"FROM items WHERE {' AND '.join(wheres)} GROUP BY {column}"
         )
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return {
                 str(r["grp"]): ItemTally(
                     total=int(r["total"]),
@@ -243,7 +208,7 @@ class AggregatesMixin(CacheHost):
         self, *, source: str | None = None, include_archived: bool = True
     ) -> dict[str, int]:
         """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
-        conn = self._require_conn()
+        db = self._db
         wheres = ["i.is_placeholder = 0"]
         params: list[Any] = []
         if source is not None:
@@ -255,10 +220,10 @@ class AggregatesMixin(CacheHost):
         # Pinned: a wider index covering these columns would be scanned instead, twice as slow.
         sql = (
             "SELECT it.tag_id AS tag_id, COUNT(*) AS n FROM item_tags it "
-            "JOIN items i INDEXED BY idx_items_id_state ON i.id = it.item_id "
+            f"JOIN items i {db.index_hint('idx_items_id_state')} ON i.id = it.item_id "
             f"WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
         )
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}
 
     async def count_by_day(
@@ -270,7 +235,7 @@ class AggregatesMixin(CacheHost):
         """
         if column not in {"created_at", "done_at"}:
             raise ValidationError(field="column", reason=f"cannot bucket by {column!r}")
-        conn = self._require_conn()
+        db = self._db
         wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
         params: list[Any] = [zone, utc_iso(since)]
         if source is not None:
@@ -281,7 +246,7 @@ class AggregatesMixin(CacheHost):
             f"SELECT local_strftime({column}, '%Y-%m-%d', ?) AS day, COUNT(*) AS n FROM items "
             f"WHERE {' AND '.join(wheres)} GROUP BY day"
         )
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return {str(r["day"]): int(r["n"]) async for r in cur}
 
     SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = (
@@ -374,15 +339,15 @@ class AggregatesMixin(CacheHost):
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
             f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {overdue} THEN i.id END) AS overdue, "
-            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND i.is_task = 1 AND COALESCE({overdue}, 0) = 0 "
-            f"AND {blocked} "
+            "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.is_task = 1 "
+            f"AND NOT COALESCE({overdue}, FALSE) AND {blocked} "
             "THEN i.id END) "
             "AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"
         )
-        conn = self._require_conn()
-        async with conn.execute(sql, params) as cur:
+        db = self._db
+        async with db.query(sql, params) as cur:
             rows = [dict(r) async for r in cur]
         return [
             {

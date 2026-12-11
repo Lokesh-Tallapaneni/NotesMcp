@@ -17,6 +17,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.notion.source import NotionSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -30,7 +31,7 @@ def _ts(n: int) -> str:
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c

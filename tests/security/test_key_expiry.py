@@ -10,11 +10,12 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
 from notesmcp.security import api_keys as ak
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache() -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     ak.clear_verify_cache()

@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.azure import source as azure_module
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.notion.source import NotionSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_notion_source import _PAGE
@@ -25,7 +26,7 @@ _ITEMS = "/orgX/projectY/_apis/wit/workitems"
 
 @pytest.fixture
 async def cache(tmp_path):  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

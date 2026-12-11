@@ -10,17 +10,17 @@ import pytest
 from notesmcp.aggregator._idempotency import _fingerprint
 from notesmcp.aggregator.item_writes import _item_request_hash
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 async def svc() -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     service = AggregatorService(

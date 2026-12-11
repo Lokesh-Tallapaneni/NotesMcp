@@ -190,6 +190,12 @@ class ReloginResponse(WireModel):
     relogin: bool
 
 
+class DatabaseInfoResponse(WireModel):
+    """The database the server keeps its data in, named without credentials."""
+
+    database: str
+
+
 class MasterKeyInfoResponse(WireModel):
     source: str
     path: str

@@ -38,8 +38,8 @@ class AttachmentsMixin(CacheHost):
         upstream_url: str | None = None,
     ) -> None:
         """Record one attachment."""
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             f"INSERT INTO attachments ({_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 id,
@@ -58,9 +58,9 @@ class AttachmentsMixin(CacheHost):
 
     async def list_attachments(self, item_id: str) -> list[dict[str, Any]]:
         """An item's attachments, oldest first."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT {_COLUMNS} FROM attachments WHERE item_id = ?{fence} ORDER BY created_at, id",
             (item_id, *fence_params),
         ) as cur:
@@ -68,9 +68,9 @@ class AttachmentsMixin(CacheHost):
 
     async def get_attachment(self, attachment_id: str) -> dict[str, Any] | None:
         """One attachment row, or None."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT {_COLUMNS} FROM attachments WHERE id = ?{fence}",
             (attachment_id, *fence_params),
         ) as cur:
@@ -80,16 +80,16 @@ class AttachmentsMixin(CacheHost):
     @writes
     async def delete_attachment(self, attachment_id: str) -> bool:
         """Remove one attachment row. True when a row was deleted."""
-        conn = self._require_conn()
-        cur = await conn.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
-        return cur.rowcount > 0
+        db = self._db
+        changed = await db.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
+        return changed > 0
 
     async def list_all_attachments(self) -> list[dict[str, Any]]:
         """Every attachment row of every item, oldest first (for the export)."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with conn.execute(
-            f"SELECT {_COLUMNS} FROM attachments WHERE 1{fence} ORDER BY created_at, id",
+        async with db.query(
+            f"SELECT {_COLUMNS} FROM attachments WHERE TRUE{fence} ORDER BY created_at, id",
             fence_params,
         ) as cur:
             return [dict(r) async for r in cur]

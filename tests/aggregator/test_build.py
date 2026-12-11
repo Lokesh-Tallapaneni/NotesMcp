@@ -3,15 +3,15 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator.build import build_sources
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 @pytest.mark.asyncio
 async def test_registry_builds_local_source(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key=None)
@@ -27,7 +27,7 @@ async def test_registry_builds_local_source(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_registry_unknown_source_raises(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key=None)

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._search import reindex_tag_items
 from notesmcp.cache._types import chunks, fenced_items_sql, in_fence, utc_iso
-from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -34,13 +32,13 @@ class CatalogMixin(CacheHost):
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
     ) -> None:
-        conn = self._require_conn()
+        db = self._db
         now = datetime.now(UTC)
         # Same NULL-key normalisation as upsert_item: local projects with no
         # external_id store id-as-external-id so (source, external_id) is
         # always non-NULL and ON CONFLICT fires correctly on re-upsert.
         effective_external_id = external_id if external_id is not None else id
-        await conn.execute(
+        await db.execute(
             """
             INSERT INTO projects (
               id, source, external_id, parent_id, name, archived, created_at, updated_at
@@ -67,8 +65,8 @@ class CatalogMixin(CacheHost):
         self, *, source: str, external_id: str
     ) -> dict[str, Any] | None:
         """Indexed lookup of a single project via the UNIQUE(source, external_id) key."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT * FROM projects WHERE source = ? AND external_id = ? LIMIT 1",
             (source, external_id),
         ) as cur:
@@ -77,18 +75,18 @@ class CatalogMixin(CacheHost):
         return None
 
     async def get_project_row(self, project_id: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
-        async with conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
+        db = self._db
+        async with db.query("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
             async for row in cur:
                 return dict(row) if in_fence(self._fence, row["id"]) else None
         return None
 
     async def get_project_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Project rows for ``ids`` (any order); unknown ids are skipped."""
-        conn = self._require_conn()
+        db = self._db
         rows: list[dict[str, Any]] = []
         for chunk in chunks(ids):
-            async with conn.execute(
+            async with db.query(
                 f"SELECT * FROM projects WHERE id IN ({','.join('?' * len(chunk))})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
@@ -96,11 +94,11 @@ class CatalogMixin(CacheHost):
 
     async def list_project_descendants(self, ids: Sequence[str]) -> dict[str, frozenset[str]]:
         """Each of ``ids`` with its sub-projects, archived ones too; an unknown id maps to none."""
-        conn = self._require_conn()
+        db = self._db
         tree: dict[str, frozenset[str]] = {}
         for root in dict.fromkeys(ids):
             # UNION (not UNION ALL) ends the walk on a parent cycle already in the data.
-            async with conn.execute(
+            async with db.query(
                 "WITH RECURSIVE sub(id) AS ("
                 " SELECT id FROM projects WHERE id = ? UNION"
                 " SELECT p.id FROM projects p JOIN sub ON p.parent_id = sub.id"
@@ -111,14 +109,14 @@ class CatalogMixin(CacheHost):
         return tree
 
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
-        conn = self._require_conn()
+        db = self._db
         sql = "SELECT * FROM projects"
         params: list[Any] = []
         if source is not None:
             sql += " WHERE source = ?"
             params.append(source)
         sql += " ORDER BY name"
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return [dict(row) async for row in cur if in_fence(self._fence, row["id"])]
 
     @writes
@@ -128,21 +126,21 @@ class CatalogMixin(CacheHost):
         An existing tag keeps its id: rewriting it would orphan every item already linked to the
         old id, and two writers creating the same new tag at once would each link a different id.
         """
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             "INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
             (id, name),
         )
-        async with conn.execute("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
+        async with db.query("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         if row is None:
             raise AdapterError(backend="cache", message=f"tag {name!r} not visible after insert")
         return str(row[0])
 
     async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = self._fenced_tags_sql()
-        async with conn.execute(
+        async with db.query(
             f"SELECT * FROM tags WHERE name = ?{fence}", (name, *fence_params)
         ) as cur:
             async for row in cur:
@@ -150,9 +148,9 @@ class CatalogMixin(CacheHost):
         return None
 
     async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = self._fenced_tags_sql()
-        async with conn.execute(
+        async with db.query(
             f"SELECT * FROM tags WHERE id = ?{fence}", (tag_id, *fence_params)
         ) as cur:
             async for row in cur:
@@ -161,8 +159,8 @@ class CatalogMixin(CacheHost):
 
     async def count_synced_items_with_tag(self, tag_id: str) -> int:
         """Items from provider sources carrying the tag (their labels belong to the provider)."""
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT COUNT(*) FROM item_tags t JOIN items i ON i.id = t.item_id "
             "WHERE t.tag_id = ? AND i.source != 'local'",
             (tag_id,),
@@ -171,57 +169,57 @@ class CatalogMixin(CacheHost):
         return int(row[0]) if row else 0
 
     async def rename_tag(self, tag_id: str, new_name: str) -> None:
-        async with self.transaction() as conn:
-            await conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
-            await reindex_tag_items(conn, tag_id)
+        async with self.transaction() as db:
+            await db.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
+            await db.search.reindex_tag_items(tag_id)
 
     async def merge_tag(self, source_id: str, target_id: str) -> None:
         """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
-        async with self.transaction() as conn:
-            await conn.execute(
-                "UPDATE OR IGNORE item_tags SET tag_id = ? WHERE tag_id = ?", (target_id, source_id)
+        async with self.transaction() as db:
+            await db.execute(
+                "UPDATE item_tags SET tag_id = ? WHERE tag_id = ? AND item_id NOT IN "
+                "(SELECT item_id FROM item_tags WHERE tag_id = ?)",
+                (target_id, source_id, target_id),
             )
-            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
-            await conn.execute("DELETE FROM tags WHERE id = ?", (source_id,))
-            await reindex_tag_items(conn, target_id)
+            await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
+            await db.execute("DELETE FROM tags WHERE id = ?", (source_id,))
+            await db.search.reindex_tag_items(target_id)
 
     async def delete_tag(self, tag_id: str) -> None:
-        async with self.transaction() as conn:
-            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
-            await conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        async with self.transaction() as db:
+            await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
+            await db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
 
     def _fenced_tags_sql(self) -> tuple[str, list[Any]]:
         """`` AND ...`` keeping to tags that an item inside the fence carries."""
         items, params = fenced_items_sql(self._fence, "item_id")
         if not items:
             return "", []
-        return f" AND id IN (SELECT tag_id FROM item_tags WHERE 1{items})", params
+        return f" AND id IN (SELECT tag_id FROM item_tags WHERE TRUE{items})", params
 
     async def list_tag_rows(self) -> list[dict[str, Any]]:
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = self._fenced_tags_sql()
-        async with conn.execute(
-            f"SELECT * FROM tags WHERE 1{fence} ORDER BY name", fence_params
+        async with db.query(
+            f"SELECT * FROM tags WHERE TRUE{fence} ORDER BY name", fence_params
         ) as cur:
             return [dict(row) async for row in cur]
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)
-        ) as cur:
+        db = self._db
+        async with db.query("SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)) as cur:
             return [row["tag_id"] async for row in cur]
 
     async def get_tag_ids_for_items(self, item_ids: list[str]) -> dict[str, frozenset[str]]:
         """Return ``{item_id: tag_ids}`` for the given items; items without tags are omitted."""
         if not item_ids:
             return {}
-        conn = self._require_conn()
+        db = self._db
         grouped: dict[str, set[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
+            async with db.query(
                 f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders})",
                 chunk,
             ) as cur:
@@ -233,12 +231,12 @@ class CatalogMixin(CacheHost):
         """``{item_id: sorted tag names}`` for the given items; items without tags are omitted."""
         if not item_ids:
             return {}
-        conn = self._require_conn()
+        db = self._db
         grouped: dict[str, list[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
+            async with db.query(
                 "SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id "
                 f"WHERE it.item_id IN ({placeholders}) ORDER BY t.name",
                 chunk,
@@ -254,13 +252,13 @@ class CatalogMixin(CacheHost):
         """
         if not titles:
             return {}
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "id")
         found: dict[str, list[str]] = {}
         for start in range(0, len(titles), 500):
             chunk = titles[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
+            async with db.query(
                 "SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 "
                 f"AND title COLLATE NOCASE IN ({placeholders}){fence} ORDER BY created_at",
                 (*chunk, *fence_params),
@@ -271,9 +269,9 @@ class CatalogMixin(CacheHost):
 
     @writes
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
-        conn = self._require_conn()
-        await conn.execute(
-            "INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)",
+        db = self._db
+        await db.execute(
+            "INSERT INTO item_tags (item_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
             (item_id, tag_id),
         )
 
@@ -287,39 +285,39 @@ class CatalogMixin(CacheHost):
         unchanged set writes nothing.
         """
         try:
-            async with self.transaction() as conn:
-                async with conn.execute("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
+            async with self.transaction() as db:
+                async with db.query("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
                     row = await cur.fetchone()
                 if row is None:
                     raise NotFoundError(f"unknown item: {item_id}")
                 origin = str(row["source"])
-                async with conn.execute(
+                async with db.query(
                     "SELECT tag_id, origin FROM item_tags WHERE item_id = ?", (item_id,)
                 ) as cur:
                     linked = {str(r["tag_id"]): r["origin"] async for r in cur}
                 for tag_id in sorted(tag_ids - linked.keys()):
-                    await conn.execute(
+                    await db.execute(
                         "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?)",
                         (item_id, tag_id, origin),
                     )
                 for tag_id in sorted(t for t in tag_ids & linked.keys() if linked[t] != origin):
-                    await conn.execute(
+                    await db.execute(
                         "UPDATE item_tags SET origin = ? WHERE item_id = ? AND tag_id = ?",
                         (origin, item_id, tag_id),
                     )
                 for tag_id in sorted(
                     t for t, o in linked.items() if o == origin and t not in tag_ids
                 ):
-                    await conn.execute(
+                    await db.execute(
                         "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?", (item_id, tag_id)
                     )
-        except sqlite3.IntegrityError as e:
+        except ValidationError as e:
             raise ConflictError(f"a tag given for item {item_id} does not exist") from e
 
     @writes
     async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?",
             (item_id, tag_id),
         )

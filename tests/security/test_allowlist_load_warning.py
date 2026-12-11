@@ -13,11 +13,12 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.security.settings_store import AppSettingsStore
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache() -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c

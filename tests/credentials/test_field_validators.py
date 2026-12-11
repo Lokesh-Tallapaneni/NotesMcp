@@ -8,7 +8,6 @@ import pytest
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, CredentialValidationError, ValidationError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
@@ -16,6 +15,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.credentials.trial import trial_health_check
 from notesmcp.registry import lookup
 from notesmcp.services.sources import save_credentials
+from tests.databases import make_cache
 
 _KEY = "test-key"
 _S3 = {
@@ -121,7 +121,7 @@ def test_the_s3_store_refuses_the_same_values() -> None:
 
 
 async def test_the_trial_path_refuses_before_any_request(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     try:
         with pytest.raises(CredentialValidationError) as raised:
@@ -146,7 +146,7 @@ async def test_the_save_path_refuses_with_a_field_error(
         raise AssertionError("the provider must not be contacted")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", _trial)
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

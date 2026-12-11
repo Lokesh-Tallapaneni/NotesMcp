@@ -13,12 +13,12 @@ from typing import Any
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.registry import lookup
 from notesmcp.sources._catalog import SourceProviderEntry, all_sources, get_source
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 # Blob classes have no class-level name; each instance takes its name from its context.
@@ -110,7 +110,7 @@ def test_blob_class_has_no_class_name(entry: SourceProviderEntry) -> None:
     "entry", [e for e in ENTRIES if e.name in BLOB_FAMILY], ids=lambda e: e.name
 )
 async def test_blob_instance_is_named_after_its_entry(entry: SourceProviderEntry) -> None:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     try:
         source: Any = await entry.cls.from_context(

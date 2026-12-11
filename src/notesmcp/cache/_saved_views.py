@@ -23,14 +23,14 @@ class SavedViewsMixin(CacheHost):
         self, scope: str, name: str, state: dict[str, Any]
     ) -> dict[str, Any] | None:
         """Store a view; ``None`` when the page already has a view with that name (any case)."""
-        conn = self._require_conn()
+        db = self._db
         view_id = new_ulid()
-        cur = await conn.execute(
-            "INSERT OR IGNORE INTO saved_views (id, scope, name, state, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
+        changed = await db.execute(
+            "INSERT INTO saved_views (id, scope, name, state, created_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (view_id, scope, name, json.dumps(state), datetime.now(UTC).isoformat()),
         )
-        if cur.rowcount == 0:
+        if changed == 0:
             return None
         return {"id": view_id, "scope": scope, "name": name, "state": state}
 
@@ -38,13 +38,13 @@ class SavedViewsMixin(CacheHost):
         """One page's views oldest first, or every page's (the export) when ``scope`` is None."""
         if self._fence is not None:
             return []  # saved views are the owner's; a fenced key sees none
-        conn = self._require_conn()
+        db = self._db
         sql = "SELECT id, scope, name, state FROM saved_views"
         params: tuple[str, ...] = ()
         if scope is not None:
             sql += " WHERE scope = ?"
             params = (scope,)
-        async with conn.execute(sql + " ORDER BY created_at", params) as cur:
+        async with db.query(sql + " ORDER BY created_at", params) as cur:
             return [
                 {
                     "id": str(r["id"]),
@@ -57,6 +57,6 @@ class SavedViewsMixin(CacheHost):
 
     @writes
     async def delete_saved_view(self, view_id: str) -> bool:
-        conn = self._require_conn()
-        cur = await conn.execute("DELETE FROM saved_views WHERE id = ?", (view_id,))
-        return cur.rowcount > 0
+        db = self._db
+        changed = await db.execute("DELETE FROM saved_views WHERE id = ?", (view_id,))
+        return changed > 0

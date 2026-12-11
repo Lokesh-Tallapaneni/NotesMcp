@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
 from collections.abc import Callable, Collection
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import FtsStatus, search_filters_sql, search_visibility_sql
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.models import ItemQuery
+from notesmcp.storage.contract import SearchClause
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -23,6 +23,8 @@ else:
 logger = logging.getLogger(__name__)
 
 _FTS_TOKEN = re.compile(r"[^\W_]+", flags=re.UNICODE)
+# julianday('1970-01-01'): the day number the recency boost compares updated_at against.
+_UNIX_EPOCH_JULIAN_DAY = 2440587.5
 
 
 def _mark_title(title: str, text: str) -> str:
@@ -36,13 +38,6 @@ def _mark_title(title: str, text: str) -> str:
 
 _MAX_WORDS = 12
 _OPERATORS = frozenset({"OR", "AND", "NOT"})
-
-
-def _group(parts: list[str], joiner: str) -> str:
-    return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
-
-
-SearchClause = tuple[bool, list[list[str]]]  # (left out, alternatives, each a list of words)
 
 
 def parse_search(text: str, words_of: Callable[[str], list[str]]) -> list[SearchClause]:
@@ -72,53 +67,9 @@ def parse_search(text: str, words_of: Callable[[str], list[str]]) -> list[Search
     return clauses
 
 
-def _fts_query(text: str) -> str:
-    """Build a safe FTS5 query: each user word becomes a quoted prefix term, all of them required.
-
-    ``"veloce audi"`` → ``"veloce"* AND "audi"*``. Upper-case ``OR`` makes its neighbours
-    alternatives, ``NOT word`` leaves out items with that word and ``AND`` is the default. An
-    operator with nothing to join is dropped, except a leading ``NOT``, which stays a word so the
-    search never turns into its opposite. User input cannot inject FTS syntax: tokens hold no
-    quotes. Returns "" when the text has no indexable word characters.
-    """
-    clauses = parse_search(text, _FTS_TOKEN.findall)
-    rendered = [
-        (left_out, _group([_group([f'"{w}"*' for w in alt], "AND") for alt in alts], "OR"))
-        for left_out, alts in clauses
-    ]
-    kept = [part for left_out, part in rendered if not left_out]
-    if not kept:
-        return ""
-    query = _group(kept, "AND") if len(kept) < len(rendered) else " AND ".join(kept)
-    return query + "".join(f" NOT {part}" for left_out, part in rendered if left_out)
-
-
-# Same projection the items_search triggers maintain; used to rebuild the index from scratch.
-_REINDEX_SQL = """
-INSERT INTO items_search(rowid, title, body, ids, tags, project, meta)
-SELECT i.rowid, i.title, i.body,
-  CASE WHEN i.source = 'local' THEN '' ELSE COALESCE(i.external_id, '') END || ' ' || i.source,
-  COALESCE((SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id
-            WHERE it.item_id = i.id), ''),
-  COALESCE((SELECT p.name FROM projects p WHERE p.id = i.project_id), ''),
-  CASE WHEN json_valid(i.raw_payload) THEN
-    COALESCE(json_extract(i.raw_payload, '$.state'), '') || ' ' ||
-    COALESCE(json_extract(i.raw_payload, '$.work_item_type'), '') || ' ' ||
-    COALESCE(json_extract(i.raw_payload, '$.assignee.displayName'), '') || ' ' ||
-    COALESCE(json_extract(i.raw_payload, '$.assignee.uniqueName'), '')
-  ELSE '' END
-FROM items i
-"""
-
-
-async def reindex_tag_items(conn: aiosqlite.Connection, tag_id: str) -> None:
-    """Rebuild the index rows of every item carrying ``tag_id`` (a tag renamed or moved onto)."""
-    owned = "SELECT item_id FROM item_tags WHERE tag_id = ?"
-    await conn.execute(
-        f"DELETE FROM items_search WHERE rowid IN (SELECT rowid FROM items WHERE id IN ({owned}))",
-        (tag_id,),
-    )
-    await conn.execute(f"{_REINDEX_SQL} WHERE i.id IN ({owned})", (tag_id,))
+def search_clauses(text: str) -> list[SearchClause]:
+    """The words a search requires, as the index reads them; [] when none can be indexed."""
+    return parse_search(text, _FTS_TOKEN.findall)
 
 
 _MARK_OPEN, _MARK_CLOSE = "\x02", "\x03"
@@ -165,26 +116,21 @@ class SearchMixin(CacheHost):
     """Full-text index maintenance and ranked search."""
 
     async def get_fts_status(self) -> FtsStatus:
-        """Item rows vs documents in the search index (docsize holds one row per document)."""
-        conn = self._require_conn()
-        async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:
+        """Item rows vs documents in the search index."""
+        db = self._db
+        async with db.query("SELECT COUNT(*) AS n FROM items") as cur:
             items = int((await cur.fetchone())["n"])  # type: ignore[index]
-        async with conn.execute("SELECT COUNT(*) AS n FROM items_search_docsize") as cur:
-            indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
-        return FtsStatus(items=items, indexed=indexed)
+        return FtsStatus(items=items, indexed=await db.search.indexed_count())
 
     @writes
     async def rebuild_fts(self) -> None:
         """Re-index every item from scratch (repairs drift between items and the index)."""
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM items_search")
-        await conn.execute(_REINDEX_SQL)
+        await self._db.search.rebuild()
 
     @writes
     async def optimize_fts(self) -> None:
-        """Merge FTS segments; keeps queries fast as the index grows."""
-        conn = self._require_conn()
-        await conn.execute("INSERT INTO items_search(items_search) VALUES ('optimize')")
+        """Keep the index compact as it grows (FTS5 merges segments; GIN needs nothing)."""
+        await self._db.search.optimize()
 
     async def search_item_rows(
         self,
@@ -197,9 +143,9 @@ class SearchMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Relevance-ranked search over title, body, ids, tags, project and provider metadata.
 
-        FTS5 ``MATCH`` on ``items_search`` with the porter tokenizer. User text is sanitized into
-        quoted prefix terms so FTS query syntax cannot be injected. Exact id / title matches rank
-        first, then bm25 (title and id columns weighted up) with a boost for open and recently
+        The backend's full-text index (``db.search``) matches each user word as a prefix, passed
+        as a bound value so query syntax cannot be injected. Exact id / title matches rank first,
+        then the index's relevance (title and ids weighted up) with a boost for open and recently
         updated items. A query with no indexable words (``is:open`` alone) lists matching items
         newest-first instead.
         """
@@ -229,7 +175,7 @@ class SearchMixin(CacheHost):
         hits = await self._ranked_hits(
             text, limit=limit, offset=offset, source=source, filters=filters
         )
-        if offset or len(hits) >= limit or not _fts_query(text):
+        if offset or len(hits) >= limit or not search_clauses(text):
             return hits
         found = {row["id"] for row, _ in hits}
         extra = await self._list_matching(
@@ -251,19 +197,19 @@ class SearchMixin(CacheHost):
         source: str | None,
         filters: ItemQuery | None,
     ) -> list[tuple[dict[str, Any], str]]:
-        sanitized = _fts_query(text)
-        if not sanitized:
+        clauses = search_clauses(text)
+        if not clauses or all(left_out for left_out, _ in clauses):
             rows = await self._list_matching(
                 text, limit=limit, offset=offset, source=source, filters=filters
             )
             return [(r, "") for r in rows]
-        conn = self._require_conn()
+        db = self._db
+        match = db.search.match(clauses)
         sql = (
-            "SELECT items.*, snippet(items_search, -1, char(2), char(3), '\u2026', 12) AS _snippet "
-            "FROM items_search JOIN items ON items.rowid = items_search.rowid "
-            "WHERE items_search MATCH ? AND items.is_placeholder = 0"
+            f"SELECT items.*, {match.snippet} AS _snippet FROM items {match.joins} "
+            f"WHERE {match.where} AND items.is_placeholder = 0"
         )
-        params: list[Any] = [sanitized]
+        params: list[Any] = list(match.params)
         hidden, hidden_params = search_visibility_sql(filters, "items.", self._fence)
         for clause in hidden:
             sql += f" AND {clause}"
@@ -277,25 +223,28 @@ class SearchMixin(CacheHost):
                 sql += f" AND {clause}"
             params.extend(extra_params)
         raw = text.strip().lower()
+        today = datetime.now(UTC).timestamp() / 86400.0 + _UNIX_EPOCH_JULIAN_DAY
+        # Open items weigh 25% more; an item updated today gains up to 0.5, fading over months.
         sql += (
             " ORDER BY (lower(items.title) = ? OR lower(items.external_id) = ? "
             "OR lower(items.external_id) LIKE ?) DESC, "
-            "ROUND(bm25(items_search, 5.0, 1.0, 8.0, 2.0, 1.0, 1.0) "
-            "* CASE WHEN items.done = 0 THEN 1.25 ELSE 1.0 END "
-            "- 0.5 / (1.0 + MAX(0.0, julianday('now') - julianday(items.updated_at)) / 30.0), 6), "
+            f"ROUND(CAST(({match.rank}) * CASE WHEN items.done = 0 THEN 1.25 ELSE 1.0 END "
+            "- 0.5 / (1.0 + (CASE WHEN ? > julianday(items.updated_at) "
+            "THEN ? - julianday(items.updated_at) ELSE 0.0 END) / 30.0) "
+            "AS NUMERIC), 6), "
             "items.id "
             "LIMIT ? OFFSET ?"
         )
-        params.extend([raw, raw, f"%#{raw.lstrip('#')}", limit, offset])
+        params.extend([raw, raw, f"%#{raw.lstrip('#')}", today, today, limit, offset])
         try:
-            async with conn.execute(sql, params) as cur:
+            async with db.query(sql, params) as cur:
                 out: list[tuple[dict[str, Any], str]] = []
                 async for row in cur:
                     d = dict(row)
                     snip = tidy_snippet(str(d.pop("_snippet", "") or ""))
                     out.append((d, snip))
                 return out
-        except sqlite3.OperationalError:
+        except AdapterError:
             # Search text is user content: log only its length and a short fingerprint.
             logger.warning(
                 "fts_query_failed_falling_back",
@@ -318,7 +267,7 @@ class SearchMixin(CacheHost):
         exclude_ids: Collection[str] = (),
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
-        conn = self._require_conn()
+        db = self._db
         sql = "SELECT * FROM items WHERE is_placeholder = 0"
         hidden, params = search_visibility_sql(filters, fence=self._fence)
         for clause in hidden:
@@ -326,11 +275,15 @@ class SearchMixin(CacheHost):
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"
+            # Postgres's LIKE is case-sensitive; ulower() folds both sides the same way everywhere.
             if title_only:
-                sql += " AND title LIKE ? ESCAPE '\\'"
+                sql += " AND ulower(title) LIKE ulower(?) ESCAPE '\\'"
                 params.append(like)
             else:
-                sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+                sql += (
+                    " AND (ulower(title) LIKE ulower(?) ESCAPE '\\' "
+                    "OR ulower(body) LIKE ulower(?) ESCAPE '\\')"
+                )
                 params += [like, like]
         if exclude_ids:
             sql += f" AND id NOT IN ({','.join('?' * len(exclude_ids))})"
@@ -345,5 +298,5 @@ class SearchMixin(CacheHost):
             params.extend(extra_params)
         sql += " ORDER BY updated_at DESC LIMIT ? OFFSET ?"
         params.extend([limit, offset])
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return [dict(row) async for row in cur]

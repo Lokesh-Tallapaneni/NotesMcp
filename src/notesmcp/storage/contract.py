@@ -1,0 +1,163 @@
+"""The contract between the cache and a database driver.
+
+The cache writes SQL once with ``?`` or ``:name`` markers; a driver runs it on its backend, keeps
+one writer behind a lock, lends each read a connection of its own, and turns a nested block into
+a savepoint of the outer one.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Protocol
+
+Params = Sequence[Any] | Mapping[str, Any]
+
+
+class Backend(StrEnum):
+    SQLITE = "sqlite"
+    POSTGRES = "postgres"
+
+
+class Row(Protocol):
+    """A result row read by position (``row[0]``), by name (``row["id"]``) or as ``dict(row)``."""
+
+    def __getitem__(self, key: int | str, /) -> Any: ...
+
+    def keys(self) -> Iterable[str]: ...
+
+
+class Cursor(Protocol):
+    """The open result of ``Database.query``: fetch rows one at a time, all, or by iterating."""
+
+    async def fetchone(self) -> Row | None: ...
+
+    async def fetchall(self) -> list[Row]: ...
+
+    def __aiter__(self) -> AsyncIterator[Row]: ...
+
+
+# One search clause: left out (NOT)?, then its alternatives (OR), each a list of required words.
+SearchClause = tuple[bool, list[list[str]]]
+
+
+@dataclass(frozen=True, slots=True)
+class SearchMatch:
+    """What a ranked search over ``items`` (unaliased) adds to its query on this backend.
+
+    ``joins`` follows ``FROM items``; ``where`` is the match condition; ``params`` fill the
+    placeholders of ``joins`` then ``where``. ``rank`` sorts best first (lower is better), and
+    ``snippet`` is a short text with the hits wrapped in ``\x02`` / ``\x03``.
+    """
+
+    joins: str
+    where: str
+    params: tuple[Any, ...]
+    rank: str
+    snippet: str
+
+
+class SearchIndex(Protocol):
+    """The full-text index over items: the one feature each backend implements its own way."""
+
+    def match(self, clauses: list[SearchClause]) -> SearchMatch:
+        """Items holding every required word (each a prefix), honouring OR and NOT."""
+        ...
+
+    def phrase(self, words: list[str]) -> SearchMatch:
+        """Items whose text holds ``words`` next to each other, in order."""
+        ...
+
+    async def rebuild(self) -> None:
+        """Index every item again from scratch, inside the caller's block."""
+        ...
+
+    async def optimize(self) -> None: ...
+
+    async def indexed_count(self) -> int: ...
+
+    async def reindex_tag_items(self, tag_id: str) -> None:
+        """Index again every item carrying ``tag_id`` (the tag was renamed or merged)."""
+        ...
+
+
+class Database(Protocol):
+    """One database: statements, blocks, reads and lifecycle, the same on every backend."""
+
+    @property
+    def backend(self) -> Backend: ...
+
+    async def open(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+    async def execute(self, sql: str, params: Params = ()) -> int:
+        """Run one statement; the number of rows it changed."""
+        ...
+
+    async def executemany(self, sql: str, rows: Iterable[Params]) -> int: ...
+
+    async def fetch_all(self, sql: str, params: Params = ()) -> list[Row]: ...
+
+    async def fetch_one(self, sql: str, params: Params = ()) -> Row | None: ...
+
+    def stream(self, sql: str, params: Params = ()) -> AsyncIterator[Row]: ...
+
+    def query(self, sql: str, params: Params = ()) -> AbstractAsyncContextManager[Cursor]:
+        """An open result, closed when the block ends."""
+        ...
+
+    def transaction(self, *, commit: bool = True) -> AbstractAsyncContextManager[Database]:
+        """All the block's statements land or none do; inside another block, a savepoint."""
+        ...
+
+    def reading(self) -> AbstractAsyncContextManager[None]:
+        """Lend this task's reads a connection of their own, unless it is inside a block."""
+        ...
+
+    async def defer_until_commit(self, callback: Callable[[], Awaitable[object] | object]) -> None:
+        """Run ``callback`` now, or after the open block commits (never after a rollback)."""
+        ...
+
+    def in_transaction(self) -> bool:
+        """Whether the current task is inside a block of this database."""
+        ...
+
+    async def run_script(self, sql: str) -> None:
+        """One migration file's statements, in the caller's block."""
+        ...
+
+    def read_snapshot(self) -> AbstractAsyncContextManager[Database]:
+        """A read-only view of the database frozen at one moment, on a connection of its own."""
+        ...
+
+    async def backup_to(self, dest: Path) -> None:
+        """A consistent copy of the database written to ``dest`` (never overwrites)."""
+        ...
+
+    @property
+    def search(self) -> SearchIndex: ...
+
+    def index_hint(self, index: str) -> str:
+        """The clause that makes the planner read a joined table through ``index``, written
+        right after the table and its alias; empty where the planner takes no such hint."""
+        ...
+
+    async def backup_before_migrate(self, target_version: int) -> str | None:
+        """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
+        ...
+
+
+__all__ = [
+    "Backend",
+    "Cursor",
+    "Database",
+    "Params",
+    "Row",
+    "SearchClause",
+    "SearchIndex",
+    "SearchMatch",
+]

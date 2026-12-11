@@ -51,6 +51,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "settings_keys_mint",
         "settings_keys_revoke",
         "settings_keys_set_fence",
+        "settings_database",
         "settings_master_key_get",
         "settings_master_key_rotate",
         "settings_mcp",

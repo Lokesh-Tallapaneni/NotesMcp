@@ -51,10 +51,10 @@ def test_the_readme_walks_install_run_connect_sources_deploy_in_that_order() -> 
         "Claude Desktop wiring",
         "Remote sources",
         "Deploy (single-host Linux, personal use)",
-        "Postgres / Supabase backend (not used by the server)",
+        "Settings that are no longer read",
     ]
     positions = [headings.index(h) for h in order]
-    assert positions == sorted(positions), "backend details and Postgres come after the setup path"
+    assert positions == sorted(positions), "the retired settings come after the setup path"
 
 
 def test_the_quick_start_lists_the_prerequisites_and_the_first_run_steps() -> None:

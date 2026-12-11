@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
+from tests.databases import make_cache
 
 _VERSIONS = sorted(int(p.stem.split("_", 1)[0]) for p in _MIGRATIONS_DIR.glob("*.sql"))
 
@@ -17,7 +18,7 @@ class _OlderCache(UnifiedCache):
 
 
 async def test_fresh_database_applies_every_migration(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "fresh.db"))
+    cache = make_cache(str(tmp_path / "fresh.db"))
     await cache.open()
     try:
         await cache.migrate()
@@ -48,7 +49,7 @@ async def test_database_at_an_earlier_version_upgrades_to_the_latest(
     finally:
         await old.close()
 
-    upgraded = UnifiedCache(path=db)
+    upgraded = make_cache(db)
     await upgraded.open()
     try:
         await upgraded.migrate()

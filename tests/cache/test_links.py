@@ -16,6 +16,7 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import LinkType
+from tests.databases import make_cache
 
 
 async def _seed_item(cache: UnifiedCache, *, id: str) -> None:
@@ -33,7 +34,7 @@ async def _seed_item(cache: UnifiedCache, *, id: str) -> None:
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -73,7 +74,7 @@ async def test_aggregator_service_layer_raises_validation_error_on_unknown(
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
 
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     try:

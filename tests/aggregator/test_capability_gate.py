@@ -14,6 +14,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.sources.azure.source import AzureSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -37,7 +38,7 @@ class _AzureWithBody(BaseSource):
 
 @pytest.fixture
 async def cache(tmp_path: object) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c

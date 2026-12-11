@@ -12,19 +12,19 @@ from pathlib import Path
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.local.source import LocalSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
 @pytest.fixture
 async def svc(tmp_path: Path) -> AsyncIterator[AggregatorService]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     yield AggregatorService(
