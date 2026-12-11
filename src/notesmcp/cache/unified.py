@@ -18,6 +18,7 @@ from typing import Any, ClassVar, cast
 
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
+from notesmcp.cache._agent_sessions import AgentSessionsMixin
 from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._api_keys import ApiKeysMixin
 from notesmcp.cache._app_settings import AppSettingsMixin
@@ -82,6 +83,7 @@ _BLOCK_RE = re.compile(
 
 class UnifiedCache(
     AgentMessagesMixin,
+    AgentSessionsMixin,
     AggregatesMixin,
     ApiKeysMixin,
     AppSettingsMixin,

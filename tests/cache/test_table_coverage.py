@@ -78,6 +78,9 @@ EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
 }
 
 NOT_EXPORTED: dict[str, str] = {
+    "managed_agents": "agents this server runs: folders and sessions on this computer",
+    "agent_turns": "the turn log of those agents",
+    "agent_pair_state": "the loop guard's counters for those agents",
     "credentials": "encrypted provider secrets",
     "api_keys": "key hashes and scopes of this server",
     "api_key_projects": "the project fence of this server's keys",
