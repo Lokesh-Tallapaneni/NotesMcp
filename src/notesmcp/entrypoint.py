@@ -132,6 +132,36 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="Make the --mint-key key expire after this many days (at least 1).",
     )
+    commands = parser.add_subparsers(dest="command", metavar="db copy")
+    db = commands.add_parser("db", help="Database tools.")
+    db_commands = db.add_subparsers(dest="db_command", required=True)
+    copy = db_commands.add_parser(
+        "copy",
+        help="Copy every table to another database (SQLite or Postgres), then check the counts.",
+        description=(
+            "Copy every table to another database and check the row counts. Stop the server "
+            "first. The target must be empty unless --force."
+        ),
+    )
+    copy.add_argument(
+        "--to",
+        required=True,
+        metavar="URL",
+        help="The database to copy into: sqlite:///<file> "
+        "or postgresql://<user>:<password>@<host>/<db>.",
+    )
+    copy.add_argument(
+        "--from",
+        dest="source",
+        metavar="URL",
+        default=None,
+        help="The database to copy from (default: the configured one).",
+    )
+    copy.add_argument(
+        "--force",
+        action="store_true",
+        help="Replace what the target holds, after a confirmation that names the row count.",
+    )
     args = parser.parse_args(argv)
     try:
         # First, so a provider plugin that fails to load is reported like any config error.
@@ -143,7 +173,9 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 def _dispatch(args: argparse.Namespace) -> None:
-    if args.mint_key:
+    if args.command == "db":
+        _run_db_copy(args)
+    elif args.mint_key:
         _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:
         dest = Path(args.backup).expanduser().resolve()
@@ -562,6 +594,30 @@ def _run_mint_key(
             await cache.close()
 
     print(asyncio.run(_mint()))
+
+
+# --- db copy --------------------------------------------------------------
+
+
+def _run_db_copy(args: argparse.Namespace) -> None:
+    """Copy all data to the ``--to`` database; exits non-zero when a count differs."""
+    from notesmcp.db_copy import run_db_copy
+
+    settings = Settings()
+    configure_logging(level=settings.log_level, fmt=settings.log_format)
+    code = _run(
+        run_db_copy(
+            target=args.to,
+            source=args.source,
+            force=args.force,
+            settings=settings,
+            ask=input,
+            out=print,
+        ),
+        selector=True,
+    )
+    if code:
+        sys.exit(code)
 
 
 # --- doctor mode ----------------------------------------------------------
