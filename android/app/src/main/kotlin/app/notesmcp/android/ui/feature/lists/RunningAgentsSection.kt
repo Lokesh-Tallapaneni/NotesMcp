@@ -65,7 +65,7 @@ internal fun LazyListScope.runningAgents(
     if (running.agents.isEmpty()) return
     item(key = "running-title") {
         SectionHeader(stringResource(R.string.agents_running), count = running.agents.size.toString())
-        MutedText(stringResource(R.string.agents_running_create_here), Modifier.padding(horizontal = Spacing.lg))
+        MutedText(stringResource(R.string.agents_running_create_here))
     }
     val paused = running.pausedPairs
     items(paused.size, key = { "paused:${paused[it].pair}" }, contentType = { "paused" }) { index ->
@@ -94,7 +94,7 @@ private fun AgentRow(
         AgentStateMark(agent.state)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             AppText(agent.name, style = AppTheme.type.bodyStrong)
-            MutedText(agentLine(agent))
+            RowDetail(agentLine(agent))
         }
         val label = stringResource(agent.mainAction.label())
         val spoken = stringResource(R.string.agents_action_for, label, agent.name)
@@ -151,7 +151,7 @@ private fun PausedRow(pair: PausedPair, limit: Int, state: CatalogUiState, onCat
                 stringResource(R.string.agents_paused, pair.agentName, pair.peerName, limit),
                 style = AppTheme.type.bodyStrong
             )
-            MutedText(stringResource(R.string.agents_paused_note))
+            RowDetail(stringResource(R.string.agents_paused_note))
         }
         Guarded(state.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
             AppButton(
@@ -161,6 +161,12 @@ private fun PausedRow(pair: PausedPair, limit: Int, state: CatalogUiState, onCat
             )
         }
     }
+}
+
+/** A secondary line inside an already padded row or column (MutedText brings its own side padding). */
+@Composable
+internal fun RowDetail(text: String) {
+    AppText(text, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
 }
 
 /** The state as a shape as well as a colour (the row's words say it too): filled, half, ring, dashed ring, cross. */

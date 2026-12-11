@@ -35,7 +35,7 @@ fun AgentTurnsRoute(
     ResourceRoute(viewModel, title, modifier, onBack = onBack) { turns ->
         if (turns.isEmpty()) {
             item(key = "empty") {
-                MutedText(stringResource(R.string.agents_turns_empty), Modifier.padding(Spacing.lg))
+                MutedText(stringResource(R.string.agents_turns_empty))
             }
         }
         items(turns.size, key = { turns[it].id }, contentType = { "turn" }) { index -> TurnRow(turns[index]) }
@@ -48,7 +48,7 @@ private fun TurnRow(turn: AgentTurn) {
         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        MutedText(
+        RowDetail(
             listOfNotNull(
                 stringResource(R.string.agents_turn_from, turn.peerName),
                 dateTime(turn.startedAt.toString()),
@@ -58,7 +58,7 @@ private fun TurnRow(turn: AgentTurn) {
         )
         MessageBox(turn.incoming ?: stringResource(R.string.agents_turn_deleted), muted = turn.incoming == null)
         turn.reply?.let { reply ->
-            MutedText(stringResource(R.string.agents_turn_reply))
+            RowDetail(stringResource(R.string.agents_turn_reply))
             MessageBox(reply, muted = false)
         }
     }
