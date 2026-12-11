@@ -317,6 +317,8 @@
     if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
+    // A double click on Delete would land its second click on the confirmation that replaced it.
+    if ((a = t.closest("[data-tagdel]")) && e.detail > 1) return;
     if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.remove(tagId(a.getAttribute("data-tagdel"))), "Deleted tag: #" + a.getAttribute("data-tagdel")); return; }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
