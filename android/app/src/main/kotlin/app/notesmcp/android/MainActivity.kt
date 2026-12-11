@@ -31,7 +31,8 @@ class MainActivity : FragmentActivity() {
         setContent {
             val wallpaper by container.settings.wallpaperColors.collectAsStateWithLifecycle()
             val palette by container.settings.palette.collectAsStateWithLifecycle()
-            AppTheme(palette = palette, wallpaperColors = wallpaper) {
+            val black by container.settings.blackWhenDark.collectAsStateWithLifecycle()
+            AppTheme(palette = palette, wallpaperColors = wallpaper, blackWhenDark = black) {
                 val locked by container.appLock.locked.collectAsStateWithLifecycle()
                 LockGate(locked, lockScreen = { LockScreen(onUnlock = ::askToUnlock) }, app = { AppRoot(container) })
             }

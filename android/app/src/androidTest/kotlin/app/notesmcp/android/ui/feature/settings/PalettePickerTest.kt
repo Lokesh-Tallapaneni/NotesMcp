@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -49,6 +50,29 @@ class PalettePickerTest {
         rule.onNodeWithText(
             "Stone grey with a rose-red accent, serif titles and mono labels. Saved for every device you sign in from."
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun blackWhenDarkSaysLightOrDarkFollowsThePhoneAndSwitches() {
+        val events = mutableListOf<LocalSettingsEvent>()
+        rule.setContent {
+            AppTheme(dark = true, reduceMotion = true) {
+                SettingsScreen(
+                    SettingsUiState(),
+                    {},
+                    local = LocalSettingsUiState(),
+                    onLocal = { events += it },
+                    palette = PaletteChoice(Palette.GRAPHITE, { AppResult.Success(Unit) })
+                )
+            }
+        }
+        rule.onNodeWithText(
+            "Light or dark follows this phone's setting. On: dark mode uses a black page, which uses less power on " +
+                "OLED screens."
+        ).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Black when dark").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(LocalSettingsEvent.SetBlackWhenDark(true)), events)
     }
 
     @Test

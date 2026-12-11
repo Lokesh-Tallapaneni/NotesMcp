@@ -60,9 +60,10 @@ fun AppTheme(
     dark: Boolean = isSystemInDarkTheme(),
     reduceMotion: Boolean = rememberSystemReduceMotion(),
     wallpaperColors: Boolean = false,
+    blackWhenDark: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val base = colorsFor(palette, dark)
+    val base = colorsFor(palette, dark, blackWhenDark)
     val context = LocalContext.current
     val accent = if (wallpaperColors) systemAccent(context, dark) else null
     val colors = if (accent != null) base.withWallpaperAccent(accent) else base

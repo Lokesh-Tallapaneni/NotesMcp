@@ -315,6 +315,13 @@ private fun AppearancePanel(
                     enabled = local.wallpaperAvailable,
                     onChange = { onLocal(LocalSettingsEvent.SetWallpaperColors(it)) }
                 )
+                SwitchRow(
+                    label = stringResource(R.string.settings_black),
+                    hint = stringResource(R.string.settings_black_hint),
+                    checked = local.blackWhenDark,
+                    enabled = true,
+                    onChange = { onLocal(LocalSettingsEvent.SetBlackWhenDark(it)) }
+                )
             }
         }
     }

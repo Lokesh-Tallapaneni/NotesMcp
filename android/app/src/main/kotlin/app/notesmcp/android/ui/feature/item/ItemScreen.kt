@@ -261,7 +261,12 @@ private fun Headline(detail: ItemDetail) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         StatusIcon(detail.status?.toItemStatus() ?: ItemStatus.NOTE)
-        AppText(statusText(detail), style = AppTheme.type.bodyStrong, modifier = Modifier.weight(1f))
+        val word = headlineWord(detail)
+        AppText(
+            word?.let { statusText(it, detail) }.orEmpty(),
+            style = AppTheme.type.bodyStrong,
+            modifier = Modifier.weight(1f)
+        )
         if (detail.archived) {
             AppText(
                 stringResource(R.string.item_archived),
@@ -286,14 +291,24 @@ private fun headerTitle(detail: ItemDetail?): String = when {
     else -> stringResource(R.string.item_note)
 }
 
+/** The word beside the status mark: how a task stands. */
+internal enum class HeadlineWord { OPEN, DONE, OVERDUE, WAITING }
+
+/** None for a note: the page title already says "Note", and the mark beside it is the web's title mark. */
+internal fun headlineWord(detail: ItemDetail): HeadlineWord? = when {
+    !detail.isTask -> null
+    detail.done -> HeadlineWord.DONE
+    detail.status == TaskStatus.OVERDUE -> HeadlineWord.OVERDUE
+    detail.status == TaskStatus.WAITING -> HeadlineWord.WAITING
+    else -> HeadlineWord.OPEN
+}
+
 @Composable
-private fun statusText(detail: ItemDetail): String = when {
-    !detail.isTask -> stringResource(R.string.item_note)
-    detail.done -> stringResource(R.string.status_done)
-    detail.status == TaskStatus.OVERDUE ->
-        pluralStringResource(R.plurals.row_overdue_days, detail.daysOverdue, detail.daysOverdue)
-    detail.status == TaskStatus.WAITING -> stringResource(R.string.status_waiting)
-    else -> stringResource(R.string.status_open)
+private fun statusText(word: HeadlineWord, detail: ItemDetail): String = when (word) {
+    HeadlineWord.DONE -> stringResource(R.string.status_done)
+    HeadlineWord.OVERDUE -> pluralStringResource(R.plurals.row_overdue_days, detail.daysOverdue, detail.daysOverdue)
+    HeadlineWord.WAITING -> stringResource(R.string.status_waiting)
+    HeadlineWord.OPEN -> stringResource(R.string.status_open)
 }
 
 @Composable

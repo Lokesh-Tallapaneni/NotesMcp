@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * Every palette, light and dark: text reaches 4.5:1 on what it sits on (WCAG AA), and the hover and selected tints
+ * Every palette, light, dark and black: text reaches 4.5:1 on what it sits on (WCAG AA), and the hover and selected tints
  * stand at least 1.3:1 off every background, so a highlighted row is visible.
  */
 @RunWith(Parameterized::class)
@@ -23,7 +23,7 @@ class ContrastTest(private val name: String, private val c: AppColors) {
         fun palettes(): List<Array<Any>> = Palette.entries.flatMap { palette ->
             listOf(false, true).map { dark ->
                 arrayOf<Any>("${palette.wire} ${if (dark) "dark" else "light"}", colorsFor(palette, dark))
-            }
+            } + listOf(arrayOf<Any>("${palette.wire} black", colorsFor(palette, dark = true, black = true)))
         }
     }
 

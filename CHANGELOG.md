@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Android: Settings › Appearance has "Black when dark", a near-black page for OLED screens (this phone only); its hint says light or dark follows the phone's setting.
 - Android: the web's Graphite, Paper and Console palettes, light and dark, with each palette's accent, faces (Console: Fraunces, Inter Tight, IBM Plex Mono) and corners. Settings › Appearance picks one for the web and every phone through `/settings/appearance`; the phone keeps a copy for offline starts and takes a change made on the web when it comes to the front. `tests/web/test_android_palettes_match_web.py` fails when a colour on one side changes without the other. The web note now reads "Saved for every device you sign in from."
 - Android: Projects rows name the next task due and how late it is ("7 days overdue · 9 open · Next: Reconcile failed refunds"), like the web's Next due column.
 - Links say what they point at: `links.outgoing` / `links.incoming` on the item page and `GET /api/v1/items/{id}/links` carry `item_is_task` and `item_done` (null when the other item is gone), and `mentioned_in` carries `done`. The item page draws the task circle (open or done) or the note icon in front of each linked and mentioning row.
@@ -44,6 +45,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: a palette refresh that answers after a choice made on the phone no longer puts the old palette back.
+- Android: a note's page says "Note" once, as on the web.
 - Android: a refused record save scrolls back to the first field in error and reads the errors aloud, as the web form does; before, a failed Save at the bottom of a long form looked like nothing happened.
 - Switching an agent review rule names the rule, on the web and Android ("Rule on: Hold deletes and archives by agents"), as every other toast names its item.
 - Android: restoring a project, saving a view and switching an agent rule say what changed ("Restored: Ops", "Saved view: Due this week", "Rule on"), in the web's words, instead of "Saved." or "View saved.".
