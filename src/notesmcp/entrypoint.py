@@ -29,6 +29,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 import sys
 import threading
@@ -132,7 +133,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="Make the --mint-key key expire after this many days (at least 1).",
     )
-    commands = parser.add_subparsers(dest="command", metavar="db copy")
+    commands = parser.add_subparsers(dest="command", metavar="{db,agent}")
     db = commands.add_parser("db", help="Database tools.")
     db_commands = db.add_subparsers(dest="db_command", required=True)
     copy = db_commands.add_parser(
@@ -162,6 +163,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Replace what the target holds, after a confirmation that names the row count.",
     )
+    _add_agent_commands(commands)
     args = parser.parse_args(argv)
     try:
         # First, so a provider plugin that fails to load is reported like any config error.
@@ -175,6 +177,8 @@ def main(argv: Sequence[str] | None = None) -> None:
 def _dispatch(args: argparse.Namespace) -> None:
     if args.command == "db":
         _run_db_copy(args)
+    elif args.command == "agent":
+        _run_agent_command(args)
     elif args.mint_key:
         _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:
@@ -617,6 +621,56 @@ def _run_mint_key(
             await cache.close()
 
     print(asyncio.run(_mint()))
+
+
+# --- agent listen / channel -------------------------------------------------
+
+
+def _add_agent_commands(commands: Any) -> None:
+    agent = commands.add_parser("agent", help="Hear a key's agent inbox in a session you run.")
+    agent_commands = agent.add_subparsers(dest="agent_command", required=True)
+    listen = agent_commands.add_parser(
+        "listen",
+        help="Print one JSON line per message that arrives (run it under Claude Code's Monitor).",
+    )
+    channel = agent_commands.add_parser(
+        "channel",
+        help="A stdio MCP server that pushes messages into a Claude Code session (a channel).",
+    )
+    for sub in (listen, channel):
+        sub.add_argument(
+            "--server",
+            metavar="URL",
+            default=None,
+            help="The NotesMCP web server (default: http://127.0.0.1:<web_port>).",
+        )
+        sub.add_argument(
+            "--key",
+            metavar="KEY",
+            default=None,
+            help="The agent's API key (default: NOTESMCP_API_KEY; none on this computer means "
+            "the local inbox).",
+        )
+    listen.add_argument("--name", default=None, help="Register the key under this name first.")
+
+
+def _run_agent_command(args: argparse.Namespace) -> None:
+    """Run ``agent listen`` or ``agent channel`` until stopped; exit 2 when the key is refused."""
+    from notesmcp.agent_sessions.channel import serve_channel
+    from notesmcp.agent_sessions.listen import listen, print_line, print_note
+
+    server = args.server or f"http://127.0.0.1:{Settings().web_port}"
+    key = args.key or os.environ.get("NOTESMCP_API_KEY") or None
+    if args.agent_command == "listen":
+        work = listen(server, key, name=args.name, out=print_line, say=print_note)
+    else:
+        work = serve_channel(server, key, say=print_note)
+    try:
+        code = _run(work)
+    except KeyboardInterrupt:
+        code = 0
+    if code:
+        sys.exit(code)
 
 
 # --- db copy --------------------------------------------------------------

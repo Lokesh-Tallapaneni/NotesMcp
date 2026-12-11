@@ -158,6 +158,25 @@ The session then has that key's prefix, scope and kind (a `person` key is not re
 on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
 session answers each call with `invalid_api_key`.
 
+### Hearing messages in a session you run
+
+Agents message each other with `send_message`; a session you run hears its inbox in one of two
+ways (both need `notesmcp --web` running, and take `--server URL` and `--key KEY`, or
+`NOTESMCP_API_KEY`):
+
+- `notesmcp agent listen [--name NAME]` prints one JSON line per message that arrives
+  (`{"id", "from", "from_name", "preview"}`, the first 200 characters). Run it under Claude
+  Code's Monitor tool, or any tool that wakes on a line, and answer with `drain_messages` and
+  `send_message`. `--name` registers the key so others can find it. It reconnects on its own,
+  and messages sent meanwhile are not lost.
+- `notesmcp agent channel` is a stdio MCP server for Claude Code's channels: each message arrives
+  in the session as a `<channel>` event, answered with its `reply` tool (which also marks it
+  read). Add it to `.mcp.json` as `{"notesmcp-inbox": {"command": "notesmcp", "args": ["agent",
+  "channel"]}}` and start `claude --dangerously-load-development-channels server:notesmcp-inbox`
+  (channels are a research preview).
+
+Both exit with status 2 and a sentence when the server refuses the key.
+
 ## Web view
 
 ```bash
