@@ -36,6 +36,8 @@ internal object Endpoints {
     const val AGENT_CONNECTED_KEYS = "$API/agents/connected-keys"
     const val AGENT_WHOAMI = "$API/agents/whoami"
     const val AGENT_RULES = "$API/agents/rules"
+    const val AGENT_SESSIONS = "$API/agent-sessions"
+    const val AGENT_PAIRS_RESUME = "$API/agent-sessions/pairs/resume"
 
     const val INBOX_CHANGES = "$API/inbox/changes"
     const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
@@ -50,6 +52,14 @@ internal object Endpoints {
     const val RECORDS_BULK = "$API/records/bulk"
     const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
     const val RECORD_SEARCH = "$API/record-search"
+
+    fun agentSessionStart(id: String) = "$AGENT_SESSIONS/$id/start"
+
+    fun agentSessionStop(id: String) = "$AGENT_SESSIONS/$id/stop"
+
+    fun agentSessionRestart(id: String) = "$AGENT_SESSIONS/$id/restart"
+
+    fun agentSessionTurns(id: String) = "$AGENT_SESSIONS/$id/turns"
 
     fun item(id: String) = "$ITEMS/$id"
 

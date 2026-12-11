@@ -1,0 +1,34 @@
+{
+  "items": [
+    {
+      "id": "01JF0TURN0000000000000002",
+      "message_id": "01JF0MSG00000000000000002",
+      "peer": "s5XyitYJ",
+      "peer_name": "Builder",
+      "attempt": 2,
+      "outcome": "failed",
+      "reply_message_id": null,
+      "error": "hermes-acp exited with code 1",
+      "started_at": "2026-12-12T09:40:00.000000+00:00",
+      "ended_at": "2026-12-12T09:40:07.000000+00:00",
+      "incoming": null,
+      "reply": null
+    },
+    {
+      "id": "01JF0TURN0000000000000001",
+      "message_id": "01JF0MSG00000000000000001",
+      "peer": "s5XyitYJ",
+      "peer_name": "Builder",
+      "attempt": 1,
+      "outcome": "done",
+      "reply_message_id": "01JF0MSG00000000000000003",
+      "error": null,
+      "started_at": "2026-12-12T09:30:00.000000+00:00",
+      "ended_at": "2026-12-12T09:30:12.000000+00:00",
+      "incoming": "Which tests cover the turns page?",
+      "reply": "tests/web/test_agents_page_sessions.py and tests/e2e/test_agent_sessions_page.py."
+    }
+  ],
+  "next_cursor": null,
+  "limit": 50
+}

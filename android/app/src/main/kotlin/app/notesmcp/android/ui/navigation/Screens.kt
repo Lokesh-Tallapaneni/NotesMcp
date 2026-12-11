@@ -53,6 +53,7 @@ import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
 import app.notesmcp.android.ui.feature.item.ItemRoute
 import app.notesmcp.android.ui.feature.lists.ActivityRoute
+import app.notesmcp.android.ui.feature.lists.AgentTurnsRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
@@ -199,6 +200,17 @@ internal fun DetailScreen(
                 key = "record-board:$scope:${route.projectId}:${route.typeName}",
                 factory = container.recordBoardFactory(route.projectId)
             )
+        )
+        is DetailRoute.AgentTurns -> AgentTurnsRoute(
+            resourceModel(
+                "agent-turns:${route.id}",
+                scope,
+                container,
+                container.agentSessions.turns(route.id),
+                AGENTS_INTERVAL_MS
+            ),
+            agentName = route.name,
+            onBack = onBack
         )
         is DetailRoute.Record -> RecordRoute(
             resourceModel("record:${route.id}", scope, container, container.records.record(route.id)),
@@ -373,8 +385,9 @@ internal fun TopLevelScreen(
         )
         Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
         Destination.AGENTS -> AgentsRoute(
-            resourceModel("agents", scope, container, reads.agents()),
-            catalog = catalogModel(container, scope, "catalog-admin")
+            resourceModel("agents", scope, container, reads.agents(), AGENTS_INTERVAL_MS),
+            catalog = catalogModel(container, scope, "catalog-admin"),
+            onOpenTurns = { onOpen(DetailRoute.AgentTurns(it.id, it.name)) }
         )
         Destination.SOURCES -> SourcesRoute(
             resourceModel("sources", scope, container, reads.sources()),
@@ -401,6 +414,9 @@ private fun <D> resourceModel(
     key = "$name:$scope",
     factory = intervalMs?.let { container.resourceFactory(resource, it) } ?: container.resourceFactory(resource)
 )
+
+/** Running agents change state within seconds and the phone has no live stream, so their screens poll while shown. */
+private const val AGENTS_INTERVAL_MS = 15_000L
 
 /** An open item is read again every minute, like Today, so a change made elsewhere shows while it is open. */
 private const val OPEN_ITEM_INTERVAL_MS = 60_000L

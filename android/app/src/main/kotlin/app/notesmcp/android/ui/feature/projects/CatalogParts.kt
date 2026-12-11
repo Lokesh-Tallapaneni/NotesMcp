@@ -17,6 +17,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.storedTagName
 import app.notesmcp.android.domain.edit.undo
+import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -114,6 +115,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.UnarchiveProject -> (R.string.notice_restored_named to listOf(name)).takeIf { name.isNotBlank() }
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
+    is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
+    is CatalogAction.ResumePair -> R.string.notice_resumed_pair to listOf(names)
     else -> null
 }
 
@@ -144,6 +147,15 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SetRule -> R.string.notice_done_saved
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
+    is CatalogAction.RunAgent -> action.doneNamed()
+    is CatalogAction.ResumePair -> R.string.notice_done_saved
+}
+
+/** "Started: Planner", as the web says it. */
+private fun AgentMainAction.doneNamed(): Int = when (this) {
+    AgentMainAction.START -> R.string.notice_agent_started
+    AgentMainAction.STOP -> R.string.notice_agent_stopped
+    AgentMainAction.RESTART -> R.string.notice_agent_restarted
 }
 
 /**

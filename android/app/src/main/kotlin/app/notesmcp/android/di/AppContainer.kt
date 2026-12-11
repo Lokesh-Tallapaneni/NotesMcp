@@ -30,6 +30,7 @@ import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.AgentSessionsRepository
 import app.notesmcp.android.data.repository.AppearanceRepository
 import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.CandidateApiFactory
@@ -110,6 +111,16 @@ class AppContainer(context: Context) {
     val records: RecordsRepository get() = recordsModule.repository
 
     val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings) }
+
+    val agentSessions: AgentSessionsRepository by lazy {
+        AgentSessionsRepository(
+            notesApi.agents,
+            database.snapshotDao(),
+            ApiClient.defaultJson,
+            clock,
+            dispatchers.default
+        )
+    }
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)

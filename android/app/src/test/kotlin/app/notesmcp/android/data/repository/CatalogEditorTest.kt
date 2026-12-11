@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
@@ -384,5 +385,30 @@ class CatalogEditorTest {
             AppError.Conflict("A project named Payments already exists here"),
             (result as AppResult.Failure).error
         )
+    }
+
+    @Test
+    fun `an agent action posts to its own route and a pair resume sends the pair`() = runTest {
+        reply(200, "{}")
+        reply(200, "{}")
+        val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.ResumePair("x|y", "A ↔ B")))
+        val sent = server.takeRequest()
+        assertEquals("POST", sent.method)
+        assertEquals("/api/v1/agent-sessions/a1/stop", sent.path)
+        val resumed = server.takeRequest()
+        assertEquals("/api/v1/agent-sessions/pairs/resume", resumed.path)
+        assertEquals("""{"pair":"x|y"}""", resumed.body.readUtf8())
+    }
+
+    @Test
+    fun `a key without admin is refused agent actions before any request`() = runTest {
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        val start = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.START)
+        assertEquals(denied, editor.perform(start).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.ResumePair("x|y", "A ↔ B")).errorOrNull())
+        assertEquals(0, server.requestCount)
     }
 }

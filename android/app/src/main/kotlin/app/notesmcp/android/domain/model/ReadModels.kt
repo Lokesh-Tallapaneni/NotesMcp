@@ -245,7 +245,9 @@ data class AgentsOverview(
     val keys: List<AgentKey>,
     val rules: List<AgentRule>,
     val pendingReview: Int,
-    val changesWeek: Int
+    val changesWeek: Int,
+    /** The agents this server runs; null when this key may not manage them (the section is not shown). */
+    val running: RunningAgents? = null
 )
 
 data class GraphNode(

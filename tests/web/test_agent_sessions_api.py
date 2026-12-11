@@ -7,6 +7,7 @@ tests/services/test_agent_sessions_service.py.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -178,3 +179,22 @@ def test_runtimes_route(server: Server) -> None:
     runtimes = server.local.get(f"{P}/runtimes", headers=H).json()
     assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
     assert all(isinstance(r["available"], bool) for r in runtimes)
+
+
+@pytest.mark.parametrize("fixture", ["agent_sessions_list", "agent_sessions_turns"])
+def test_the_android_fixtures_have_only_fields_the_server_still_sends(
+    server: Server, fixture: str
+) -> None:
+    from tests.web.test_android_fixtures_match_the_server import FIXTURES, _missing
+
+    made = server.create()
+    turn = asyncio.run(
+        server.agg.cache.add_agent_turn(made["id"], message_id="m1", peer="ab12cd34", attempt=1)
+    )
+    asyncio.run(server.agg.cache.update_agent_turn(turn.id, outcome="failed", error="exited"))
+    route = P if fixture == "agent_sessions_list" else f"{P}/{made['id']}/turns"
+    live = server.local.get(route, headers=H)
+    assert live.status_code == 200, live.text[:200]
+    recorded = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, live.json(), fixture)
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
