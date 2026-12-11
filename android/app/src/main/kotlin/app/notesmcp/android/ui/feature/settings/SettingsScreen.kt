@@ -45,7 +45,6 @@ import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
-import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
@@ -54,6 +53,7 @@ import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
+import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
@@ -222,7 +222,7 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 ),
                 checked = state.lockEnabled,
                 enabled = state.lockAvailable || state.lockEnabled,
-                onChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
+                onCheckedChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
             )
             SwitchRow(
                 label = stringResource(R.string.settings_reminders),
@@ -231,7 +231,7 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 ),
                 checked = state.remindersEnabled,
                 enabled = true,
-                onChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
+                onCheckedChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
             )
             ValueRow(stringResource(R.string.settings_add_widget), { onEvent(LocalSettingsEvent.AddWidget) })
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
@@ -313,14 +313,14 @@ private fun AppearancePanel(
                     ),
                     checked = local.wallpaperColors && local.wallpaperAvailable,
                     enabled = local.wallpaperAvailable,
-                    onChange = { onLocal(LocalSettingsEvent.SetWallpaperColors(it)) }
+                    onCheckedChange = { onLocal(LocalSettingsEvent.SetWallpaperColors(it)) }
                 )
                 SwitchRow(
                     label = stringResource(R.string.settings_black),
                     hint = stringResource(R.string.settings_black_hint),
                     checked = local.blackWhenDark,
                     enabled = true,
-                    onChange = { onLocal(LocalSettingsEvent.SetBlackWhenDark(it)) }
+                    onCheckedChange = { onLocal(LocalSettingsEvent.SetBlackWhenDark(it)) }
                 )
             }
         }
@@ -337,17 +337,6 @@ private fun Palette.hint(): Int = when (this) {
     Palette.GRAPHITE -> R.string.palette_graphite_hint
     Palette.PAPER -> R.string.palette_paper_hint
     Palette.CONSOLE -> R.string.palette_console_hint
-}
-
-@Composable
-private fun SwitchRow(label: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            AppText(label)
-            AppText(hint, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
-        }
-        AppSwitch(checked, onChange, enabled = enabled, label = label)
-    }
 }
 
 /** Local tasks assigned to this name count as mine ("Assigned to me"), on the web and here. */
