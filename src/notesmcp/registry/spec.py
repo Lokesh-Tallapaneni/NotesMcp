@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,23}$")
 SHORT_CODE_PATTERN = re.compile(r"^[A-Z0-9]{2}$")
-# Words that already mean something in settings (storage_backend, NOTESMCP_SOURCES) or the cache.
+# Words that mean something in NOTESMCP_SOURCES or the cache, or that once named a store.
 RESERVED_NAMES = frozenset({"blob", "sqlite", "postgres", "all", "none"})
 MAX_TITLE_CHARS = 40
 
@@ -95,6 +95,19 @@ REMOTE_WRITES: Mapping[str, RemoteWrite] = MappingProxyType(
         "remove_remote_label": RemoteWrite("remove a label", "label"),
     }
 )
+
+# Capabilities that change something in the provider: a file feed may declare none of them.
+WRITE_CAPABILITIES: frozenset[Capability] = frozenset(
+    c for c, verbs in CAPABILITY_VERBS.items() if set(verbs) & set(REMOTE_WRITES)
+)
+
+
+class SourceKind(StrEnum):
+    """What a source is to the person: a service they sign in to, or a file NotesMCP reads."""
+
+    SERVICE = "service"
+    FILE_FEED = "file_feed"
+
 
 # Pure hooks read without I/O, on the class, so they work while the source is unconfigured;
 # every other verb is awaited.
@@ -187,6 +200,8 @@ class ProviderSpec:
     # Loads the provider's own settings model (``Settings.provider(name).own``), if it has one;
     # imported only when called, like ``load_source``, so reading a spec loads no pydantic.
     load_settings: Callable[[], type[BaseModel]] | None = field(default=None, compare=False)
+    # A file feed is read-only: the file is the truth, and each sync rebuilds its copy.
+    kind: SourceKind = SourceKind.SERVICE
 
     def __post_init__(self) -> None:
         _check_name(self.name)
@@ -237,6 +252,12 @@ def _check_capabilities(spec: ProviderSpec) -> None:
         raise ConfigError(
             f"provider {spec.name!r}: the webhook capability and a webhook spec go together"
         )
+    writes = sorted(c.value for c in spec.capabilities & WRITE_CAPABILITIES)
+    if spec.kind is SourceKind.FILE_FEED and writes:
+        raise ConfigError(
+            f"provider {spec.name!r}: a file feed is read-only and cannot declare "
+            f"{', '.join(writes)}"
+        )
     if spec.webhook is not None:
         keys = {f.key for f in spec.credentials.fields}
         if spec.webhook.secret_field not in keys:
@@ -256,11 +277,13 @@ __all__ = [
     "SHORT_CODE_PATTERN",
     "SYNC_HOOKS",
     "VERB_CAPABILITY",
+    "WRITE_CAPABILITIES",
     "Capability",
     "Display",
     "ProviderClass",
     "ProviderSpec",
     "RemoteWrite",
+    "SourceKind",
     "SyncPolicy",
     "WebhookSpec",
 ]

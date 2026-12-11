@@ -10,6 +10,7 @@ from notesmcp.registry.spec import (
     Display,
     ProviderClass,
     ProviderSpec,
+    SourceKind,
     SyncPolicy,
     WebhookSpec,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "Display",
     "ProviderClass",
     "ProviderSpec",
+    "SourceKind",
     "SyncPolicy",
     "WebhookSpec",
 ]

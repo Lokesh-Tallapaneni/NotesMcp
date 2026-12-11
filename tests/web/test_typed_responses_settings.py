@@ -94,7 +94,7 @@ def test_every_settings_route_names_its_fields(
 def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
     sources = response_schema(spec, f"{API}/sources", "get")
     card = list_item(spec, fields(spec, sources)["sources"])
-    assert set(fields(spec, card)) == {"name", "title", "fields"}
+    assert set(fields(spec, card)) == {"name", "title", "kind", "fields"}
     field = fields(spec, list_item(spec, fields(spec, card)["fields"]))
     assert set(field) == {"key", "label", "kind", "required", "help", "env_var", "state"}
     keys = response_schema(spec, f"{API}/api-keys", "get")

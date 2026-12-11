@@ -31,6 +31,7 @@ class SettingsSourceFieldResponse(WireModel):
 class SettingsSourceCardResponse(WireModel):
     name: str
     title: str
+    kind: Literal["service", "file_feed"]
     fields: list[SettingsSourceFieldResponse]
 
 

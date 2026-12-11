@@ -59,3 +59,14 @@ def test_a_provider_imports_no_other_provider_folder() -> None:
         and module.split(".")[2] != p.name
     }
     assert crossing == set()
+
+
+def test_the_blob_stores_are_file_feeds_and_declare_no_write() -> None:
+    from notesmcp.registry import lookup
+    from notesmcp.registry.spec import WRITE_CAPABILITIES, SourceKind
+
+    feeds = {s.name for s in lookup.specs() if s.kind is SourceKind.FILE_FEED}
+    assert feeds == {"dropbox", "s3", "gdrive"}
+    for spec in lookup.specs():
+        if spec.kind is SourceKind.FILE_FEED:
+            assert not spec.capabilities & WRITE_CAPABILITIES, spec.name
