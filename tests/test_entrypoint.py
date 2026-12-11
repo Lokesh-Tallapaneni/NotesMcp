@@ -114,6 +114,11 @@ def test_web_shutdown_closes_both_cache_connections(
     monkeypatch.setattr(entrypoint, "build_service", build_service)
     monkeypatch.setattr(entrypoint, "check_bind_safety", check_bind_safety)
     monkeypatch.setattr(entrypoint, "create_app", lambda **_: _App())
+
+    async def no_supervisor(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(entrypoint, "_start_agent_supervisor", no_supervisor)
     monkeypatch.setattr(entrypoint, "build_server", lambda *_, **__: _Server())
     monkeypatch.setattr(entrypoint, "_print_welcome", print_welcome)
     monkeypatch.setattr(entrypoint, "mcp_mount_options", lambda _: {})

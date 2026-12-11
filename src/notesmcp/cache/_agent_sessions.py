@@ -277,6 +277,13 @@ class AgentSessionsMixin(CacheHost):
         ) as cur:
             return await cur.fetchone() is not None
 
+    async def list_counted_pairs(self) -> dict[str, int]:
+        """Running pairs with replies counted since the last reset, and their counts."""
+        async with self._db.query(
+            "SELECT pair, replies FROM agent_pair_state WHERE replies > 0 AND paused_at IS NULL"
+        ) as cur:
+            return {str(r["pair"]): int(r["replies"]) async for r in cur}
+
     async def list_paused_pairs(self) -> list[str]:
         async with self._db.query(
             "SELECT pair FROM agent_pair_state WHERE paused_at IS NOT NULL ORDER BY paused_at"

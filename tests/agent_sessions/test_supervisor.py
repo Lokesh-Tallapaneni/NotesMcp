@@ -1,0 +1,467 @@
+"""The supervisor: messages become turns, replies go back, hangs and crashes are recovered."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from notesmcp.agent_sessions.managed import pair_of, token_source
+from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
+from notesmcp.agent_sessions.supervisor import Supervisor
+from notesmcp.agents import messaging
+from notesmcp.agents.messaging import LOOPBACK_PREFIX
+from notesmcp.agents.wake_registry import WakeRegistry
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from tests.agent_sessions.conftest import fake_program
+from tests.databases import make_cache
+
+Behaviour = Callable[[str, int], TurnResult | str]
+
+
+@dataclass
+class Script:
+    """What every fake runtime of one agent does; ``turn`` counts turns across restarts."""
+
+    behaviour: Behaviour = field(default=lambda text, n: f"re:{text}")
+    start_error: TurnError | None = None
+    configs: list[RuntimeConfig] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
+    stopped: int = 0
+    turn: int = 0
+
+
+class FakeRuntime:
+    def __init__(self, config: RuntimeConfig, script: Script) -> None:
+        self._script = script
+        self._ref = config.session_ref
+        self._alive = False
+        script.configs.append(config)
+
+    @property
+    def session_ref(self) -> str | None:
+        return self._ref
+
+    @property
+    def alive(self) -> bool:
+        return self._alive
+
+    def start(self) -> None:
+        if self._script.start_error is not None:
+            raise self._script.start_error
+        self._alive = True
+        self._ref = self._ref or f"s-{len(self._script.configs)}"
+
+    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+        self._script.turn += 1
+        self._script.texts.append(text)
+        out = self._script.behaviour(text, self._script.turn)
+        if isinstance(out, TurnResult):
+            return out
+        return TurnResult(text=out, session_ref=self._ref)
+
+    def stop(self) -> None:
+        self._alive = False
+        self._script.stopped += 1
+
+
+@dataclass
+class Env:
+    agg: AggregatorService
+    wake: WakeRegistry
+    scripts: dict[str, Script]
+    tmp: Path
+    supervisor: Supervisor | None = None
+
+    @property
+    def cache(self) -> Any:
+        return self.agg.cache
+
+    def make_supervisor(self, **over: Any) -> Supervisor:
+        runtimes = {"fake": lambda cfg: FakeRuntime(cfg, self.scripts[cfg.workdir.name])}
+        values: dict[str, Any] = {
+            "wake": self.wake,
+            "mcp_url": "http://127.0.0.1:8765/mcp",
+            "state_root": self.tmp / "agents",
+            "runtimes": runtimes,
+        }
+        values.update(over)
+        self.supervisor = Supervisor(self.agg, **values)
+        return self.supervisor
+
+    async def add_agent(self, name: str, script: Script | None = None, **over: Any) -> str:
+        """A managed agent named ``name`` whose fake runtime follows ``script``."""
+        workdir = self.tmp / name
+        workdir.mkdir()
+        self.scripts[name] = script or Script()
+        prefix = f"nmcp_{name.lower()}"
+        await messaging.register(self.cache, prefix=prefix, display_name=name)
+        agent_id = f"id-{name.lower()}"
+        values: dict[str, Any] = {
+            "agent_id": agent_id,
+            "name": name,
+            "runtime": "fake",
+            "workdir": str(workdir),
+            "permission_mode": "read-only",
+            "key_prefix": prefix,
+            "settings": {},
+        }
+        enabled = over.pop("enabled", True)
+        values.update(over)
+        await self.cache.add_managed_agent(**values)
+        await self.cache.update_managed_agent(agent_id, enabled=enabled)
+        await self.agg.credential_store.set(token_source(agent_id), "token", f"{prefix}.secret")
+        return agent_id
+
+    async def send(self, sender: str, to: str, body: str) -> str:
+        if not await self.cache.has_agent(sender):
+            await messaging.register(self.cache, prefix=sender, display_name=sender.title())
+        msg = await messaging.send(
+            self.cache, self.wake, from_prefix=sender, to_prefix=to, body=body
+        )
+        return msg.id
+
+    async def inbox(self, prefix: str) -> list[messaging.Message]:
+        return await messaging.recv(self.cache, self.wake, recipient_prefix=prefix, limit=100)
+
+
+@pytest.fixture
+async def env(tmp_path: Path) -> AsyncIterator[Env]:
+    cache = make_cache(str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    agg = AggregatorService(
+        cache=cache,
+        sources={},
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key="agent-sessions-test-key"),
+    )
+    e = Env(agg=agg, wake=WakeRegistry(), scripts={}, tmp=tmp_path)
+    yield e
+    if e.supervisor is not None:
+        await e.supervisor.stop()
+    await cache.close()
+
+
+async def until(check: Callable[[], Any], timeout: float = 15) -> Any:
+    """Await ``check()`` (sync or async) until it is truthy."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        value = check()
+        if asyncio.iscoroutine(value):
+            value = await value
+        if value:
+            return value
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("condition not met in time")
+        await asyncio.sleep(0.05)
+
+
+async def _turns(env: Env, agent_id: str) -> list[Any]:
+    return list(reversed(await env.cache.list_agent_turns(agent_id, after=None, limit=100)))
+
+
+async def test_message_becomes_turn_and_reply(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.make_supervisor().start()
+    sent = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    replies = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert replies[0].from_prefix == "nmcp_planner"
+    assert replies[0].reply_to == sent
+    assert replies[0].body.startswith("re:Message from ")
+    assert replies[0].body.endswith(":\nhello")
+    assert await env.inbox("nmcp_planner") == []
+    turns = await until(lambda: _done(env, agent, 1))
+    assert (turns[0].outcome, turns[0].reply_message_id) == ("done", replies[0].id)
+
+
+async def _done(env: Env, agent_id: str, n: int) -> list[Any] | None:
+    turns = await _turns(env, agent_id)
+    ended = [t for t in turns if t.outcome != "working"]
+    return turns if len(ended) >= n else None
+
+
+async def test_framing_names_the_sender(env: Env) -> None:
+    await env.add_agent("Planner")
+    await env.make_supervisor().start()
+    await env.send("nmcp_writer", "nmcp_planner", "hi")
+    await until(lambda: env.scripts["Planner"].texts)
+    assert env.scripts["Planner"].texts == ["Message from Nmcp_Writer (nmcp_writer):\nhi"]
+
+
+async def test_no_second_reply_when_agent_already_sent(env: Env) -> None:
+    script = Script(behaviour=lambda t, n: TurnResult("done", "s", frozenset({LOOPBACK_PREFIX})))
+    agent = await env.add_agent("Planner", script)
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    turns = await until(lambda: _done(env, agent, 1))
+    assert turns[0].outcome == "done"
+    assert turns[0].reply_message_id is None
+    assert await env.inbox(LOOPBACK_PREFIX) == []
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def test_empty_text_sends_nothing(env: Env) -> None:
+    agent = await env.add_agent("Planner", Script(behaviour=lambda t, n: "  "))
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: _done(env, agent, 1))
+    assert await env.inbox(LOOPBACK_PREFIX) == []
+
+
+def _fail_first(kind: str) -> Behaviour:
+    def behaviour(text: str, n: int) -> str:
+        if n == 1:
+            raise TurnError(kind, "boom")
+        return f"re:{text}"
+
+    return behaviour
+
+
+async def test_idle_timeout_restarts_with_resume_and_retries_once(env: Env) -> None:
+    script = Script(behaviour=_fail_first("idle"))
+    agent = await env.add_agent("Planner", script)
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    turns = await until(lambda: _done(env, agent, 2))
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "timed_out"), (2, "done")]
+    assert len(script.configs) == 2
+    assert script.configs[1].session_ref == "s-1"
+    assert script.stopped >= 1
+    assert len(await env.inbox(LOOPBACK_PREFIX)) == 1
+
+
+async def test_second_failure_notifies_sender(env: Env) -> None:
+    def hang(text: str, n: int) -> str:
+        raise TurnError("idle", "no output for 120 s")
+
+    agent = await env.add_agent("Planner", Script(behaviour=hang))
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    notices = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert notices[0].body == "Planner could not answer: it stopped responding."
+    turns = await _turns(env, agent)
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "timed_out"), (2, "failed")]
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def test_refused_turn_notifies_at_once(env: Env) -> None:
+    def refuse(text: str, n: int) -> str:
+        raise TurnError("refused", "model refused.")
+
+    agent = await env.add_agent("Planner", Script(behaviour=refuse))
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    notices = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert notices[0].body == "Planner could not answer: model refused."
+    assert [t.outcome for t in await _turns(env, agent)] == ["failed"]
+
+
+async def test_three_crashes_in_five_minutes_fail_agent(env: Env) -> None:
+    def crash(text: str, n: int) -> str:
+        raise TurnError("crashed", "segfault")
+
+    script = Script(behaviour=crash)
+    agent = await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "one")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "two")
+    await until(lambda: sup.state_of(agent) == "failed")
+    row = await env.cache.get_managed_agent(agent)
+    assert row.state == "failed"
+    assert "3 times in 5 minutes" in row.last_error
+    assert len(script.configs) == 3
+    await asyncio.sleep(0.3)
+    assert len(script.configs) == 3
+
+
+async def test_missing_program_fails_once(env: Env) -> None:
+    error = TurnError("crashed", "Hermes Agent is not installed on this computer")
+    script = Script(start_error=error)
+    agent = await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "failed")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await asyncio.sleep(0.5)
+    row = await env.cache.get_managed_agent(agent)
+    assert row.last_error == "Hermes Agent is not installed on this computer"
+    assert len(script.configs) == 1
+
+
+async def test_missing_working_folder_fails(env: Env) -> None:
+    agent = await env.add_agent("Planner", workdir=str(env.tmp / "gone"))
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "failed")
+    row = await env.cache.get_managed_agent(agent)
+    assert "working folder" in row.last_error
+
+
+async def test_backlog_answered_in_order_after_start(env: Env) -> None:
+    await env.add_agent("Planner")
+    for body in ("one", "two", "three"):
+        await env.send(LOOPBACK_PREFIX, "nmcp_planner", body)
+    await env.make_supervisor().start()
+    await until(lambda: len(env.scripts["Planner"].texts) == 3)
+    assert [t.rsplit("\n", 1)[1] for t in env.scripts["Planner"].texts] == ["one", "two", "three"]
+
+
+async def test_loop_guard_pauses_after_20(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    pair = pair_of("nmcp_peer", "nmcp_planner")
+    for n in range(20):
+        await env.send("nmcp_peer", "nmcp_planner", f"m{n}")
+        await until(lambda n=n: _done(env, agent, n + 1))
+    assert await env.cache.is_pair_paused(pair)
+    await env.send("nmcp_peer", "nmcp_planner", "twenty-one")
+    await asyncio.sleep(0.5)
+    assert len(env.scripts["Planner"].texts) == 20
+
+
+async def test_person_message_resets_count(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    pair = pair_of("nmcp_peer", "nmcp_planner")
+    for _ in range(19):
+        await env.cache.record_pair_reply(pair)
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "carry on")
+    await until(lambda: _done(env, agent, 1))
+    assert pair not in await env.cache.list_counted_pairs()
+    await env.send("nmcp_peer", "nmcp_planner", "next")
+    await until(lambda: _done(env, agent, 2))
+    assert (await env.cache.list_counted_pairs())[pair] == 1
+    assert not await env.cache.is_pair_paused(pair)
+
+
+async def test_paused_pair_waits_until_resumed(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    pair = pair_of("nmcp_peer", "nmcp_planner")
+    await env.cache.set_pair_paused(pair, True)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send("nmcp_peer", "nmcp_planner", "hi")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "from a person")
+    await until(lambda: _done(env, agent, 1))
+    await asyncio.sleep(0.3)
+    assert len(env.scripts["Planner"].texts) == 1
+    await sup.resume_pair(pair)
+    await until(lambda: _done(env, agent, 2))
+    assert not await env.cache.is_pair_paused(pair)
+
+
+async def test_stop_kills_tree(env: Env) -> None:
+    started: list[ClaudeRuntime] = []
+
+    def claude(cfg: RuntimeConfig) -> ClaudeRuntime:
+        rt = ClaudeRuntime(replace(cfg, program=fake_program("fake_claude.py")))
+        started.append(rt)
+        return rt
+
+    agent = await env.add_agent("Planner", runtime="claude")
+    sup = env.make_supervisor(runtimes={"claude": claude})
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert started[0].alive
+    await sup.stop_agent(agent)
+    assert not started[0].alive
+    row = await env.cache.get_managed_agent(agent)
+    assert (row.state, row.enabled) == ("stopped", False)
+
+
+async def test_start_and_restart_agent(env: Env) -> None:
+    agent = await env.add_agent("Planner", enabled=False)
+    sup = env.make_supervisor()
+    await sup.start()
+    assert sup.state_of(agent) == "stopped"
+    await sup.start_agent(agent)
+    await until(lambda: sup.state_of(agent) == "idle")
+    await sup.restart_agent(agent)
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert len(env.scripts["Planner"].configs) == 2
+    assert env.scripts["Planner"].configs[1].session_ref == "s-1"
+
+
+async def test_working_turn_retried_after_restart(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    msg = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await env.cache.add_agent_turn(agent, message_id=msg, peer=LOOPBACK_PREFIX, attempt=1)
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 2))
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (2, "done")]
+    assert turns[0].error == "the server stopped during this turn"
+
+
+async def test_agents_run_independently(env: Env) -> None:
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        release.wait(20)
+        return "late"
+
+    await env.add_agent("Slow", Script(behaviour=stuck))
+    fast = await env.add_agent("Fast")
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    await until(lambda: env.scripts["Slow"].texts)
+    await env.send(LOOPBACK_PREFIX, "nmcp_fast", "hello")
+    await until(lambda: _done(env, fast, 1), timeout=5)
+    release.set()
+
+
+async def test_second_supervisor_refuses(env: Env, caplog: pytest.LogCaptureFixture) -> None:
+    agent = await env.add_agent("Planner")
+    await env.cache.set_app_setting("agent_supervisor", json.dumps({"pid": os.getppid()}))
+    sup = env.make_supervisor()
+    await sup.start()
+    await asyncio.sleep(0.3)
+    assert sup.state_of(agent) == "stopped"
+    assert env.scripts["Planner"].configs == []
+    assert "another NotesMCP server" in caplog.text
+
+
+async def test_stale_supervisor_row_is_taken_over(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.cache.set_app_setting("agent_supervisor", json.dumps({"pid": 2**22 + 7}))
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
+    assert stored["pid"] == os.getpid()
+    await sup.stop()
+    assert await env.cache.get_app_setting("agent_supervisor") is None
+
+
+async def test_long_reply_is_cut_to_fit(env: Env) -> None:
+    await env.add_agent("Planner", Script(behaviour=lambda t, n: "x" * 70_000))
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    replies = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert len(replies[0].body.encode()) <= messaging.MAX_BODY_BYTES
+    assert replies[0].body.endswith("[Reply shortened to fit the 64 KiB message limit.]")
+
+
+async def test_state_changes_are_published(env: Env) -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    env.agg.publish_event = publish  # type: ignore[method-assign]
+    agent = await env.add_agent("Planner")
+    await env.make_supervisor().start()
+    await until(lambda: any(e.get("state") == "idle" for e in seen))
+    assert {"type": "agent_session", "id": agent, "state": "starting"} in seen

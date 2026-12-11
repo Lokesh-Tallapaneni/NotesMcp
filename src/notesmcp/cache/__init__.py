@@ -1,5 +1,6 @@
 """Async SQLite-backed unified cache for the multi-source aggregator."""
 
+from notesmcp.cache._agent_sessions import StoredManagedAgent, StoredTurn
 from notesmcp.cache._comments import CommentTarget, StoredComment
 from notesmcp.cache._project_people import StoredPerson
 from notesmcp.cache._types import IdempotencyRecord
@@ -12,7 +13,9 @@ __all__ = [
     "IdempotencyRecord",
     "StoredAttempt",
     "StoredComment",
+    "StoredManagedAgent",
     "StoredPerson",
+    "StoredTurn",
     "StoredWebhook",
     "UnifiedCache",
 ]

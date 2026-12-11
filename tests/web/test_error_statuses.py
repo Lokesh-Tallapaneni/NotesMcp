@@ -23,7 +23,16 @@ SERVICE_EXCEPTIONS = frozenset(
     }
 )
 # Outside the hierarchy on purpose: a private rule-check signal.
-OUTSIDE_BY_DESIGN = frozenset({"notesmcp.core.record_values.RuleError"})
+# RuleError is a record-check result; the agent_sessions ones are signals between a runtime's
+# thread and the supervisor, which turns them into turn outcomes and never lets them reach a route.
+OUTSIDE_BY_DESIGN = frozenset(
+    {
+        "notesmcp.core.record_values.RuleError",
+        "notesmcp.agent_sessions.process.ChildExitedError",
+        "notesmcp.agent_sessions.runtime.TurnError",
+        "notesmcp.agent_sessions.runtimes._jsonrpc.RpcError",
+    }
+)
 
 
 def _qualname(cls: type) -> str:

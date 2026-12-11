@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 _STDERR_KEPT: Final[int] = 50
 _EOF: Final = object()
+_QUERY_LIMITED_INFORMATION: Final = 0x1000
+_STILL_ACTIVE: Final = 259
 
 
 class ChildExitedError(Exception):
@@ -164,4 +166,28 @@ class ChildProcess:
             os.killpg(pid, signal.SIGKILL)
 
 
-__all__ = ["ChildExitedError", "ChildProcess"]
+def pid_alive(pid: int) -> bool:
+    """Whether a process with ``pid`` is running on this computer."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == _STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+__all__ = ["ChildExitedError", "ChildProcess", "pid_alive"]

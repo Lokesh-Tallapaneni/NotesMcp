@@ -45,6 +45,13 @@ class AgentMessagesMixin(CacheHost):
     async def stamp_agent_seen(self, prefix: str, at: str) -> None:
         await self._db.execute("UPDATE agents SET last_seen_at = ? WHERE prefix = ?", (at, prefix))
 
+    async def get_agent(self, prefix: str) -> dict[str, Any] | None:
+        async with self._db.query(
+            f"SELECT {_AGENT_COLUMNS} FROM agents WHERE prefix = ?", (prefix,)
+        ) as cur:
+            row = await cur.fetchone()
+        return None if row is None else dict(row)
+
     async def has_agent(self, prefix: str) -> bool:
         async with self._db.query(
             "SELECT 1 FROM agents WHERE prefix = ? LIMIT 1", (prefix,)

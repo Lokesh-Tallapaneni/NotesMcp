@@ -358,6 +358,7 @@ async def serve_web(
     # tied to the loop that will actually drive them.
     service, master_key = await build_service(settings)
     https: Any = None
+    supervisor: Any = None
     try:
         await check_bind_safety(settings.web_host, service.cache)
         service.start_background_sync()
@@ -367,6 +368,7 @@ async def serve_web(
         # Same create_app() as stdio; only the transport differs: HTTP here (so remote
         # MCP clients can hit /mcp over the network).
         app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
+        supervisor = await _start_agent_supervisor(app, service, settings)
         # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
         # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
         # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).
@@ -397,6 +399,8 @@ async def serve_web(
                 https = await _start_https(app, settings)
         await _serve_until(server, settings.web_port, on_ready=on_ready, stop=stop, also=public)
     finally:
+        if supervisor is not None:
+            await _finish_even_if_cancelled(supervisor.stop())
         if https is not None:
             https.stop()
         # Any exit path (refused bind, port already in use, shutdown) must close the cache:
@@ -404,6 +408,25 @@ async def serve_web(
         # re-raises the Ctrl+C it handled once serve() returns, and asyncio.Runner turns that
         # into a cancel of this task, so the close runs to completion even when cancelled.
         await _finish_even_if_cancelled(_shut_down(service))
+
+
+async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) -> Any:
+    """Run the managed agents (web mode only); they reach this server's /mcp on loopback."""
+    from notesmcp.agent_sessions.supervisor import Supervisor
+    from notesmcp.web.state import wake_registry
+
+    wake = wake_registry(app)
+    if wake is None:
+        raise ConfigError("the agent wake registry is missing; create_app must install it")
+    supervisor = Supervisor(
+        service,
+        wake=wake,
+        mcp_url=f"http://127.0.0.1:{settings.web_port}/mcp",
+        state_root=settings.sqlite_path.parent / "agents",
+    )
+    app.state.agent_supervisor = supervisor
+    await supervisor.start()
+    return supervisor
 
 
 async def _start_https(app: Any, settings: Settings) -> Any:

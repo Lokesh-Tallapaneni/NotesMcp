@@ -44,6 +44,7 @@ DISTRIBUTION = {
     "tzlocal": "tzlocal",
     "uvicorn": "uvicorn",
     "veloce": "veloceframework",
+    "websockets": "websockets",
 }
 
 
