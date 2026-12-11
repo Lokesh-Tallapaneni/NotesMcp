@@ -337,3 +337,16 @@ def _created_series_token() -> str:
 def test_the_created_bars_are_a_visible_graphic(theme: str, tokens: dict[str, str]) -> None:
     """WCAG 1.4.11: a chart's only data mark needs 3:1 against its card."""
     assert _contrast(tokens[_created_series_token()], tokens["--surface"]) >= 3, theme
+
+
+def _rule(selector: str) -> str:
+    start = CSS.index(selector + " {")
+    return CSS[start : CSS.index("}", start)]
+
+
+@pytest.mark.parametrize(("theme", "tokens"), ALL_SIX)
+def test_an_off_switch_shows_its_edge(theme: str, tokens: dict[str, str]) -> None:
+    """WCAG 1.4.11: the off track needs a 3:1 edge; its fill alone is under 3:1 in most palettes."""
+    off = _rule('body.v3 input[type="checkbox"][role="switch"]')
+    assert "box-shadow: inset 0 0 0 1px var(--line-ctl)" in off
+    assert _contrast(tokens["--line-ctl"], tokens["--surface"]) >= 3, theme

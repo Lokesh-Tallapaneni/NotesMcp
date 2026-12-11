@@ -1253,6 +1253,8 @@
   --type-body: var(--fw-regular) var(--fs-body) / 20px var(--font-ui);
   --type-body-strong: var(--fw-medium) var(--fs-body) / 20px var(--font-ui);
   --type-read: var(--fw-regular) var(--fs-read) / 26px var(--font-ui);
+  /* Field text on touch screens: iOS zooms the page into any field under 16 px. */
+  --type-input: var(--fw-regular) var(--fs-read) / 24px var(--font-ui);
   --type-h2: var(--fw-medium) var(--fs-read) / 24px var(--font-display);
   --type-heading: var(--fw-medium) var(--fs-heading) / 28px var(--font-display);
   --type-title: var(--fw-medium) var(--fs-title) / 36px var(--font-display);
@@ -2142,14 +2144,20 @@ kbd {
   color: var(--ink-3);
 }
 body.v3 .field:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+/* A solid ring: the soft halo alone is about 1.2:1 and vanishes in forced colours (WCAG 2.4.13). */
 }
 .tabs {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+/* The palette's input is the open command bar; it always holds focus, and its caret is the cue. */
+body.v3 #palette-input:focus-visible {
+  outline: none;
+}
   border-bottom: 1px solid var(--line);
 }
 /* Filters sit under the tabs on their own row: they wrap on a phone instead of squeezing into the tab strip. */
@@ -3883,7 +3891,8 @@ body.v3 input[type="checkbox"][role="switch"]::after {
 }
 body.v3 input[type="checkbox"][role="switch"]:checked {
   background: var(--ink) padding-box;
-  box-shadow: none;
+  /* The fill alone is under 3:1 in most palettes, so the off track draws its edge (WCAG 1.4.11). */
+  box-shadow: inset 0 0 0 1px var(--line-ctl);
 }
 body.v3 input[type="checkbox"][role="switch"]:checked::after {
   transform: translateX(16px);
@@ -3910,6 +3919,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     height: var(--hit);
     margin: 0;
     border-width: 0;
+  /* !important beats the one-off classes that set a field's font; titles typed in place are larger and keep theirs. */
+  body.v3 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.note-title-in),
+  body.v3 select,
+  body.v3 textarea:not(.title-in) {
+    font: var(--type-input) !important;
+  }
     border-radius: 4px;
   }
   body.v3 input[type="checkbox"]:not([role="switch"]):checked::after {
