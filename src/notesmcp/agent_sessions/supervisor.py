@@ -64,6 +64,11 @@ class Supervisor:
         self._lock = asyncio.Lock()
         self._claimed = False
 
+    @property
+    def pair_limit(self) -> int:
+        """Replies in a row between two agents before their thread pauses."""
+        return self._host.pair_limit
+
     async def start(self) -> None:
         """Start every enabled agent, unless another server process already runs them."""
         if not await self._claim():

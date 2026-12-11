@@ -418,3 +418,10 @@ async def test_state_changes_are_published(env: Env) -> None:
     await env.make_supervisor().start()
     await until(lambda: any(e.get("state") == "idle" for e in seen))
     assert {"type": "agent_session", "id": agent, "state": "starting"} in seen
+
+
+async def test_reports_its_reply_limit(env: Env, tmp_path: Path) -> None:
+    sup = Supervisor(
+        env.agg, wake=WakeRegistry(), mcp_url="http://x/mcp", state_root=tmp_path, pair_limit=4
+    )
+    assert sup.pair_limit == 4

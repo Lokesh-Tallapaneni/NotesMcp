@@ -80,6 +80,11 @@
     NM.live.refreshAll();
   };
   NM.pendingChanges = function () { return pendingChanges; };
+  /* Events that are not item changes (a managed agent's state, a paused thread): a page asks for a type with
+     NM.onLive(type, fn) and gets each event's data. The stream relays them to the other tabs like item changes. */
+  var LIVE_TYPES = ["agent_session", "agent_pair"], liveHandlers = {};
+  NM.onLive = function (type, fn) { (liveHandlers[type] = liveHandlers[type] || []).push(fn); };
+  function heard(type, info) { (liveHandlers[type] || []).forEach(function (fn) { fn(info); }); }
   /* One live connection serves every tab. A browser allows only 6 open connections per server on HTTP/1.1, so a
      stream per tab left the 7th tab hanging. The tab holding the "nm-live-leader" lock owns the single
      EventSource and relays what it hears to the other tabs over a BroadcastChannel; when that tab closes, the
@@ -107,6 +112,14 @@
         NM.onServerChange(undefined, info);
         announce("item_changed|" + (info ? JSON.stringify(info) : ""));
       });
+      LIVE_TYPES.forEach(function (type) {
+        s.addEventListener(type, function (e) {
+          var info = null;
+          try { info = JSON.parse(e.data); } catch (_) { return; }
+          heard(type, info);
+          announce("live|" + type + "|" + e.data);
+        });
+      });
       s.onerror = function () { dropped = true; NM.live.streaming = false; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
       s.onopen = function () { NM.live.streaming = true; if (dropped) { dropped = false; caughtUp = true; catchUp(); announce("catch_up"); } };
@@ -120,6 +133,10 @@
           var info = null;
           try { info = JSON.parse(String(e.data).slice(String(e.data).indexOf("|") + 1)); } catch (_) { /* one change */ }
           NM.onServerChange(undefined, info);
+        }
+        else if (String(e.data).indexOf("live|") === 0) {
+          var rest = String(e.data).slice(5), bar = rest.indexOf("|");
+          try { heard(rest.slice(0, bar), JSON.parse(rest.slice(bar + 1))); } catch (_) { /* not ours */ }
         }
         else if (e.data === "catch_up") catchUp();
       };

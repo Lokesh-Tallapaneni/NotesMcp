@@ -39,6 +39,8 @@ class AgentSessionResponse(WireModel):
     # Opens the session in a terminal (Codex only); only a caller on this computer gets it.
     attach_command: str | None
     created_at: str
+    # When the message it is answering arrived at the agent; null unless working.
+    working_since: str | None
 
 
 class AgentRuntimeResponse(WireModel):
@@ -56,6 +58,8 @@ class AgentSessionsResponse(PageFields):
     running: bool
     # Whether the caller may create, delete or change agents (only on the server's computer).
     can_manage: bool
+    # Replies in a row between two agents before their thread pauses.
+    pair_limit: int
 
 
 class AgentTurnResponse(WireModel):
@@ -70,6 +74,9 @@ class AgentTurnResponse(WireModel):
     error: str | None
     started_at: str
     ended_at: str | None
+    # The message and the reply, shortened to 2000 characters; null when gone or not yet sent.
+    incoming: str | None
+    reply: str | None
 
 
 class AgentTurnsResponse(PageFields):

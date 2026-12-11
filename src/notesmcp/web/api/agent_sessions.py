@@ -58,6 +58,7 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
         runtimes=[AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()],
         running=sup is not None,
         can_manage=local,
+        pair_limit=sup.pair_limit if sup is not None else service.DEFAULT_PAIR_LIMIT,
     )
 
 

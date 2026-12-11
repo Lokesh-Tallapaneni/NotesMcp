@@ -24,6 +24,8 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 class FakeSupervisor:
+    pair_limit = 7
+
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
 
@@ -82,6 +84,7 @@ def test_create_list_and_get(server: Server) -> None:
     listed = server.local.get(P, headers=H).json()
     assert [a["id"] for a in listed["items"]] == [made["id"]]
     assert listed["running"] is True and listed["can_manage"] is True
+    assert listed["pair_limit"] == 7
     assert {r["runtime"] for r in listed["runtimes"]} == {"claude", "codex", "hermes"}
     one = server.local.get(f"{P}/{made['id']}", headers=H).json()
     assert one["attach_command"] == "codex --remote ws://127.0.0.1:1"

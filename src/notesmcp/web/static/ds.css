@@ -5035,3 +5035,115 @@ table.schema-grid td:last-child {
     max-height: none;
   }
 }
+
+/* Agents page › Running agents (agentsessions.js). */
+.as-row {
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.as-text-col {
+  min-width: 0;
+}
+.as-text-col .meta {
+  overflow-wrap: anywhere;
+}
+.as-actions {
+  gap: 4px;
+  flex-shrink: 0;
+}
+.as-section {
+  margin-bottom: 24px;
+}
+.as-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  font: var(--type-glyph);
+  color: var(--ink-3);
+}
+.as-dot:empty::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+}
+.as-idle {
+  color: var(--positive);
+}
+.as-idle::before {
+  background: currentColor;
+}
+.as-working {
+  color: var(--accent);
+}
+.as-working::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+.as-starting::before {
+  border-style: dashed;
+}
+.as-failed {
+  color: var(--signal);
+}
+.as-paused {
+  background: var(--wait-soft);
+}
+.as-paused .as-dot {
+  color: var(--wait);
+}
+.as-form > label,
+.as-form > fieldset {
+  margin-bottom: 12px;
+}
+.as-turns {
+  padding: 8px 16px 12px 52px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.as-turn {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.as-turn:last-of-type {
+  border-bottom: 0;
+}
+.as-msg {
+  margin-top: 4px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--type-small);
+}
+.as-reply {
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+.as-reply .meta {
+  display: block;
+}
+.as-field {
+  border: 0;
+  padding: 0;
+}
+.as-field .meta {
+  margin: 4px 0 0;
+}
+@media (max-width: 640px) {
+  .as-row {
+    flex-wrap: wrap;
+  }
+  .as-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .as-turns {
+    padding-left: 16px;
+  }
+}

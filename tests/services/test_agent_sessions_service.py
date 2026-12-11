@@ -225,6 +225,49 @@ async def test_turns_page_names_the_sender(env: Env) -> None:
     assert page.next_cursor is None
 
 
+async def test_turns_carry_the_message_and_the_reply(env: Env) -> None:
+    view = await env.create()
+    await messaging.send(
+        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="hi"
+    )
+    page = await until(lambda: _ended(env, view.id))
+    turn = page.items[0]
+    assert turn.incoming == "hi"
+    assert (
+        turn.reply is not None
+        and turn.reply.startswith("re:Message from")
+        and turn.reply.endswith("\nhi")
+    )
+
+
+async def test_long_turn_text_is_shortened(env: Env) -> None:
+    view = await env.create()
+    await messaging.send(
+        env.agg.cache,
+        env.wake,
+        from_prefix=LOOPBACK_PREFIX,
+        to_prefix=view.key_prefix,
+        body="x" * (svc.TURN_TEXT_CHARS + 50),
+    )
+    page = await until(lambda: _ended(env, view.id))
+    assert page.items[0].incoming == "x" * svc.TURN_TEXT_CHARS + "…"
+
+
+async def test_a_working_agent_says_since_when(env: Env) -> None:
+    release = threading.Event()
+    env.script.behaviour = lambda text, n: "late" if release.wait(20) else ""
+    view = await env.create()
+    assert view.working_since is None
+    await messaging.send(
+        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="a"
+    )
+    await until(lambda: env.sup.state_of(view.id) == "working")
+    working = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    turns = await svc.list_turns(env.agg, view.id)
+    release.set()
+    assert working.working_since == turns.items[0].started_at
+
+
 async def _ended(env: Env, agent_id: str) -> svc.TurnsPage | None:
     page = await svc.list_turns(env.agg, agent_id)
     return page if page.items and page.items[0].outcome != "working" else None

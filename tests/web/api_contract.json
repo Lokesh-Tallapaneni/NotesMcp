@@ -367,6 +367,7 @@
     "items",
     "limit",
     "next_cursor",
+    "pair_limit",
     "running",
     "runtimes",
     "total"
@@ -399,7 +400,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "GET /api/v1/agent-sessions/{agent_id}/turns": {
@@ -1448,7 +1450,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "PATCH /api/v1/items/{item_id}": {
@@ -1675,7 +1678,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "POST /api/v1/agent-sessions/pairs/resume": {
@@ -1688,6 +1692,7 @@
     "items",
     "limit",
     "next_cursor",
+    "pair_limit",
     "running",
     "runtimes",
     "total"
@@ -1715,7 +1720,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "POST /api/v1/agent-sessions/{agent_id}/start": {
@@ -1740,7 +1746,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "POST /api/v1/agent-sessions/{agent_id}/stop": {
@@ -1765,7 +1772,8 @@
     "runtime_label",
     "state",
     "state_text",
-    "workdir"
+    "workdir",
+    "working_since"
    ]
   },
   "POST /api/v1/agents/ack": {
