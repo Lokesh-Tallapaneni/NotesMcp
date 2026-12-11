@@ -1658,11 +1658,15 @@ body.v3 .nums {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
+  /* Clear of a landscape notch, now the page runs edge to edge (viewport-fit=cover). */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 .side {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
@@ -2143,21 +2147,21 @@ kbd {
 .field::placeholder {
   color: var(--ink-3);
 }
+/* A solid ring: the soft halo alone is about 1.2:1 and vanishes in forced colours (WCAG 2.4.13). */
 body.v3 .field:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
-/* A solid ring: the soft halo alone is about 1.2:1 and vanishes in forced colours (WCAG 2.4.13). */
+}
+/* The palette's input is the open command bar; it always holds focus, and its caret is the cue. */
+body.v3 #palette-input:focus-visible {
+  outline: none;
 }
 .tabs {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
-/* The palette's input is the open command bar; it always holds focus, and its caret is the cue. */
-body.v3 #palette-input:focus-visible {
-  outline: none;
-}
   border-bottom: 1px solid var(--line);
 }
 /* Filters sit under the tabs on their own row: they wrap on a phone instead of squeezing into the tab strip. */
@@ -2940,13 +2944,13 @@ body:has(.bulkbar:not([hidden])) .toast-stack {
   .bulkbar {
     left: 16px;
     right: 16px;
-    bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 12px);
   }
   body:has(.bulkbar:not([hidden])) .main {
-    padding-bottom: calc(var(--tabbar-h) + 140px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--bottom-chrome) + 140px);
   }
   body:has(.bulkbar:not([hidden])) .toast-stack {
-    bottom: calc(var(--tabbar-h) + 88px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 88px);
   }
   /* Picking rows is not adding: the + steps aside while the bar is up. */
   body:has(.bulkbar:not([hidden])) .fab {
@@ -3393,10 +3397,17 @@ bdi {
 .phone-search {
   display: none;
 }
+/* What the bottom chrome covers: nothing on wider screens; on a phone the tab bar and the home-indicator strip.
+   Its own rule, not the theme block, so the phone value below outranks it whatever the theme. */
+:root {
+  --bottom-chrome: 0px;
+}
 @media (max-width: 860px) {
-  /* Above the tab bar, which is 56px tall plus the home-indicator inset. */
+  :root {
+    --bottom-chrome: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
   .toast {
-    bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
+    bottom: calc(var(--bottom-chrome) + 16px);
   }
   /* With the + button on the right, toasts line up on the left and stop short of it. */
   body.has-fab .toast-stack {
@@ -3410,8 +3421,8 @@ bdi {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
-    height: var(--tabbar-h);
-    padding-bottom: env(safe-area-inset-bottom);
+    height: var(--bottom-chrome);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface);
     border-top: 1px solid var(--line);
   }
@@ -3468,7 +3479,7 @@ bdi {
     justify-content: center;
     position: fixed;
     right: 16px;
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 16px);
     z-index: 20;
     width: 52px;
     height: 52px;
@@ -3530,7 +3541,7 @@ bdi {
   /* Lists end above the tab bar, and above the + button where there is one, so neither covers a row. */
   .main {
     position: relative;
-    padding: 16px 16px calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom));
+    padding: 16px 16px calc(var(--bottom-chrome) + 24px);
   }
   body.has-fab .main {
     padding-bottom: var(--fab-clearance);
@@ -3877,7 +3888,8 @@ body.v3 input[type="checkbox"][role="switch"] {
   place-content: center start;
   padding: 2px;
   background: var(--line-strong) padding-box;
-  box-shadow: none;
+  /* The fill alone is under 3:1 in most palettes, so the off track draws its edge (WCAG 1.4.11). */
+  box-shadow: inset 0 0 0 1px var(--line-ctl);
 }
 body.v3 input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -3891,8 +3903,7 @@ body.v3 input[type="checkbox"][role="switch"]::after {
 }
 body.v3 input[type="checkbox"][role="switch"]:checked {
   background: var(--ink) padding-box;
-  /* The fill alone is under 3:1 in most palettes, so the off track draws its edge (WCAG 1.4.11). */
-  box-shadow: inset 0 0 0 1px var(--line-ctl);
+  box-shadow: none;
 }
 body.v3 input[type="checkbox"][role="switch"]:checked::after {
   transform: translateX(16px);
@@ -3908,6 +3919,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   :root {
     --select-h: 44px;
   }
+  /* !important beats the one-off classes that set a field's font; titles typed in place are larger and keep theirs. */
+  body.v3 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.note-title-in),
+  body.v3 select,
+  body.v3 textarea:not(.title-in) {
+    font: var(--type-input) !important;
+  }
   body.v3 .btn,
   body.v3 .field,
   body.v3 .tab,
@@ -3919,12 +3936,6 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     height: var(--hit);
     margin: 0;
     border-width: 0;
-  /* !important beats the one-off classes that set a field's font; titles typed in place are larger and keep theirs. */
-  body.v3 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.note-title-in),
-  body.v3 select,
-  body.v3 textarea:not(.title-in) {
-    font: var(--type-input) !important;
-  }
     border-radius: 4px;
   }
   body.v3 input[type="checkbox"]:not([role="switch"]):checked::after {
@@ -4312,6 +4323,9 @@ dialog.closing::backdrop {
 .menu {
   transform-origin: top left;
   animation: menu-in var(--t-fast) var(--ease-out);
+}
+.menu[data-side="top"] {
+  transform-origin: bottom left;
 }
 @keyframes menu-in {
   from {
@@ -4938,6 +4952,7 @@ table.schema-grid td:last-child {
   gap: 6px;
   min-height: 48px;
   max-height: calc(100vh - 260px);
+  max-height: calc(100dvh - 260px);
   overflow-y: auto;
 }
 .board-card {

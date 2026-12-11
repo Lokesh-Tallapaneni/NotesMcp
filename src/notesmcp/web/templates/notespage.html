@@ -2,7 +2,7 @@
 {% from "_macros.html" import page_head with context %}
 {% block head %}<style>
 /* The list gives way on a narrow desktop so the reader keeps a readable measure. */
-.notes-wrap{display:grid;grid-template-columns:minmax(240px,28%) minmax(0,1fr);height:calc(100vh - 170px);min-height:420px;overflow:hidden}
+.notes-wrap{display:grid;grid-template-columns:minmax(240px,28%) minmax(0,1fr);height:calc(100vh - 170px);height:calc(100dvh - 170px);min-height:420px;overflow:hidden}
 .notes-side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .notes-side .filter{padding:12px}
 #note-list{overflow:auto;flex:1}
@@ -21,7 +21,7 @@
 .note-body-in{width:100%;min-height:320px;height:auto;padding:12px;font:var(--type-code-block);resize:vertical}
 .note-back{display:none}
 .note-tools{display:flex;gap:8px;margin-top:8px}
-@media (max-width:900px){.note-tools{position:sticky;bottom:56px;background:var(--surface);padding:8px 0}}
+@media (max-width:900px){.note-tools{position:sticky;bottom:var(--bottom-chrome);background:var(--surface);padding:8px 0}}
 @media (max-width:900px){.notes-wrap{grid-template-columns:minmax(0,1fr);height:auto}.notes-side{border-right:0}#note-pane .doc{padding:16px}.notes-wrap:not(.reading) #note-pane{display:none}.notes-wrap.reading .notes-side{display:none}.note-back{display:inline-flex}.note-bar{padding:10px 16px;gap:8px 12px}
 /* Reading on a phone: the note, not the list's header; Back and the actions share one row, details below. */
 body:has(.notes-wrap.reading) .page-head{display:none}

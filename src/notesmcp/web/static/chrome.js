@@ -124,16 +124,18 @@
       if (!side) return;
       var open = narrow.matches && side.classList.contains("open");
       side.inert = narrow.matches && !open;
-      // The sheet's siblings at every level up to body, so nothing that holds the sheet turns inert itself.
+      // The sheet's siblings at every level up to body, so nothing that holds the sheet turns inert itself. The
+      // scrim stays live: it covers the rest of the screen, so a tap anywhere outside the sheet closes it.
       for (var keep = side; keep && keep !== document.body; keep = keep.parentElement) {
         Array.prototype.forEach.call(keep.parentElement.children, function (el) {
-          if (el !== keep && el.tagName !== "SCRIPT") el.inert = open;
+          if (el !== keep && el !== scrim && el.tagName !== "SCRIPT") el.inert = open;
         });
       }
       if (open) { side.setAttribute("role", "dialog"); side.setAttribute("aria-modal", "true"); side.setAttribute("aria-label", "Menu"); }
       else { side.removeAttribute("role"); side.removeAttribute("aria-modal"); side.removeAttribute("aria-label"); }
     }
     function toggle(open) {
+      var wasOpen = side.classList.contains("open");
       side.classList.toggle("open", open);
       scrim.classList.toggle("open", open);
       menu.setAttribute("aria-expanded", open ? "true" : "false");
@@ -141,7 +143,8 @@
       if (open) {
         var first = side.querySelector("a, button");
         if (first) first.focus();
-      } else if (document.activeElement && side.contains(document.activeElement)) {
+      } else if (wasOpen && (!document.activeElement || document.activeElement === document.body || side.contains(document.activeElement))) {
+        // Closing gives focus back to Menu, also after a tap on the scrim, which leaves it on the page body.
         menu.focus();
       }
     }
