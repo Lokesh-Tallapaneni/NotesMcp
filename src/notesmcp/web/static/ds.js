@@ -1113,19 +1113,20 @@
       })
       .join("");
   }
-  /* The sidebar counts, asked once while a request is already on its way: the sidebar and a page that shows the
-     same numbers (Welcome, an item, Settings) share it. */
-  var countsInFlight = null;
-  NM.navCounts = function () {
-    if (!countsInFlight) {
-      countsInFlight = NM.server.nav.counts();
-      var done = function () { countsInFlight = null; };
-      countsInFlight.then(done, done);
-    }
-    return countsInFlight;
+  /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
+     (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
+     ({ fresh: true }, the sidebar after a change) asks the server again. */
+  var countsInFlight = null, lastCounts = null;
+  NM.navCounts = function (opts) {
+    if (countsInFlight) return countsInFlight;
+    if (lastCounts && !(opts && opts.fresh)) return lastCounts;
+    var asked = NM.server.nav.counts();
+    countsInFlight = asked;
+    asked.then(function () { countsInFlight = null; lastCounts = asked; }, function () { countsInFlight = null; });
+    return asked;
   };
   NM.refreshNav = function () {
-    return NM.navCounts()
+    return NM.navCounts({ fresh: true })
       .then(function (d) {
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
