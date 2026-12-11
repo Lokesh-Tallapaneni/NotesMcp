@@ -998,6 +998,8 @@
     <string name="settings_wallpaper">Wallpaper colours</string>
     <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>
+    <string name="settings_black">Black when dark</string>
+    <string name="settings_black_hint">Light or dark follows this phone\'s setting. On: dark mode uses a black page, which uses less power on OLED screens.</string>
     <string name="plan_title">Plan</string>
     <string name="repeat_title">Repeat</string>
     <string name="plan_today">Plan for today</string>

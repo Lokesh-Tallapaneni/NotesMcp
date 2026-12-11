@@ -36,11 +36,22 @@ data class AppColors(
     val isDark: Boolean
 )
 
-fun colorsFor(palette: Palette, dark: Boolean): AppColors = when (palette) {
-    Palette.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight
-    Palette.PAPER -> if (dark) PaperDark else PaperLight
-    Palette.CONSOLE -> if (dark) ConsoleDark else ConsoleLight
+fun colorsFor(palette: Palette, dark: Boolean, black: Boolean = false): AppColors {
+    val colors = when (palette) {
+        Palette.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight
+        Palette.PAPER -> if (dark) PaperDark else PaperLight
+        Palette.CONSOLE -> if (dark) ConsoleDark else ConsoleLight
+    }
+    return if (dark && black) colors.onBlack() else colors
 }
+
+/**
+ * Black for OLED screens: the page and sidebar go near-black (grey 5 of 255, which reads as black but stops the
+ * smearing pure black shows on OLED when text scrolls), and panels take the palette's dark page so they stand off.
+ */
+private fun AppColors.onBlack(): AppColors = copy(bg = NEAR_BLACK, sidebar = NEAR_BLACK, surface = bg)
+
+private val NEAR_BLACK = Color(0xFF050505)
 
 val GraphiteLight = AppColors(
     bg = Color(0xFFFAFAFA),

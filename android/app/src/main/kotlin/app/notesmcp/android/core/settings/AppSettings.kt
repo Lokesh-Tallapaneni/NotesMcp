@@ -12,6 +12,7 @@ private const val KEY_SWIPE_END = "swipe_end"
 /** Written by older versions that let the phone bar's third tab be chosen; the bar is fixed now. */
 private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
+private const val KEY_BLACK = "black_when_dark"
 private const val KEY_PALETTE = "palette"
 private const val KEY_RECENT_SEARCHES = "recent_searches"
 private const val KEY_RECENT_PROJECTS = "recent_projects"
@@ -44,6 +45,11 @@ interface AppSettings : PaletteStore {
     val wallpaperColors: StateFlow<Boolean>
 
     fun setWallpaperColors(on: Boolean)
+
+    /** Dark mode on a black page, for OLED screens; this phone only, off by default. */
+    val blackWhenDark: StateFlow<Boolean>
+
+    fun setBlackWhenDark(on: Boolean)
 
     fun setSwipeEnd(action: SwipeAction)
 
@@ -85,6 +91,7 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
         MutableStateFlow(SwipeAction.parse(prefs.getString(KEY_SWIPE_END, null), SwipeAction.DEFAULT_END))
 
     private val wallpaper = MutableStateFlow(prefs.getBoolean(KEY_WALLPAPER, false))
+    private val black = MutableStateFlow(prefs.getBoolean(KEY_BLACK, false))
 
     private val chosenPalette = MutableStateFlow(Palette.parse(prefs.getString(KEY_PALETTE, null)))
 
@@ -100,6 +107,13 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setWallpaperColors(on: Boolean) {
         prefs.edit().putBoolean(KEY_WALLPAPER, on).apply()
         wallpaper.value = on
+    }
+
+    override val blackWhenDark: StateFlow<Boolean> = black
+
+    override fun setBlackWhenDark(on: Boolean) {
+        prefs.edit().putBoolean(KEY_BLACK, on).apply()
+        black.value = on
     }
 
     override val swipeStart: StateFlow<SwipeAction> = start

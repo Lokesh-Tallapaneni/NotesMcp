@@ -21,7 +21,8 @@ data class LocalSettingsUiState(
     val swipeEnd: SwipeAction = SwipeAction.DEFAULT_END,
     val wallpaperColors: Boolean = false,
     /** False before Android 12, which has no wallpaper colours to take. */
-    val wallpaperAvailable: Boolean = true
+    val wallpaperAvailable: Boolean = true,
+    val blackWhenDark: Boolean = false
 )
 
 sealed interface LocalSettingsEvent {
@@ -35,6 +36,8 @@ sealed interface LocalSettingsEvent {
     data object CycleSwipeEnd : LocalSettingsEvent
 
     data class SetWallpaperColors(val on: Boolean) : LocalSettingsEvent
+
+    data class SetBlackWhenDark(val on: Boolean) : LocalSettingsEvent
 
     /** Asks the launcher to place the Today widget; the screen does this because it needs a Context. */
     data object AddWidget : LocalSettingsEvent
@@ -52,7 +55,8 @@ class LocalSettingsViewModel(
         settings.remindersEnabled,
         settings.swipeStart,
         settings.swipeEnd,
-        settings.wallpaperColors
+        settings.wallpaperColors,
+        settings.blackWhenDark
     ) { values ->
         LocalSettingsUiState(
             lockEnabled = values[0] as Boolean,
@@ -61,7 +65,8 @@ class LocalSettingsViewModel(
             swipeStart = values[2] as SwipeAction,
             swipeEnd = values[3] as SwipeAction,
             wallpaperColors = values[4] as Boolean,
-            wallpaperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            wallpaperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
+            blackWhenDark = values[5] as Boolean
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LocalSettingsUiState())
 
@@ -71,6 +76,7 @@ class LocalSettingsViewModel(
             LocalSettingsEvent.CycleSwipeStart -> settings.setSwipeStart(settings.swipeStart.value.next())
             LocalSettingsEvent.AddWidget -> Unit
             is LocalSettingsEvent.SetWallpaperColors -> settings.setWallpaperColors(event.on)
+            is LocalSettingsEvent.SetBlackWhenDark -> settings.setBlackWhenDark(event.on)
             LocalSettingsEvent.CycleSwipeEnd -> settings.setSwipeEnd(settings.swipeEnd.value.next())
             is LocalSettingsEvent.SetReminders -> {
                 settings.setRemindersEnabled(event.on)

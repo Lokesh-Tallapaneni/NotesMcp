@@ -7,8 +7,10 @@ import app.notesmcp.android.core.settings.PaletteStore
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.Connection
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -89,6 +91,17 @@ class AppearanceRepositoryTest {
         val request = server.takeRequest()
         assertEquals("PUT", request.method)
         assertEquals("""{"palette":"console"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a refresh that answers after a choice does not put the old palette back`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"palette":"graphite"}""").setBodyDelay(500, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody("""{"palette":"console"}"""))
+        val refreshing = async(Dispatchers.IO) { repository.refresh() }
+        assertEquals("GET", server.takeRequest().method)
+        assertTrue(repository.choose(Palette.CONSOLE) is AppResult.Success)
+        refreshing.await()
+        assertEquals(Palette.CONSOLE, repository.palette.value)
     }
 
     @Test
