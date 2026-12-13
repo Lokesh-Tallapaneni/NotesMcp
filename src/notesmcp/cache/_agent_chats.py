@@ -300,6 +300,18 @@ class AgentChatsMixin(AgentMessagesMixin):
         ) as cur:
             return [_message(r) async for r in cur]
 
+    async def get_chat_row(self, message_id: str) -> StoredChatMessage | None:
+        """One chat message as stored, read or not."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
+            "WHERE m.id = ?",
+            (message_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return _message(row) if row is not None else None
+
     async def list_unread_rows_by_id(self, message_ids: Sequence[str]) -> list[StoredChatMessage]:
         """The rows among ``message_ids`` still unread, as stored now, in inbox order."""
         if not message_ids:

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.agent_sessions.managed import CONTEXT_HEAD, token_source
+from notesmcp.agent_sessions.managed import CONTEXT_HEAD, NO_REPLY, token_source
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
 from notesmcp.agent_sessions.supervisor import Supervisor
@@ -507,6 +507,49 @@ async def test_a_group_turn_names_the_other_members_and_their_runtimes(env: Env)
     text = env.scripts["Planner"].texts[0]
     assert 'Members of "Launch" besides you: Alice, Coder (fake).' in text
     assert "The person using NotesMCP on this computer reads the chat too." in text
+
+
+async def test_an_answer_to_a_question_asked_for_the_person_goes_back_to_the_person(
+    env: Env,
+) -> None:
+    loop = asyncio.get_running_loop()
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+
+    def planner(text: str, n: int) -> str:
+        if n == 1:
+            # What send_message does mid-turn: Planner asks Coder while working on the request.
+            ask = _post(env, chat.id, "nmcp_planner", "nmcp_coder", "What is in your folder?")
+            asyncio.run_coroutine_threadsafe(ask, loop).result(timeout=10)
+            return "I asked Coder; its answer will follow."
+        return "Coder's folder has app.py"
+
+    agent = await env.add_agent("Planner", Script(behaviour=planner))
+    await env.add_agent("Coder", Script(behaviour=lambda text, n: "app.py and test_app.py"))
+    await _post(env, chat.id, LOOPBACK_PREFIX, "nmcp_planner", "Ask Coder what is in its folder")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 2))
+    framed = env.scripts["Planner"].texts[1]
+    assert "Coder answered what you asked it for the person" in framed
+    assert "Ask Coder what is in its folder" in framed
+    assert NO_REPLY not in framed
+    bodies = [m.body for m in await env.inbox(LOOPBACK_PREFIX)]
+    assert "Coder's folder has app.py" in bodies
+
+
+async def test_an_agents_own_message_still_goes_back_to_that_agent(env: Env) -> None:
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+    agent = await env.add_agent("Planner", Script(behaviour=lambda text, n: "noted"))
+    await env.add_agent("Coder", Script(behaviour=lambda text, n: NO_REPLY))
+    await _post(env, chat.id, "nmcp_coder", "nmcp_planner", "FYI the build is green")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    assert NO_REPLY in env.scripts["Planner"].texts[0]
+    assert "for the person" not in env.scripts["Planner"].texts[0]
+    assert [m.body for m in await env.inbox(LOOPBACK_PREFIX)] == []
 
 
 async def test_a_direct_turn_has_no_members_line(env: Env) -> None:

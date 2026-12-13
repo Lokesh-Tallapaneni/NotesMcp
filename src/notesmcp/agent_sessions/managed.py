@@ -58,6 +58,8 @@ _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
 CONTEXT_HEAD: Final = "since you last spoke:"
+# How far back an answer is traced to the person's request (ask, answer, ask again, ...).
+_ASK_CHAIN_MAX: Final = 5
 CONTEXT_MAX_POSTS: Final = 20
 CONTEXT_MAX_BYTES: Final = 8 * 1024
 _ANSWER_GOES_BACK: Final = (
@@ -116,6 +118,9 @@ class Batch:
     rows: tuple[StoredChatMessage, ...]
     notices: tuple[StoredChatMessage, ...]
     person: bool
+    # The person's message this agent's answer serves: the rows answer a question the agent asked
+    # another agent while working on it, so the answer goes to the person, not the sender.
+    for_person: StoredChatMessage | None = None
 
     @property
     def first(self) -> StoredChatMessage:
@@ -124,6 +129,11 @@ class Batch:
     @property
     def last(self) -> StoredChatMessage:
         return self.rows[-1]
+
+    @property
+    def answers(self) -> StoredChatMessage:
+        """The message the turn's answer goes back to."""
+        return self.for_person or self.last
 
 
 class ManagedAgent:
@@ -302,7 +312,31 @@ class ManagedAgent:
                     r for r in rows
                     if r.chat_id == row.chat_id and not r.notice and owners[r.from_prefix]
                 )  # fmt: skip
-            return Batch(chat=chat, rows=batch, notices=notices, person=person)
+            for_person = None if person else await self._asked_for_person(row)
+            return Batch(
+                chat=chat, rows=batch, notices=notices, person=person, for_person=for_person
+            )
+        return None
+
+    async def _asked_for_person(self, row: StoredChatMessage) -> StoredChatMessage | None:
+        """The person's message ``row`` serves: it answers what this agent asked while on it.
+
+        Traced through the turns: the question was sent during a turn on the person's message,
+        or during a turn on an earlier such answer. Derived from stored rows, never stored.
+        """
+        cache = self._host.cache
+        reply_to = row.reply_to
+        for _ in range(_ASK_CHAIN_MAX):
+            asked = await cache.get_chat_row(reply_to) if reply_to else None
+            if asked is None or asked.from_prefix != self._prefix:
+                return None
+            turn = await cache.find_agent_turn_at(self.agent_id, asked.created_at)
+            trigger = await cache.get_chat_row(turn.message_id) if turn is not None else None
+            if trigger is None or trigger.chat_id != row.chat_id:
+                return None
+            if await chat_routing.is_owner(cache, trigger.from_prefix):
+                return trigger
+            reply_to = trigger.reply_to
         return None
 
     async def _name(self, prefix: str) -> str:
@@ -366,13 +400,21 @@ class ManagedAgent:
 
     async def _frame(self, batch: Batch) -> str:
         sender = batch.first.from_prefix
-        ending = "" if batch.person else _MAY_END_THREAD
+        ending = "" if batch.person or batch.for_person else _MAY_END_THREAD
+        asked = ""
         if batch.person:
             label, to = _PERSON_LABEL, "them"
         else:
             name = await self._name(sender)
             label = sender if name == sender else f"{name} ({sender})"
             to = name
+        if batch.for_person is not None:
+            # Without this the agent reads the answer as a new message and ends the thread there.
+            to = "them"
+            asked = (
+                f"{await self._name(sender)} answered what you asked it for {_PERSON_LABEL}, "
+                f"who asked you:\n{batch.for_person.body}\n\n"
+            )
         notices = "".join(f"Notice: {n.body}\n\n" for n in batch.notices)
         if len(batch.rows) == 1:
             body = f"Message from {label}:\n{batch.first.body}"
@@ -381,7 +423,7 @@ class ManagedAgent:
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
         context = await self._members(batch.chat) + await self._context(batch)
         # Without this an agent hunts for a way to send its answer back.
-        return f"{notices}{context}{body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
+        return f"{notices}{context}{asked}{body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
 
     def _local_time(self, stamp: str) -> str:
         moment = datetime.fromisoformat(stamp)
@@ -464,15 +506,16 @@ class ManagedAgent:
         reply = None
         text = result.text.strip()
         # Only the first line counts: Hermes appends its own notice after the marker.
-        if text and not batch.person and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
+        to_agent = not batch.person and batch.for_person is None
+        if text and to_agent and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
             text = ""
-        if text and last.from_prefix not in result.sent_to:
+        if text and batch.answers.from_prefix not in result.sent_to:
             reply = await self._reply(fit_reply(text), batch)
         await self._ack(batch.rows + batch.notices)
         await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
         reply_id = reply.messages[0].id if reply is not None else None
         await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
-        if reply is not None and not reply.held and not batch.person:
+        if reply is not None and not reply.held and to_agent:
             await self._count_reply(batch.chat)
         await self._set_state("idle")
 
@@ -514,13 +557,13 @@ class ManagedAgent:
         return len(self._crashes) >= CRASH_LIMIT
 
     async def _reply(self, body: str, batch: Batch) -> messaging.SentPost | None:
-        """The answer, to whoever wrote last and, in a group, to the agents it @-tags.
+        """The answer, to whoever it serves (see Batch.answers) and the agents it @-tags in a group.
 
         A tagged agent's copy is its own post when it waits for approval and the answer does
         not; the post to the writer comes first and is the one returned.
         """
         cache = self._host.cache
-        last = batch.last
+        last = batch.answers
         to = [last.from_prefix, *await self._tagged(batch, body, besides=last.from_prefix)]
         by_hold: dict[str | None, list[str]] = {}
         for prefix in to:
