@@ -35,6 +35,9 @@ POSTS_PAGE: Final = 50
 MAX_CHATS: Final = 500
 PREVIEW_CHARS: Final = 120
 YOU: Final = "You"
+# An agent whose key was revoked (deleted here, or removed in Settings) or has expired.
+REMOVED: Final = "removed"
+REMOVED_TEXT: Final = "Removed"
 NOTICE_AUTHOR: Final = "NotesMCP"
 
 
@@ -124,14 +127,19 @@ class ChatView:
 class _Agents:
     """Names, managed rows and owner checks, looked up once per answer."""
 
-    def __init__(self, cache: UnifiedCache, managed: Iterable[StoredManagedAgent]) -> None:
+    def __init__(
+        self, cache: UnifiedCache, managed: Iterable[StoredManagedAgent], dead: set[str]
+    ) -> None:
         self._cache = cache
         self.managed = {m.key_prefix: m for m in managed}
+        self._dead = dead
         self._owner: dict[str, bool] = {}
 
     @classmethod
     async def load(cls, cache: UnifiedCache) -> _Agents:
-        return cls(cache, await cache.list_managed_agents())
+        return cls(
+            cache, await cache.list_managed_agents(), await messaging.dead_key_prefixes(cache)
+        )
 
     async def is_owner(self, prefix: str) -> bool:
         if prefix not in self._owner:
@@ -140,6 +148,8 @@ class _Agents:
 
     def member(self, prefix: str, name: str) -> MemberView:
         row = self.managed.get(prefix)
+        if row is None and prefix in self._dead:
+            return MemberView(prefix, name, None, REMOVED, REMOVED_TEXT, None)
         state = row.state if row is not None else None
         return MemberView(
             prefix=prefix,

@@ -121,6 +121,12 @@ async def _check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
     for prefix in unique:
         if not await _is_agent(cache, prefix):
             raise ValidationError(field="members", reason=f"no agent {prefix!r}")
+        if await messaging.is_key_dead(cache, prefix):
+            agent = await cache.get_agent(prefix)
+            name = str(agent["display_name"]) if agent else prefix
+            raise ValidationError(
+                field="members", reason=f"{name} was removed and can no longer get messages"
+            )
     return unique
 
 

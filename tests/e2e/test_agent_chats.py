@@ -247,6 +247,45 @@ async def test_reply_quotes_and_jumps(live: Live) -> None:
     assert out["bar_hidden"] is True
 
 
+async def test_a_deleted_agent_is_not_offered_and_its_chat_says_so(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        builder = _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Builder")
+        _say(chat, "hi")
+        expect(chat.locator(".ac-log .ac-mine", has_text="hi")).to_be_visible()
+        gone = page.request.delete(
+            f"{live.base_url}/api/v1/agent-sessions/{builder['id']}", headers=H
+        )
+        assert gone.status == 204, gone.text()
+        # A removed agent's chat moves under Older; open it by its address.
+        page.goto(f"{live.base_url}/agents?chat=direct:{builder['key_prefix']}")
+        chat = page.locator(".ac-chat")
+        expect(chat.locator(".ac-head h2")).to_have_text("Builder")
+        box = chat.get_by_role("textbox", name="Message")
+        expect(box).to_be_disabled()
+        out = {
+            "line": chat.locator(".ac-head .ac-title > .meta").inner_text(),
+            "placeholder": box.get_attribute("placeholder"),
+            "send": chat.get_by_role("button", name="Send").is_disabled(),
+            "older_open": page.locator(".ac-older").evaluate("el => el.open"),
+        }
+        page.get_by_role("button", name="New chat").click()
+        dialog = page.locator("#agent-chat-dialog")
+        out["offered"] = [" ".join(t.split()) for t in dialog.locator(".ac-pick").all_inner_texts()]
+        return out
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["line"] == "Removed"
+    assert out["placeholder"] == "Builder was removed and can no longer get messages"
+    assert out["send"] is True
+    assert out["offered"] == ["Planner"]
+    # The open chat's row is shown, even under Older.
+    assert out["older_open"] is True
+
+
 async def test_new_group_chat_dialog(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")

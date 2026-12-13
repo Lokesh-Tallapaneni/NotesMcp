@@ -160,13 +160,15 @@
         (can ? '<button type="button" class="btn quiet" data-ac-new-agent>New agent</button>' : "") +
         '<button type="button" class="btn" data-ac-new-chat>New chat</button></span></div>';
       var recent = lists.recent.map(rowHtml).join("");
-      var older = lists.older.length ? '<details class="ac-older"><summary class="meta">Older chats (' + lists.older.length + ")</summary>" + lists.older.map(rowHtml).join("") + "</details>" : "";
+      var olderOpen = lists.older.some(function (c) { return c.id === openId; }) ? " open" : "";
+      var older = lists.older.length ? '<details class="ac-older"' + olderOpen + '><summary class="meta">Older chats (' + lists.older.length + ")</summary>" + lists.older.map(rowHtml).join("") + "</details>" : "";
       // With no agent there is nothing to chat with: no panel (the page's empty state offers New agent).
       remember(any());
       root.hidden = !any();
       if (!any()) { listHost.innerHTML = ""; return; }
       listHost.innerHTML = head + '<nav class="ac-rows" aria-label="Chats">' + recent + older + "</nav>";
-      if (!openId && window.matchMedia("(min-width: 720px)").matches) open((lists.recent[0] || lists.older[0]).id, { replace: true });
+      // The chat a link names wins over the newest one.
+      if (!openId && window.matchMedia("(min-width: 720px)").matches) open(start || (lists.recent[0] || lists.older[0]).id, { replace: true });
     }
 
     /* ---------------- one chat ---------------- */
@@ -178,7 +180,11 @@
       root.setAttribute("data-view", "chat");
       var url = "/agents?chat=" + encodeURIComponent(id);
       if (!(o && o.fromHistory)) history[o && o.replace ? "replaceState" : "pushState"]({ chat: id }, "", url);
-      listHost.querySelectorAll("[data-chat]").forEach(function (r) { r.toggleAttribute("aria-current", r.getAttribute("data-chat") === id); });
+      listHost.querySelectorAll("[data-chat]").forEach(function (r) {
+        var here = r.getAttribute("data-chat") === id;
+        r.toggleAttribute("aria-current", here);
+        if (here && r.closest(".ac-older")) r.closest(".ac-older").open = true;
+      });
       return loadView(true);
     }
     function back() {
@@ -212,7 +218,7 @@
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var where = c.kind === "direct" && c.members[0].workdir ? ' · <span class="ac-folder" title="' + NM.esc(c.members[0].workdir) + '">' + NM.esc(folderName(c.members[0].workdir)) + "</span>" : "";
-      var line = agent ? '<div class="meta"><span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
+      var line = agent ? '<div class="meta"><span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
         '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';
@@ -410,11 +416,22 @@
       pill.hidden = !unseen;
       pill.textContent = unseen === 1 ? "1 new message" : unseen + " new messages";
     }
+    /* Why the composer is off: every agent in the chat was removed, or none is left. */
+    function nobodyText() {
+      var gone = members();
+      if (view.chat.kind === "direct" && gone.length) return gone[0].name + " was removed and can no longer get messages";
+      return "No agents left in this chat";
+    }
     // ``force`` redraws even while focus is in the strip (opening or closing an edit).
     function paintQueued(force) {
       var strip = chatHost.querySelector(".ac-queued"), box = chatHost.querySelector(".ac-box");
       var working = members().filter(function (m) { return m.state === "working"; })[0];
-      if (box) box.placeholder = working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.title : "the chat") + " (@ to tag)";
+      var reachable = members().filter(function (m) { return m.state !== "removed"; });
+      if (box) {
+        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.title : "the chat") + " (@ to tag)";
+        box.disabled = !reachable.length;
+        chatHost.querySelector(".ac-compose [type=submit]").disabled = !reachable.length;
+      }
       // An edit open on a message the agent has since picked up closes; the message is in the chat now.
       if (editingQueued && !view.queued.some(function (q) { return q.recipients[0].message_id === editingQueued; })) {
         NM.toast("Already started on: " + NM.plainTitle(editingBody).slice(0, 60));
@@ -473,7 +490,8 @@
 
     /* ---------------- dialogs: new chat, edit a message ---------------- */
     function newChat() {
-      var agents = allChats().filter(function (c) { return c.kind === "direct"; }).map(function (c) { return c.members[0]; });
+      // Only agents that can still get messages; a removed agent's chat stays readable but is not offered.
+      var agents = allChats().filter(function (c) { return c.kind === "direct" && c.members[0].state !== "removed"; }).map(function (c) { return c.members[0]; });
       newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-text-18">New chat</h2>' +
         '<p class="meta">A chat with several agents. Tag one with @ to ask only that one; the others still read along.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Launch plan"></label>' +

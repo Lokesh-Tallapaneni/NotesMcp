@@ -334,6 +334,23 @@ def test_a_group_needs_real_agents_and_a_name(server: Server) -> None:
     assert (stranger.status_code, stranger.json()["details"]["field"]) == (422, "members")
 
 
+def test_a_removed_agent_says_so_and_cannot_join_a_new_group(server: Server) -> None:
+    minted = server.run(ak.mint(server.cache, label="bot", scope="write", kind="agent"))
+    prefix = minted.prefix
+    server.agent(prefix, "Testing")
+    server.post(f"direct:{prefix}", "hi")
+    server.run(ak.revoke(server.cache, prefix=prefix))
+    member = server.view(f"direct:{prefix}")["chat"]["members"][0]
+    assert (member["state"], member["state_text"]) == ("removed", "Removed")
+    lists = server.client.get(f"{UI}/list", headers=H).json()
+    listed = next(c for c in lists["older"] if c["id"] == f"direct:{prefix}")
+    assert listed["members"][0]["state"] == "removed"
+    refused = server.client.post(P, json={"name": "G", "members": [prefix]}, headers=H)
+    assert refused.status_code == 422
+    reason = refused.json()["details"]["reason"]
+    assert reason == "Testing was removed and can no longer get messages"
+
+
 def test_an_unstarted_direct_chat_opens_empty(server: Server) -> None:
     server.agent("nmcp_plan", "Planner", managed=True)
     view = server.view("direct:nmcp_plan")

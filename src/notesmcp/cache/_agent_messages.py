@@ -69,6 +69,11 @@ class AgentMessagesMixin(CacheHost):
         ) as cur:
             return await cur.fetchone() is not None
 
+    async def list_dead_api_key_prefixes(self, now: str) -> set[str]:
+        """Every prefix whose API key was revoked, or expired by ``now``."""
+        async with self._db.query(_DEAD_KEYS_SQL, (now,)) as cur:
+            return {str(row[0]) for row in await cur.fetchall()}
+
     async def count_unacked_messages(self, *, to_prefix: str, from_prefix: str) -> int:
         async with self._db.query(
             "SELECT COUNT(*) FROM agent_messages "

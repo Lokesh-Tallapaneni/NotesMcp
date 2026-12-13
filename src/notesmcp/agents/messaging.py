@@ -154,6 +154,11 @@ async def is_key_dead(cache: UnifiedCache, prefix: str) -> bool:
     return await cache.has_dead_api_key(prefix, _now_iso())
 
 
+async def dead_key_prefixes(cache: UnifiedCache) -> set[str]:
+    """Every prefix whose API key was revoked or has expired."""
+    return await cache.list_dead_api_key_prefixes(_now_iso())
+
+
 async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
     """Count unacked messages from one sender to one recipient — used for backpressure."""
     return await cache.count_unacked_messages(to_prefix=to_prefix, from_prefix=from_prefix)
