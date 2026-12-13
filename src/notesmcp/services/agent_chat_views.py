@@ -21,8 +21,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from notesmcp.agent_sessions.supervisor import Supervisor
-    from notesmcp.cache import StoredChat, StoredChatMessage, StoredPost, StoredTurn
-    from notesmcp.cache._agent_sessions import StoredManagedAgent
+    from notesmcp.cache import (
+        StoredChat,
+        StoredChatMessage,
+        StoredManagedAgent,
+        StoredPost,
+        StoredTurn,
+    )
     from notesmcp.cache.unified import UnifiedCache
 
 POSTS_PAGE: Final = 50

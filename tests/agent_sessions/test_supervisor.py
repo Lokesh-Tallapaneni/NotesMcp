@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -425,8 +426,9 @@ async def test_a_queued_change_racing_the_pickup_is_refused_or_reaches_the_agent
             accepted.append(False)
 
     async def racing(agent_id: str, message_id: str) -> int:
-        # The owner presses Save while the turn is being started.
-        task = asyncio.create_task(change_it())
+        # The owner presses Save while the turn is being started; a fresh context, as a request
+        # has, so the change waits for the write lock instead of joining the pickup's block.
+        task = asyncio.create_task(change_it(), context=contextvars.Context())
         await asyncio.wait({task}, timeout=0.3)
         return int(await real(agent_id, message_id))
 

@@ -237,7 +237,7 @@ class AgentChatsMixin(AgentMessagesMixin):
             return [StoredMember(**dict(r)) async for r in cur]
 
     @writes
-    async def forget_chat_member(self, prefix: str) -> list[str]:
+    async def remove_chat_member(self, prefix: str) -> list[str]:
         """A deleted agent leaves its groups; messages to or from it waiting for approval are
         declined. Returns the chats that changed."""
         changed = set(await self.list_member_chats(prefix))

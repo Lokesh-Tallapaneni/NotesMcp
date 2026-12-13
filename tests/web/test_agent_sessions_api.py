@@ -7,7 +7,6 @@ tests/services/test_agent_sessions_service.py.
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -177,14 +176,3 @@ def test_runtimes_route(server: Server) -> None:
     runtimes = server.local.get(f"{P}/runtimes", headers=H).json()
     assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
     assert all(isinstance(r["available"], bool) for r in runtimes)
-
-
-def test_the_android_fixture_has_only_fields_the_server_still_sends(server: Server) -> None:
-    from tests.web.test_android_fixtures_match_the_server import FIXTURES, _missing
-
-    server.create()
-    live = server.local.get(P, headers=H)
-    assert live.status_code == 200, live.text[:200]
-    recorded = json.loads((FIXTURES / "agent_sessions_list.json").read_text(encoding="utf-8"))
-    gone = _missing(recorded, live.json(), "agent_sessions_list")
-    assert not gone, "the server no longer sends: " + ", ".join(gone)

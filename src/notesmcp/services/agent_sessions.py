@@ -326,7 +326,7 @@ async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id:
     if sup is not None:
         await sup.stop_agent(agent_id)
     await ak.revoke(agg.cache, prefix=row.key_prefix)
-    for chat_id in await agg.cache.forget_chat_member(row.key_prefix):
+    for chat_id in await agg.cache.remove_chat_member(row.key_prefix):
         await messaging.announce_chat(
             agg.cache, agg.publish_event, chat_id=chat_id, change="details"
         )

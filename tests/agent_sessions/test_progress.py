@@ -27,13 +27,16 @@ async def test_progress_events_are_coalesced_to_200ms() -> None:
         seen.append(event)
 
     pump = ProgressPump(progress, publish, interval_s=0.2)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
     task = asyncio.create_task(pump.run())
     for n in range(50):
         progress.add(Progress("text", text=f"w{n} "))
         await asyncio.sleep(0.02)
     task.cancel()
     await pump.finish()
-    assert len(seen) <= 7
+    # One event per 200 ms of the run, plus the first and the final one (a sleep can run long).
+    assert len(seen) <= (loop.time() - started) / 0.2 + 2
     assert "".join(e["text"] for e in seen) == "".join(f"w{n} " for n in range(50))
     assert {e["type"] for e in seen} == {"agent_progress"}
     assert {(e["agent"], e["turn"], e["chat"]) for e in seen} == {("a1", "t1", "direct:nmcp_a")}
@@ -60,6 +63,7 @@ def test_bounds_hold_and_oldest_thinking_is_dropped() -> None:
         progress.add(Progress("text", text="x" * 1024))
     for n in range(MAX_STEPS + 15):
         progress.add(Progress("step", step_id=f"s{n}", label=f"Read f{n}.py"))
+    progress.drain_delta()
     view = progress.snapshot()
     assert len(view.thinking.encode()) <= MAX_THINKING_BYTES
     assert "[39]" in view.thinking
