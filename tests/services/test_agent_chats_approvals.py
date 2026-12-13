@@ -1,0 +1,165 @@
+"""The person approves, edits or declines agents' messages, and edits or removes queued ones."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+
+import pytest
+
+from notesmcp.agents import messaging
+from notesmcp.agents.wake_registry import WakeRegistry
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ConflictError
+from notesmcp.services import agent_chats
+from tests.databases import make_cache
+
+NOW = "2026-12-13T10:00:00+00:00"
+LOCAL = messaging.LOOPBACK_PREFIX
+
+
+@pytest.fixture
+async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
+    c = make_cache(str(tmp_path / "approvals.db"))
+    await c.open()
+    await c.migrate()
+    for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
+        await messaging.register(c, prefix=prefix, display_name=name)
+    yield c
+    await c.close()
+
+
+@pytest.fixture
+def wake() -> WakeRegistry:
+    return WakeRegistry()
+
+
+async def _held(cache: UnifiedCache, wake: WakeRegistry) -> messaging.Message:
+    sent = await messaging.send_post(
+        cache, wake, from_prefix="amy", to_prefixes=["zed"], body="please review"
+    )
+    assert sent.held == "approval"
+    return sent.messages[0]
+
+
+async def _wakes(wake: WakeRegistry, prefix: str, action: Callable[[], Awaitable[None]]) -> bool:
+    """Whether ``action`` wakes a receiver already waiting for ``prefix``."""
+    async with wake.waiting(prefix) as event:
+        waiter = asyncio.create_task(event.wait())
+        await asyncio.sleep(0)
+        await action()
+        try:
+            await asyncio.wait_for(waiter, 0.5)
+        except TimeoutError:
+            return False
+        return True
+
+
+async def _inbox(cache: UnifiedCache, wake: WakeRegistry, prefix: str) -> list[str]:
+    return [m.body for m in await messaging.recv(cache, wake, recipient_prefix=prefix)]
+
+
+async def test_approve_delivers_and_wakes(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    held = await _held(cache, wake)
+    assert await _wakes(wake, "zed", lambda: agent_chats.approve(cache, wake, [held.id]))
+    assert await _inbox(cache, wake, "zed") == ["please review"]
+    assert await cache.count_held() == 0
+
+
+async def test_approving_twice_is_a_conflict(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.approve(cache, wake, [held.id])
+    with pytest.raises(ConflictError):
+        await agent_chats.approve(cache, wake, [held.id])
+
+
+async def test_edit_and_send_delivers_the_new_text(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.edit_and_send(cache, wake, held.id, "please review the tests too")
+    assert await _inbox(cache, wake, "zed") == ["please review the tests too"]
+    row = await cache.get_chat_message(held.id)
+    assert row is not None and row.edited_by == "person"
+
+
+async def test_decline_sends_a_notice_that_does_not_wake_the_agent(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    held = await _held(cache, wake)
+    assert not await _wakes(wake, "amy", lambda: agent_chats.decline(cache, held.id))
+    assert await _inbox(cache, wake, "zed") == []
+    [notice] = await messaging.recv(cache, wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer."
+    row = await cache.get_chat_message(notice.id)
+    assert row is not None and row.notice is True and row.chat_id == "pair:amy:zed"
+
+
+async def test_switch_to_auto_with_send_waiting_releases_held(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _held(cache, wake)
+    await agent_chats.set_mode(cache, wake, "pair:amy:zed", "auto", send_waiting=True)
+    assert await _inbox(cache, wake, "zed") == ["please review"]
+    chat = await cache.get_chat("pair:amy:zed")
+    assert chat is not None and chat.mode == "auto"
+
+
+async def test_switch_to_auto_keeping_waiting_leaves_them_held(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _held(cache, wake)
+    await agent_chats.set_mode(cache, wake, "pair:amy:zed", "auto", send_waiting=False)
+    assert await _inbox(cache, wake, "zed") == []
+    assert await cache.count_held() == 1
+
+
+async def _queued(cache: UnifiedCache, wake: WakeRegistry) -> messaging.Message:
+    return await messaging.send(cache, wake, from_prefix=LOCAL, to_prefix="amy", body="first")
+
+
+async def _pick_up(cache: UnifiedCache, message_id: str) -> None:
+    agent = await cache.add_managed_agent(
+        agent_id="ag1", name="Builder", runtime="claude", workdir=".",
+        permission_mode="read-only", key_prefix="amy", settings={},
+    )  # fmt: skip
+    await cache.add_agent_turn(agent.id, message_id=message_id, peer=LOCAL, attempt=1)
+
+
+async def test_edit_queued_before_pickup_changes_what_the_agent_reads(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    await agent_chats.edit_queued(cache, queued.id, "first, and the second thing")
+    assert await _inbox(cache, wake, "amy") == ["first, and the second thing"]
+
+
+async def test_edit_queued_after_pickup_is_409(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    await _pick_up(cache, queued.id)
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+    assert await _inbox(cache, wake, "amy") == ["first"]
+
+
+async def test_remove_queued_after_pickup_is_409(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    await _pick_up(cache, queued.id)
+    with pytest.raises(ConflictError):
+        await agent_chats.remove_queued(cache, queued.id)
+
+
+async def test_remove_queued_before_pickup_removes_it(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    await agent_chats.remove_queued(cache, queued.id)
+    assert await _inbox(cache, wake, "amy") == []
+    assert await cache.get_chat_message(queued.id) is None
+
+
+async def test_only_the_persons_own_queued_messages_can_be_edited(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    from_agent = await messaging.send(cache, wake, from_prefix="amy", to_prefix=LOCAL, body="x")
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, from_agent.id, "changed")

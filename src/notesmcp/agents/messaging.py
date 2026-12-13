@@ -290,7 +290,7 @@ async def send_post(
 
     if held is None:
         for message_id, to_prefix in zip(message_ids, recipients, strict=True):
-            await _announce(
+            await announce_delivery(
                 cache,
                 wake,
                 publish_event,
@@ -340,6 +340,14 @@ def _check_send(
         raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
     if from_prefix in recipients:
         raise ValidationError(field="to_prefix", reason="cannot send to self")
+    body_bytes = check_body(body)
+    if reply_to is not None and not reply_to:
+        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
+    return body_bytes
+
+
+def check_body(body: str) -> bytes:
+    """Refuse an empty or oversized message body; returns its UTF-8 bytes."""
     if not body.strip():
         raise ValidationError(field="body", reason="must not be empty")
     body_bytes = body.encode("utf-8")
@@ -348,8 +356,6 @@ def _check_send(
             field="body",
             reason=f"message_too_large: that message is too large (limit {MAX_BODY_BYTES} bytes).",
         )
-    if reply_to is not None and not reply_to:
-        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
     return body_bytes
 
 
@@ -369,7 +375,7 @@ async def _check_recipient(cache: UnifiedCache, *, from_prefix: str, to_prefix: 
         raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
 
 
-async def _announce(
+async def announce_delivery(
     cache: UnifiedCache,
     wake: WakeRegistry,
     publish_event: EventPublisher | None,
@@ -604,6 +610,8 @@ __all__ = [
     "Message",
     "SentPost",
     "ack",
+    "announce_delivery",
+    "check_body",
     "drain_inbox",
     "effective_list_limit",
     "has_unacked",

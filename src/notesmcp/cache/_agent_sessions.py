@@ -190,6 +190,10 @@ class AgentSessionsMixin(CacheHost):
             "VALUES (?, ?, ?, ?, ?, 'working', ?)",
             (turn.id, agent_id, message_id, peer, attempt, turn.started_at),
         )
+        await self._db.execute(
+            "INSERT INTO agent_turn_messages (turn_id, message_id) VALUES (?, ?)",
+            (turn.id, message_id),
+        )
         if prune_ended_before is not None:
             await self._db.execute(
                 "DELETE FROM agent_turns WHERE ended_at IS NOT NULL AND ended_at < ?",
