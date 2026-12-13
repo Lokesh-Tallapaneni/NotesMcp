@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -341,7 +344,7 @@ private fun StepOutcome.word(): Int = when (this) {
  * open while it works, and the text with a caret. The text grows in place; nothing above it moves.
  */
 @Composable
-internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> Unit)?) {
+internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, pinned: Boolean = false) {
     Column(
         Modifier.fillMaxWidth()
             .widthIn(max = BUBBLE_MAX)
@@ -350,19 +353,8 @@ internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> U
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            val elapsed = elapsedText(secondsSince(answer.since) ?: 0)
-            AppText(name, style = AppTheme.type.captionLabel)
-            AppText(
-                stringResource(R.string.agents_chat_answering, elapsed),
-                Modifier.weight(1f),
-                style = AppTheme.type.caption,
-                color = AppTheme.colors.ink3
-            )
-            onStop?.let {
-                AppButton(stringResource(R.string.agents_chat_stop_answer), it, style = ButtonStyle.QUIET)
-            }
-        }
+        // While it is pinned over the chat this copy keeps its place but is neither seen nor read out.
+        AnswerHeadline(name, answer, onStop, if (pinned) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
         if (answer.thinking.isNotBlank()) {
             var open by rememberSaveable(answer.turnId) { mutableStateOf(false) }
             Fold(stringResource(R.string.agents_chat_thinking), open) { open = !open }
@@ -375,6 +367,46 @@ internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> U
             StepRows(answer.steps, answer.moreSteps)
         }
         if (answer.text.isNotEmpty()) GrowingText(answer.text)
+    }
+}
+
+/** "Planner is answering… 0:12" and Stop this answer, when this server runs the agent. */
+@Composable
+private fun AnswerHeadline(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val elapsed = elapsedText(secondsSince(answer.since) ?: 0)
+        AppText(name, style = AppTheme.type.captionLabel)
+        AppText(
+            stringResource(R.string.agents_chat_answering, elapsed),
+            Modifier.weight(1f),
+            style = AppTheme.type.caption,
+            color = AppTheme.colors.ink3
+        )
+        onStop?.let {
+            AppButton(stringResource(R.string.agents_chat_stop_answer), it, style = ButtonStyle.QUIET)
+        }
+    }
+}
+
+/**
+ * The answer's headline pinned over the top of the chat while its text has grown past it, so Stop this answer
+ * stays in reach however long the answer gets.
+ */
+@Composable
+internal fun PinnedAnswerHeadline(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, modifier: Modifier) {
+    Box(
+        modifier.fillMaxWidth()
+            .padding(horizontal = Spacing.lg)
+            .widthIn(max = BUBBLE_MAX)
+            .background(AppTheme.colors.surface, Radii.panel)
+            .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
+            .padding(horizontal = Spacing.md, vertical = Spacing.xs)
+    ) {
+        AnswerHeadline(name, answer, onStop)
     }
 }
 

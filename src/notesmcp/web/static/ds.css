@@ -5269,6 +5269,16 @@ table.schema-grid td:last-child {
 .ac-live {
   border-style: dashed;
 }
+/* The live answer's header stays at the top of the log while its text grows past it, so Stop this answer stays in reach. */
+.ac-live > .ac-meta {
+  position: sticky;
+  top: -12px; /* the log's top padding: it sticks flush with the visible edge */
+  z-index: 1;
+  margin: -8px -12px 2px;
+  padding: 8px 12px 4px;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+  background: var(--surface);
+}
 .ac-flash {
   box-shadow: 0 0 0 2px var(--accent);
 }

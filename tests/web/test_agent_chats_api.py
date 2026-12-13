@@ -128,14 +128,14 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
     server.sup.progress[agent_id] = ProgressView(
         agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="Hel",
         thinking="hmm", steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}],
-        more_steps=0,
+        more_steps=0, part=3,
     )  # fmt: skip
     progress = server.view("direct:nmcp_plan")["progress"]
     assert progress == [
         {
             "agent_id": agent_id, "turn_id": "t1", "chat_id": "direct:nmcp_plan", "text": "Hel",
             "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running"}],
-            "more_steps": 0,
+            "more_steps": 0, "part": 3,
         }
     ]  # fmt: skip
 
@@ -362,7 +362,7 @@ def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     server.held("nmcp_plan", "nmcp_rev")
     server.sup.progress[agent_id] = ProgressView(
         agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="Hel", thinking="",
-        steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}], more_steps=0,
+        steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}], more_steps=0, part=3,
     )  # fmt: skip
     live = {
         "agent_chats_list": lambda: server.client.get(f"{UI}/list", headers=H).json(),

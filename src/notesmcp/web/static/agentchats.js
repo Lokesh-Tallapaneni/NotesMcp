@@ -176,7 +176,7 @@
       var dots = c.kind === "direct" ? "" : '<span class="ac-members">' + c.members.map(function (m) {
         return '<span class="ac-member">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' + NM.esc(m.name) + "</span>";
       }).join("") + "</span>";
-      var line = agent ? '<div class="meta">' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
+      var line = agent ? '<div class="meta" data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
         '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';
@@ -358,6 +358,9 @@
           var p = progress[el.getAttribute("data-progress")], span = el.querySelector("[data-ac-elapsed]");
           if (p && span) span.textContent = "is answering… " + NM.agentSessions.elapsed(Math.round((Date.now() - p.since) / 1000));
         });
+        // The header's "Answering a message 0:42" counts too; only its text changes, so its buttons stay put.
+        var head = chatHost.querySelector("[data-ac-state]"), agent = view && view.chat.kind === "direct" ? sessions.byId(view.chat.members[0].agent_id) : null;
+        if (head && agent) head.textContent = NM.agentSessions.stateLine(agent, Date.now());
       }, 1000);
       if (!any && ticker) { clearInterval(ticker); ticker = null; }
     }

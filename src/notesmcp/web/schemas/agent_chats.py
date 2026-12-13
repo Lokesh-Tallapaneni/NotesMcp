@@ -92,6 +92,8 @@ class AgentChatProgressResponse(WireModel):
     thinking: str
     steps: list[AgentChatStepResponse]
     more_steps: int
+    # The last live event this holds; a client applies only the events after it.
+    part: int
 
 
 class AgentChatViewResponse(WireModel):

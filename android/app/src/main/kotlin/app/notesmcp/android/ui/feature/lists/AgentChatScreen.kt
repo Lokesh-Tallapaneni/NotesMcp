@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -17,7 +18,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -248,7 +250,7 @@ private fun Messages(
     val answers = state.answers.values.toList()
     val earlierRow = if (state.hasEarlier) 1 else 0
     val count = earlierRow + posts.size + answers.size
-    val unseen = rememberUnseen(list, posts.size, count, answers.sumOf { it.text.length + it.steps.size })
+    val follow = rememberFollow(list, posts.size, count, answers.sumOf { it.text.length + it.steps.size })
     val actions = PostActions(
         onEvent = onEvent,
         onEdit = { open(ChatOverlay.EditHeld(it)) },
@@ -259,6 +261,7 @@ private fun Messages(
         quoteOf = state::postOf
     )
     Box(modifier.fillMaxWidth()) {
+        val pinned by remember(list) { derivedStateOf { answerAboveTop(list) } }
         if (posts.isEmpty() && answers.isEmpty()) {
             EmptyChat()
         } else {
@@ -281,19 +284,62 @@ private fun Messages(
                 items(posts.size, key = { "post:${posts[it].id}" }, contentType = { "post" }) { index ->
                     PostBubble(posts[index], chat, state, actions)
                 }
-                items(answers.size, key = { "answer:${answers[it].agentId}" }, contentType = { "answer" }) { index ->
+                items(answers.size, key = { answerKey(answers[it].agentId) }, contentType = { "answer" }) { index ->
                     val answer = answers[index]
-                    val name = chat.members.firstOrNull { it.agentId == answer.agentId }?.name.orEmpty()
-                    val stop = { agents.run(answer.agentId, name, AgentMainAction.STOP_ANSWER) }
-                    AnswerInProgress(name, answer, stop.takeIf { agents.allowed })
+                    AnswerInProgress(
+                        agentName(chat, answer),
+                        answer,
+                        stopFor(answer, chat, agents),
+                        pinned = pinned == answer.agentId
+                    )
                 }
             }
         }
-        if (unseen.value > 0) {
-            NewMessagesPill(unseen.value, Modifier.align(Alignment.BottomCenter)) {
-                scope.launch { list.animateScrollToItem(count - 1) }
+        answers.firstOrNull { it.agentId == pinned }?.let { answer ->
+            PinnedAnswerHeadline(
+                agentName(chat, answer),
+                answer,
+                stopFor(answer, chat, agents),
+                Modifier.align(Alignment.TopCenter).padding(top = Spacing.xs)
+            )
+        }
+        if (follow.unseen > 0) {
+            NewMessagesPill(follow.unseen, Modifier.align(Alignment.BottomCenter)) {
+                scope.launch { follow.jumpToEnd(list, count) }
             }
         }
+    }
+}
+
+private fun answerKey(agentId: String) = "answer:$agentId"
+
+private fun agentName(chat: Chat, answer: LiveAnswer): String =
+    chat.members.firstOrNull { it.agentId == answer.agentId }?.name.orEmpty()
+
+private fun stopFor(answer: LiveAnswer, chat: Chat, agents: AgentActions): (() -> Unit)? = {
+    agents.run(answer.agentId, agentName(chat, answer), AgentMainAction.STOP_ANSWER)
+}.takeIf { agents.allowed }
+
+/** The agent whose answer is on screen with its own headline scrolled above the top, if any. */
+private fun answerAboveTop(list: LazyListState): String? {
+    val info = list.layoutInfo
+    return info.visibleItemsInfo.firstOrNull { item ->
+        (item.key as? String)?.startsWith(answerKey("")) == true && item.offset < info.viewportStartOffset
+    }?.let { (it.key as String).removePrefix(answerKey("")) }
+}
+
+/** Whether the list follows the newest message, and how many arrived while it did not. */
+@Stable
+private class ChatFollow {
+    var following by mutableStateOf(true)
+    var unseen by mutableIntStateOf(0)
+
+    /** The end of the newest message, not its top: a long answer would otherwise leave the rest below. */
+    suspend fun jumpToEnd(list: LazyListState, count: Int) {
+        list.animateScrollToItem(count - 1)
+        list.scrollToItem(count - 1, Int.MAX_VALUE)
+        following = true
+        unseen = 0
     }
 }
 
@@ -302,39 +348,42 @@ private fun Messages(
  * where it is and counts the new posts instead.
  */
 @Composable
-private fun rememberUnseen(list: LazyListState, posts: Int, count: Int, growth: Int): MutableIntState {
-    val unseen = remember { mutableIntStateOf(0) }
-    var following by remember { mutableStateOf(true) }
+private fun rememberFollow(list: LazyListState, posts: Int, count: Int, growth: Int): ChatFollow {
+    val follow = remember { ChatFollow() }
     var seenPosts by remember { mutableIntStateOf(posts) }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) ->
-            if (moving) following = !more
-            if (!more) unseen.intValue = 0
+            if (moving) follow.following = !more
+            if (!more) follow.unseen = 0
         }
     }
     LaunchedEffect(count, growth) {
         if (count == 0) return@LaunchedEffect
-        if (following) {
+        if (follow.following) {
             list.scrollToItem(count - 1, Int.MAX_VALUE)
         } else if (posts > seenPosts) {
-            unseen.intValue += posts - seenPosts
+            follow.unseen += posts - seenPosts
         }
         seenPosts = posts
     }
-    return unseen
+    return follow
 }
 
+/** The drawn pill stays small; the tap target around it is the full 48 dp. */
 @Composable
 private fun NewMessagesPill(count: Int, modifier: Modifier, onClick: () -> Unit) {
-    AppText(
-        pluralStringResource(R.plurals.agents_chat_new_messages, count, count),
-        modifier.padding(Spacing.sm)
-            .background(AppTheme.colors.ink, Radii.full)
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-        color = AppTheme.colors.onInk,
-        style = AppTheme.type.captionLabel
-    )
+    Box(
+        modifier.clickable(onClick = onClick).heightIn(min = Sizes.touchTarget).padding(horizontal = Spacing.sm),
+        contentAlignment = Alignment.Center
+    ) {
+        AppText(
+            pluralStringResource(R.plurals.agents_chat_new_messages, count, count),
+            Modifier.background(AppTheme.colors.ink, Radii.full)
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            color = AppTheme.colors.onInk,
+            style = AppTheme.type.captionLabel
+        )
+    }
 }
 
 @Composable

@@ -12,6 +12,7 @@ import pytest
 from notesmcp.agent_sessions.runtime import Progress
 from tests.agent_sessions.fake_runtime import Script
 from tests.e2e.test_agent_chats import (
+    PHONE,
     WIDE,
     H,
     Live,
@@ -70,6 +71,43 @@ async def test_answer_grows_before_the_turn_ends(live: Live) -> None:
     assert out["errors"] == []
     assert out["running"].startswith("Planner is answering… 0:0")
     assert out["caret"] == 1
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_stop_this_answer_stays_in_view_while_a_long_answer_grows(
+    live: Live, viewport: dict[str, int]
+) -> None:
+    long = "\n".join(f"Line {i} of a long answer." for i in range(200))
+    gate = _streaming(live, [Progress("text", long)])
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        bubble = chat.locator("[data-progress]")
+        expect(bubble.locator(".ac-body")).to_contain_text("Line 199")
+        log = chat.locator(".ac-log")
+        log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+        stop, frame = bubble.locator(".ac-stop").bounding_box(), log.bounding_box()
+        gate.set()
+        return {"stop": stop["y"], "top": frame["y"], "bottom": frame["y"] + frame["height"]}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["top"] <= out["stop"] < out["bottom"]
+
+
+async def test_the_header_time_counts_while_the_agent_answers(live: Live) -> None:
+    gate = _streaming(live, [Progress("text", "Working on it")])
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        expect(chat.locator("[data-progress] .ac-body")).to_have_text("Working on it")
+        head = chat.locator("[data-ac-state]")
+        expect(head).to_contain_text("Answering a message 0:02", timeout=5000)
+        gate.set()
+        return {}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
 
 
 async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:
