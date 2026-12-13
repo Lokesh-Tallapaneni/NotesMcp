@@ -1,0 +1,139 @@
+"""Chats over the agent inbox: creating them, writing a post to several agents, queue removal."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from notesmcp.agents.messaging import register
+from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
+
+NOW = "2026-12-13T10:00:00+00:00"
+OLD = "2000-01-01T00:00:00+00:00"
+
+
+@pytest.fixture
+async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
+    c = make_cache(str(tmp_path / "chats.db"))
+    await c.open()
+    await c.migrate()
+    for prefix in ("amy", "zed", "bob"):
+        await register(c, prefix=prefix, display_name=prefix.title())
+    yield c
+    await c.close()
+
+
+async def _post(cache: UnifiedCache, chat_id: str, to: list[str], **kw: object) -> list[str]:
+    ids = [f"m{len(to)}{i}{chat_id[-3:]}" for i in range(len(to))]
+    fields: dict[str, object] = {
+        "from_prefix": "__local__", "body": "hello", "reply_to": None, "mentions": None,
+        "held": None, "notice": False, "created_at": NOW,
+    }  # fmt: skip
+    fields.update(kw)
+    ok = await cache.insert_post(
+        chat_id=chat_id,
+        post_id=ids[0],
+        message_ids=ids,
+        to_prefixes=to,
+        max_unacked=100,
+        prune_acked_before=OLD,
+        **fields,  # type: ignore[arg-type]
+    )
+    assert ok
+    return ids
+
+
+async def test_ensure_pair_chat_is_idempotent_and_order_free(cache: UnifiedCache) -> None:
+    one = await cache.ensure_pair_chat("zed", "amy", now=NOW)
+    two = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    assert one.id == two.id == "pair:amy:zed"
+    assert (one.kind, one.mode) == ("pair", "approve")
+    assert [m.prefix for m in await cache.chat_members(one.id)] == ["amy", "zed"]
+
+
+async def test_ensure_direct_chat_is_auto(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_direct_chat("amy", now=NOW)
+    assert (chat.id, chat.kind, chat.mode) == ("direct:amy", "direct", "auto")
+
+
+async def test_group_chat_keeps_name_members_and_mode(cache: UnifiedCache) -> None:
+    chat = await cache.create_group_chat("Review", ["amy", "zed"], mode="auto", now=NOW)
+    assert chat.id.startswith("group:")
+    assert (chat.name, chat.mode) == ("Review", "auto")
+    await cache.set_chat_members(chat.id, ["amy", "bob"])
+    assert [m.prefix for m in await cache.chat_members(chat.id)] == ["amy", "bob"]
+
+
+async def test_insert_post_writes_one_row_per_recipient_with_one_post_id(
+    cache: UnifiedCache,
+) -> None:
+    chat = await cache.create_group_chat("Review", ["amy", "zed"], mode="auto", now=NOW)
+    ids = await _post(cache, chat.id, ["amy", "zed"], mentions="all")
+    posts = await cache.list_chat_posts(chat.id, before=None, limit=10)
+    assert len(posts) == 1
+    assert posts[0].post_id == ids[0]
+    assert posts[0].mentions == "all"
+    assert sorted(m.to_prefix for m in posts[0].messages) == ["amy", "zed"]
+
+
+async def test_insert_post_over_the_cap_writes_nothing(cache: UnifiedCache) -> None:
+    chat = await cache.create_group_chat("Review", ["amy", "zed"], mode="auto", now=NOW)
+    ok = await cache.insert_post(
+        chat_id=chat.id, post_id="p1", message_ids=["p1", "p2"], to_prefixes=["amy", "zed"],
+        from_prefix="__local__", body="x", reply_to=None, mentions=None, held=None,
+        notice=False, created_at=NOW, max_unacked=0, prune_acked_before=OLD,
+    )  # fmt: skip
+    assert ok is False
+    assert await cache.list_chat_posts(chat.id, before=None, limit=10) == []
+
+
+async def test_posts_page_newest_last(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_direct_chat("amy", now=NOW)
+    first = await cache.insert_post(
+        chat_id=chat.id, post_id="a1", message_ids=["a1"], to_prefixes=["amy"],
+        from_prefix="__local__", body="one", reply_to=None, mentions=None, held=None,
+        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+    )  # fmt: skip
+    second = await cache.insert_post(
+        chat_id=chat.id, post_id="a2", message_ids=["a2"], to_prefixes=["amy"],
+        from_prefix="__local__", body="two", reply_to=None, mentions=None, held=None,
+        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+    )  # fmt: skip
+    assert first and second
+    assert [p.post_id for p in await cache.list_chat_posts(chat.id, before=None, limit=10)] == [
+        "a1",
+        "a2",
+    ]
+    assert [p.post_id for p in await cache.list_chat_posts(chat.id, before="a2", limit=10)] == [
+        "a1"
+    ]
+
+
+async def test_set_held_releases_and_edits(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    [mid] = await _post(cache, chat.id, ["zed"], from_prefix="amy", held="approval")
+    assert [m.id for m in await cache.list_held(chat.id)] == [mid]
+    assert await cache.count_held() == 1
+    await cache.set_held([mid], None, body="edited", edited_by="person")
+    assert await cache.count_held() == 0
+    [post] = await cache.list_chat_posts(chat.id, before=None, limit=10)
+    assert (post.body, post.edited_by, post.held) == ("edited", "person", None)
+
+
+async def test_delete_unread_message_refuses_a_read_row(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_direct_chat("amy", now=NOW)
+    [unread] = await _post(cache, chat.id, ["amy"])
+    assert await cache.delete_unread_message(unread) is True
+    [read] = await _post(cache, chat.id, ["amy"], body="again")
+    await cache.mark_agent_message_acked(read, to_prefix="amy", at=NOW)
+    assert await cache.delete_unread_message(read) is False
+
+
+async def test_mark_member_seen_moves_the_cursor(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    await cache.mark_member_seen(chat.id, "amy", "m9")
+    seen = {m.prefix: m.last_seen_message_id for m in await cache.chat_members(chat.id)}
+    assert seen == {"amy": "m9", "zed": None}

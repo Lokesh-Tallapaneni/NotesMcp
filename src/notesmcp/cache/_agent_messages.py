@@ -19,6 +19,10 @@ _DEAD_KEYS_SQL = (
     "SELECT prefix FROM api_keys WHERE revoked_at IS NOT NULL "
     "OR (expires_at IS NOT NULL AND expires_at <= ?)"
 )
+# Rows waiting for the owner's approval, or declined, never reach an agent (agent chats).
+_DELIVERABLE = (
+    "agent_messages.id NOT IN (SELECT message_id FROM agent_message_chat WHERE held IS NOT NULL)"
+)
 
 
 class AgentMessagesMixin(CacheHost):
@@ -133,7 +137,8 @@ class AgentMessagesMixin(CacheHost):
         """Messages to ``recipient_prefix`` after a cursor, or every unread one without one."""
         sql = [
             f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
-            "JOIN agent_message_order o ON o.message_id = agent_messages.id WHERE to_prefix = ?"
+            "JOIN agent_message_order o ON o.message_id = agent_messages.id "
+            f"WHERE to_prefix = ? AND {_DELIVERABLE}"
         ]
         params: list[object] = [recipient_prefix]
         if from_prefix is not None:
@@ -161,7 +166,8 @@ class AgentMessagesMixin(CacheHost):
         """Ack a message addressed to ``to_prefix`` (kept as it was if already acked)."""
         db = self._db
         async with db.query(
-            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages WHERE id = ? AND to_prefix = ?",
+            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
+            f"WHERE id = ? AND to_prefix = ? AND {_DELIVERABLE}",
             (message_id, to_prefix),
         ) as cur:
             row = await cur.fetchone()
@@ -187,14 +193,14 @@ class AgentMessagesMixin(CacheHost):
         if limit is None:
             stmt = (
                 "UPDATE agent_messages SET acked_at = ? WHERE to_prefix = ? AND acked_at IS NULL "
-                f"RETURNING {_MESSAGE_COLUMNS}"
+                f"AND {_DELIVERABLE} RETURNING {_MESSAGE_COLUMNS}"
             )
             params: tuple[Any, ...] = (at, prefix)
         else:
             stmt = (
                 "UPDATE agent_messages SET acked_at = ? WHERE id IN ("
                 "SELECT id FROM agent_messages WHERE to_prefix = ? AND acked_at IS NULL "
-                f"ORDER BY id ASC LIMIT ?) RETURNING {_MESSAGE_COLUMNS}"
+                f"AND {_DELIVERABLE} ORDER BY id ASC LIMIT ?) RETURNING {_MESSAGE_COLUMNS}"
             )
             params = (at, prefix, limit)
         async with self._db.query(stmt, params) as cur:
@@ -204,7 +210,8 @@ class AgentMessagesMixin(CacheHost):
 
     async def has_unacked_messages(self, prefix: str) -> bool:
         async with self._db.query(
-            "SELECT 1 FROM agent_messages WHERE to_prefix = ? AND acked_at IS NULL LIMIT 1",
+            "SELECT 1 FROM agent_messages WHERE to_prefix = ? AND acked_at IS NULL "
+            f"AND {_DELIVERABLE} LIMIT 1",
             (prefix,),
         ) as cur:
             return await cur.fetchone() is not None
@@ -225,7 +232,8 @@ class AgentMessagesMixin(CacheHost):
         """Both directions of one pair's thread, newest first."""
         sql = (
             f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
-            "WHERE ((from_prefix = ? AND to_prefix = ?) OR (from_prefix = ? AND to_prefix = ?))"
+            "WHERE ((from_prefix = ? AND to_prefix = ?) OR (from_prefix = ? AND to_prefix = ?)) "
+            f"AND {_DELIVERABLE}"
         )
         params: list[object] = [prefix, with_prefix, with_prefix, prefix]
         if before_message_id is not None:
@@ -249,10 +257,10 @@ class AgentMessagesMixin(CacheHost):
         self, *, before_message_id: str | None, limit: int
     ) -> list[dict[str, Any]]:
         """The newest messages across every pair, newest first."""
-        sql = f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages"
+        sql = f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages WHERE {_DELIVERABLE}"
         params: list[object] = []
         if before_message_id is not None:
-            sql += " WHERE id < ?"
+            sql += " AND id < ?"
             params.append(before_message_id)
         params.append(limit)
         async with self._db.query(sql + " ORDER BY id DESC LIMIT ?", params) as cur:
