@@ -388,18 +388,13 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `an agent action posts to its own route and a pair resume sends the pair`() = runTest {
-        reply(200, "{}")
+    fun `an agent action posts to its own route`() = runTest {
         reply(200, "{}")
         val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP)
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
-        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.ResumePair("x|y", "A ↔ B")))
         val sent = server.takeRequest()
         assertEquals("POST", sent.method)
         assertEquals("/api/v1/agent-sessions/a1/stop", sent.path)
-        val resumed = server.takeRequest()
-        assertEquals("/api/v1/agent-sessions/pairs/resume", resumed.path)
-        assertEquals("""{"pair":"x|y"}""", resumed.body.readUtf8())
     }
 
     @Test
@@ -408,7 +403,6 @@ class CatalogEditorTest {
         val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
         val start = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.START)
         assertEquals(denied, editor.perform(start).errorOrNull())
-        assertEquals(denied, editor.perform(CatalogAction.ResumePair("x|y", "A ↔ B")).errorOrNull())
         assertEquals(0, server.requestCount)
     }
 }

@@ -51,8 +51,7 @@ class DefaultCatalogEditor(
             action == CatalogAction.SyncAll ||
             action is CatalogAction.DeleteForever ||
             action == CatalogAction.EmptyArchive ||
-            action is CatalogAction.RunAgent ||
-            action is CatalogAction.ResumePair
+            action is CatalogAction.RunAgent
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -103,7 +102,6 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
         CatalogAction.EmptyArchive -> api.emptyArchive()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
-        is CatalogAction.ResumePair -> api.agents.resumePair(action.pair)
     }
 }
 

@@ -1,9 +1,9 @@
 package app.notesmcp.android.data.sync
 
-import app.notesmcp.android.data.remote.LiveEvent
 import app.notesmcp.android.data.remote.LiveFrame
 import app.notesmcp.android.data.remote.LiveStream
 import app.notesmcp.android.data.remote.StreamEnd
+import app.notesmcp.android.domain.model.LiveEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -156,5 +156,15 @@ class LiveConnectionTest {
         live.start()
         runCurrent()
         assertEquals(listOf(null, "21"), stream.askedWith)
+    }
+
+    @Test
+    fun `chat lists and badges follow chat events, agent states and gaps, not every progress piece`() {
+        assertEquals(true, LiveEvent.AgentChat("direct:a", "post").changesChats())
+        assertEquals(true, LiveEvent.AgentSession("a1", "working").changesChats())
+        assertEquals(true, LiveEvent.Gap.changesChats())
+        val piece = LiveEvent.AgentProgress("a1", "t1", "direct:a", "Hel", "", emptyList(), 0, done = false)
+        assertEquals(false, piece.changesChats())
+        assertEquals(true, piece.copy(done = true).changesChats())
     }
 }

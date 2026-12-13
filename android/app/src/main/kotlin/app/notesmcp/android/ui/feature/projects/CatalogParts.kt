@@ -116,7 +116,6 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
-    is CatalogAction.ResumePair -> R.string.notice_resumed_pair to listOf(names)
     else -> null
 }
 
@@ -148,7 +147,6 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.RunAgent -> action.doneNamed()
-    is CatalogAction.ResumePair -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */

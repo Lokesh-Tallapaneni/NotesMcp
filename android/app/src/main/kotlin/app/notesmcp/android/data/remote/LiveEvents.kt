@@ -3,7 +3,7 @@ package app.notesmcp.android.data.remote
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.data.mapper.toStep
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
-import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.model.LiveEvent
 import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,29 +18,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okio.BufferedSource
-
-/** What the server pushes that this app acts on. */
-sealed interface LiveEvent {
-    /** Something changed in a chat: a post, a status, its members or mode. */
-    data class AgentChat(val chatId: String, val change: String) : LiveEvent
-
-    /** More of the answer an agent is writing; [text] and [thinking] add to what came before, [steps] replace by id. */
-    data class AgentProgress(
-        val agentId: String,
-        val turnId: String,
-        val chatId: String,
-        val text: String,
-        val thinking: String,
-        val steps: List<TurnStep>,
-        val moreSteps: Int,
-        val done: Boolean
-    ) : LiveEvent
-
-    data class AgentSession(val id: String, val state: String) : LiveEvent
-
-    /** Events were missed and cannot be replayed: what the screens show should be read again. */
-    data object Gap : LiveEvent
-}
 
 /** One frame of the stream: its id (asked for again after a drop), the event if this app reads it, or the hello. */
 data class LiveFrame(val id: String?, val event: LiveEvent?, val connected: Boolean = false)

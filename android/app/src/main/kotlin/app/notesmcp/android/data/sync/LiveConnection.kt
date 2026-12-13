@@ -1,15 +1,18 @@
 package app.notesmcp.android.data.sync
 
-import app.notesmcp.android.data.remote.LiveEvent
 import app.notesmcp.android.data.remote.LiveStream
+import app.notesmcp.android.domain.model.LiveEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Seconds between tries after a drop or a refusal; a stream that connected starts the list over. */
@@ -33,6 +36,9 @@ class LiveConnection(private val stream: LiveStream, private val scope: Coroutin
     private var job: Job? = null
     private var lastEventId: String? = null
     private var connectedBefore = false
+
+    /** A chat, an agent or the badge may have changed: a chat event, an agent's state, or a gap. */
+    fun chatChanges(): Flow<Unit> = events.filter { it.changesChats() }.map { }
 
     @Synchronized
     fun start() {
@@ -68,3 +74,6 @@ class LiveConnection(private val stream: LiveStream, private val scope: Coroutin
         }
     }
 }
+
+/** Progress only grows an answer on the open chat; everything else can change a list or a badge. */
+internal fun LiveEvent.changesChats(): Boolean = this !is LiveEvent.AgentProgress || done

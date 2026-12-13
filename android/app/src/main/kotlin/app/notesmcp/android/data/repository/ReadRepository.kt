@@ -26,7 +26,6 @@ import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
-import app.notesmcp.android.data.remote.dto.AgentSessionsDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
@@ -221,12 +220,10 @@ class ReadRepository(
         AgentsRaw.serializer(),
         {
             api.agents.keys().flatMap { keys ->
-                api.agents.rules().flatMap { rules ->
-                    api.agents.sessionsIfAllowed().map { AgentsRaw(keys, rules, it) }
-                }
+                api.agents.rules().map { rules -> AgentsRaw(keys, rules) }
             }
         }
-    ) { overview(it.keys, it.rules, it.sessions) }
+    ) { overview(it.keys, it.rules) }
 
     /** Upcoming's tasks: the server's overdue ones and those due today or later, however many undated tasks exist. */
     fun datedTasks(): Resource<DatedTasks> = resource(
@@ -288,7 +285,7 @@ data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 
 /** The agent answers saved together; [sessions] is null for a key that may not manage running agents. */
 @Serializable
-data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto, val sessions: AgentSessionsDto? = null)
+data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
 
 /**
  * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with

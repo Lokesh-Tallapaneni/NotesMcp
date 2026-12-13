@@ -43,23 +43,26 @@ class AgentsApiTest {
     }
 
     @Test
-    fun `the running agents are read from their route`() = runTest {
-        server.enqueue(MockResponse().setBody(Fixtures.load("agent_sessions_list")))
-        val result = api.sessionsIfAllowed()
-        assertEquals(2, (result as AppResult.Success).value?.items?.size)
-        assertEquals("/api/v1/agent-sessions", server.takeRequest().requestUrl!!.encodedPath)
+    fun `the chats are read from their page route`() = runTest {
+        server.enqueue(MockResponse().setBody(Fixtures.load("agent_chats_list")))
+        val result = (api.chats() as AppResult.Success).value
+        assertTrue(result.allowed)
+        assertTrue(result.recent.isNotEmpty())
+        assertEquals("/api/ui/agent-chats/list", server.takeRequest().requestUrl!!.encodedPath)
     }
 
     @Test
     fun `a key that may not manage agents gets no section, not a failed page`() = runTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody(Fixtures.load("error_403_scope_admin_needed")))
-        assertEquals(AppResult.Success(null), api.sessionsIfAllowed())
+        val result = (api.chats() as AppResult.Success).value
+        assertEquals(false, result.allowed)
+        assertTrue(result.recent.isEmpty() && result.older.isEmpty())
     }
 
     @Test
     fun `a server failure is still a failure`() = runTest {
         server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
-        val result = api.sessionsIfAllowed()
+        val result = api.chats()
         assertTrue(result is AppResult.Failure && result.error is AppError.ServerTrouble)
     }
 }

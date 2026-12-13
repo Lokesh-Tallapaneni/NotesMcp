@@ -71,7 +71,5 @@ class CatalogNamedNoticeTest {
         assertEquals(R.string.notice_agent_stopped to listOf("Planner"), named(stop))
         val restart = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.RESTART)
         assertEquals(R.string.notice_agent_restarted to listOf("Planner"), named(restart))
-        val resume = CatalogAction.ResumePair("x|y", "Planner ↔ Builder")
-        assertEquals(R.string.notice_resumed_pair to listOf("Planner ↔ Builder"), named(resume))
     }
 }

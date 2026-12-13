@@ -153,8 +153,9 @@ private fun navEntries(destinations: List<Destination>, counts: NavCounts?): Lis
 internal fun badgeCount(destination: Destination, counts: NavCounts?): Int = when (destination) {
     Destination.TODAY -> counts?.today ?: 0
     Destination.INBOX -> counts?.inbox ?: 0
-    Destination.REVIEW -> menuBadge(counts)
+    Destination.REVIEW -> counts?.review ?: 0
     Destination.SOURCES -> counts?.sourcesAttention ?: 0
+    Destination.AGENTS -> counts?.agents ?: 0
     else -> 0
 }
 
@@ -164,20 +165,31 @@ private fun countMeaning(destination: Destination): Int? = when (destination) {
     Destination.INBOX -> R.plurals.nav_count_inbox
     Destination.REVIEW -> R.plurals.nav_count_review
     Destination.SOURCES -> R.plurals.nav_count_sources
+    Destination.AGENTS -> R.plurals.nav_count_agents
     else -> null
 }
 
-/** The Menu entry badges the changes waiting for review, as the web does, so the way to Review is not hidden. */
+/**
+ * The Menu entry badges what waits for you behind it (changes to review, agents' messages to approve), so the way
+ * to Review and Agents is not hidden; TalkBack names which when only one kind is waiting.
+ */
 @Composable
 private fun menuEntry(counts: NavCounts?): NavEntry {
-    val review = menuBadge(counts)
+    val review = counts?.review ?: 0
+    val agents = counts?.agents ?: 0
+    val total = menuBadge(counts)
+    val meaning = when {
+        agents == 0 -> R.plurals.nav_count_review
+        review == 0 -> R.plurals.nav_count_agents
+        else -> R.plurals.nav_count_menu
+    }
     return NavEntry(
         Destination.MENU_KEY,
         stringResource(R.string.nav_menu),
         R.drawable.ic_menu,
-        review,
-        pluralStringResource(R.plurals.nav_count_review, review, review)
+        total,
+        pluralStringResource(meaning, total, total)
     )
 }
 
-internal fun menuBadge(counts: NavCounts?): Int = counts?.review ?: 0
+internal fun menuBadge(counts: NavCounts?): Int = (counts?.review ?: 0) + (counts?.agents ?: 0)

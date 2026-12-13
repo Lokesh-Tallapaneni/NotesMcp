@@ -53,7 +53,9 @@ data class NavCountsEntity(
     val sourcesAttention: Int,
     val timezone: String?,
     /** Agent changes waiting for review: what the web badges on Menu. */
-    val review: Int = 0
+    val review: Int = 0,
+    /** Agents' messages waiting for your approval: what the Agents entry badges. */
+    val agents: Int = 0
 )
 
 @Entity(tableName = "sync_state")

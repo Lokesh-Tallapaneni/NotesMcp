@@ -5,9 +5,6 @@ import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
-import app.notesmcp.android.data.remote.dto.AgentSessionDto
-import app.notesmcp.android.data.remote.dto.AgentSessionsDto
-import app.notesmcp.android.domain.model.AgentPermission
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
@@ -18,34 +15,14 @@ import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
-import app.notesmcp.android.domain.model.PausedPair
 import app.notesmcp.android.domain.model.Recipient
-import app.notesmcp.android.domain.model.RunningAgent
-import app.notesmcp.android.domain.model.RunningAgents
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import java.time.Instant
 import java.time.OffsetDateTime
 
-fun AgentSessionsDto.toRunningAgents() = RunningAgents(items.map { it.toAgent() }, canManage, pairLimit)
-
-fun AgentSessionDto.toAgent(): RunningAgent {
-    val agentState = stateOf(state)
-    return RunningAgent(
-        id = id,
-        name = name,
-        runtimeLabel = runtimeLabel,
-        state = agentState,
-        stateText = stateText,
-        lastError = lastError?.trim()?.ifBlank { null },
-        permission = permissionOf(permissionMode),
-        workingSince = workingSince?.takeIf { agentState == AgentState.WORKING }?.let(::instantOf),
-        paused = paused.map { PausedPair(it.pair, name, it.peerName) }
-    )
-}
-
-fun AgentChatListDto.toChatList() = ChatList(recent.map { it.toChat() }, older.map { it.toChat() })
+fun AgentChatListDto.toChatList() = ChatList(recent.map { it.toChat() }, older.map { it.toChat() }, allowed)
 
 fun AgentChatDto.toChat() = Chat(
     id = id,
@@ -133,11 +110,4 @@ private fun stateOf(value: String) = when (value) {
     "stopped" -> AgentState.STOPPED
     "failed" -> AgentState.FAILED
     else -> AgentState.UNKNOWN
-}
-
-private fun permissionOf(value: String) = when (value) {
-    "read-only" -> AgentPermission.READ_ONLY
-    "edit" -> AgentPermission.EDIT
-    "full" -> AgentPermission.FULL
-    else -> AgentPermission.UNKNOWN
 }

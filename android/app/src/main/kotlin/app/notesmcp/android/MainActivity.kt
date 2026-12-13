@@ -7,8 +7,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.domain.link.DeepLink
@@ -16,9 +18,14 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.lock.LockGate
 import app.notesmcp.android.ui.lock.LockScreen
 import app.notesmcp.android.ui.navigation.AppRoot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 private const val MAX_SHARED_TEXT = 2000
+
+/** A burst of chat changes reads the badge once. */
+private const val BADGE_SETTLE_MS = 1_000L
 
 class MainActivity : FragmentActivity() {
     private val container get() = (application as NotesApp).container
@@ -59,6 +66,15 @@ class MainActivity : FragmentActivity() {
 
     /** With the lock on, the recent-apps picture and screenshots show nothing of the app. */
     private fun hideFromRecentsWhileLocked() {
+        lifecycleScope.launch {
+            // The Agents badge counts messages waiting for approval; chat changes read it again.
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.live.chatChanges().conflate().collect {
+                    container.sync.counts.refresh()
+                    delay(BADGE_SETTLE_MS)
+                }
+            }
+        }
         lifecycleScope.launch {
             container.settings.lockEnabled.collect { on ->
                 if (on) {

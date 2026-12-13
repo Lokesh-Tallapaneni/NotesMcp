@@ -4,17 +4,17 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.AgentChatBodyRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatIdsRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
-import app.notesmcp.android.data.remote.dto.AgentChatModeRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepsDto
+import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
-import app.notesmcp.android.data.remote.dto.AgentSessionsDto
-import app.notesmcp.android.data.remote.dto.PairRequestDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.domain.model.AgentMainAction
 import kotlinx.serialization.KSerializer
@@ -37,16 +37,6 @@ class AgentsApi(private val client: ApiClient) {
         strategy = JsonElement.serializer()
     ).map { }
 
-    /** The agents NotesMCP runs, or null when this key may not manage them (only a person's admin key may). */
-    suspend fun sessionsIfAllowed(): AppResult<AgentSessionsDto?> =
-        when (val result = client.get(Endpoints.AGENT_SESSIONS, strategy = AgentSessionsDto.serializer())) {
-            is AppResult.Success -> result
-            is AppResult.Failure -> when (result.error) {
-                is AppError.Forbidden, is AppError.Refused -> AppResult.Success(null)
-                else -> result
-            }
-        }
-
     suspend fun run(id: String, action: AgentMainAction): AppResult<Unit> {
         val path = when (action) {
             AgentMainAction.START -> Endpoints.agentSessionStart(id)
@@ -56,17 +46,29 @@ class AgentsApi(private val client: ApiClient) {
         return client.post(path, strategy = JsonElement.serializer()).map { }
     }
 
-    suspend fun resumePair(pair: String): AppResult<Unit> = client.post(
-        Endpoints.AGENT_PAIRS_RESUME,
-        ApiClient.defaultJson.encodeToString(PairRequestDto.serializer(), PairRequestDto(pair)),
-        strategy = JsonElement.serializer()
-    ).map { }
-
+    /** The chats, or none marked not allowed when this key may not read them (only a person's admin key may). */
     suspend fun chats(): AppResult<AgentChatListDto> =
-        client.get(Endpoints.AGENT_CHAT_LIST, strategy = AgentChatListDto.serializer())
+        when (val result = client.get(Endpoints.AGENT_CHAT_LIST, strategy = AgentChatListDto.serializer())) {
+            is AppResult.Success -> result
+            is AppResult.Failure -> when (result.error) {
+                is AppError.Forbidden, is AppError.Refused ->
+                    AppResult.Success(AgentChatListDto(emptyList(), emptyList(), allowed = false))
+                else -> result
+            }
+        }
 
-    suspend fun chatView(chatId: String): AppResult<AgentChatViewDto> =
-        client.get(Endpoints.agentChatView(chatId), strategy = AgentChatViewDto.serializer())
+    /** The newest page of a chat, or with [before] (a post id) the page of posts before it. */
+    suspend fun chatView(chatId: String, before: String? = null): AppResult<AgentChatViewDto> = client.get(
+        Endpoints.agentChatView(chatId),
+        query = before?.let { mapOf("before" to it) }.orEmpty(),
+        strategy = AgentChatViewDto.serializer()
+    )
+
+    suspend fun create(request: AgentChatCreateRequestDto): AppResult<AgentChatDto> = client.post(
+        Endpoints.AGENT_CHATS,
+        encode(AgentChatCreateRequestDto.serializer(), request),
+        strategy = AgentChatDto.serializer()
+    )
 
     /** One post; [idempotencyKey] makes a repeat after a lost answer the same post. */
     suspend fun post(chatId: String, request: AgentChatPostRequestDto): AppResult<AgentChatPostDto> = client.post(
@@ -78,9 +80,9 @@ class AgentsApi(private val client: ApiClient) {
     suspend fun steps(postId: String): AppResult<AgentChatStepsDto> =
         client.get(Endpoints.agentChatPostSteps(postId), strategy = AgentChatStepsDto.serializer())
 
-    suspend fun setMode(chatId: String, request: AgentChatModeRequestDto): AppResult<Unit> = client.patch(
+    suspend fun update(chatId: String, request: AgentChatUpdateRequestDto): AppResult<Unit> = client.patch(
         Endpoints.agentChat(chatId),
-        encode(AgentChatModeRequestDto.serializer(), request),
+        encode(AgentChatUpdateRequestDto.serializer(), request),
         strategy = JsonElement.serializer()
     ).map { }
 

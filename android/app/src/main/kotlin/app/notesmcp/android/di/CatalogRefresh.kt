@@ -28,7 +28,7 @@ internal class CatalogRefresh(
                 add { todayRepository.refresh() }
             }
             is CatalogAction.SaveView, is CatalogAction.DeleteView -> add { readRepository.savedViews().refresh() }
-            is CatalogAction.SetRule, is CatalogAction.RunAgent, is CatalogAction.ResumePair ->
+            is CatalogAction.SetRule, is CatalogAction.RunAgent ->
                 add { readRepository.agents().refresh() }
             is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
                 add { readRepository.archive().refresh() }

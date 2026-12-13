@@ -3,7 +3,6 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.dto.ActivityEventDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
-import app.notesmcp.android.data.remote.dto.AgentSessionsDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.ChangeEventDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
@@ -283,12 +282,11 @@ fun AgentKeysDto.toKeys(): List<AgentKey> = keys.map {
     )
 }
 
-fun overview(keys: AgentKeysDto, rules: AgentRulesDto, sessions: AgentSessionsDto? = null) = AgentsOverview(
+fun overview(keys: AgentKeysDto, rules: AgentRulesDto) = AgentsOverview(
     keys = keys.toKeys(),
     rules = rules.rules.map { AgentRule(it.rule, it.label, it.enabled) },
     pendingReview = keys.pendingReview,
-    changesWeek = keys.changesWeek,
-    running = sessions?.toRunningAgents()
+    changesWeek = keys.changesWeek
 )
 
 fun TreePageDto.toLevel(previous: TreeLevel? = null) = TreeLevel(

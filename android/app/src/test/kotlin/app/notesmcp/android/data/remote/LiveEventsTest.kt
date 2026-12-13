@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.StepOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest

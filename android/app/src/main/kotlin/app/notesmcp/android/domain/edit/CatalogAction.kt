@@ -60,9 +60,6 @@ sealed interface CatalogAction {
 
     /** Admin only: start, stop or restart an agent NotesMCP runs; [name] is for the toast. */
     data class RunAgent(val id: String, val name: String, val action: AgentMainAction) : CatalogAction
-
-    /** Admin only: let two agents paused after too many replies talk again; [names] ("A ↔ B") is for the toast. */
-    data class ResumePair(val pair: String, val names: String) : CatalogAction
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
