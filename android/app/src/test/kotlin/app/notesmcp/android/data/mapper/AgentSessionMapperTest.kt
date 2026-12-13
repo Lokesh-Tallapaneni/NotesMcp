@@ -3,12 +3,10 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.AgentSessionsDto
-import app.notesmcp.android.data.remote.dto.AgentTurnsDto
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentPermission
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.PausedPair
-import app.notesmcp.android.domain.model.TurnOutcome
 import java.time.Instant
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
@@ -67,18 +65,5 @@ class AgentSessionMapperTest {
     fun `an agent without a name is an error, not a blank row`() {
         val text = Fixtures.load("agent_sessions_list").replace("\"name\": \"Planner\",", "")
         json.decodeFromString(AgentSessionsDto.serializer(), text)
-    }
-
-    @Test
-    fun `the recorded turns map outcome, attempt, message and reply`() {
-        val turns = json.decodeFromString(AgentTurnsDto.serializer(), Fixtures.load("agent_sessions_turns"))
-            .items.map { it.toTurn() }
-        val (failed, done) = turns
-        assertEquals(TurnOutcome.FAILED, failed.outcome)
-        assertEquals(2, failed.attempt)
-        assertNull(failed.incoming)
-        assertEquals(TurnOutcome.DONE, done.outcome)
-        assertEquals("Which tests cover the turns page?", done.incoming)
-        assertEquals(Instant.parse("2026-12-12T09:30:12Z"), done.endedAt)
     }
 }

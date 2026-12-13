@@ -456,20 +456,6 @@
     "working_since"
    ]
   },
-  "GET /api/v1/agent-sessions/{agent_id}/turns": {
-   "params": [
-    "path:agent_id*",
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/agents/connected-keys": {
    "params": [
     "query:cursor",

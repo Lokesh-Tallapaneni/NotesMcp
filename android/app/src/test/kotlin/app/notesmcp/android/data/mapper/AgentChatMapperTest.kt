@@ -1,0 +1,95 @@
+package app.notesmcp.android.data.mapper
+
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.dto.AgentChatListDto
+import app.notesmcp.android.data.remote.dto.AgentChatPostDto
+import app.notesmcp.android.data.remote.dto.AgentChatViewDto
+import app.notesmcp.android.domain.model.AgentState
+import app.notesmcp.android.domain.model.ChatKind
+import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.HeldReason
+import app.notesmcp.android.domain.model.MessageStatus
+import app.notesmcp.android.domain.model.StepOutcome
+import java.time.Instant
+import kotlinx.serialization.SerializationException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class AgentChatMapperTest {
+    private val json = ApiClient.defaultJson
+
+    private fun view(text: String = Fixtures.load("agent_chat_view")) =
+        json.decodeFromString(AgentChatViewDto.serializer(), text).toChatView()
+
+    @Test
+    fun `the recorded list keeps recent and older chats with their kind, mode and waiting count`() {
+        val list = json.decodeFromString(AgentChatListDto.serializer(), Fixtures.load("agent_chats_list")).toChatList()
+        val (pair, direct) = list.recent
+        assertEquals(ChatKind.PAIR, pair.kind)
+        assertEquals(ChatMode.APPROVE, pair.mode)
+        assertEquals(1, pair.waiting)
+        assertEquals(AgentState.WORKING, pair.members[0].state)
+        assertNull(pair.members[1].agentId)
+        assertEquals(ChatMode.AUTO, direct.mode)
+        assertEquals(Instant.parse("2026-12-13T09:40:00Z"), direct.lastActivityAt)
+        assertNull(list.older.single().preview)
+        assertNull(list.older.single().lastActivityAt)
+    }
+
+    @Test
+    fun `the recorded chat maps posts, queue, approvals and progress`() {
+        val chat = view()
+        assertEquals(ChatKind.GROUP, chat.chat.kind)
+        val (mine, answer, held) = chat.posts
+        assertEquals(3, answer.steps)
+        assertEquals(mine.id, answer.replyTo)
+        assertEquals(HeldReason.APPROVAL, held.held)
+        assertEquals(listOf("01JF1MSG000000000000000004"), chat.held)
+        assertEquals("Also add the Android changes", chat.queued.single().body)
+        val progress = chat.progress.single()
+        assertEquals("Looking at the changes", progress.text)
+        assertEquals(listOf(StepOutcome.DONE, StepOutcome.RUNNING), progress.steps.map { it.outcome })
+    }
+
+    @Test
+    fun `a post shows the status that most needs you across its recipients`() {
+        val (mine, _, held) = view().posts
+        assertEquals(MessageStatus.FAILED, mine.status)
+        assertEquals("the agent stopped", mine.recipients[1].reason)
+        assertEquals(MessageStatus.WAITING_FOR_APPROVAL, held.status)
+        val post = json.decodeFromString(AgentChatPostDto.serializer(), Fixtures.load("agent_chat_post")).toPost()
+        assertEquals(MessageStatus.QUEUED, post.status)
+    }
+
+    @Test
+    fun `every status word the server sends maps to its own status`() {
+        val words = mapOf(
+            "waiting_for_approval" to MessageStatus.WAITING_FOR_APPROVAL,
+            "not_sent" to MessageStatus.NOT_SENT,
+            "queued" to MessageStatus.QUEUED,
+            "waiting" to MessageStatus.WAITING,
+            "sent" to MessageStatus.SENT,
+            "read" to MessageStatus.READ,
+            "answered" to MessageStatus.ANSWERED,
+            "failed" to MessageStatus.FAILED
+        )
+        assertEquals(words.values.toList(), words.keys.map(::messageStatusOf))
+        assertEquals(MessageStatus.UNKNOWN, messageStatusOf("delivered"))
+    }
+
+    @Test
+    fun `a mode this app does not know asks first rather than sending on its own`() {
+        val text = Fixtures.load("agent_chat_view").replaceFirst("\"mode\": \"approve\"", "\"mode\": \"review\"")
+        assertEquals(ChatMode.APPROVE, view(text).chat.mode)
+    }
+
+    @Test(expected = SerializationException::class)
+    fun `a post without its recipients is an error, not a post with no status`() {
+        val text = Fixtures.load(
+            "agent_chat_post"
+        ).replace(Regex("\"recipients\": \\[.*?\\],", RegexOption.DOT_MATCHES_ALL), "")
+        json.decodeFromString(AgentChatPostDto.serializer(), text)
+    }
+}

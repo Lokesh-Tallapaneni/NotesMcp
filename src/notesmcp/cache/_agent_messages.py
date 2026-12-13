@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
@@ -242,16 +241,6 @@ class AgentMessagesMixin(CacheHost):
         params.append(limit)
         async with self._db.query(sql + " ORDER BY id DESC LIMIT ?", params) as cur:
             return [dict(r) async for r in cur]
-
-    async def list_message_bodies(self, ids: Collection[str]) -> dict[str, str]:
-        """The body of each message id that exists."""
-        if not ids:
-            return {}
-        marks = ", ".join("?" for _ in ids)
-        async with self._db.query(
-            f"SELECT id, body FROM agent_messages WHERE id IN ({marks})", list(ids)
-        ) as cur:
-            return {str(r["id"]): str(r["body"]) async for r in cur}
 
     async def list_recent_messages(
         self, *, before_message_id: str | None, limit: int

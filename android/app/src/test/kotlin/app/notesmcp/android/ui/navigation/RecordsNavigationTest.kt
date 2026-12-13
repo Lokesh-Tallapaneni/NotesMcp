@@ -44,10 +44,4 @@ class RecordsNavigationTest {
     fun `a record form hides the add button`() {
         assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.RecordForm("p", "Job", null)))
     }
-
-    @Test
-    fun `an agent's turns page survives being written as text, name included`() {
-        val turns = DetailRoute.AgentTurns("01JF0AGENT", "Planner | two")
-        assertEquals(turns, DetailRoute.decode(turns.encode()))
-    }
 }

@@ -60,24 +60,3 @@ class AgentSessionsResponse(PageFields):
     can_manage: bool
     # Replies in a row between two agents before their thread pauses.
     pair_limit: int
-
-
-class AgentTurnResponse(WireModel):
-    id: str
-    message_id: str
-    peer: str
-    peer_name: str
-    attempt: int
-    # working, done, timed_out or failed.
-    outcome: str
-    reply_message_id: str | None
-    error: str | None
-    started_at: str
-    ended_at: str | None
-    # The message and the reply, shortened to 2000 characters; null when gone or not yet sent.
-    incoming: str | None
-    reply: str | None
-
-
-class AgentTurnsResponse(PageFields):
-    items: list[AgentTurnResponse]

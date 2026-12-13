@@ -16,7 +16,7 @@ data class NewItem(
     val repeat: String? = null
 )
 
-enum class ActionKind { ITEM, PROJECT, TAG, CHANGE }
+enum class ActionKind { ITEM, PROJECT, TAG, CHANGE, MESSAGE }
 
 /** The changes to an existing item that can wait in the queue while the phone is offline. */
 enum class ChangeKind { COMPLETE, REOPEN, SNOOZE, UNSNOOZE, SET_DUE, CLEAR_DUE }

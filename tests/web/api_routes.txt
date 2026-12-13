@@ -40,7 +40,6 @@ GET /api/v1/agent-chats
 GET /api/v1/agent-sessions
 GET /api/v1/agent-sessions/runtimes
 GET /api/v1/agent-sessions/{agent_id}
-GET /api/v1/agent-sessions/{agent_id}/turns
 GET /api/v1/agents/connected-keys
 GET /api/v1/agents/list
 GET /api/v1/agents/messages

@@ -20,7 +20,6 @@ import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.KeyScope
-import app.notesmcp.android.domain.model.RunningAgent
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
@@ -42,13 +41,12 @@ import app.notesmcp.android.ui.feature.projects.CatalogUiState
 fun AgentsRoute(
     viewModel: ResourceViewModel<AgentsOverview>,
     catalog: CatalogActionsViewModel,
-    onOpenTurns: (RunningAgent) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
-            overview.running?.let { runningAgents(it, catalogState, catalog::onEvent, onOpenTurns) }
+            overview.running?.let { runningAgents(it, catalogState, catalog::onEvent) }
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))

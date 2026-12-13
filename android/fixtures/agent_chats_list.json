@@ -1,0 +1,52 @@
+{
+  "recent": [
+    {
+      "id": "pair:0W2UFm9F:s5XyitYJ",
+      "kind": "pair",
+      "title": "Builder and Reviewer",
+      "mode": "approve",
+      "paused": false,
+      "archived": false,
+      "members": [
+        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "working", "state_text": "Answering a message"},
+        {"prefix": "s5XyitYJ", "name": "Reviewer", "agent_id": null, "state": null, "state_text": null}
+      ],
+      "last_activity_at": "2026-12-13T10:15:00.000000+00:00",
+      "preview": "Ready for review?",
+      "preview_author": "Builder",
+      "waiting": 1
+    },
+    {
+      "id": "direct:Kp3Lr7Qa",
+      "kind": "direct",
+      "title": "Planner",
+      "mode": "auto",
+      "paused": false,
+      "archived": false,
+      "members": [
+        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Waiting for messages"}
+      ],
+      "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
+      "preview": "Done: the plan is in the Notes project.",
+      "preview_author": "Planner",
+      "waiting": 0
+    }
+  ],
+  "older": [
+    {
+      "id": "direct:Zz9OldHq",
+      "kind": "direct",
+      "title": "Old helper",
+      "mode": "auto",
+      "paused": false,
+      "archived": false,
+      "members": [
+        {"prefix": "Zz9OldHq", "name": "Old helper", "agent_id": null, "state": null, "state_text": null}
+      ],
+      "last_activity_at": null,
+      "preview": null,
+      "preview_author": null,
+      "waiting": 0
+    }
+  ]
+}

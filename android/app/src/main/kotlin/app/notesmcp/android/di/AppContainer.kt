@@ -115,6 +115,7 @@ class AppContainer(context: Context) {
     val agentSessions: AgentSessionsRepository by lazy {
         AgentSessionsRepository(
             notesApi.agents,
+            outbox.agentPosts,
             database.snapshotDao(),
             ApiClient.defaultJson,
             clock,

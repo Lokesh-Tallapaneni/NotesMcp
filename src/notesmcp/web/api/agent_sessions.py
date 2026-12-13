@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated
 
-from veloce import APIRouter, Body, Query, Request
+from veloce import APIRouter, Body, Request
 
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.actions import all_action_names
@@ -29,8 +29,6 @@ from notesmcp.web.schemas import (
     AgentRuntimeResponse,
     AgentSessionResponse,
     AgentSessionsResponse,
-    AgentTurnResponse,
-    AgentTurnsResponse,
 )
 
 router = APIRouter(prefix="/agent-sessions", tags=["agents"])
@@ -173,22 +171,6 @@ async def agent_sessions_restart(request: Request, agg: Agg, agent_id: str) -> A
     """Stop and start the agent, resuming its session (also clears a failed state)."""
     sup = app_state.agent_supervisor(request.app)
     return _agent(await service.restart_agent(agg, sup, agent_id))
-
-
-@router.get("/{agent_id}/turns", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_sessions_turns(
-    agg: Agg,
-    agent_id: str,
-    cursor: Annotated[str | None, Query()] = None,
-    limit: Annotated[int, Query(ge=1, le=service.MAX_TURNS_PAGE)] = service.TURNS_PAGE,
-) -> AgentTurnsResponse:
-    """The agent's turns, newest first: who asked, how it ended, and the reply."""
-    page = await service.list_turns(agg, agent_id, cursor=cursor, limit=limit)
-    return AgentTurnsResponse(
-        items=[AgentTurnResponse(**asdict(t)) for t in page.items],
-        next_cursor=page.next_cursor,
-        limit=limit,
-    )
 
 
 @router.post("/pairs/resume", dependencies=[needs_scope("admin"), _PERSON])

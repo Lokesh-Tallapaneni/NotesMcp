@@ -30,15 +30,12 @@ from notesmcp.security import api_keys as ak
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.aggregator.service import AggregatorService
-    from notesmcp.cache import StoredManagedAgent, StoredTurn
+    from notesmcp.cache import StoredManagedAgent
 
 logger = logging.getLogger(__name__)
 
 # The supervisor answers the agent's messages, so its key never reads or acks its own inbox.
 INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
-TURNS_PAGE: Final = 50
-MAX_TURNS_PAGE: Final = 200
-TURN_TEXT_CHARS: Final = 2000
 MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
 STATE_TEXT: Final[dict[str, str]] = {
@@ -80,29 +77,6 @@ class AgentView:
     created_at: str
     # When the turn it is answering began; None unless it is working.
     working_since: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class TurnView:
-    id: str
-    message_id: str
-    peer: str
-    peer_name: str
-    attempt: int
-    outcome: str
-    reply_message_id: str | None
-    error: str | None
-    started_at: str
-    ended_at: str | None
-    # The message and the reply, shortened to TURN_TEXT_CHARS; None when the message is gone.
-    incoming: str | None
-    reply: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class TurnsPage:
-    items: tuple[TurnView, ...]
-    next_cursor: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,59 +369,17 @@ async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str)
         await agg.cache.update_chat(chat.id, reply_count=0, paused_at=None)
 
 
-async def list_turns(
-    agg: AggregatorService, agent_id: str, *, cursor: str | None = None, limit: int = TURNS_PAGE
-) -> TurnsPage:
-    """The agent's turns, newest first, a page at a time."""
-    await _row(agg, agent_id)
-    rows = await agg.cache.list_agent_turns(agent_id, after=cursor, limit=limit)
-    names = await _names(agg, {t.peer for t in rows})
-    ids = {t.message_id for t in rows} | {t.reply_message_id for t in rows if t.reply_message_id}
-    bodies = await agg.cache.list_message_bodies(ids)
-    items = tuple(_turn(t, names[t.peer], bodies) for t in rows)
-    return TurnsPage(items, rows[-1].id if len(rows) == limit else None)
-
-
-def _shorten(text: str | None) -> str | None:
-    if text is None or len(text) <= TURN_TEXT_CHARS:
-        return text
-    return text[:TURN_TEXT_CHARS] + "…"
-
-
-def _turn(t: StoredTurn, peer_name: str, bodies: dict[str, str]) -> TurnView:
-    return TurnView(
-        id=t.id,
-        message_id=t.message_id,
-        peer=t.peer,
-        peer_name=peer_name,
-        attempt=t.attempt,
-        outcome=t.outcome,
-        reply_message_id=t.reply_message_id,
-        error=t.error,
-        started_at=t.started_at,
-        ended_at=t.ended_at,
-        incoming=_shorten(bodies.get(t.message_id)),
-        reply=_shorten(bodies.get(t.reply_message_id)) if t.reply_message_id else None,
-    )
-
-
 __all__ = [
     "DEFAULT_PAIR_LIMIT",
     "INBOX_ACTIONS",
-    "MAX_TURNS_PAGE",
     "STATE_TEXT",
-    "TURNS_PAGE",
-    "TURN_TEXT_CHARS",
     "AgentView",
     "PausedThread",
     "RuntimeStatus",
-    "TurnView",
-    "TurnsPage",
     "create_agent",
     "delete_agent",
     "get_agent",
     "list_agents",
-    "list_turns",
     "restart_agent",
     "resume_pair",
     "runtimes_status",

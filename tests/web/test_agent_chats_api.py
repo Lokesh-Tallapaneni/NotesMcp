@@ -7,6 +7,7 @@ written straight to the cache where a status needs one.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -347,3 +348,27 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
 def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize("fixture", ["agent_chats_list", "agent_chat_view", "agent_chat_post"])
+def test_the_android_fixtures_have_only_fields_the_server_still_sends(
+    server: Server, fixture: str
+) -> None:
+    from tests.web.test_android_fixtures_match_the_server import FIXTURES, _missing
+
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
+    server.agent("nmcp_rev", "Reviewer")
+    posted = server.post("direct:nmcp_plan", "go")
+    server.held("nmcp_plan", "nmcp_rev")
+    server.sup.progress[agent_id] = ProgressView(
+        agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="Hel", thinking="",
+        steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}], more_steps=0,
+    )  # fmt: skip
+    live = {
+        "agent_chats_list": lambda: server.client.get(f"{UI}/list", headers=H).json(),
+        "agent_chat_view": lambda: server.view("direct:nmcp_plan"),
+        "agent_chat_post": lambda: posted,
+    }[fixture]()
+    recorded = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, live, fixture)
+    assert not gone, "the server no longer sends: " + ", ".join(gone)

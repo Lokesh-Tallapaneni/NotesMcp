@@ -41,8 +41,6 @@ from notesmcp.web.schemas.agent_sessions import (
     AgentRuntimeResponse,
     AgentSessionResponse,
     AgentSessionsResponse,
-    AgentTurnResponse,
-    AgentTurnsResponse,
 )
 from notesmcp.web.schemas.agents import (
     AgentBroadcastResponse,
@@ -301,8 +299,6 @@ __all__ = [
     "AgentSendResponse",
     "AgentSessionResponse",
     "AgentSessionsResponse",
-    "AgentTurnResponse",
-    "AgentTurnsResponse",
     "AgentWhoamiResponse",
     "ApiKeyRowResponse",
     "ApiKeysResponse",

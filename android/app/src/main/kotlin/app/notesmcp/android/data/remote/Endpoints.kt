@@ -38,6 +38,9 @@ internal object Endpoints {
     const val AGENT_RULES = "$API/agents/rules"
     const val AGENT_SESSIONS = "$API/agent-sessions"
     const val AGENT_PAIRS_RESUME = "$API/agent-sessions/pairs/resume"
+    const val AGENT_CHATS = "$API/agent-chats"
+    const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
+    const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
 
     const val INBOX_CHANGES = "$API/inbox/changes"
     const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
@@ -59,7 +62,19 @@ internal object Endpoints {
 
     fun agentSessionRestart(id: String) = "$AGENT_SESSIONS/$id/restart"
 
-    fun agentSessionTurns(id: String) = "$AGENT_SESSIONS/$id/turns"
+    fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
+
+    fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
+
+    fun agentChatPosts(chatId: String) = "$AGENT_CHATS/$chatId/posts"
+
+    fun agentChatPostSteps(postId: String) = "$UI/agent-chats/posts/$postId/steps"
+
+    fun agentChatMessage(messageId: String) = "$AGENT_CHATS/messages/$messageId"
+
+    fun agentChatMessageSendEdited(messageId: String) = "$AGENT_CHATS/messages/$messageId/send-edited"
+
+    fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
 
     fun item(id: String) = "$ITEMS/$id"
 

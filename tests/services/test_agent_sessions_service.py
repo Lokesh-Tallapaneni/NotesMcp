@@ -16,6 +16,7 @@ from notesmcp.agents import messaging
 from notesmcp.agents.messaging import LOOPBACK_PREFIX
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache._agent_sessions import StoredTurn
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
@@ -199,8 +200,6 @@ async def test_without_a_supervisor_start_says_where_agents_run(env: Env) -> Non
 async def test_unknown_agent_is_not_found(env: Env) -> None:
     with pytest.raises(NotFoundError):
         await svc.stop_agent(env.agg, env.sup, "nope")
-    with pytest.raises(NotFoundError):
-        await svc.list_turns(env.agg, "nope")
 
 
 async def test_paused_threads_show_and_resume(env: Env) -> None:
@@ -220,42 +219,14 @@ async def test_paused_threads_show_and_resume(env: Env) -> None:
         await svc.resume_pair(env.agg, env.sup, pair)
 
 
-async def test_turns_page_names_the_sender(env: Env) -> None:
+async def test_an_answered_message_ends_its_turn_done(env: Env) -> None:
     view = await env.create()
     await messaging.send(
         env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="a"
     )
-    page = await until(lambda: _ended(env, view.id))
-    assert (page.items[0].peer_name, page.items[0].outcome) == ("You", "done")
-    assert page.next_cursor is None
-
-
-async def test_turns_carry_the_message_and_the_reply(env: Env) -> None:
-    view = await env.create()
-    await messaging.send(
-        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="hi"
-    )
-    page = await until(lambda: _ended(env, view.id))
-    turn = page.items[0]
-    assert turn.incoming == "hi"
-    assert (
-        turn.reply is not None
-        and turn.reply.startswith("re:Message from")
-        and ":\nhi\n\n" in turn.reply
-    )
-
-
-async def test_long_turn_text_is_shortened(env: Env) -> None:
-    view = await env.create()
-    await messaging.send(
-        env.agg.cache,
-        env.wake,
-        from_prefix=LOOPBACK_PREFIX,
-        to_prefix=view.key_prefix,
-        body="x" * (svc.TURN_TEXT_CHARS + 50),
-    )
-    page = await until(lambda: _ended(env, view.id))
-    assert page.items[0].incoming == "x" * svc.TURN_TEXT_CHARS + "…"
+    turns = await until(lambda: _ended(env, view.id))
+    assert (turns[0].peer, turns[0].outcome) == (LOOPBACK_PREFIX, "done")
+    assert turns[0].reply_message_id is not None
 
 
 async def test_a_working_agent_says_since_when(env: Env) -> None:
@@ -268,14 +239,14 @@ async def test_a_working_agent_says_since_when(env: Env) -> None:
     )
     await until(lambda: env.sup.state_of(view.id) == "working")
     working = await svc.get_agent(env.agg, env.sup, view.id, local=True)
-    turns = await svc.list_turns(env.agg, view.id)
+    turns = await env.agg.cache.list_agent_turns(view.id, after=None, limit=1)
     release.set()
-    assert working.working_since == turns.items[0].started_at
+    assert working.working_since == turns[0].started_at
 
 
-async def _ended(env: Env, agent_id: str) -> svc.TurnsPage | None:
-    page = await svc.list_turns(env.agg, agent_id)
-    return page if page.items and page.items[0].outcome != "working" else None
+async def _ended(env: Env, agent_id: str) -> list[StoredTurn] | None:
+    turns = await env.agg.cache.list_agent_turns(agent_id, after=None, limit=10)
+    return turns if turns and turns[0].outcome != "working" else None
 
 
 async def test_runtimes_report_a_missing_program(monkeypatch: pytest.MonkeyPatch) -> None:

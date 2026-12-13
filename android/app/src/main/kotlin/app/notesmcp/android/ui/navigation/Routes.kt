@@ -67,9 +67,6 @@ sealed interface DetailRoute {
     /** An attachment in the viewer; what it needs to download and show the file travels with it. */
     data class Attachment(val id: String, val name: String, val mimeType: String, val sizeBytes: Long) : DetailRoute
 
-    /** One running agent's turns; [name] titles the page. */
-    data class AgentTurns(val id: String, val name: String) : DetailRoute
-
     /** Written as text so it survives the process being recreated. */
     fun encode(): String = when (this) {
         is Item -> "item:$id"
@@ -79,7 +76,6 @@ sealed interface DetailRoute {
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
         is MapCluster -> listOf("map", projectId.orEmpty(), title.replace('\n', ' ')).joinToString(FIELD)
-        is AgentTurns -> listOf("agentturns", id, name.replace('\n', ' ')).joinToString(FIELD)
         is Attachment -> listOf("attachment", id, sizeBytes.toString(), mimeType, name.replace('\n', ' '))
             .joinToString(FIELD)
     }
@@ -96,9 +92,6 @@ sealed interface DetailRoute {
                 MapCluster(it.getOrNull(1)?.ifEmpty { null }, it.getOrNull(2).orEmpty())
             }
             text.startsWith("attachment$FIELD") -> attachmentOf(text)
-            text.startsWith("agentturns$FIELD") -> text.split(FIELD, limit = AGENT_TURNS_FIELDS).let {
-                AgentTurns(it.getOrNull(1).orEmpty(), it.getOrNull(2).orEmpty())
-            }
             else -> null
         }
     }
@@ -107,7 +100,6 @@ sealed interface DetailRoute {
 private const val FIELD = "|"
 private const val ATTACHMENT_FIELDS = 5
 private const val MAP_FIELDS = 3
-private const val AGENT_TURNS_FIELDS = 3
 private const val AT_ID = 1
 private const val AT_SIZE = 2
 private const val AT_MIME = 3

@@ -195,20 +195,7 @@ class DefaultOutboxRepository(
         else -> null
     }
 
-    private fun newRow(type: OutboxType, payload: String, localRef: String) = OutboxEntity(
-        type = type.name,
-        payload = payload,
-        idempotencyKey = ids.newId(),
-        state = OutboxState.PENDING.name,
-        attempts = 0,
-        nextAttemptAt = null,
-        lastError = null,
-        firstSentAt = null,
-        serverId = null,
-        localRef = localRef,
-        followUps = "[]",
-        createdAt = now()
-    )
+    private fun newRow(type: OutboxType, payload: String, localRef: String) = env.newRow(type, payload, localRef)
 
     override suspend fun renamePending(localRef: String, title: String): AppResult<Unit> {
         if (title.isBlank()) return AppResult.Failure(AppError.Validation("title", "must not be empty"))
@@ -312,7 +299,8 @@ class DefaultOutboxRepository(
     private suspend fun findOnServer(row: OutboxEntity): AppResult<String?> {
         val since = row.firstSentAt ?: return AppResult.Success(null)
         return when (OutboxType.valueOf(row.type)) {
-            OutboxType.ITEM_ACTION -> AppResult.Success(null)
+            // A change sets a state, and a post has its idempotency key: neither can be matched by name.
+            OutboxType.ITEM_ACTION, OutboxType.AGENT_POST -> AppResult.Success(null)
             OutboxType.CREATE_ITEM -> findItem(row, since)
             OutboxType.CREATE_PROJECT -> findNamed(row) { name ->
                 api.projects().map { list -> list.projects.firstOrNull { sameName(it.name, name) }?.id }
@@ -366,3 +354,19 @@ suspend fun kickWhenKeyAccepted(keyRejected: Flow<Boolean>, kick: OutboxKick) {
         wasRejected = rejected
     }
 }
+
+/** A new queue row, written before anything is sent, with the idempotency key every retry reuses (spec 7.5). */
+internal fun OutboxEnvironment.newRow(type: OutboxType, payload: String, localRef: String) = OutboxEntity(
+    type = type.name,
+    payload = payload,
+    idempotencyKey = ids.newId(),
+    state = OutboxState.PENDING.name,
+    attempts = 0,
+    nextAttemptAt = null,
+    lastError = null,
+    firstSentAt = null,
+    serverId = null,
+    localRef = localRef,
+    followUps = "[]",
+    createdAt = clock.now().toEpochMilli()
+)

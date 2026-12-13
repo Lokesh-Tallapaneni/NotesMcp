@@ -9,6 +9,7 @@ import app.notesmcp.android.data.local.OutboxEntity
 import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.AgentChatPostRequestDto
 import app.notesmcp.android.data.remote.dto.ClearableField
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
@@ -119,6 +120,25 @@ class OutboxProcessor(
             OutboxType.CREATE_PROJECT -> sendProject(row)
             OutboxType.CREATE_TAG -> sendTag(row)
             OutboxType.ITEM_ACTION -> sendChange(row)
+            OutboxType.AGENT_POST -> sendAgentPost(row)
+        }
+    }
+
+    private suspend fun sendAgentPost(start: OutboxEntity): Step {
+        val post = json.decodeFromString(AgentPostPayload.serializer(), start.payload)
+        val sending = start.copy(
+            state = OutboxState.SENDING.name,
+            firstSentAt = start.firstSentAt ?: now(),
+            attempts = start.attempts + 1
+        )
+        outbox.update(sending)
+        val request = AgentChatPostRequestDto(post.body, post.replyTo, start.idempotencyKey)
+        return when (val result = api.agents.post(post.chatId, request)) {
+            is AppResult.Failure -> failed(sending, result.error)
+            is AppResult.Success -> {
+                outbox.update(sending.copy(state = OutboxState.DONE.name, serverId = result.value.id, lastError = null))
+                Step.Continue
+            }
         }
     }
 

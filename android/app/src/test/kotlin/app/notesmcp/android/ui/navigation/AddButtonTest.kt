@@ -40,11 +40,6 @@ class AddButtonTest {
     }
 
     @Test
-    fun `an agent's turns page hides it, like the Agents screen under it`() {
-        assertFalse(Destination.showsAddButton(Destination.AGENTS, DetailRoute.AgentTurns("a1", "Planner")))
-    }
-
-    @Test
     fun `a project page keeps it even over a screen that hides it`() {
         assertTrue(Destination.showsAddButton(Destination.SETTINGS, DetailRoute.Project("p")))
     }

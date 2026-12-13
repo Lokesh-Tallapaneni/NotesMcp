@@ -481,12 +481,9 @@
     <string name="agents_stop">Stop</string>
     <string name="agents_restart">Restart</string>
     <string name="agents_resume">Resume</string>
-    <string name="agents_turns">Turns</string>
     <string name="agents_paused">%1$s ↔ %2$s paused after %3$d replies</string>
     <string name="agents_paused_note">New messages between them wait until you resume.</string>
     <string name="agents_action_for">%1$s %2$s</string>
-    <string name="agents_turns_title">Turns: %1$s</string>
-    <string name="agents_turns_empty">No messages answered yet. A message sent to this agent shows here with its reply.</string>
     <string name="agents_turn_deleted">The message was deleted.</string>
     <string name="agents_turn_try">try %1$d</string>
     <string name="agents_turn_from">From %1$s</string>
@@ -601,6 +598,7 @@
     <string name="queue_kind_project">Project</string>
     <string name="queue_kind_tag">Tag</string>
     <string name="queue_kind_change">Change</string>
+    <string name="queue_kind_message">Message</string>
     <string name="queue_change_complete">Mark done</string>
     <string name="queue_change_reopen">Reopen</string>
     <string name="queue_change_snooze">Snooze</string>

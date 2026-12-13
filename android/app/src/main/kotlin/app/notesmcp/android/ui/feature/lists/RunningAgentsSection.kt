@@ -2,7 +2,6 @@ package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -44,7 +46,6 @@ import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 private const val TICK_MS = 1_000L
 private const val MARK_STROKE = 0.14f
@@ -59,8 +60,7 @@ private fun dashed(length: Float) = PathEffect.dashPathEffect(floatArrayOf(lengt
 internal fun LazyListScope.runningAgents(
     running: RunningAgents,
     catalogState: CatalogUiState,
-    onCatalog: (CatalogEvent) -> Unit,
-    onOpenTurns: (RunningAgent) -> Unit
+    onCatalog: (CatalogEvent) -> Unit
 ) {
     if (running.agents.isEmpty()) return
     item(key = "running-title") {
@@ -72,7 +72,7 @@ internal fun LazyListScope.runningAgents(
         PausedRow(paused[index], running.pairLimit, catalogState, onCatalog)
     }
     items(running.agents.size, key = { "agent:${running.agents[it].id}" }, contentType = { "agent" }) { index ->
-        AgentRow(running.agents[index], catalogState, onCatalog, onOpenTurns)
+        AgentRow(running.agents[index], catalogState, onCatalog)
     }
 }
 
@@ -80,13 +80,11 @@ internal fun LazyListScope.runningAgents(
 private fun AgentRow(
     agent: RunningAgent,
     state: CatalogUiState,
-    onCatalog: (CatalogEvent) -> Unit,
-    onOpenTurns: (RunningAgent) -> Unit
+    onCatalog: (CatalogEvent) -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
-            .clickable(onClickLabel = stringResource(R.string.agents_turns)) { onOpenTurns(agent) }
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically
@@ -127,10 +125,12 @@ private fun agentLine(agent: RunningAgent): String {
 /** Seconds since [start], counted every second; null when there is no start. */
 @Composable
 private fun secondsSince(start: Instant?): Long? {
-    val now by produceState(Instant.now(), start) {
-        while (start != null && isActive) {
+    var now by remember(start) { mutableStateOf(Instant.now()) }
+    LaunchedEffect(start) {
+        // Cancelled with the row or a new start, which ends the loop at its next delay.
+        while (start != null) {
             delay(TICK_MS)
-            value = Instant.now()
+            now = Instant.now()
         }
     }
     return start?.let { Duration.between(it, now).seconds }
