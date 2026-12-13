@@ -2,8 +2,10 @@
 
 Each user message picks a behaviour: ``SILENT`` never answers, ``ERROR`` ends the turn with an
 error, ``CRASH`` exits, ``SPAWN`` starts a sleeping child and answers with its pid,
-``SEND:<prefix>`` reports a send_message tool call to that prefix, anything else is echoed as
-``<turn>:<text>``. ``FAKE_ARGV_FILE`` records the arguments; ``FAKE_GARBAGE`` prints junk first.
+``SEND:<prefix>`` reports a send_message tool call to that prefix, ``STREAM`` streams thinking,
+text pieces and two tool calls (one failing) the way ``--include-partial-messages`` does,
+anything else is echoed as ``<turn>:<text>``. ``FAKE_ARGV_FILE`` records the arguments;
+``FAKE_GARBAGE`` prints junk first.
 """
 
 from __future__ import annotations
@@ -18,6 +20,42 @@ import time
 def emit(event: dict[str, object]) -> None:
     sys.stdout.write(json.dumps(event) + "\n")
     sys.stdout.flush()
+
+
+def delta(kind: str, field: str, value: str) -> None:
+    emit({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0,
+          "delta": {"type": kind, field: value}}})  # fmt: skip
+
+
+def tool(tool_id: str, name: str, args: dict[str, object]) -> None:
+    emit(
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {"type": "tool_use", "id": tool_id, "name": name, "input": {}},
+            },
+        }
+    )
+    emit({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": tool_id, "name": name, "input": args}]}})  # fmt: skip
+
+
+def tool_result(tool_id: str, output: str, *, error: bool) -> None:
+    emit({"type": "user", "message": {"content": [{"type": "tool_result",
+          "tool_use_id": tool_id, "content": output, "is_error": error}]}})  # fmt: skip
+
+
+def stream() -> None:
+    delta("thinking_delta", "thinking", "Let me look")
+    tool("tu1", "Read", {"file_path": "src/login.js"})
+    tool_result("tu1", "SECRET FILE CONTENT", error=False)
+    tool("tu2", "Bash", {"command": "npm test\nnpm run lint"})
+    tool_result("tu2", "SECRET TEST OUTPUT", error=True)
+    for piece in ("Hel", "lo ", "there"):
+        delta("text_delta", "text", piece)
+    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hello there"}]}})
 
 
 def main() -> None:
@@ -53,8 +91,13 @@ def main() -> None:
         if text.startswith("SEND:"):
             emit({"type": "assistant", "message": {"content": [{
                 "type": "tool_use", "name": "mcp__notesmcp__send_message",
-                "input": {"to": text[5:], "body": "hi"}}]}})  # fmt: skip
+                "input": {"to_prefix": text[5:], "body": "hi"}}]}})  # fmt: skip
             emit({"type": "result", "subtype": "success", "is_error": False, "result": "sent"})
+            continue
+        if text == "STREAM":
+            stream()
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": "Hello there", "session_id": session})  # fmt: skip
             continue
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "..."}]}})
         emit({"type": "result", "subtype": "success", "is_error": False,

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError
+from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.agent_sessions.runtimes.acp import HERMES, AcpAgent, AcpRuntime, find_program
 from tests.agent_sessions.conftest import fake_program
@@ -160,3 +160,45 @@ def test_find_program_looks_in_extra_dirs(tmp_path: Path) -> None:
     agent = AcpAgent(label="X", commands=(("fake-acp", ("--acp",)),), extra_dirs=(tmp_path,))
     assert find_program(agent) == (str(program), "--acp")
     assert find_program(AcpAgent(label="Y", commands=(("no-such-acp", ()),))) is None
+
+
+def _streamed(tmp_path: Path, text: str) -> tuple[TurnResult, list[Progress]]:
+    seen: list[Progress] = []
+    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt.start()
+    try:
+        result = rt.run_turn(text, idle_s=10, cap_s=30, on_progress=seen.append)
+    finally:
+        rt.stop()
+    return result, seen
+
+
+def test_text_arrives_in_pieces_before_the_turn_ends(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path, "hello")
+    assert [p.text for p in seen if p.kind == "text"] == ["1:", "hello"]
+
+
+def test_thinking_is_reported_separately(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path, "hello")
+    assert [p.text for p in seen if p.kind == "thinking"] == ["thinking"]
+
+
+def test_tool_call_reports_a_running_then_done_step(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path, "STREAM")
+    steps = [(p.step_id, p.label, p.outcome) for p in seen if p.kind == "step"]
+    assert steps == [
+        ("c1", "Read src/login.js", "running"),
+        ("c1", "Read src/login.js", "done"),
+        ("c2", "Ran npm test", "running"),
+        ("c2", "Ran npm test", "failed"),
+    ]
+
+
+def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path, "STREAM")
+    assert not any("SECRET" in p.label or "SECRET" in p.text for p in seen)
+
+
+def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
+    result, _ = _streamed(tmp_path, "hello")
+    assert result.text == "1:hello"

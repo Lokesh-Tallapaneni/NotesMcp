@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError
+from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
 from tests.agent_sessions.conftest import fake_program
@@ -183,3 +183,52 @@ def test_missing_program_raises_crashed_with_its_name(tmp_path: Path) -> None:
         rt.start()
     assert caught.value.kind == "crashed"
     assert "claude-program" in caught.value.message
+
+
+def _streamed(tmp_path: Path) -> tuple[TurnResult, list[Progress]]:
+    seen: list[Progress] = []
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        result = rt.run_turn("STREAM", idle_s=10, cap_s=30, on_progress=seen.append)
+    finally:
+        rt.stop()
+    return result, seen
+
+
+def test_partial_messages_are_asked_for(tmp_path: Path, argv_file: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    rt.stop()
+    assert "--include-partial-messages" in _argv(argv_file)
+
+
+def test_text_arrives_in_pieces_before_the_turn_ends(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert [p.text for p in seen if p.kind == "text"] == ["Hel", "lo ", "there"]
+
+
+def test_thinking_is_reported_separately(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert [p.text for p in seen if p.kind == "thinking"] == ["Let me look"]
+
+
+def test_tool_call_reports_a_running_then_done_step(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    steps = [(p.step_id, p.label, p.outcome) for p in seen if p.kind == "step"]
+    assert steps == [
+        ("tu1", "Read src/login.js", "running"),
+        ("tu1", "Read src/login.js", "done"),
+        ("tu2", "Ran npm test npm run lint", "running"),
+        ("tu2", "Ran npm test npm run lint", "failed"),
+    ]
+
+
+def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert not any("SECRET" in p.label or "SECRET" in p.text for p in seen)
+
+
+def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
+    result, _ = _streamed(tmp_path)
+    assert result.text == "Hello there"

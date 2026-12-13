@@ -1,7 +1,8 @@
 """A stand-in ``codex app-server --listen ws://…`` with capability-token auth.
 
 Turn texts pick a behaviour: ``SILENT`` never completes, ``CRASH`` exits, ``ERROR`` fails the
-turn, ``SEND:<prefix>`` reports a send_message tool call, anything else answers ``<n>:<text>``.
+turn, ``SEND:<prefix>`` reports a send_message tool call, ``STREAM`` streams reasoning, a failing
+command, a file edit and the answer in pieces, anything else answers ``<n>:<text>``.
 A ``test/humanTurn`` request (a second client, like an attached terminal) keeps the thread
 active for 1.5 s. ``FAKE_ARGV_FILE`` records the argv, the agent token and every request.
 """
@@ -68,8 +69,11 @@ def turn(ws: ServerConnection, text: str) -> None:
     if text.startswith("SEND:"):
         send(ws, {"method": "item/completed", "params": {"item": {
             "type": "mcpToolCall", "server": "notesmcp", "tool": "send_message",
-            "arguments": {"to": text[5:], "body": "hi"}}}})  # fmt: skip
+            "arguments": {"to_prefix": text[5:], "body": "hi"}}}})  # fmt: skip
         reply = "sent"
+    elif text == "STREAM":
+        stream(ws)
+        reply = "Hello"
     else:
         send(ws, {"method": "item/completed", "params": {"item": {
             "type": "agentMessage", "text": "working on it", "phase": "commentary"}}})  # fmt: skip
@@ -77,6 +81,23 @@ def turn(ws: ServerConnection, text: str) -> None:
     send(ws, {"method": "item/completed", "params": {"item": {
         "type": "agentMessage", "text": reply, "phase": "final_answer"}}})  # fmt: skip
     send(ws, done)
+
+
+def item(ws: ServerConnection, method: str, body: dict[str, Any]) -> None:
+    send(ws, {"method": method, "params": {"threadId": "codex-thread-1", **body}})
+
+
+def stream(ws: ServerConnection) -> None:
+    item(ws, "item/reasoning/textDelta", {"itemId": "r1", "delta": "Let me look"})
+    run = {"type": "commandExecution", "id": "x1", "command": "npm test", "cwd": "."}
+    item(ws, "item/started", {"item": {**run, "status": "inProgress"}})
+    item(ws, "item/completed", {"item": {**run, "status": "failed",
+                                         "aggregatedOutput": "SECRET OUTPUT"}})  # fmt: skip
+    edit = {"type": "fileChange", "id": "x2", "changes": [{"path": "src/a.py", "diff": "SECRET"}]}
+    item(ws, "item/started", {"item": {**edit, "status": "inProgress"}})
+    item(ws, "item/completed", {"item": {**edit, "status": "completed"}})
+    for piece in ("Hel", "lo"):
+        item(ws, "item/agentMessage/delta", {"itemId": "m1", "delta": piece})
 
 
 def handler(ws: ServerConnection) -> None:

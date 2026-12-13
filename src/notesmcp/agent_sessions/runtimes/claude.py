@@ -2,6 +2,7 @@
 
 Each turn is one user message written to stdin; the turn ends at the ``result`` event. The
 session id comes with the events and resumes the conversation after a restart (``--resume``).
+``--include-partial-messages`` adds ``stream_event`` lines: the answer and thinking in pieces.
 """
 
 from __future__ import annotations
@@ -13,7 +14,17 @@ import time
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
-from notesmcp.agent_sessions.runtime import MCP_SERVER_NAME, RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtime import (
+    MCP_SERVER_NAME,
+    Progress,
+    ProgressKind,
+    ProgressSink,
+    RuntimeConfig,
+    StepOutcome,
+    TurnError,
+    TurnResult,
+    step_label,
+)
 
 _READ_TOOLS: Final = "Read,Grep,Glob"
 _MODE_FLAGS: Final[dict[str, tuple[str, ...]]] = {
@@ -25,6 +36,10 @@ _MODE_FLAGS: Final[dict[str, tuple[str, ...]]] = {
     "full": ("--permission-mode", "bypassPermissions"),
 }  # fmt: skip
 _SEND_TOOL: Final = f"mcp__{MCP_SERVER_NAME}__send_message"
+_DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
+    "text_delta": ("text", "text"),
+    "thinking_delta": ("thinking", "thinking"),
+}
 _GRACE_S: Final = 3.0
 
 
@@ -74,7 +89,7 @@ class ClaudeRuntime:
     def _argv(self) -> list[str]:
         cfg = self._config
         argv = [*self._program(), "-p", "--input-format", "stream-json",
-                "--output-format", "stream-json", "--verbose",
+                "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--mcp-config", self._mcp_config_file(), "--strict-mcp-config",
                 *_MODE_FLAGS[cfg.permission_mode]]  # fmt: skip
         if cfg.model:
@@ -90,7 +105,9 @@ class ClaudeRuntime:
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
 
-    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+    def run_turn(
+        self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
+    ) -> TurnResult:
         message = {"type": "user", "message": {"role": "user", "content": text}}
         try:
             self._child.write_line(json.dumps(message))
@@ -98,6 +115,7 @@ class ClaudeRuntime:
             raise TurnError("crashed", _exit_text(e)) from e
         deadline = time.monotonic() + cap_s
         sent_to: set[str] = set()
+        steps = _Steps(on_progress)
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -115,9 +133,15 @@ class ClaudeRuntime:
                 continue
             if isinstance(event.get("session_id"), str):
                 self._session_ref = event["session_id"]
-            if event.get("type") == "assistant":
+            kind = event.get("type")
+            if kind == "stream_event":
+                steps.delta(event.get("event") or {})
+            elif kind == "assistant":
                 sent_to.update(_send_targets(event))
-            elif event.get("type") == "result":
+                steps.started(_blocks(event, "tool_use"))
+            elif kind == "user":
+                steps.ended(_blocks(event, "tool_result"))
+            elif kind == "result":
                 if event.get("is_error"):
                     raise TurnError("refused", str(event.get("result") or event.get("subtype")))
                 return TurnResult(
@@ -141,16 +165,59 @@ def _event(line: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def _send_targets(event: dict[str, Any]) -> set[str]:
+class _Steps:
+    """Turns one turn's stream events into ``Progress`` for the sink, if there is one."""
+
+    def __init__(self, sink: ProgressSink | None) -> None:
+        self._sink = sink
+        self._labels: dict[str, str] = {}
+
+    def delta(self, stream_event: dict[str, Any]) -> None:
+        if self._sink is None or stream_event.get("type") != "content_block_delta":
+            return
+        delta = stream_event.get("delta") or {}
+        found = _DELTAS.get(str(delta.get("type")))
+        if found is not None and delta.get(found[1]):
+            kind, field = found
+            self._sink(Progress(kind, text=str(delta[field])))
+
+    def started(self, tool_uses: list[dict[str, Any]]) -> None:
+        for block in tool_uses:
+            step_id = str(block.get("id") or "")
+            if self._sink is None or not step_id or step_id in self._labels:
+                continue
+            given = block.get("input")
+            label = step_label(
+                str(block.get("name") or ""), given if isinstance(given, dict) else {}
+            )
+            self._labels[step_id] = label
+            self._sink(Progress("step", step_id=step_id, label=label))
+
+    def ended(self, tool_results: list[dict[str, Any]]) -> None:
+        for block in tool_results:
+            step_id = str(block.get("tool_use_id") or "")
+            if self._sink is None or step_id not in self._labels:
+                continue
+            outcome: StepOutcome = "failed" if block.get("is_error") else "done"
+            self._sink(
+                Progress("step", step_id=step_id, label=self._labels[step_id], outcome=outcome)
+            )
+
+
+def _blocks(event: dict[str, Any], kind: str) -> list[dict[str, Any]]:
     content = (event.get("message") or {}).get("content") or []
+    if not isinstance(content, list):
+        return []
+    return [b for b in content if isinstance(b, dict) and b.get("type") == kind]
+
+
+def _send_targets(event: dict[str, Any]) -> set[str]:
     return {
-        str(block["input"]["to"])
-        for block in content
-        if isinstance(block, dict)
-        and block.get("type") == "tool_use"
-        and block.get("name") == _SEND_TOOL
+        str(block["input"]["to_prefix"])
+        for block in _blocks(event, "tool_use")
+        if block.get("name") == _SEND_TOOL
         and isinstance(block.get("input"), dict)
-        and block["input"].get("to")
+        and block["input"].get("to_prefix")
     }
 
 

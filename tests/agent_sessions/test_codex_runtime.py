@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from websockets.sync.client import connect
 
-from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError
+from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.agent_sessions.runtimes.codex import CodexRuntime
 from tests.agent_sessions.conftest import fake_program
@@ -170,3 +170,45 @@ def test_waits_for_a_persons_turn_from_an_attached_terminal(tmp_path: Path) -> N
         person.close()
     finally:
         rt.stop()
+
+
+def _streamed(tmp_path: Path) -> tuple[TurnResult, list[Progress]]:
+    seen: list[Progress] = []
+    rt = CodexRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        result = rt.run_turn("STREAM", idle_s=10, cap_s=30, on_progress=seen.append)
+    finally:
+        rt.stop()
+    return result, seen
+
+
+def test_text_arrives_in_pieces_before_the_turn_ends(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert [p.text for p in seen if p.kind == "text"] == ["Hel", "lo"]
+
+
+def test_thinking_is_reported_separately(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert [p.text for p in seen if p.kind == "thinking"] == ["Let me look"]
+
+
+def test_tool_call_reports_a_running_then_done_step(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    steps = [(p.step_id, p.label, p.outcome) for p in seen if p.kind == "step"]
+    assert steps == [
+        ("x1", "Ran npm test", "running"),
+        ("x1", "Ran npm test", "failed"),
+        ("x2", "Edited src/a.py", "running"),
+        ("x2", "Edited src/a.py", "done"),
+    ]
+
+
+def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path)
+    assert not any("SECRET" in p.label or "SECRET" in p.text for p in seen)
+
+
+def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
+    result, _ = _streamed(tmp_path)
+    assert result.text == "Hello"

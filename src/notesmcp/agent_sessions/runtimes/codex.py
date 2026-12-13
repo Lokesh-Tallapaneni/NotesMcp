@@ -16,7 +16,16 @@ import socket
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildProcess
-from notesmcp.agent_sessions.runtime import MCP_SERVER_NAME, RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtime import (
+    MCP_SERVER_NAME,
+    Progress,
+    ProgressSink,
+    RuntimeConfig,
+    StepOutcome,
+    TurnError,
+    TurnResult,
+    step_label,
+)
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
 from notesmcp.agent_sessions.runtimes._transports import WebSocketTransport
 
@@ -32,6 +41,11 @@ ATTACH_TOKEN_ENV: Final = "NOTESMCP_CODEX_TOKEN"
 _MCP: Final = f"mcp_servers.{MCP_SERVER_NAME}"
 _CLIENT: Final = {"clientInfo": {"name": "notesmcp", "version": "1"}}
 _SETUP: Final = Limits(idle_s=60, cap_s=120)
+_THINKING: Final = frozenset({"item/reasoning/textDelta", "item/reasoning/summaryTextDelta"})
+_STEP_ITEMS: Final = frozenset({"commandExecution", "fileChange", "mcpToolCall", "webSearch"})
+_ITEM_OUTCOMES: Final[dict[str, StepOutcome]] = {
+    "completed": "done", "failed": "failed", "declined": "failed",
+}  # fmt: skip
 
 
 def _free_port() -> int:
@@ -58,6 +72,7 @@ class CodexRuntime:
         self._turn_done: dict[str, Any] | None = None
         self._last_text = ""
         self._sent_to: set[str] = set()
+        self._progress: ProgressSink | None = None
 
     @property
     def session_ref(self) -> str | None:
@@ -152,8 +167,15 @@ class CodexRuntime:
             self._busy = (params.get("status") or {}).get("type") == "active"
         elif method == "turn/completed":
             self._turn_done = params.get("turn") or {}
+        elif method == "item/agentMessage/delta" and params.get("delta"):
+            self._report(Progress("text", text=str(params["delta"])))
+        elif method in _THINKING and params.get("delta"):
+            self._report(Progress("thinking", text=str(params["delta"])))
+        elif method == "item/started":
+            self._report_step(params.get("item") or {}, "running")
         elif method == "item/completed":
             item = params.get("item") or {}
+            self._report_step(item, _ITEM_OUTCOMES.get(str(item.get("status") or ""), "done"))
             if item.get("type") == "agentMessage":
                 self._last_text = str(item.get("text") or "")
             elif (
@@ -161,15 +183,26 @@ class CodexRuntime:
                 and item.get("server") == MCP_SERVER_NAME
                 and item.get("tool") == "send_message"
             ):
-                to = (item.get("arguments") or {}).get("to")
+                to = (item.get("arguments") or {}).get("to_prefix")
                 if to:
                     self._sent_to.add(str(to))
+
+    def _report(self, progress: Progress) -> None:
+        if self._progress is not None:
+            self._progress(progress)
+
+    def _report_step(self, item: dict[str, Any], outcome: StepOutcome) -> None:
+        if item.get("type") in _STEP_ITEMS and item.get("id"):
+            label = _item_label(item)
+            self._report(Progress("step", step_id=str(item["id"]), label=label, outcome=outcome))
 
     def _on_request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         # approvalPolicy "never" means Codex should not ask; anything it asks is declined.
         raise LookupError(method)
 
-    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+    def run_turn(
+        self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
+    ) -> TurnResult:
         rpc = self._rpc
         if rpc is None or not self.alive:
             raise TurnError("crashed", "Codex is not running")
@@ -179,15 +212,18 @@ class CodexRuntime:
             # A person's turn from an attached terminal is running: wait for it, not over it.
             rpc.pump(lambda: True if not self._busy else None, Limits(idle_s=cap_s, cap_s=cap_s))
         self._turn_done, self._last_text, self._sent_to = None, "", set()
+        self._progress = on_progress
         try:
             rpc.request(
                 "turn/start",
                 {"threadId": self._session_ref, "input": [{"type": "text", "text": text}]},
                 limits,
             )
+            done = rpc.pump(lambda: self._turn_done, limits)
         except RpcError as e:
             raise TurnError("refused", e.message) from e
-        done = rpc.pump(lambda: self._turn_done, limits)
+        finally:
+            self._progress = None
         if done.get("status") == "failed":
             error = done.get("error") or {}
             raise TurnError("refused", str(error.get("message") or "the turn failed"))
@@ -202,6 +238,23 @@ class CodexRuntime:
         # The app-server writes the thread as it goes; it has no clean way out over a socket.
         self._child.kill_tree()
         self._port = None
+
+
+def _item_label(item: dict[str, Any]) -> str:
+    """A step label for a Codex item, from its command, paths or tool, never its output."""
+    kind = item.get("type")
+    if kind == "commandExecution":
+        return step_label("Bash", {"command": item.get("command")})
+    if kind == "fileChange":
+        changes = item.get("changes") or []
+        first = changes[0] if changes and isinstance(changes[0], dict) else {}
+        return step_label("Edit", {"path": first.get("path")})
+    if kind == "mcpToolCall":
+        server, tool = str(item.get("server") or ""), str(item.get("tool") or "")
+        if server == MCP_SERVER_NAME:
+            return step_label(f"mcp__{MCP_SERVER_NAME}__{tool}", {})
+        return f"{server}: {tool}" if server else tool
+    return step_label("Grep", {"query": item.get("query")})
 
 
 __all__ = ["ATTACH_TOKEN_ENV", "CodexRuntime"]

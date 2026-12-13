@@ -16,7 +16,16 @@ from pathlib import Path
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildProcess
-from notesmcp.agent_sessions.runtime import MCP_SERVER_NAME, RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtime import (
+    MCP_SERVER_NAME,
+    Progress,
+    ProgressSink,
+    RuntimeConfig,
+    StepOutcome,
+    TurnError,
+    TurnResult,
+    step_label,
+)
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
 from notesmcp.agent_sessions.runtimes._transports import StdioTransport
 
@@ -26,6 +35,10 @@ _SETUP: Final = Limits(idle_s=60, cap_s=180)
 _READ_KINDS: Final = frozenset({"read", "search", "think"})
 _EDIT_KINDS: Final = _READ_KINDS | {"edit", "delete", "move"}
 _OK_STOPS: Final = frozenset({"end_turn", "max_tokens", "max_turn_requests"})
+_ACP_OUTCOMES: Final[dict[str, StepOutcome]] = {"completed": "done", "failed": "failed"}
+# ACP tool kinds as the Claude Code tool names ``step_label`` knows.
+_ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "Edit",
+                     "execute": "Bash", "search": "Grep"}  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +93,21 @@ def _is_notesmcp_tool(tool_call: dict[str, Any]) -> bool:
     return MCP_SERVER_NAME in title
 
 
+def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
+    """A step label from an ACP tool call's kind, location and input, never its output."""
+    if _is_notesmcp_tool(update):
+        name = title.lower().split(MCP_SERVER_NAME, 1)[1].strip("_-:. ")
+        return f"NotesMCP: {name}" if name else "NotesMCP"
+    tool = _ACP_TOOLS.get(str(update.get("kind") or ""))
+    if tool is None:
+        return title or "Tool"
+    args = dict(raw)
+    locations = update.get("locations") or []
+    if locations and isinstance(locations[0], dict) and locations[0].get("path"):
+        args.setdefault("path", locations[0]["path"])
+    return step_label(tool, args)
+
+
 class AcpRuntime:
     """One ACP session; see ``runtime.Runtime``."""
 
@@ -93,6 +121,8 @@ class AcpRuntime:
         self._turn_text: list[str] = []
         self._sent_to: set[str] = set()
         self._in_turn = False
+        self._progress: ProgressSink | None = None
+        self._step_labels: dict[str, str] = {}
 
     @property
     def label(self) -> str:
@@ -170,16 +200,37 @@ class AcpRuntime:
             return
         update = params.get("update") or {}
         kind = update.get("sessionUpdate")
-        if kind == "agent_message_chunk":
+        if kind in ("agent_message_chunk", "agent_thought_chunk"):
             content = update.get("content") or {}
-            if content.get("type") == "text":
-                self._turn_text.append(str(content.get("text") or ""))
+            piece = str(content.get("text") or "") if content.get("type") == "text" else ""
+            if kind == "agent_message_chunk":
+                self._turn_text.append(piece)
+            if piece:
+                self._report(Progress("text" if kind == "agent_message_chunk" else "thinking",
+                                      text=piece))  # fmt: skip
         elif kind in ("tool_call", "tool_call_update"):
             title = str(update.get("title") or "")
             given = update.get("rawInput")
             raw: dict[str, Any] = given if isinstance(given, dict) else {}
-            if MCP_SERVER_NAME in title and "send_message" in title and raw.get("to"):
-                self._sent_to.add(str(raw["to"]))
+            if MCP_SERVER_NAME in title and "send_message" in title and raw.get("to_prefix"):
+                self._sent_to.add(str(raw["to_prefix"]))
+            self._step(update, title, raw)
+
+    def _report(self, progress: Progress) -> None:
+        if self._progress is not None:
+            self._progress(progress)
+
+    def _step(self, update: dict[str, Any], title: str, raw: dict[str, Any]) -> None:
+        step_id = str(update.get("toolCallId") or "")
+        if not step_id:
+            return
+        if step_id not in self._step_labels:
+            self._step_labels[step_id] = _acp_label(update, title, raw)
+            self._report(Progress("step", step_id=step_id, label=self._step_labels[step_id]))
+        outcome = _ACP_OUTCOMES.get(str(update.get("status") or ""))
+        if outcome is not None:
+            label = self._step_labels[step_id]
+            self._report(Progress("step", step_id=step_id, label=label, outcome=outcome))
 
     def _on_request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method != "session/request_permission":
@@ -205,11 +256,14 @@ class AcpRuntime:
             return kind in _EDIT_KINDS and inside
         return kind in _READ_KINDS and inside
 
-    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+    def run_turn(
+        self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
+    ) -> TurnResult:
         rpc = self._rpc
         if rpc is None or not self.alive:
             raise TurnError("crashed", f"{self._agent.label} is not running")
         self._turn_text, self._sent_to, self._in_turn = [], set(), True
+        self._progress, self._step_labels = on_progress, {}
         prompt = {"sessionId": self._session_ref, "prompt": [{"type": "text", "text": text}]}
         try:
             result = rpc.request("session/prompt", prompt, Limits(idle_s=idle_s, cap_s=cap_s))
@@ -220,7 +274,7 @@ class AcpRuntime:
                 rpc.notify("session/cancel", {"sessionId": self._session_ref})
             raise
         finally:
-            self._in_turn = False
+            self._in_turn, self._progress = False, None
         stop = str(result.get("stopReason") or "end_turn")
         if stop not in _OK_STOPS:
             raise TurnError("refused", f"{self._agent.label} stopped: {stop}")

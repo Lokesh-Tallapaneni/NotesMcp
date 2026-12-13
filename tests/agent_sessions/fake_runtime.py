@@ -5,19 +5,29 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtime import (
+    Progress,
+    ProgressSink,
+    RuntimeConfig,
+    TurnError,
+    TurnResult,
+)
 
 Behaviour = Callable[[str, int], TurnResult | str]
 
 
 @dataclass
 class Script:
-    """What every fake runtime of one agent does; ``turn`` counts turns across restarts."""
+    """What every fake runtime of one agent does; ``turn`` counts turns across restarts.
+
+    ``progress`` is reported to the turn's sink before each answer.
+    """
 
     behaviour: Behaviour = field(default=lambda text, n: f"re:{text}")
     start_error: TurnError | None = None
     configs: list[RuntimeConfig] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
+    progress: list[Progress] = field(default_factory=list)
     stopped: int = 0
     turn: int = 0
 
@@ -43,9 +53,13 @@ class FakeRuntime:
         self._alive = True
         self._ref = self._ref or f"s-{len(self._script.configs)}"
 
-    def run_turn(self, text: str, *, idle_s: float, cap_s: float) -> TurnResult:
+    def run_turn(
+        self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
+    ) -> TurnResult:
         self._script.turn += 1
         self._script.texts.append(text)
+        for piece in self._script.progress if on_progress is not None else ():
+            on_progress(piece)
         out = self._script.behaviour(text, self._script.turn)
         if isinstance(out, TurnResult):
             return out

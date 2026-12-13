@@ -2,8 +2,9 @@
 
 Prompts pick a behaviour: ``SILENT`` never answers, ``CRASH`` exits, ``ERROR`` answers with a
 JSON-RPC error, ``ASK:<kind>:<path>`` asks permission and answers with the option chosen,
-``SEND:<prefix>`` reports a send_message tool call, anything else is echoed as ``<n>:<text>`` in
-two chunks. ``FAKE_ARGV_FILE`` records every request the client sends.
+``SEND:<prefix>`` reports a send_message tool call, ``STREAM`` reports a read that succeeds and a
+command that fails, anything else is echoed as ``<n>:<text>`` in two chunks. ``FAKE_ARGV_FILE``
+records every request the client sends.
 """
 
 from __future__ import annotations
@@ -33,6 +34,20 @@ def read() -> dict[str, object]:
         with open(record, "a", encoding="utf-8") as f:
             f.write(json.dumps(message) + "\n")
     return message
+
+
+def stream(session: str) -> None:
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Read login.js",
+                     "kind": "read", "status": "pending", "locations": [{"path": "src/login.js"}],
+                     "rawInput": {"path": "src/login.js"}})  # fmt: skip
+    output = {"type": "content", "content": {"type": "text", "text": "SECRET FILE"}}
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "c1",
+                     "status": "completed", "content": [output]})  # fmt: skip
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "c2", "title": "npm test",
+                     "kind": "execute", "status": "pending",
+                     "rawInput": {"command": "npm test"}})  # fmt: skip
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "c2", "status": "failed",
+                     "rawOutput": {"output": "SECRET OUTPUT"}})  # fmt: skip
 
 
 def main() -> None:
@@ -87,11 +102,13 @@ def main() -> None:
             if text.startswith("SEND:"):
                 update(session, {"sessionUpdate": "tool_call", "toolCallId": "s1",
                                  "title": "mcp_notesmcp_send_message", "kind": "other",
-                                 "rawInput": {"to": text[5:], "body": "hi"}})  # fmt: skip
+                                 "rawInput": {"to_prefix": text[5:], "body": "hi"}})  # fmt: skip
                 update(session, {"sessionUpdate": "agent_message_chunk",
                                  "content": {"type": "text", "text": "sent"}})  # fmt: skip
                 out({"id": mid, "result": {"stopReason": "end_turn"}})
                 continue
+            if text == "STREAM":
+                stream(session)
             update(session, {"sessionUpdate": "agent_thought_chunk",
                              "content": {"type": "text", "text": "thinking"}})  # fmt: skip
             reply = f"{turn}:{text}"
