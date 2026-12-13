@@ -62,6 +62,8 @@ internal object Endpoints {
 
     fun agentSessionRestart(id: String) = "$AGENT_SESSIONS/$id/restart"
 
+    fun agentSessionStopAnswer(id: String) = "$AGENT_SESSIONS/$id/stop-answer"
+
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
 
     fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"

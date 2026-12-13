@@ -16,7 +16,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -52,6 +52,7 @@ RECHECK_S: Final = 5.0
 INTERRUPTED: Final = "the server stopped during this turn"
 STOPPED_MID_TURN: Final = "the agent was stopped during this turn"
 RESTARTED_MID_TURN: Final = "the agent was restarted during this turn"
+STOPPED_BY_YOU: Final = "stopped by you"
 _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
@@ -203,11 +204,32 @@ class ManagedAgent:
         await self.shutdown()
         await self._set_state("failed", error=error)
 
-    async def close_working_turns(self, reason: str = INTERRUPTED) -> None:
-        """End a turn this agent left ``working``; its message stays unacked for the next start."""
-        for turn in await self._host.cache.list_working_agent_turns():
-            if turn.agent_id == self.agent_id:
-                await self._host.cache.update_agent_turn(turn.id, outcome="failed", error=reason)
+    async def close_working_turns(self, reason: str = INTERRUPTED, *, settle: bool = False) -> None:
+        """End a turn this agent left ``working``; its messages stay unacked for the next start.
+
+        ``settle`` marks those messages read instead, so the answer is not tried again: they
+        show as failed with ``reason`` and the person can send them again.
+        """
+        cache = self._host.cache
+        for turn in await cache.list_working_agent_turns():
+            if turn.agent_id != self.agent_id:
+                continue
+            await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
+            if settle:
+                await self._settle(await cache.list_turn_message_ids(turn.id))
+
+    async def _settle(self, message_ids: list[str]) -> None:
+        chats: set[str] = set()
+        for message_id in message_ids:
+            row = await self._host.cache.get_chat_message(message_id)
+            if row is None:
+                continue
+            await messaging.ack(self._host.cache, prefix=self._prefix, message_id=message_id)
+            chats.add(row.chat_id)
+        for chat_id in sorted(chats):
+            await messaging.announce_chat(
+                self._host.cache, self._host.publish, chat_id=chat_id, change="status"
+            )
 
     async def _boot(self) -> bool:
         """Start the session (resuming the last one); False after failing the agent."""
@@ -345,18 +367,34 @@ class ManagedAgent:
         moment = datetime.fromisoformat(stamp)
         return moment.astimezone(self._host.local_day.zone).strftime("%H:%M")
 
-    async def _answer(self, batch: Batch) -> None:
+    async def _take(self, batch: Batch) -> tuple[StoredTurn, Batch] | None:
+        """Start a turn on the batch's rows as they are now; None when every row was removed.
+
+        One write block: an edit or removal of a queued row lands before it (the turn reads the
+        new text) or after it (the row is taken and the edit is refused), never in between.
+        """
         cache = self._host.cache
-        first = batch.first
-        attempt = await cache.count_agent_turn_attempts(self.agent_id, first.id) + 1
-        turn = await cache.add_agent_turn(
-            self.agent_id,
-            message_id=first.id,
-            peer=first.from_prefix,
-            attempt=attempt,
-            prune_ended_before=_retention_cutoff(),
-        )
-        await cache.link_turn_messages(turn.id, [r.id for r in batch.rows])
+        async with cache.transaction():
+            rows = tuple(await cache.list_unread_rows_by_id([r.id for r in batch.rows]))
+            if not rows:
+                return None
+            first = rows[0]
+            attempt = await cache.count_agent_turn_attempts(self.agent_id, first.id) + 1
+            turn = await cache.add_agent_turn(
+                self.agent_id,
+                message_id=first.id,
+                peer=first.from_prefix,
+                attempt=attempt,
+                prune_ended_before=_retention_cutoff(),
+            )
+            await cache.link_turn_messages(turn.id, [r.id for r in rows])
+        return turn, replace(batch, rows=rows)
+
+    async def _answer(self, batch: Batch) -> None:
+        taken = await self._take(batch)
+        if taken is None:
+            return
+        turn, batch = taken
         await self._set_state("working", turn=turn.id)
         await self._announce(batch)
         try:
@@ -409,7 +447,7 @@ class ManagedAgent:
         if text and not batch.person and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
             text = ""
         if text and last.from_prefix not in result.sent_to:
-            reply = await self._send(last.from_prefix, fit_reply(text), batch, reply_to=last.id)
+            reply = await self._reply(fit_reply(text), batch)
         await self._ack(batch.rows + batch.notices)
         await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
         reply_id = reply.messages[0].id if reply is not None else None
@@ -430,7 +468,7 @@ class ManagedAgent:
             await self._ack(batch.rows)
             reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
             await self._send(
-                batch.last.from_prefix,
+                [batch.last.from_prefix],
                 f"{self._row.name} could not answer: {reason}.",
                 batch,
                 reply_to=None,
@@ -455,15 +493,50 @@ class ManagedAgent:
             self._crashes.popleft()
         return len(self._crashes) >= CRASH_LIMIT
 
+    async def _reply(self, body: str, batch: Batch) -> messaging.SentPost | None:
+        """The answer, to whoever wrote last and, in a group, to the agents it @-tags.
+
+        A tagged agent's copy is its own post when it waits for approval and the answer does
+        not; the post to the writer comes first and is the one returned.
+        """
+        cache = self._host.cache
+        last = batch.last
+        to = [last.from_prefix, *await self._tagged(batch, body, besides=last.from_prefix)]
+        by_hold: dict[str | None, list[str]] = {}
+        for prefix in to:
+            hold = await chat_routing.hold_for(
+                cache, batch.chat, sender=self._prefix, recipient=prefix
+            )
+            by_hold.setdefault(hold, []).append(prefix)
+        first = None
+        for recipients in by_hold.values():
+            sent = await self._send(recipients, body, batch, reply_to=last.id)
+            first = first or sent
+        return first
+
+    async def _tagged(self, batch: Batch, body: str, *, besides: str) -> list[str]:
+        """The group's other agents ``body`` tags by name (all of them for @all)."""
+        if batch.chat.kind != "group":
+            return []
+        others = [
+            m.prefix for m in await self._host.cache.list_chat_members(batch.chat.id)
+            if m.prefix not in (self._prefix, besides)
+        ]  # fmt: skip
+        names = {prefix: await self._name(prefix) for prefix in others}
+        mentions = chat_routing.parse_mentions(body, names)
+        if mentions == "all":
+            return others
+        return [p for p in others if isinstance(mentions, list) and p in mentions]
+
     async def _send(
-        self, to: str, body: str, batch: Batch, *, reply_to: str | None
+        self, to: list[str], body: str, batch: Batch, *, reply_to: str | None
     ) -> messaging.SentPost | None:
         try:
             return await messaging.send_post(
                 self._host.cache,
                 self._host.wake,
                 from_prefix=self._prefix,
-                to_prefixes=[to],
+                to_prefixes=to,
                 body=body,
                 reply_to=reply_to,
                 chat_id=batch.chat.id,
@@ -502,6 +575,7 @@ __all__ = [
     "INTERRUPTED",
     "NO_REPLY",
     "RESTARTED_MID_TURN",
+    "STOPPED_BY_YOU",
     "STOPPED_MID_TURN",
     "TOKEN_KEY",
     "TOKEN_SOURCE_PREFIX",

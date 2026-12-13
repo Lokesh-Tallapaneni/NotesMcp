@@ -284,7 +284,7 @@ private fun Messages(
                 items(answers.size, key = { "answer:${answers[it].agentId}" }, contentType = { "answer" }) { index ->
                     val answer = answers[index]
                     val name = chat.members.firstOrNull { it.agentId == answer.agentId }?.name.orEmpty()
-                    val stop = { agents.run(answer.agentId, name, AgentMainAction.RESTART) }
+                    val stop = { agents.run(answer.agentId, name, AgentMainAction.STOP_ANSWER) }
                     AnswerInProgress(name, answer, stop.takeIf { agents.allowed })
                 }
             }

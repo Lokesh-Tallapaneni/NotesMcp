@@ -21,6 +21,7 @@ from notesmcp.agent_sessions.managed import (
     DEFAULT_PAIR_LIMIT,
     INTERRUPTED,
     RESTARTED_MID_TURN,
+    STOPPED_BY_YOU,
     STOPPED_MID_TURN,
     AgentHost,
     ManagedAgent,
@@ -139,6 +140,13 @@ class Supervisor:
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
+    async def stop_answer(self, agent_id: str) -> None:
+        """End the answer the agent is writing for good: its messages fail, it takes the next."""
+        await self._require(agent_id)
+        await self._halt(agent_id, STOPPED_BY_YOU, settle=True)
+        await self._host.cache.update_managed_agent(agent_id, enabled=True)
+        await self._launch(agent_id)
+
     async def resume_chat(self, chat_id: str) -> None:
         """Let a chat paused by the reply limit run again, its reply count back at zero."""
         cache = self._host.cache
@@ -162,7 +170,7 @@ class Supervisor:
             task = asyncio.create_task(worker.run(), name=f"agent:{row.name}")
             self._workers[agent_id] = (worker, task)
 
-    async def _halt(self, agent_id: str, reason: str) -> None:
+    async def _halt(self, agent_id: str, reason: str, *, settle: bool = False) -> None:
         async with self._lock:
             entry = self._workers.pop(agent_id, None)
         if entry is None:
@@ -172,7 +180,7 @@ class Supervisor:
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await worker.shutdown()
-        await worker.close_working_turns(reason)
+        await worker.close_working_turns(reason, settle=settle)
         await self._host.cache.update_managed_agent(agent_id, state="stopped")
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 

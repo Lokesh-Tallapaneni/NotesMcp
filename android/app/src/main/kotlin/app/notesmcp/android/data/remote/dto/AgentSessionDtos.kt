@@ -77,7 +77,8 @@ data class AgentChatProgressDto(
     val text: String,
     val thinking: String,
     val steps: List<AgentChatStepDto>,
-    @SerialName("more_steps") val moreSteps: Int
+    @SerialName("more_steps") val moreSteps: Int,
+    val part: Int
 )
 
 @Serializable

@@ -89,6 +89,11 @@
      stream per tab left the 7th tab hanging. The tab holding the "nm-live-leader" lock owns the single
      EventSource and relays what it hears to the other tabs over a BroadcastChannel; when that tab closes, the
      lock passes to the next tab, which catches up quietly. A browser without these two APIs keeps a stream per tab. */
+  /* Events were missed and cannot be replayed (the server sends one "resync" change): pages that are not lists, such as
+     the agent chats, read what they show again without the "new changes" note. */
+  function resynced(info) {
+    if (info && info.op === "resync") NM.live.background.forEach(function (fn) { fn(); });
+  }
   function wireChanges() {
     var el = document.getElementById("live-note");
     if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
@@ -110,6 +115,7 @@
         try { info = JSON.parse(e.data); } catch (_) { /* a plain event is one change */ }
         if (info && info.seq && info.seq <= skipThrough) return;
         NM.onServerChange(undefined, info);
+        resynced(info);
         announce("item_changed|" + (info ? JSON.stringify(info) : ""));
       });
       LIVE_TYPES.forEach(function (type) {
@@ -133,6 +139,7 @@
           var info = null;
           try { info = JSON.parse(String(e.data).slice(String(e.data).indexOf("|") + 1)); } catch (_) { /* one change */ }
           NM.onServerChange(undefined, info);
+          resynced(info);
         }
         else if (String(e.data).indexOf("live|") === 0) {
           var rest = String(e.data).slice(5), bar = rest.indexOf("|");

@@ -21,6 +21,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
+from notesmcp.services import agent_chats
 from notesmcp.services import agent_sessions as svc
 from tests.agent_sessions.fake_runtime import FakeRuntime, Script
 from tests.databases import make_cache
@@ -242,6 +243,44 @@ async def test_a_working_agent_says_since_when(env: Env) -> None:
     turns = await env.agg.cache.list_agent_turns(view.id, after=None, limit=1)
     release.set()
     assert working.working_since == turns[0].started_at
+
+
+async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
+    planner = await env.create("Planner")
+    builder = await env.create("Builder")
+    cache = env.agg.cache
+    group = await agent_chats.create_group(
+        cache, name="Team", members=[planner.key_prefix, builder.key_prefix]
+    )
+    held = await messaging.send_post(
+        cache, env.wake, from_prefix=builder.key_prefix, to_prefixes=[planner.key_prefix],
+        body="please review", chat_id=group.id,
+    )  # fmt: skip
+    assert held.held == "approval"
+    await svc.delete_agent(env.agg, env.sup, builder.id)
+    members = [m.prefix for m in await cache.list_chat_members(group.id)]
+    assert members == [planner.key_prefix]
+    assert await cache.count_held() == 0
+    sent = await agent_chats.post_from_owner(
+        cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="status?", reply_to=None,
+    )  # fmt: skip
+    assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
+
+
+async def test_an_untagged_message_skips_an_agent_whose_key_was_revoked(env: Env) -> None:
+    planner = await env.create("Planner")
+    builder = await env.create("Builder")
+    cache = env.agg.cache
+    group = await agent_chats.create_group(
+        cache, name="Team", members=[planner.key_prefix, builder.key_prefix]
+    )
+    await ak.revoke(cache, prefix=builder.key_prefix)
+    sent = await agent_chats.post_from_owner(
+        cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="status?", reply_to=None,
+    )  # fmt: skip
+    assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
 
 
 async def _ended(env: Env, agent_id: str) -> list[StoredTurn] | None:

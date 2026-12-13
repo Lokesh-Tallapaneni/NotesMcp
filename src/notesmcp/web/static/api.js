@@ -70,6 +70,7 @@
       start: function (id) { return post("/agent-sessions/" + enc(id) + "/start", {}); },
       stop: function (id) { return post("/agent-sessions/" + enc(id) + "/stop", {}); },
       restart: function (id) { return post("/agent-sessions/" + enc(id) + "/restart", {}); },
+      stopAnswer: function (id) { return post("/agent-sessions/" + enc(id) + "/stop-answer", {}); },
       resumePair: function (pair) { return post("/agent-sessions/pairs/resume", { pair: pair }); },
       runtimes: function () { return get("/agent-sessions/runtimes"); }
     },

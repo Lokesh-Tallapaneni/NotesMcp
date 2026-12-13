@@ -6,7 +6,8 @@ import java.time.Instant
 enum class AgentState { STARTING, IDLE, WORKING, STOPPED, FAILED, UNKNOWN }
 
 /** The one button an agent offers, chosen by its state as on the web. */
-enum class AgentMainAction { START, STOP, RESTART }
+/** What the person can do to a running agent; [STOP_ANSWER] ends the answer it is writing without trying it again. */
+enum class AgentMainAction { START, STOP, RESTART, STOP_ANSWER }
 
 /** Who a chat is with: one agent, two agents with each other, or a named group. */
 enum class ChatKind { DIRECT, PAIR, GROUP, UNKNOWN }
@@ -116,7 +117,9 @@ data class TurnProgress(
     val thinking: String,
     val steps: List<TurnStep>,
     /** Steps left out of [steps] to keep it short. */
-    val moreSteps: Int
+    val moreSteps: Int,
+    /** How many live events this holds: the next one to apply is [part] + 1. */
+    val part: Int
 )
 
 /** One open chat: its posts oldest first, your queued messages, approvals and answers in progress. */

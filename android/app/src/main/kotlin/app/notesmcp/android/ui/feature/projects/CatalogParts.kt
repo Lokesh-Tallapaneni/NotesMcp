@@ -154,6 +154,7 @@ private fun AgentMainAction.doneNamed(): Int = when (this) {
     AgentMainAction.START -> R.string.notice_agent_started
     AgentMainAction.STOP -> R.string.notice_agent_stopped
     AgentMainAction.RESTART -> R.string.notice_agent_restarted
+    AgentMainAction.STOP_ANSWER -> R.string.notice_answer_stopped
 }
 
 /**

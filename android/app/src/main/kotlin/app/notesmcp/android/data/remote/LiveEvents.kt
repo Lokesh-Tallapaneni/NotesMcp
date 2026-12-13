@@ -103,6 +103,7 @@ class LiveEvents(
                 it.thinking,
                 it.steps.map { step -> step.toStep() },
                 it.moreSteps,
+                it.part,
                 it.done
             )
         }
@@ -156,6 +157,7 @@ class LiveEvents(
         val thinking: String,
         val steps: List<AgentChatStepDto>,
         @SerialName("more_steps") val moreSteps: Int,
+        val part: Int,
         val done: Boolean
     )
 

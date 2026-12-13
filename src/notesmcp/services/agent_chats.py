@@ -61,8 +61,12 @@ async def post_from_owner(
     names = await member_names(cache, chat_id)
     mentions = chat_routing.parse_mentions(body, names)
     reply_author = await _reply_author(cache, chat_id, reply_to)
+    # An untagged message skips agents whose key was revoked; a tag names one on purpose.
+    reachable = list(names)
+    if not isinstance(mentions, list):
+        reachable = [p for p in names if not await messaging.is_key_dead(cache, p)]
     recipients = chat_routing.resolve_recipients(
-        list(names), mentions=mentions, reply_to_author=reply_author
+        reachable, mentions=mentions, reply_to_author=reply_author
     )
     if not recipients:
         raise ValidationError(field="body", reason="nobody in this chat can read that message")
@@ -304,23 +308,31 @@ async def edit_queued(
     *,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Change the person's message before its agent starts on it (409 once it has)."""
+    """Change the person's message before its agents start on it (409 once any has).
+
+    A message to several agents changes for all of them or for none.
+    """
     messaging.check_body(body)
     async with cache.transaction():
         row = await _own_queued_row(cache, message_id)
-        if not await cache.update_unread_body(message_id, body):
-            raise _already_started(message_id)
+        for copy in await _copies(cache, row):
+            if not await cache.update_unread_body(copy, body):
+                raise _already_started(message_id)
         await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="post")
 
 
 async def remove_queued(
     cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
 ) -> None:
-    """Take back the person's message before its agent starts on it (409 once it has)."""
+    """Take back the person's message before its agents start on it (409 once any has).
+
+    A message to several agents is taken back from all of them or from none.
+    """
     async with cache.transaction():
         row = await _own_queued_row(cache, message_id)
-        if not await cache.delete_unread_message(message_id):
-            raise _already_started(message_id)
+        for copy in await _copies(cache, row):
+            if not await cache.delete_unread_message(copy):
+                raise _already_started(message_id)
         await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="post")
 
 
@@ -397,6 +409,12 @@ async def _own_queued_row(cache: UnifiedCache, message_id: str) -> StoredChatMes
             "only your own messages can be changed", details={"message_id": message_id}
         )
     return row
+
+
+async def _copies(cache: UnifiedCache, row: StoredChatMessage) -> list[str]:
+    """The inbox rows of ``row``'s post: one per agent it went to."""
+    post = await cache.get_post(row.post_id)
+    return [m.id for m in post.messages] if post is not None else [row.id]
 
 
 def _already_started(message_id: str) -> ConflictError:

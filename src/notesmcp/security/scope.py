@@ -34,6 +34,7 @@ __all__ = [
     "current_request_id",
     "declared_scope",
     "guard_methods",
+    "has_scope",
     "is_agent",
     "require_action",
     "require_person",
@@ -164,10 +165,16 @@ def with_request_id(request_id: str | None) -> Iterator[None]:
         _REQUEST_ID.reset(token)
 
 
+def has_scope(needed: str) -> bool:
+    """Whether the current actor's scope reaches ``needed`` (no actor: this server itself)."""
+    actor = current_actor()
+    return actor is None or _RANK.get(actor.scope, 0) >= _RANK[needed]
+
+
 def require_scope(needed: str) -> None:
     """Raise ``ScopeError`` if the current actor's scope is below ``needed``."""
     actor = current_actor()
-    if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
+    if actor is not None and not has_scope(needed):
         raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
 
 

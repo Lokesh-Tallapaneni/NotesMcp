@@ -5,7 +5,10 @@ sealed interface LiveEvent {
     /** Something changed in a chat: a post, a status, its members or mode. */
     data class AgentChat(val chatId: String, val change: String) : LiveEvent
 
-    /** More of the answer an agent is writing; [text] and [thinking] add to what came before, [steps] replace by id. */
+    /**
+     * More of the answer an agent is writing; [text] and [thinking] add to what came before, [steps] replace by id.
+     * [part] numbers the events of one turn from 1, so a repeated or missed one can be told.
+     */
     data class AgentProgress(
         val agentId: String,
         val turnId: String,
@@ -14,6 +17,7 @@ sealed interface LiveEvent {
         val thinking: String,
         val steps: List<TurnStep>,
         val moreSteps: Int,
+        val part: Int,
         val done: Boolean
     ) : LiveEvent
 

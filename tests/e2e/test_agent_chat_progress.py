@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from typing import Any
 
@@ -210,3 +211,67 @@ async def test_reduced_motion_has_no_caret_animation(live: Live) -> None:
     assert out["errors"] == []
     assert out["reduced"] == "none"
     assert out["normal"] == "ac-caret"
+
+
+def _hear(page: Any, message: str) -> None:
+    """Deliver ``message`` the way another tab relays what the live stream said."""
+    page.evaluate("m => new BroadcastChannel('nm-live').postMessage(m)", message)
+
+
+async def test_an_event_heard_twice_is_shown_once(live: Live) -> None:
+    gate = _streaming(live, [Progress("text", "Half an answer")])
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "go")
+        body = chat.locator("[data-progress] .ac-body")
+        expect(body).to_have_text("Half an answer")
+        chat_id = "direct:" + agent["key_prefix"]
+        view = page.request.get(f"{live.base_url}/api/ui/agent-chats/{chat_id}/view", headers=H)
+        p = view.json()["progress"][0]
+        event = {
+            "type": "agent_progress", "agent": p["agent_id"], "turn": p["turn_id"],
+            "chat": chat_id, "text": "Half an answer", "thinking": "", "steps": [],
+            "more_steps": 0, "part": p["part"], "done": False,
+        }  # fmt: skip
+        _hear(page, "live|agent_progress|" + json.dumps(event))
+        # A later event after a gap is not appended; the chat is read again instead.
+        gap = {**event, "part": p["part"] + 5, "text": "X"}
+        _hear(page, "live|agent_progress|" + json.dumps(gap))
+        page.wait_for_timeout(600)
+        shown = body.inner_text()
+        gate.set()
+        return {"shown": shown, "part": p["part"]}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["part"] >= 1
+    assert out["shown"] == "Half an answer"
+
+
+async def test_an_answer_whose_end_was_missed_goes_after_a_resync(live: Live) -> None:
+    gate = _streaming(live, [Progress("text", "Hello")])
+    gate.set()
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "go")
+        expect(chat.locator(".ac-agent", has_text="done:1")).to_be_visible()
+        stale = {
+            "type": "agent_progress", "agent": agent["id"], "turn": "turn-unheard-end",
+            "chat": "direct:" + agent["key_prefix"], "text": "still going?", "thinking": "",
+            "steps": [], "more_steps": 0, "part": 1, "done": False,
+        }  # fmt: skip
+        _hear(page, "live|agent_progress|" + json.dumps(stale))
+        bubble = chat.locator("[data-progress]")
+        expect(bubble).to_have_count(1)
+        _hear(page, "item_changed|" + json.dumps({"op": "resync", "count": 70, "seq": 99}))
+        expect(bubble).to_have_count(0)
+        return {}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []

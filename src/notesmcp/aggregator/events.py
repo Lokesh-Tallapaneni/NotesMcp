@@ -36,6 +36,9 @@ SUBSCRIBER_RETRY_AFTER_SECS = 30
 # Sentinel pushed to every subscriber on shutdown; the SSE route ends the stream when it sees it.
 SHUTDOWN_EVENT = "__shutdown__"
 
+# Events that carry what agents say and do; only a caller who may read agent chats gets them.
+AGENT_EVENT_TYPES = frozenset({"agent_chat", "agent_progress", "agent_session"})
+
 
 class EventBus:
     """In-memory, per-process fanout to bounded per-subscriber SSE queues."""
@@ -192,6 +195,7 @@ def _drain(q: asyncio.Queue[dict[str, Any]]) -> tuple[int, bool]:
 
 
 __all__ = [
+    "AGENT_EVENT_TYPES",
     "MAX_SSE_SUBSCRIBERS",
     "REPLAY_BUFFER_SIZE",
     "SHUTDOWN_EVENT",

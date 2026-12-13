@@ -158,12 +158,12 @@
       paintList();
     }
     function loadView(first) {
-      var id = openId;
+      var id = openId, asked = Date.now();
       return NM.server.agentChats.view(id).then(function (v) {
         if (id !== openId) return;
         var before = view;
         view = v;
-        v.progress.forEach(function (p) { seed(p); });
+        settleProgress(v.progress, asked);
         if (paintedId !== id) paintChat(); else repaint(before, first);
       }, function (err) {
         if (id !== openId) return;
@@ -275,22 +275,46 @@
     }
 
     /* ---------------- live progress of an answer ---------------- */
-    function seed(p) {
-      var known = progress[p.agent_id];
-      if (known && known.turn === p.turn_id) return;
-      var steps = {}, order = [];
-      p.steps.forEach(function (s) { steps[s.id] = s; order.push(s.id); });
-      progress[p.agent_id] = { turn: p.turn_id, chat: p.chat_id, text: p.text, thinking: p.thinking, steps: steps, order: order, more: p.more_steps, since: Date.now() };
+    /* Each progress event carries ``part``, one past the last; the view's snapshot holds everything up to its own part.
+       An event at or below what is shown was already counted; one that skips a number means some were missed, so it
+       waits while the view is read again. */
+    function blank(turn, chat) { return { turn: turn, chat: chat, part: 0, text: "", thinking: "", steps: {}, order: [], more: 0, since: Date.now(), waiting: [] }; }
+    function apply(p, ev) {
+      if (ev.part <= p.part) return true;
+      if (ev.part !== p.part + 1) return false;
+      p.part = ev.part;
+      p.text += ev.text || "";
+      p.thinking += ev.thinking || "";
+      (ev.steps || []).forEach(function (s) { if (!p.steps[s.id]) p.order.push(s.id); p.steps[s.id] = s; });
+      p.more = ev.more_steps || 0;
+      return true;
+    }
+    function seed(s) {
+      var known = progress[s.agent_id], same = known && known.turn === s.turn_id;
+      if (same && known.part >= s.part) return;
+      var p = blank(s.turn_id, s.chat_id);
+      p.part = s.part; p.text = s.text; p.thinking = s.thinking; p.more = s.more_steps;
+      s.steps.forEach(function (st) { p.steps[st.id] = st; p.order.push(st.id); });
+      if (same) {
+        p.since = known.since;
+        known.waiting.sort(function (a, b) { return a.part - b.part; }).forEach(function (ev) { if (!apply(p, ev)) p.waiting.push(ev); });
+      }
+      progress[s.agent_id] = p;
+    }
+    // The server's list is the truth: an answer it no longer lists has ended, unless it started after the view was asked for.
+    function settleProgress(list, asked) {
+      var listed = {};
+      list.forEach(function (s) { listed[s.agent_id] = true; seed(s); });
+      Object.keys(progress).forEach(function (agentId) {
+        if (!listed[agentId] && progress[agentId].since < asked) delete progress[agentId];
+      });
     }
     function onProgress(ev) {
       if (!ev || ev.chat !== openId) return;
       var p = progress[ev.agent];
       if (ev.done) { delete progress[ev.agent]; soon("view", loadView); paintProgress(); return; }
-      if (!p || p.turn !== ev.turn) p = progress[ev.agent] = { turn: ev.turn, chat: ev.chat, text: "", thinking: "", steps: {}, order: [], more: 0, since: Date.now() };
-      p.text += ev.text || "";
-      p.thinking += ev.thinking || "";
-      (ev.steps || []).forEach(function (s) { if (!p.steps[s.id]) p.order.push(s.id); p.steps[s.id] = s; });
-      p.more = ev.more_steps || 0;
+      if (!p || p.turn !== ev.turn) p = progress[ev.agent] = blank(ev.turn, ev.chat);
+      if (!apply(p, ev)) { p.waiting.push(ev); soon("view", loadView); return; }
       paintProgress();
     }
     function agentName(agentId) {
@@ -309,7 +333,7 @@
           '<div class="ac-body">' + NM.linkify(p.text) + '<span class="ac-caret" aria-hidden="true"></span></div></article>';
       }).join("");
     }
-    // Only an agent this server runs can be stopped: restarting it ends the turn it is in.
+    // Only an agent this server runs can be stopped; its messages then show as failed, with Send again.
     function stopHtml(agentId) {
       return sessions.byId(agentId) ? '<span class="meta" aria-hidden="true"> · </span><button type="button" class="btn quiet ac-stop" data-ac-stop="' + NM.esc(agentId) + '">Stop this answer</button>' : "";
     }
@@ -565,11 +589,12 @@
         var list = btn.nextElementSibling, opened = btn.getAttribute("aria-expanded") === "true";
         btn.setAttribute("aria-expanded", String(!opened));
         list.hidden = opened;
-      } else if (btn.hasAttribute("data-ac-stop")) sessions.act(btn, "restart", btn.getAttribute("data-ac-stop"), "Stopped the answer: ");
+      } else if (btn.hasAttribute("data-ac-stop")) sessions.act(btn, "stopAnswer", btn.getAttribute("data-ac-stop"), "Stopped the answer: ");
       else if (btn.hasAttribute("data-ac-q-remove")) {
-        var rid = btn.getAttribute("data-ac-q-remove"), rp = postOf(rid);
+        // Undo puts it back in the chat it was removed from, even if another chat is open by then.
+        var rid = btn.getAttribute("data-ac-q-remove"), rp = postOf(rid), fromChat = openId;
         did(btn, NM.server.agentChats.removeQueued(rid), "Removed from queue: " + NM.plainTitle(rp.body).slice(0, 60), function () {
-          return NM.server.agentChats.post(openId, { body: rp.body, reply_to: rp.reply_to }).then(function () { return loadView(); });
+          return NM.server.agentChats.post(fromChat, { body: rp.body, reply_to: rp.reply_to }).then(function () { if (fromChat === openId) return loadView(); });
         });
       } else if (btn.hasAttribute("data-ac-again")) {
         var ap = view.posts.filter(function (x) { return x.id === btn.getAttribute("data-ac-again"); })[0];
@@ -638,6 +663,8 @@
     });
     NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) chatHost.querySelector(".ac-head").innerHTML = headHtml(); }); soon("list", loadList); });
     NM.onLive("agent_progress", onProgress);
+    // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
+    NM.live.background.push(function () { soon("list", loadList); if (openId) soon("view", loadView); });
 
     var start = new URLSearchParams(location.search).get("chat");
     function load() {

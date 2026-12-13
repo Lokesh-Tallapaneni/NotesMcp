@@ -213,11 +213,14 @@ class AgentChatsMixin(AgentMessagesMixin):
         """Make ``members`` the chat's agents, keeping the seen cursor of those who stay."""
         db = self._db
         keep = list(dict.fromkeys(members))
-        marks = ", ".join("?" for _ in keep) or "NULL"
-        await db.execute(
-            f"DELETE FROM agent_chat_members WHERE chat_id = ? AND prefix NOT IN ({marks})",
-            (chat_id, *keep),
-        )
+        if keep:
+            marks = ", ".join("?" for _ in keep)
+            await db.execute(
+                f"DELETE FROM agent_chat_members WHERE chat_id = ? AND prefix NOT IN ({marks})",
+                (chat_id, *keep),
+            )
+        else:
+            await db.execute("DELETE FROM agent_chat_members WHERE chat_id = ?", (chat_id,))
         for prefix in keep:
             await db.execute(
                 "INSERT INTO agent_chat_members (chat_id, prefix) VALUES (?, ?) "
@@ -232,6 +235,31 @@ class AgentChatsMixin(AgentMessagesMixin):
             (chat_id,),
         ) as cur:
             return [StoredMember(**dict(r)) async for r in cur]
+
+    @writes
+    async def forget_chat_member(self, prefix: str) -> list[str]:
+        """A deleted agent leaves its groups; messages to or from it waiting for approval are
+        declined. Returns the chats that changed."""
+        changed = set(await self.list_member_chats(prefix))
+        await self._db.execute(
+            "DELETE FROM agent_chat_members WHERE prefix = ? "
+            "AND chat_id IN (SELECT id FROM agent_chats WHERE kind = 'group')",
+            (prefix,),
+        )
+        async with self._db.query(
+            "SELECT c.message_id, c.chat_id FROM agent_message_chat c "
+            "JOIN agent_messages m ON m.id = c.message_id "
+            "WHERE c.held = 'approval' AND (m.to_prefix = ? OR m.from_prefix = ?)",
+            (prefix, prefix),
+        ) as cur:
+            held = [(str(r["message_id"]), str(r["chat_id"])) async for r in cur]
+        for message_id, chat_id in held:
+            await self._db.execute(
+                "UPDATE agent_message_chat SET held = 'declined' WHERE message_id = ?",
+                (message_id,),
+            )
+            changed.add(chat_id)
+        return sorted(changed)
 
     async def list_member_chats(self, prefix: str) -> list[str]:
         async with self._db.query(
@@ -269,6 +297,21 @@ class AgentChatsMixin(AgentMessagesMixin):
             "WHERE m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
             "ORDER BY o.seq ASC LIMIT ?",
             (prefix, limit),
+        ) as cur:
+            return [_message(r) async for r in cur]
+
+    async def list_unread_rows_by_id(self, message_ids: Sequence[str]) -> list[StoredChatMessage]:
+        """The rows among ``message_ids`` still unread, as stored now, in inbox order."""
+        if not message_ids:
+            return []
+        marks = ", ".join("?" for _ in message_ids)
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
+            f"WHERE m.id IN ({marks}) AND m.acked_at IS NULL AND c.held IS NULL "
+            "ORDER BY o.seq ASC",
+            list(message_ids),
         ) as cur:
             return [_message(r) async for r in cur]
 

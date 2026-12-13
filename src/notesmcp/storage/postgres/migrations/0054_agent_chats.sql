@@ -64,7 +64,7 @@ SELECT id, created_at,
        CASE WHEN from_person AND NOT to_person THEN 'direct:' || to_prefix
             WHEN to_person AND NOT from_person THEN 'direct:' || from_prefix
             WHEN NOT from_person AND NOT to_person
-                 THEN 'pair:' || LEAST(from_prefix, to_prefix) || ':' || GREATEST(from_prefix, to_prefix)
+                 THEN 'pair:' || LEAST(from_prefix COLLATE "C", to_prefix COLLATE "C") || ':' || GREATEST(from_prefix COLLATE "C", to_prefix COLLATE "C")
        END AS chat_id,
        CASE WHEN from_person AND NOT to_person THEN 'direct'
             WHEN to_person AND NOT from_person THEN 'direct'

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from notesmcp.cache import pair_chat_id
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotesMCPError
 from tests.databases import make_cache
@@ -91,6 +92,15 @@ async def test_backfill_puts_agent_rows_in_a_pair_chat_in_approve_mode(cache: Un
     ) == [("amy",), ("zed",)]
     assert await _rows(cache, "SELECT DISTINCT chat_id FROM agent_message_chat") == [
         ("pair:amy:zed",)
+    ]
+
+
+async def test_backfill_names_a_pair_the_way_new_messages_do(cache: UnifiedCache) -> None:
+    # Key prefixes mix cases; the pair id orders them by code point, as pair_chat_id does.
+    await _message(cache, "m1", "nmcp_abc", "nmcp_Zed")
+    await _rerun_0054(cache)
+    assert await _rows(cache, "SELECT id FROM agent_chats") == [
+        (pair_chat_id("nmcp_abc", "nmcp_Zed"),)
     ]
 
 

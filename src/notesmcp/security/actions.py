@@ -40,6 +40,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "agent_sessions_runtimes",
         "agent_sessions_start",
         "agent_sessions_stop",
+        "agent_sessions_stop_answer",
         "agent_sessions_update",
         "accept_change",
         "api_connected_keys",

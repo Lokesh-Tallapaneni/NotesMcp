@@ -163,7 +163,7 @@ class LiveConnectionTest {
         assertEquals(true, LiveEvent.AgentChat("direct:a", "post").changesChats())
         assertEquals(true, LiveEvent.AgentSession("a1", "working").changesChats())
         assertEquals(true, LiveEvent.Gap.changesChats())
-        val piece = LiveEvent.AgentProgress("a1", "t1", "direct:a", "Hel", "", emptyList(), 0, done = false)
+        val piece = LiveEvent.AgentProgress("a1", "t1", "direct:a", "Hel", "", emptyList(), 0, part = 1, done = false)
         assertEquals(false, piece.changesChats())
         assertEquals(true, piece.copy(done = true).changesChats())
     }

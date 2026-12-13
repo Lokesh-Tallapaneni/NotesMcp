@@ -83,7 +83,16 @@ fun AgentChatViewDto.toChatView() = ChatView(
     queued = queued.map { it.toPost() },
     held = held,
     progress = progress.map { p ->
-        TurnProgress(p.agentId, p.turnId, p.chatId, p.text, p.thinking, p.steps.map { it.toStep() }, p.moreSteps)
+        TurnProgress(
+            p.agentId,
+            p.turnId,
+            p.chatId,
+            p.text,
+            p.thinking,
+            p.steps.map { it.toStep() },
+            p.moreSteps,
+            p.part
+        )
     },
     nextCursor = nextCursor
 )

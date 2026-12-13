@@ -108,7 +108,8 @@
         {"id": "s1", "label": "Read the change log", "outcome": "done"},
         {"id": "s2", "label": "Search items", "outcome": "running"}
       ],
-      "more_steps": 0
+      "more_steps": 0,
+      "part": 3
     }
   ],
   "next_cursor": null

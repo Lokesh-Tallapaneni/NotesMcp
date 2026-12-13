@@ -24,6 +24,7 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache import pair_chat_id
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConflictError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import agent_chats
 from tests.agent_sessions.conftest import fake_program
@@ -404,6 +405,47 @@ async def test_queued_owner_messages_are_answered_in_one_turn(env: Env) -> None:
     assert await env.inbox("nmcp_planner") == []
 
 
+@pytest.mark.parametrize("change", ["edit", "remove"])
+async def test_a_queued_change_racing_the_pickup_is_refused_or_reaches_the_agent(
+    env: Env, change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await env.add_agent("Planner")
+    queued = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "first")
+    accepted: list[bool] = []
+    real = env.cache.count_agent_turn_attempts
+
+    async def change_it() -> None:
+        try:
+            if change == "edit":
+                await agent_chats.edit_queued(env.cache, queued, "changed")
+            else:
+                await agent_chats.remove_queued(env.cache, queued)
+            accepted.append(True)
+        except ConflictError:
+            accepted.append(False)
+
+    async def racing(agent_id: str, message_id: str) -> int:
+        # The owner presses Save while the turn is being started.
+        task = asyncio.create_task(change_it())
+        await asyncio.wait({task}, timeout=0.3)
+        return int(await real(agent_id, message_id))
+
+    monkeypatch.setattr(env.cache, "count_agent_turn_attempts", racing)
+    await env.make_supervisor().start()
+    await until(lambda: accepted)
+    if accepted[0]:
+        if change == "edit":
+            await until(lambda: _done(env, agent, 1))
+            assert "changed" in env.scripts["Planner"].texts[0]
+        else:
+            await asyncio.sleep(0.5)
+            assert env.scripts["Planner"].texts == []
+    else:
+        await until(lambda: _done(env, agent, 1))
+        assert "first" in env.scripts["Planner"].texts[0]
+    assert (await env.cache.get_managed_agent(agent)).state != "failed"
+
+
 async def test_messages_from_other_chats_keep_their_own_turns(env: Env) -> None:
     agent = await env.add_agent("Planner")
     first = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "owner one")
@@ -428,6 +470,26 @@ async def _post(env: Env, chat_id: str, sender: str, to: str, body: str) -> mess
     return await messaging.send_post(
         env.cache, env.wake, from_prefix=sender, to_prefixes=[to], body=body, chat_id=chat_id
     )
+
+
+@pytest.mark.parametrize(("mode", "held"), [("auto", 0), ("approve", 1)])
+async def test_an_answer_in_a_group_reaches_the_agents_it_tags(
+    env: Env, mode: str, held: int
+) -> None:
+    script = Script(behaviour=lambda text, n: "@Alice please write the tests")
+    planner = await env.add_agent("Planner", script)
+    chat_id = await _group(env, mode)
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=chat_id,
+        body="@Planner plan the launch", reply_to=None,
+    )  # fmt: skip
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    assert [m.body for m in await env.inbox(LOOPBACK_PREFIX)] == ["@Alice please write the tests"]
+    assert await env.cache.count_held() == held
+    alice = await env.inbox("nmcp_alice")
+    assert [m.body for m in alice] == (["@Alice please write the tests"] if not held else [])
+    assert await env.inbox("nmcp_bob") == []
 
 
 def _context(text: str) -> list[str]:
@@ -628,6 +690,33 @@ async def test_stop_or_restart_mid_turn_ends_the_turn(env: Env, action: str, rea
     assert turn.ended_at is not None
 
 
+async def test_stopping_an_answer_does_not_run_it_again(env: Env) -> None:
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        if n == 1:
+            release.wait(20)
+        return f"answer {n}"
+
+    agent = await env.add_agent("Slow", Script(behaviour=stuck))
+    sup = env.make_supervisor()
+    await sup.start()
+    sent = await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    await until(lambda: env.scripts["Slow"].texts)
+    await sup.stop_answer(agent)
+    release.set()
+    await until(lambda: sup.state_of(agent) == "idle")
+    await asyncio.sleep(0.5)
+    assert len(env.scripts["Slow"].texts) == 1
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error) for t in turns] == [("failed", "stopped by you")]
+    row = await env.cache.get_chat_message(sent)
+    assert row is not None and row.acked_at is not None
+    # The next message is answered as usual.
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "again")
+    await until(lambda: _done(env, agent, 1))
+
+
 async def test_start_and_restart_agent(env: Env) -> None:
     agent = await env.add_agent("Planner", enabled=False)
     sup = env.make_supervisor()
@@ -755,8 +844,8 @@ async def test_current_progress_mid_turn(env: Env) -> None:
     await sup.start()
     assert sup.current_progress(agent) is None
     await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
-    view = await until(lambda: sup.current_progress(agent))
-    assert (view.text, view.chat_id) == ("so far", "direct:nmcp_slow")
+    view = await until(lambda: (v := sup.current_progress(agent)) is not None and v.text and v)
+    assert (view.text, view.chat_id, view.part) == ("so far", "direct:nmcp_slow", 1)
     release.set()
     await until(lambda: _done(env, agent, 1))
     assert sup.current_progress(agent) is None

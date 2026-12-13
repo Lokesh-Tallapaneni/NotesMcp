@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** An agent's answer while it is written: what the live stream has added so far, and when this screen first saw it. */
+/**
+ * An agent's answer while it is written: what the live stream has added so far, and when this screen first saw it.
+ * [part] is the last live event it holds; [waiting] are later ones that came after a gap, kept until the chat is read.
+ */
 data class LiveAnswer(
     val agentId: String,
     val turnId: String,
@@ -31,8 +34,23 @@ data class LiveAnswer(
     val thinking: String,
     val steps: List<TurnStep>,
     val moreSteps: Int,
-    val since: Instant
-)
+    val since: Instant,
+    val part: Int = 0,
+    val waiting: List<LiveEvent.AgentProgress> = emptyList()
+) {
+    /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
+    fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
+        event.part <= part -> this
+        event.part != part + 1 -> null
+        else -> copy(
+            text = text + event.text,
+            thinking = thinking + event.thinking,
+            steps = mergeSteps(steps, event.steps),
+            moreSteps = event.moreSteps,
+            part = event.part
+        )
+    }
+}
 
 /** A toast the chat shows; the screen words it from [kind] and [words] (names and the start of a message). */
 data class ChatNotice(
@@ -356,19 +374,15 @@ class AgentChatViewModel(
             refresh()
             return
         }
+        var missed = false
         mutableState.update { current ->
             val before = current.answers[event.agentId]?.takeIf { it.turnId == event.turnId }
-            val answer = LiveAnswer(
-                event.agentId,
-                event.turnId,
-                before?.text.orEmpty() + event.text,
-                before?.thinking.orEmpty() + event.thinking,
-                mergeSteps(before?.steps.orEmpty(), event.steps),
-                event.moreSteps,
-                before?.since ?: now()
-            )
+                ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now())
+            val answer = before.plus(event) ?: before.copy(waiting = before.waiting + event).also { missed = true }
             current.copy(answers = current.answers + (event.agentId to answer))
         }
+        // Events were lost between this one and the last: the chat's answer so far fills the gap.
+        if (missed) refresh()
     }
 
     private fun showView(view: ChatView) {
@@ -381,17 +395,24 @@ class AgentChatViewModel(
         }
     }
 
-    private fun seed(progress: TurnProgress, live: LiveAnswer?): LiveAnswer =
-        live?.takeIf { it.turnId == progress.turnId && it.text.length >= progress.text.length }
-            ?: LiveAnswer(
-                progress.agentId,
-                progress.turnId,
-                progress.text,
-                progress.thinking,
-                progress.steps,
-                progress.moreSteps,
-                live?.takeIf { it.turnId == progress.turnId }?.since ?: now()
-            )
+    /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+    private fun seed(progress: TurnProgress, live: LiveAnswer?): LiveAnswer {
+        val same = live?.takeIf { it.turnId == progress.turnId }
+        if (same != null && same.part >= progress.part) return same
+        val read = LiveAnswer(
+            progress.agentId,
+            progress.turnId,
+            progress.text,
+            progress.thinking,
+            progress.steps,
+            progress.moreSteps,
+            same?.since ?: now(),
+            progress.part
+        )
+        return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
+            answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+        }
+    }
 
     private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) {
         mutableState.update { it.copy(notice = ChatNotice(++noticeIds, kind, words.toList(), undo)) }

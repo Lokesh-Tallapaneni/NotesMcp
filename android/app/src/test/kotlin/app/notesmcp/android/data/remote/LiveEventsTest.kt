@@ -61,7 +61,7 @@ class LiveEventsTest {
             event: agent_progress
             data: {"type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:Kp3Lr7Qa",
             data: "text": "Hel", "thinking": "", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            data: "more_steps": 0, "done": false, "seq": 9}
+            data: "more_steps": 0, "part": 4, "done": false, "seq": 9}
 
             id: 10
             event: agent_session
@@ -79,6 +79,7 @@ class LiveEventsTest {
         assertEquals(LiveFrame("8", LiveEvent.AgentChat("direct:Kp3Lr7Qa", "post")), frames[1])
         val progress = frames[2].event as LiveEvent.AgentProgress
         assertEquals("Hel", progress.text)
+        assertEquals(4, progress.part)
         assertEquals(StepOutcome.DONE, progress.steps.single().outcome)
         assertEquals(LiveEvent.AgentSession("a1", "working"), frames[3].event)
         assertEquals("11", frames[4].id)

@@ -159,6 +159,7 @@ POST /api/v1/agent-sessions/pairs/resume
 POST /api/v1/agent-sessions/{agent_id}/restart
 POST /api/v1/agent-sessions/{agent_id}/start
 POST /api/v1/agent-sessions/{agent_id}/stop
+POST /api/v1/agent-sessions/{agent_id}/stop-answer
 POST /api/v1/agents/ack
 POST /api/v1/agents/broadcast
 POST /api/v1/agents/drain

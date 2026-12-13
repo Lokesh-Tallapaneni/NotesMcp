@@ -42,6 +42,7 @@ class AgentsApi(private val client: ApiClient) {
             AgentMainAction.START -> Endpoints.agentSessionStart(id)
             AgentMainAction.STOP -> Endpoints.agentSessionStop(id)
             AgentMainAction.RESTART -> Endpoints.agentSessionRestart(id)
+            AgentMainAction.STOP_ANSWER -> Endpoints.agentSessionStopAnswer(id)
         }
         return client.post(path, strategy = JsonElement.serializer()).map { }
     }

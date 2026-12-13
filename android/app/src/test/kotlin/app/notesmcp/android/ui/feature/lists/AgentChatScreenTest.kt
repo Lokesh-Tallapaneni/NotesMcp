@@ -191,7 +191,9 @@ class AgentChatScreenTest {
 
     @Test
     fun `progress_text_grows_and_collapses_on_done`() {
-        open(view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0))))
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
         assertEquals("Hel", model.state.value.answers.getValue("a1").text)
         live.tryEmit(progress("lo", steps = listOf(TurnStep("s1", "Read a.py", StepOutcome.RUNNING))))
         live.tryEmit(progress(" there", steps = listOf(TurnStep("s1", "Read a.py", StepOutcome.DONE))))
@@ -204,8 +206,38 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `an event heard twice is added once`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        val lo = progress("lo")
+        live.tryEmit(lo)
+        live.tryEmit(lo)
+        assertEquals("Hello", model.state.value.answers.getValue("a1").text)
+        assertEquals(0, resource.refreshes)
+    }
+
+    @Test
+    fun `an event after a gap waits for the chat, then follows what it brings`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        // Event 2 ("lo") never arrives; the chat read after the gap holds it.
+        resource.next =
+            view(
+                emptyList(),
+                progress = listOf(TurnProgress("a1", "t1", chat.id, "Hello", "", emptyList(), 0, part = 2))
+            )
+        live.tryEmit(progress(" there", part = 3))
+        assertEquals(1, resource.refreshes)
+        assertEquals("Hello there", model.state.value.answers.getValue("a1").text)
+    }
+
+    @Test
     fun `gap_refetches_the_open_chat`() {
-        open(view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0))))
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
         live.tryEmit(LiveEvent.Gap)
         assertEquals(1, resource.refreshes)
     }
@@ -250,6 +282,12 @@ class AgentChatScreenTest {
         assertNull(model.state.value.askSendWaiting)
     }
 
-    private fun progress(text: String, steps: List<TurnStep> = emptyList(), done: Boolean = false) =
-        LiveEvent.AgentProgress("a1", "t1", chat.id, text, "", steps, 0, done)
+    private var parts = 1
+
+    private fun progress(
+        text: String,
+        steps: List<TurnStep> = emptyList(),
+        done: Boolean = false,
+        part: Int = if (done) parts else ++parts
+    ) = LiveEvent.AgentProgress("a1", "t1", chat.id, text, "", steps, 0, part, done)
 }

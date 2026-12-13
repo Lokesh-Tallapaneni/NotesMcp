@@ -1,0 +1,77 @@
+"""Who may see agent chats, and the live events that carry what agents say."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.security.scope import Actor, acting_as
+from notesmcp.services.agent_chat_views import sees_agent_chats
+from tests.databases import make_cache
+
+
+def _person(scope: str) -> Actor:
+    return Actor(prefix=f"nmk_{scope}", label="phone", scope=scope, kind="person")
+
+
+@pytest.mark.parametrize(
+    ("actor", "sees"),
+    [
+        (None, True),
+        (_person("admin"), True),
+        (_person("write"), False),
+        (_person("read"), False),
+        (Actor(prefix="nmk_agent", label="claude", scope="admin"), False),
+    ],
+    ids=["this-computer", "admin-person", "write-person", "read-person", "agent"],
+)
+def test_only_a_persons_admin_key_sees_agent_chats(actor: Actor | None, sees: bool) -> None:
+    with acting_as(actor):
+        assert sees_agent_chats() is sees
+
+
+@pytest.fixture
+async def agg(tmp_path: Path) -> AsyncIterator[AggregatorService]:
+    cache = make_cache(str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    yield AggregatorService(
+        cache=cache,
+        sources={},
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key="visibility-test-key"),
+    )
+    await cache.close()
+
+
+PROGRESS: dict[str, Any] = {
+    "type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:nmcp_a",
+    "text": "running rm -rf build", "thinking": "", "steps": [], "more_steps": 0, "done": False,
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        PROGRESS,
+        {"type": "agent_chat", "chat": "direct:nmcp_a", "change": "post"},
+        {"type": "agent_session", "id": "a1", "state": "working"},
+    ],
+    ids=["progress", "chat", "session"],
+)
+async def test_agent_events_reach_only_callers_who_read_chats(
+    agg: AggregatorService, event: dict[str, Any]
+) -> None:
+    assert await agg.event_for(event, None, agent_events=True) == event
+    assert await agg.event_for(event, None, agent_events=False) is None
+
+
+async def test_other_events_reach_callers_who_do_not_read_chats(agg: AggregatorService) -> None:
+    event = {"type": "nav_counts"}
+    assert await agg.event_for(event, None, agent_events=False) == event

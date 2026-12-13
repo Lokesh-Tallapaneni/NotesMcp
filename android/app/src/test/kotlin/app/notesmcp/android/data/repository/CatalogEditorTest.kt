@@ -398,6 +398,14 @@ class CatalogEditorTest {
     }
 
     @Test
+    fun `stopping an answer posts to its own route, not restart`() = runTest {
+        reply(200, "{}")
+        val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
+        assertEquals("/api/v1/agent-sessions/a1/stop-answer", server.takeRequest().path)
+    }
+
+    @Test
     fun `a key without admin is refused agent actions before any request`() = runTest {
         admin = false
         val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)

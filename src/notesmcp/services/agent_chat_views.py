@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError
-from notesmcp.security.scope import current_actor, is_agent
+from notesmcp.security.scope import current_actor, has_scope, is_agent
 from notesmcp.services.agent_chats import (
     DIRECT_PREFIX,
     StatusView,
@@ -412,9 +412,11 @@ async def post_steps(cache: UnifiedCache, post_id: str) -> list[dict[str, str]]:
 
 
 def sees_agent_chats() -> bool:
-    """Whether the caller may see agent chats at all: this computer, or an unfenced person key."""
+    """Whether the caller may see agent chats: this computer, or an unfenced person admin key."""
     actor = current_actor()
-    return actor is None or (not is_agent(actor) and actor.fence is None)
+    if actor is None:
+        return True
+    return not is_agent(actor) and actor.fence is None and has_scope("admin")
 
 
 async def count_waiting(cache: UnifiedCache) -> int:

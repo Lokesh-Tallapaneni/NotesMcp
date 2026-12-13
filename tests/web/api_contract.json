@@ -1928,6 +1928,32 @@
     "working_since"
    ]
   },
+  "POST /api/v1/agent-sessions/{agent_id}/stop-answer": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
   "POST /api/v1/agents/ack": {
    "params": [],
    "body": [

@@ -157,6 +157,44 @@ async def test_remove_queued_before_pickup_removes_it(
     assert await cache.get_chat_message(queued.id) is None
 
 
+async def _to_both(cache: UnifiedCache, wake: WakeRegistry) -> list[str]:
+    """One message from the person to amy and zed in a group: two inbox rows, one post."""
+    chat = await agent_chats.create_group(cache, name="Team", members=["amy", "zed"])
+    sent = await messaging.send_post(
+        cache, wake, from_prefix=LOCAL, to_prefixes=["amy", "zed"], body="@all do X",
+        chat_id=chat.id,
+    )  # fmt: skip
+    return [m.id for m in sent.messages]
+
+
+async def test_editing_a_message_to_two_agents_changes_both_copies(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    ids = await _to_both(cache, wake)
+    await agent_chats.edit_queued(cache, ids[0], "do Y")
+    assert await _inbox(cache, wake, "amy") == ["do Y"]
+    assert await _inbox(cache, wake, "zed") == ["do Y"]
+
+
+async def test_removing_a_message_to_two_agents_removes_both_copies(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    ids = await _to_both(cache, wake)
+    await agent_chats.remove_queued(cache, ids[0])
+    assert await _inbox(cache, wake, "amy") == []
+    assert await _inbox(cache, wake, "zed") == []
+
+
+async def test_once_one_agent_started_neither_copy_changes(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    ids = await _to_both(cache, wake)
+    await _pick_up(cache, ids[1])
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, ids[0], "do Y")
+    assert await _inbox(cache, wake, "amy") == ["@all do X"]
+
+
 async def test_only_the_persons_own_queued_messages_can_be_edited(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:

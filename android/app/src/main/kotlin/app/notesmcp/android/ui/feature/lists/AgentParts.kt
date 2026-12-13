@@ -90,4 +90,5 @@ internal fun AgentMainAction.label(): Int = when (this) {
     AgentMainAction.START -> R.string.agents_start
     AgentMainAction.STOP -> R.string.agents_stop
     AgentMainAction.RESTART -> R.string.agents_restart
+    AgentMainAction.STOP_ANSWER -> R.string.agents_chat_stop_answer
 }

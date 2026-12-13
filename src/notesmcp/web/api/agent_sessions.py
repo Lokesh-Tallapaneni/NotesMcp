@@ -173,6 +173,15 @@ async def agent_sessions_restart(request: Request, agg: Agg, agent_id: str) -> A
     return _agent(await service.restart_agent(agg, sup, agent_id))
 
 
+@router.post("/{agent_id}/stop-answer", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_sessions_stop_answer(
+    request: Request, agg: Agg, agent_id: str
+) -> AgentSessionResponse:
+    """End the answer the agent is writing: its messages show as failed, not tried again."""
+    sup = app_state.agent_supervisor(request.app)
+    return _agent(await service.stop_answer(agg, sup, agent_id))
+
+
 @router.post("/pairs/resume", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_sessions_resume_pair(
     request: Request, agg: Agg, pair: Annotated[str, Body(embed=True)]

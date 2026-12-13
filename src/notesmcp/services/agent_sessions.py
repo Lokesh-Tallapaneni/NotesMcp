@@ -326,6 +326,10 @@ async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id:
     if sup is not None:
         await sup.stop_agent(agent_id)
     await ak.revoke(agg.cache, prefix=row.key_prefix)
+    for chat_id in await agg.cache.forget_chat_member(row.key_prefix):
+        await messaging.announce_chat(
+            agg.cache, agg.publish_event, chat_id=chat_id, change="details"
+        )
     await agg.credential_store.delete(token_source(agent_id), TOKEN_KEY)
     await agg.cache.delete_managed_agent(agent_id)
     if sup is not None:
@@ -348,6 +352,13 @@ async def stop_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: s
 async def restart_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
     await _row(agg, agent_id)
     await _running(sup).restart_agent(agent_id)
+    return await get_agent(agg, sup, agent_id, local=False)
+
+
+async def stop_answer(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
+    """End the answer the agent is writing without trying it again."""
+    await _row(agg, agent_id)
+    await _running(sup).stop_answer(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
@@ -385,5 +396,6 @@ __all__ = [
     "runtimes_status",
     "start_agent",
     "stop_agent",
+    "stop_answer",
     "update_agent",
 ]

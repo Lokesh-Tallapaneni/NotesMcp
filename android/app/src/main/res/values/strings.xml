@@ -929,6 +929,7 @@
     <string name="notice_agent_started">Started: %1$s</string>
     <string name="notice_agent_stopped">Stopped: %1$s</string>
     <string name="notice_agent_restarted">Restarted: %1$s</string>
+    <string name="notice_answer_stopped">Stopped the answer: %1$s</string>
     <string name="notice_rule_off">Rule off: %1$s</string>
     <string name="notice_removed_view">Removed view: %1$s</string>
     <string name="notice_restored_top">Restored at the top level: %1$s</string>

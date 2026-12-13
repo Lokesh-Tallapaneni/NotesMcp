@@ -92,24 +92,50 @@ async def test_final_event_marks_done() -> None:
             "type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:nmcp_a",
             "text": "Hello", "thinking": "",
             "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            "more_steps": 0, "done": True,
+            "more_steps": 0, "part": 1, "done": True,
         }
     ]  # fmt: skip
 
 
-def test_snapshot_mid_turn_has_everything_so_far() -> None:
+def test_snapshot_holds_what_was_published_and_the_next_event_continues_it() -> None:
     progress = _turn()
     progress.add(Progress("thinking", text="Let me "))
     progress.add(Progress("text", text="Hel"))
-    progress.drain_delta()
+    first = progress.drain_delta()
     progress.add(Progress("thinking", text="look"))
     progress.add(Progress("text", text="lo"))
     progress.add(Progress("step", step_id="s1", label="Read a.py"))
     view = progress.snapshot()
-    assert (view.text, view.thinking) == ("Hello", "Let me look")
+    assert (view.text, view.thinking, view.part) == ("Hel", "Let me ", 1)
+    assert first is not None and first.part == 1
     assert (view.turn_id, view.chat_id) == ("t1", "direct:nmcp_a")
     assert view.steps == [{"id": "s1", "label": "Read a.py", "outcome": "running"}]
     delta = progress.drain_delta()
     assert delta is not None
-    assert (delta.text, delta.thinking) == ("lo", "look")
+    assert (delta.text, delta.thinking, delta.part) == ("lo", "look", 2)
+    assert view.text + delta.text == "Hello"
     assert progress.drain_delta() is None
+
+
+async def test_a_client_joining_mid_turn_rebuilds_the_text_exactly() -> None:
+    progress = _turn()
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    pump = ProgressPump(progress, publish, interval_s=0.01)
+    task = asyncio.create_task(pump.run())
+    joined = None
+    for n in range(30):
+        progress.add(Progress("text", text=f"w{n} "))
+        if n == 14:
+            joined = progress.snapshot()
+        await asyncio.sleep(0.005)
+    task.cancel()
+    await pump.finish()
+    assert joined is not None
+    after = [e for e in seen if e["part"] > joined.part]
+    parts = [e["part"] for e in seen if e["text"]]
+    assert parts == list(range(1, len(parts) + 1))
+    assert joined.text + "".join(e["text"] for e in after) == "".join(f"w{n} " for n in range(30))
