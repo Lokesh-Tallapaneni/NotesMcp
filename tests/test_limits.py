@@ -26,7 +26,7 @@ from notesmcp.web.api import archive
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
-DOC = Path(__file__).resolve().parents[1] / "claudedocs" / "operations-safety.md"
+DOC = Path(__file__).resolve().parents[1] / "deploy" / "operations-safety.md"
 H = {"X-Requested-With": "NotesMCP"}
 
 

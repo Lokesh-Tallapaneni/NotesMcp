@@ -73,7 +73,7 @@ Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s
 
 `tests/` mirrors `src/`. New remote sources must pass `tests/sources/_conformance.py` (`SourceConformance`); `tests/adapters/_conformance.py` is kept only for the legacy Postgres adapter. Handler tests under `tests/mcp_server/` and `tests/web/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
 
-`docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
+`docs/` and `claudedocs/` are gitignored (local design and review notes, never pushed); test data lives in `tests/data/`, and the operator guide to keys, exposure, backups and limits is `deploy/operations-safety.md`.
 
 UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono); use tokens, not literal fonts, sizes or colours. The live design system is `web/static/ds.css` (used by `shell.html`); `app.css` and `base.html` no longer exist, so every page uses `ds.css`.
 

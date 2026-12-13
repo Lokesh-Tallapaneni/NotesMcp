@@ -422,7 +422,7 @@
     return can && key in can ? !!can[key] : true;
   };
 
-  /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
+  /* The sentences both apps say for the shared situations (tests/data/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
   NM.ERROR_TEXT = {
       "server_error": "The server had a problem. Try again in a moment.",
