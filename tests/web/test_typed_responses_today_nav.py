@@ -40,6 +40,7 @@ NAV_FIELDS = {
     "today",
     "sources",
     "sources_attention",
+    "agents",
     "timezone",
     "timezone_source",
 }

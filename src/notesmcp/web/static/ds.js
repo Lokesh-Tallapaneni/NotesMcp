@@ -872,7 +872,7 @@
   NM.diffLine = function (diff, op, names) { return SAID_BY_VERB[op] ? "" : NM.diff(diff, names).map(NM.esc).join(" · "); };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"], agents: ["to approve", "to approve"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];
@@ -1141,6 +1141,7 @@
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
         setCount("today", d.today);
+        setCount("agents", d.agents);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
         // A provider that was never connected holds nothing; Sources is where it is set up.

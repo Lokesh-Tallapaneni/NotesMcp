@@ -615,6 +615,7 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
         # Today counts overdue and due-today tasks: the words Android's badge uses.
         ("today", 1, "1 needs action"),
         ("today", 931, "931 need action"),
+        ("agents", 2, "2 to approve"),
         ("notes", 0, ""),
     ],
 )

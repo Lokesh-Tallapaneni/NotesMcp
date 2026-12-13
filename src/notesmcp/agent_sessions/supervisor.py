@@ -143,7 +143,7 @@ class Supervisor:
         """Let a chat paused by the reply limit run again, its reply count back at zero."""
         cache = self._host.cache
         await cache.update_chat(chat_id, reply_count=0, paused_at=None)
-        for member in await cache.chat_members(chat_id):
+        for member in await cache.list_chat_members(chat_id):
             self._host.wake.wake(member.prefix)
         await self._host.publish({"type": "agent_chat", "chat": chat_id, "change": "status"})
 

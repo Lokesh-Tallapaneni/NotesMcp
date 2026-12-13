@@ -261,6 +261,19 @@ class AgentSessionsMixin(CacheHost):
         ) as cur:
             return [str(r["message_id"]) async for r in cur]
 
+    async def get_latest_turns(self, message_ids: Sequence[str]) -> dict[str, StoredTurn]:
+        """The newest turn that took each message, for the messages any turn took."""
+        if not message_ids:
+            return {}
+        marks = ", ".join("?" for _ in message_ids)
+        async with self._db.query(
+            "SELECT l.message_id AS taken, t.* FROM agent_turn_messages l "
+            "JOIN agent_turns t ON t.id = l.turn_id "
+            f"WHERE l.message_id IN ({marks}) ORDER BY t.id",
+            list(message_ids),
+        ) as cur:
+            return {str(r["taken"]): _turn(r) async for r in cur}
+
     @writes
     async def set_turn_steps(self, turn_id: str, steps: Sequence[Mapping[str, str]]) -> None:
         await self._db.execute(

@@ -22,6 +22,15 @@ ARCHIVE_ITEM: Final = "archive_item"
 SERVER_WIDE: Final[frozenset[str]] = frozenset(
     {
         "accept_all",
+        "agent_chats_approve",
+        "agent_chats_create",
+        "agent_chats_decline",
+        "agent_chats_edit_queued",
+        "agent_chats_list",
+        "agent_chats_post",
+        "agent_chats_remove_queued",
+        "agent_chats_send_edited",
+        "agent_chats_update",
         "agent_sessions_create",
         "agent_sessions_delete",
         "agent_sessions_get",

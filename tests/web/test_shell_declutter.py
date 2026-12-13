@@ -167,11 +167,11 @@ def test_tasks_has_one_add_and_no_peek_until_a_row_is_picked(client) -> None:  #
 
 
 def test_only_the_badges_that_mean_needs_you_exist(client) -> None:  # noqa: F811
-    """Tasks and Notes would count everything; Inbox, Review and Today say what waits for you."""
+    """Tasks and Notes would count everything; Inbox, Review, Today and Agents mean "needs you"."""
     html = client.get("/today").text
     side = html[html.index('<aside class="side"') : html.index("</aside>")]
     keys = set(re.findall(r'data-count="(\w+)"', side))
-    assert keys == {"unsorted", "review", "today"}
+    assert keys == {"unsorted", "review", "today", "agents"}
 
 
 def _menu_button(bar: str) -> str:

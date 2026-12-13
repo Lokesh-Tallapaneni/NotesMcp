@@ -145,7 +145,7 @@ async def _paused_pairs(agg: AggregatorService, prefix: str) -> list[tuple[str, 
     for chat in await agg.cache.list_paused_chats():
         if chat.kind != "pair":
             continue
-        sides = sorted(m.prefix for m in await agg.cache.chat_members(chat.id))
+        sides = sorted(m.prefix for m in await agg.cache.list_chat_members(chat.id))
         if prefix in sides:
             peer = next((s for s in sides if s != prefix), prefix)
             paused.append(("|".join(sides), peer))

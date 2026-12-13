@@ -294,7 +294,7 @@ class ManagedAgent:
             return ""
         cache = self._host.cache
         seen = next(
-            (m.last_seen_message_id for m in await cache.chat_members(chat.id)
+            (m.last_seen_message_id for m in await cache.list_chat_members(chat.id)
              if m.prefix == self._prefix),
             None,
         )  # fmt: skip
@@ -318,7 +318,7 @@ class ManagedAgent:
         return f"Messages in {where} {CONTEXT_HEAD}\n" + "\n".join(reversed(lines)) + "\n\n"
 
     async def _pair_label(self, chat: StoredChat) -> str:
-        members = await self._host.cache.chat_members(chat.id)
+        members = await self._host.cache.list_chat_members(chat.id)
         others = [await self._name(m.prefix) for m in members if m.prefix != self._prefix]
         return f"your chat with {' and '.join(others)}" if others else "this chat"
 

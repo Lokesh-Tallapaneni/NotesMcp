@@ -92,7 +92,7 @@ async def chat_for_send(
     now = datetime.now(UTC).isoformat()
     if sender_owner:
         return await cache.ensure_direct_chat(recipient, now=now)
-    turn_chat = await cache.current_turn_chat(sender)
+    turn_chat = await cache.get_current_turn_chat(sender)
     if turn_chat is not None and (
         recipient_owner or recipient in await _member_prefixes(cache, turn_chat)
     ):
@@ -118,7 +118,7 @@ async def _named_chat(cache: UnifiedCache, chat_id: str, sender: str, recipient:
 
 
 async def _member_prefixes(cache: UnifiedCache, chat_id: str) -> set[str]:
-    return {m.prefix for m in await cache.chat_members(chat_id)}
+    return {m.prefix for m in await cache.list_chat_members(chat_id)}
 
 
 async def hold_for(
@@ -136,7 +136,7 @@ async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus
     """What the sender is told: held for the owner, queued behind a turn, or delivered."""
     if sent.held == "approval":
         return "waiting_for_approval"
-    if await cache.working_prefixes([m.to_prefix for m in sent.messages]):
+    if await cache.find_working_prefixes([m.to_prefix for m in sent.messages]):
         return "queued"
     return "delivered"
 

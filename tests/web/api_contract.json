@@ -1,5 +1,12 @@
 {
  "routes": {
+  "DELETE /api/v1/agent-chats/messages/{message_id}": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/agent-sessions/{agent_id}": {
    "params": [
     "path:agent_id*"
@@ -162,6 +169,29 @@
    "body": [],
    "response": []
   },
+  "GET /api/ui/agent-chats/list": {
+   "params": [],
+   "body": [],
+   "response": [
+    "older",
+    "recent"
+   ]
+  },
+  "GET /api/ui/agent-chats/{chat_id}/view": {
+   "params": [
+    "path:chat_id*",
+    "query:before"
+   ],
+   "body": [],
+   "response": [
+    "chat",
+    "held",
+    "next_cursor",
+    "posts",
+    "progress",
+    "queued"
+   ]
+  },
   "GET /api/ui/items/{item_id}/view": {
    "params": [
     "path:item_id*"
@@ -225,6 +255,7 @@
    "params": [],
    "body": [],
    "response": [
+    "agents",
     "notes",
     "review",
     "sources",
@@ -355,6 +386,18 @@
     "items",
     "limit",
     "names",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/agent-chats": {
+   "params": [
+    "query:archived"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
     "next_cursor",
     "total"
    ]
@@ -1421,6 +1464,43 @@
    "body": [],
    "response": []
   },
+  "PATCH /api/v1/agent-chats/messages/{message_id}": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "PATCH /api/v1/agent-chats/{chat_id}": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [
+    "archived",
+    "members",
+    "mode",
+    "name",
+    "paused",
+    "send_waiting"
+   ],
+   "response": [
+    "archived",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "preview",
+    "preview_author",
+    "title",
+    "waiting"
+   ]
+  },
   "PATCH /api/v1/agent-sessions/{agent_id}": {
    "params": [
     "path:agent_id*"
@@ -1649,6 +1729,82 @@
     "id",
     "item_count",
     "name"
+   ]
+  },
+  "POST /api/v1/agent-chats": {
+   "params": [],
+   "body": [
+    "members*",
+    "mode",
+    "name*"
+   ],
+   "response": [
+    "archived",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "preview",
+    "preview_author",
+    "title",
+    "waiting"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/approve": {
+   "params": [],
+   "body": [
+    "ids*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/{message_id}/decline": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/{message_id}/send-edited": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/posts": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [
+    "body*",
+    "idempotency_key",
+    "reply_to"
+   ],
+   "response": [
+    "author",
+    "author_prefix",
+    "body",
+    "chat_id",
+    "created_at",
+    "edited_by",
+    "held",
+    "id",
+    "mentions",
+    "mentions_all",
+    "mine",
+    "notice",
+    "recipients",
+    "reply_to"
    ]
   },
   "POST /api/v1/agent-sessions": {

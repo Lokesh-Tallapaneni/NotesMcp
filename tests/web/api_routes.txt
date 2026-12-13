@@ -1,3 +1,4 @@
+DELETE /api/v1/agent-chats/messages/{message_id}
 DELETE /api/v1/agent-sessions/{agent_id}
 DELETE /api/v1/archive
 DELETE /api/v1/archive/items
@@ -19,6 +20,8 @@ DELETE /api/v1/tags/{tag_id}
 GET /
 GET /activity
 GET /agents
+GET /api/ui/agent-chats/list
+GET /api/ui/agent-chats/{chat_id}/view
 GET /api/ui/items/{item_id}/view
 GET /api/ui/map
 GET /api/ui/map/clusters
@@ -32,6 +35,7 @@ GET /api/ui/today/close
 GET /api/ui/today/view
 GET /api/ui/tree
 GET /api/v1/activity/feed
+GET /api/v1/agent-chats
 GET /api/v1/agent-sessions
 GET /api/v1/agent-sessions/runtimes
 GET /api/v1/agent-sessions/{agent_id}
@@ -134,6 +138,8 @@ GET /today
 GET /tree
 GET /upcoming
 GET /welcome
+PATCH /api/v1/agent-chats/messages/{message_id}
+PATCH /api/v1/agent-chats/{chat_id}
 PATCH /api/v1/agent-sessions/{agent_id}
 PATCH /api/v1/items/{item_id}
 PATCH /api/v1/items/{item_id}/comments/{comment_id}
@@ -143,6 +149,11 @@ PATCH /api/v1/records/{record_id}/comments/{comment_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/settings/webhooks/{webhook_id}
 PATCH /api/v1/tags/{tag_id}
+POST /api/v1/agent-chats
+POST /api/v1/agent-chats/messages/approve
+POST /api/v1/agent-chats/messages/{message_id}/decline
+POST /api/v1/agent-chats/messages/{message_id}/send-edited
+POST /api/v1/agent-chats/{chat_id}/posts
 POST /api/v1/agent-sessions
 POST /api/v1/agent-sessions/pairs/resume
 POST /api/v1/agent-sessions/{agent_id}/restart

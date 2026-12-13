@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from notesmcp.cache._agent_chats import AgentChatsMixin
+from notesmcp.cache._agent_chat_posts import AgentChatPostsMixin
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._agent_sessions import AgentSessionsMixin
@@ -83,7 +83,7 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
-    AgentChatsMixin,
+    AgentChatPostsMixin,
     AgentMessagesMixin,
     AgentSessionsMixin,
     AggregatesMixin,

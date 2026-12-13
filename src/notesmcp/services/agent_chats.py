@@ -12,11 +12,14 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.services.agent_sessions import STATE_TEXT
 
 if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache import StoredChatMessage, StoredTurn
+    from notesmcp.cache import StoredChat, StoredChatMessage, StoredTurn
     from notesmcp.cache.unified import UnifiedCache
 
 CHAT_MODES: Final = frozenset({"approve", "auto"})
+DIRECT_PREFIX: Final = "direct:"
+MAX_GROUP_NAME: Final = 80
 DECLINED_NOTICE: Final = "The person did not send your message to {name}."
 PAUSED_REASON: Final = "Paused after replies in a row"
 _AGENT_DOWN: Final = frozenset({"stopped", "failed"})
@@ -34,7 +37,7 @@ class StatusView:
 async def member_names(cache: UnifiedCache, chat_id: str) -> dict[str, str]:
     """Each agent in the chat, prefix to display name (the prefix when it never registered)."""
     names: dict[str, str] = {}
-    for member in await cache.chat_members(chat_id):
+    for member in await cache.list_chat_members(chat_id):
         agent = await cache.get_agent(member.prefix)
         names[member.prefix] = str(agent["display_name"]) if agent else member.prefix
     return names
@@ -54,9 +57,7 @@ async def post_from_owner(
 
     The owner's posts are never held, and posting lifts the chat's loop pause.
     """
-    chat = await cache.get_chat(chat_id)
-    if chat is None:
-        raise NotFoundError(f"chat not found: {chat_id}")
+    chat = await _chat_to_post_in(cache, chat_id)
     names = await member_names(cache, chat_id)
     mentions = chat_routing.parse_mentions(body, names)
     reply_author = await _reply_author(cache, chat_id, reply_to)
@@ -80,6 +81,104 @@ async def post_from_owner(
         if chat.reply_count or chat.paused_at:
             await cache.update_chat(chat_id, reply_count=0, paused_at=None)
     return sent
+
+
+async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:
+    """The chat, or an agent's direct chat opened by the person's first message to it."""
+    chat = await cache.get_chat(chat_id)
+    if chat is not None and chat.archived_at is not None:
+        raise ConflictError("this chat is archived; restore it to post", details={"chat": chat_id})
+    if chat is not None:
+        return chat
+    prefix = await unstarted_direct_agent(cache, chat_id)
+    if prefix is not None:
+        return await cache.ensure_direct_chat(prefix, now=datetime.now(UTC).isoformat())
+    raise NotFoundError(f"chat not found: {chat_id}")
+
+
+async def unstarted_direct_agent(cache: UnifiedCache, chat_id: str) -> str | None:
+    """The agent of a direct chat nothing was said in yet, or None."""
+    prefix = chat_id.removeprefix(DIRECT_PREFIX)
+    if not chat_id.startswith(DIRECT_PREFIX) or not await _is_agent(cache, prefix):
+        return None
+    return prefix
+
+
+async def _is_agent(cache: UnifiedCache, prefix: str) -> bool:
+    if await cache.get_agent(prefix) is None:
+        return False
+    return not await chat_routing.is_owner(cache, prefix)
+
+
+async def _check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
+    unique = list(dict.fromkeys(members))
+    if not unique:
+        raise ValidationError(field="members", reason="a group needs at least one agent")
+    for prefix in unique:
+        if not await _is_agent(cache, prefix):
+            raise ValidationError(field="members", reason=f"no agent {prefix!r}")
+    return unique
+
+
+def _check_name(name: str) -> str:
+    cleaned = name.strip()
+    if not cleaned or len(cleaned) > MAX_GROUP_NAME:
+        raise ValidationError(
+            field="name", reason=f"a group name is 1 to {MAX_GROUP_NAME} characters"
+        )
+    return cleaned
+
+
+async def create_group(
+    cache: UnifiedCache,
+    *,
+    name: str,
+    members: list[str],
+    mode: str = "approve",
+    publish_event: messaging.EventPublisher | None = None,
+) -> StoredChat:
+    """A chat the person starts with some agents; it starts in Approve each unless told."""
+    if mode not in CHAT_MODES:
+        raise ValidationError(field="mode", reason="mode is approve or auto")
+    cleaned = _check_name(name)
+    async with cache.transaction():
+        chat = await cache.create_group_chat(
+            cleaned,
+            await _check_members(cache, members),
+            mode=mode,
+            now=datetime.now(UTC).isoformat(),
+        )
+        await messaging.announce_chat(cache, publish_event, chat_id=chat.id, change="created")
+    return chat
+
+
+async def change_group(
+    cache: UnifiedCache,
+    chat_id: str,
+    *,
+    name: str | None = None,
+    members: list[str] | None = None,
+    archived: bool | None = None,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Rename a group, change who is in it, or archive and restore it."""
+    async with cache.transaction():
+        chat = await cache.get_chat(chat_id)
+        if chat is None:
+            raise NotFoundError(f"chat not found: {chat_id}")
+        if chat.kind != "group":
+            field = "name" if name is not None else "members" if members is not None else "archived"
+            raise ValidationError(field=field, reason="only a group can be changed this way")
+        fields: dict[str, object] = {}
+        if name is not None:
+            fields["name"] = _check_name(name)
+        if archived is not None:
+            fields["archived_at"] = datetime.now(UTC).isoformat() if archived else None
+        if fields:
+            await cache.update_chat(chat_id, **fields)
+        if members is not None:
+            await cache.set_chat_members(chat_id, await _check_members(cache, members))
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
 
 
 async def _reply_author(cache: UnifiedCache, chat_id: str, reply_to: str | None) -> str | None:
@@ -154,6 +253,24 @@ async def decline(
         await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 
 
+async def set_paused(
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    chat_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Let a chat paused by the reply limit run again (Resume in its header)."""
+    if await cache.get_chat(chat_id) is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    if sup is not None:
+        await sup.resume_chat(chat_id)
+        return
+    async with cache.transaction():
+        await cache.update_chat(chat_id, reply_count=0, paused_at=None)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+
+
 async def set_mode(
     cache: UnifiedCache,
     wake: WakeRegistry,
@@ -166,6 +283,8 @@ async def set_mode(
     """Switch a chat between Approve each and Auto; Auto can also send what is waiting."""
     if mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
+    if chat_id.startswith(DIRECT_PREFIX):
+        raise ValidationError(field="mode", reason="a chat with one agent has no approvals")
     async with cache.transaction():
         if await cache.get_chat(chat_id) is None:
             raise NotFoundError(f"chat not found: {chat_id}")
@@ -289,8 +408,11 @@ def _already_started(message_id: str) -> ConflictError:
 __all__ = [
     "CHAT_MODES",
     "DECLINED_NOTICE",
+    "DIRECT_PREFIX",
     "StatusView",
     "approve",
+    "change_group",
+    "create_group",
     "decline",
     "edit_and_send",
     "edit_queued",
@@ -299,4 +421,6 @@ __all__ = [
     "post_from_owner",
     "remove_queued",
     "set_mode",
+    "set_paused",
+    "unstarted_direct_agent",
 ]

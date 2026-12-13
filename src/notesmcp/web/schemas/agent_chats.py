@@ -1,0 +1,99 @@
+"""Agent chats on the Agents page and the phone."""
+
+from __future__ import annotations
+
+from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
+
+
+class AgentChatMemberResponse(WireModel):
+    prefix: str
+    name: str
+    # Null for an agent run outside this server.
+    agent_id: str | None
+    state: str | None
+    state_text: str | None
+
+
+class AgentChatRecipientResponse(WireModel):
+    message_id: str
+    prefix: str
+    name: str
+    # waiting_for_approval, not_sent, queued, waiting, sent, read, answered or failed.
+    status: str
+    reason: str | None
+
+
+class AgentChatPostResponse(WireModel):
+    id: str
+    chat_id: str
+    author: str
+    author_prefix: str
+    mine: bool
+    body: str
+    created_at: str
+    reply_to: str | None
+    mentions: list[str]
+    mentions_all: bool
+    # approval (waiting for you), declined, or null.
+    held: str | None
+    edited_by: str | None
+    notice: bool
+    recipients: list[AgentChatRecipientResponse]
+
+
+class AgentChatResponse(WireModel):
+    id: str
+    # direct, pair or group.
+    kind: str
+    title: str
+    # approve or auto.
+    mode: str
+    paused: bool
+    archived: bool
+    members: list[AgentChatMemberResponse]
+    # Null for an agent's chat where nothing was said yet.
+    last_activity_at: str | None
+    preview: str | None
+    preview_author: str | None
+    # Agents' messages waiting for your approval.
+    waiting: int
+
+
+class AgentChatsResponse(PageFields):
+    items: list[AgentChatResponse]
+
+
+class AgentChatListResponse(WireModel):
+    recent: list[AgentChatResponse]
+    # Chats whose agents are neither running nor seen in the last 7 days.
+    older: list[AgentChatResponse]
+
+
+class AgentChatStepResponse(WireModel):
+    id: str
+    label: str
+    # running, done or failed.
+    outcome: str
+
+
+class AgentChatProgressResponse(WireModel):
+    agent_id: str
+    turn_id: str
+    chat_id: str
+    text: str
+    thinking: str
+    steps: list[AgentChatStepResponse]
+    more_steps: int
+
+
+class AgentChatViewResponse(WireModel):
+    chat: AgentChatResponse
+    # Oldest first; next_cursor reads the page before.
+    posts: list[AgentChatPostResponse]
+    # Your messages the agent reads after its current answer, oldest first.
+    queued: list[AgentChatPostResponse]
+    # Message ids waiting for your approval.
+    held: list[str]
+    progress: list[AgentChatProgressResponse]
+    next_cursor: str | None
