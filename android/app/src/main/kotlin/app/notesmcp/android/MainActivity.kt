@@ -42,11 +42,13 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         container.appLock.onForeground()
+        container.live.start()
         if (container.appLock.locked.value) askToUnlock()
     }
 
     override fun onStop() {
         container.appLock.onBackground()
+        container.live.stop()
         super.onStop()
     }
 

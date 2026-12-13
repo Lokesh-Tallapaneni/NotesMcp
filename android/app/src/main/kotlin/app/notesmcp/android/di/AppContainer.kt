@@ -23,6 +23,7 @@ import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.FileApi
+import app.notesmcp.android.data.remote.LiveEvents
 import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
@@ -46,6 +47,7 @@ import app.notesmcp.android.data.repository.SessionConnection
 import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TreeRepository
+import app.notesmcp.android.data.sync.LiveConnection
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.feature.item.ClockContext
@@ -190,6 +192,11 @@ class AppContainer(context: Context) {
             connectivity,
             records
         )
+    }
+
+    /** The server's live events while the app is in the foreground (MainActivity starts and stops it). */
+    val live: LiveConnection by lazy {
+        LiveConnection(LiveEvents(http, SessionConnection(secureStore), dispatchers.io), appScope)
     }
 
     val outbox: OutboxModule by lazy {
