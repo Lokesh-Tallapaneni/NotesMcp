@@ -315,6 +315,9 @@ async def test_new_group_chat_dialog(live: Live) -> None:
             ),
             "rows": page.locator(".ac-list [data-chat]").count(),
             "folders": page.locator(".ac-list .ac-row-folder").all_inner_texts(),
+            "row_tips": page.locator(".ac-list .ac-row-folder").evaluate_all(
+                "els => els.map(e => e.title)"
+            ),
             "folder_tip": chat.locator(".ac-member .ac-folder").first.get_attribute("title"),
             "chips": chat.locator(".ac-member").evaluate_all(
                 "els => els.map(e => [e.querySelector('.ac-name').textContent,"
@@ -333,6 +336,8 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert out["rows"] == 3
     # Each row names the folder its agents work in, so chats about one project read together.
     assert sorted(out["folders"]) == ["builder", "builder, planner", "planner"]
+    # A cut-off folder label shows the full path(s) on hover.
+    assert all(tip.endswith(("builder", "planner")) for tip in out["row_tips"])
     assert out["folder_tip"] is not None and out["folder_tip"].endswith(("builder", "planner"))
     # Each agent has its own chip colour, so a glance tells who is who.
     colours = dict(out["chips"])

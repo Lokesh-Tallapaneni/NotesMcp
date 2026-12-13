@@ -146,7 +146,8 @@
       var badge = chat.waiting ? '<span class="ac-badge">' + NM.esc(waitingText(chat.waiting)) + "</span>" : "";
       var paused = chat.paused ? '<span class="meta"> · paused</span>' : "";
       var folders = chatFolders(chat).join(", ");
-      var folder = folders ? '<span class="meta ac-row-folder">' + NM.esc(folders) + "</span>" : "";
+      var paths = chat.members.map(function (m) { return m.workdir; }).filter(Boolean).filter(function (w, i, all) { return all.indexOf(w) === i; }).join("\n");
+      var folder = folders ? '<span class="meta ac-row-folder" title="' + NM.esc(paths) + '">' + NM.esc(folders) + "</span>" : "";
       return '<button type="button" class="ac-row" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
         '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + folder + paused +
         '<span class="meta ac-row-when">' + NM.esc(when(chat.last_activity_at)) + "</span></span>" +
