@@ -104,6 +104,8 @@ async def approve(
         await cache.set_held(message_ids, None)
         for row in rows:
             await _deliver(cache, wake, row, publish_event)
+        for chat_id in dict.fromkeys(row.chat_id for row in rows):
+            await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="held")
 
 
 async def edit_and_send(
@@ -120,9 +122,12 @@ async def edit_and_send(
         row = await _held_row(cache, message_id)
         await cache.set_held([message_id], None, body=body, edited_by="person")
         await _deliver(cache, wake, row, publish_event)
+        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 
 
-async def decline(cache: UnifiedCache, message_id: str) -> None:
+async def decline(
+    cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
+) -> None:
     """Keep a waiting message from its recipient and tell the sending agent, without waking it."""
     async with cache.transaction():
         row = await _held_row(cache, message_id)
@@ -146,6 +151,7 @@ async def decline(cache: UnifiedCache, message_id: str) -> None:
             max_unacked=messaging.MAX_UNACKED_PER_PAIR,
             prune_acked_before=(datetime.now(UTC) - messaging.ACKED_MESSAGE_RETENTION).isoformat(),
         )
+        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 
 
 async def set_mode(
@@ -169,23 +175,34 @@ async def set_mode(
             await cache.set_held([row.id for row in waiting], None)
             for row in waiting:
                 await _deliver(cache, wake, row, publish_event)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="mode")
 
 
-async def edit_queued(cache: UnifiedCache, message_id: str, body: str) -> None:
+async def edit_queued(
+    cache: UnifiedCache,
+    message_id: str,
+    body: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
     """Change the person's message before its agent starts on it (409 once it has)."""
     messaging.check_body(body)
     async with cache.transaction():
-        await _own_queued_row(cache, message_id)
+        row = await _own_queued_row(cache, message_id)
         if not await cache.update_unread_body(message_id, body):
             raise _already_started(message_id)
+        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="post")
 
 
-async def remove_queued(cache: UnifiedCache, message_id: str) -> None:
+async def remove_queued(
+    cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
+) -> None:
     """Take back the person's message before its agent starts on it (409 once it has)."""
     async with cache.transaction():
-        await _own_queued_row(cache, message_id)
+        row = await _own_queued_row(cache, message_id)
         if not await cache.delete_unread_message(message_id):
             raise _already_started(message_id)
+        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="post")
 
 
 def message_status(

@@ -163,3 +163,30 @@ async def test_only_the_persons_own_queued_messages_can_be_edited(
     from_agent = await messaging.send(cache, wake, from_prefix="amy", to_prefix=LOCAL, body="x")
     with pytest.raises(ConflictError):
         await agent_chats.edit_queued(cache, from_agent.id, "changed")
+
+
+async def test_chat_writes_announce_a_chat_event(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    seen: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        seen.append(event)
+
+    held = await messaging.send_post(
+        cache, wake, from_prefix="amy", to_prefixes=["zed"], body="ship?", publish_event=publish
+    )
+    chat_id = held.chat_id
+    await agent_chats.approve(cache, wake, [held.messages[0].id], publish_event=publish)
+    await agent_chats.set_mode(
+        cache, wake, chat_id, "auto", send_waiting=False, publish_event=publish
+    )
+    await cache.ensure_direct_chat("amy", now=NOW)
+    queued = await agent_chats.post_from_owner(
+        cache, wake, owner_prefix=LOCAL, chat_id="direct:amy", body="later", reply_to=None,
+        publish_event=publish,
+    )  # fmt: skip
+    await agent_chats.remove_queued(cache, queued.messages[0].id, publish_event=publish)
+    changes = [(e["chat"], e["change"]) for e in seen if e["type"] == "agent_chat"]
+    assert changes == [
+        (chat_id, "held"), (chat_id, "held"), (chat_id, "mode"),
+        ("direct:amy", "post"), ("direct:amy", "post"),
+    ]  # fmt: skip

@@ -718,3 +718,45 @@ async def test_reports_its_reply_limit(env: Env, tmp_path: Path) -> None:
         env.agg, wake=WakeRegistry(), mcp_url="http://x/mcp", state_root=tmp_path, pair_limit=4
     )
     assert sup.pair_limit == 4
+
+
+async def test_turn_streams_progress_and_ends_with_done(env: Env) -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    env.agg.publish_event = publish  # type: ignore[method-assign]
+    pieces = [Progress("text", text="Hel"), Progress("text", text="lo")]
+    agent = await env.add_agent("Planner", Script(progress=pieces))
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hi")
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 1))
+    progress = [e for e in seen if e["type"] == "agent_progress"]
+    assert "".join(e["text"] for e in progress) == "Hello"
+    assert progress[-1]["done"] is True
+    assert {(e["agent"], e["turn"], e["chat"]) for e in progress} == {
+        (agent, turns[0].id, "direct:nmcp_planner")
+    }
+    statuses = [e for e in seen if e["type"] == "agent_chat" and e["change"] == "status"]
+    assert len(statuses) >= 2
+
+
+async def test_current_progress_mid_turn(env: Env) -> None:
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        release.wait(20)
+        return "late"
+
+    script = Script(behaviour=stuck, progress=[Progress("text", text="so far")])
+    agent = await env.add_agent("Slow", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    assert sup.current_progress(agent) is None
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    view = await until(lambda: sup.current_progress(agent))
+    assert (view.text, view.chat_id) == ("so far", "direct:nmcp_slow")
+    release.set()
+    await until(lambda: _done(env, agent, 1))
+    assert sup.current_progress(agent) is None

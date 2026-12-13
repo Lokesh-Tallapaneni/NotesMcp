@@ -33,6 +33,8 @@ OUTSIDE_BY_DESIGN = frozenset(
         "notesmcp.agent_sessions.runtime.TurnError",
         "notesmcp.agent_sessions.listen.KeyRefusedError",
         "notesmcp.agent_sessions.runtimes._jsonrpc.RpcError",
+        # Rolls back a post when one recipient's backlog is full; insert_post answers False.
+        "notesmcp.cache._agent_chats._BacklogFull",
     }
 )
 

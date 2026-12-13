@@ -43,6 +43,7 @@ EventPublisher = Callable[[dict[str, Any]], Awaitable[None]]
 # Event type emitted on every successful send. WebSocket / SSE subscribers
 # filter on this to build a push channel.
 AGENT_MESSAGE_EVENT_TYPE: Final[str] = "agent_message"
+CHAT_EVENT_TYPE: Final[str] = "agent_chat"
 
 logger = logging.getLogger(__name__)
 
@@ -288,6 +289,9 @@ async def send_post(
             MAX_UNACKED_PER_PAIR, from_prefix=from_prefix, to_prefix=recipients[0]
         )
 
+    if chat is not None:
+        change = "post" if held is None else "held"
+        await announce_chat(cache, publish_event, chat_id=chat.id, change=change)
     if held is None:
         for message_id, to_prefix in zip(message_ids, recipients, strict=True):
             await announce_delivery(
@@ -373,6 +377,23 @@ async def _check_recipient(cache: UnifiedCache, *, from_prefix: str, to_prefix: 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
     if pending >= MAX_UNACKED_PER_PAIR:
         raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
+
+
+async def announce_chat(
+    cache: UnifiedCache,
+    publish_event: EventPublisher | None,
+    *,
+    chat_id: str,
+    change: str,
+) -> None:
+    """Tell subscribers that ``chat_id`` changed (post, held, status, mode or members)."""
+    if publish_event is None:
+        return
+
+    async def announce() -> None:
+        await publish_event({"type": CHAT_EVENT_TYPE, "chat": chat_id, "change": change})
+
+    await cache.defer_until_commit(announce)
 
 
 async def announce_delivery(
@@ -598,6 +619,7 @@ async def recent_messages(
 __all__ = [
     "ACTIVE_AGENT_WINDOW",
     "AGENT_MESSAGE_EVENT_TYPE",
+    "CHAT_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
     "DISPLAY_NAME_MAX",
     "LOOPBACK_PREFIX",
@@ -610,6 +632,7 @@ __all__ = [
     "Message",
     "SentPost",
     "ack",
+    "announce_chat",
     "announce_delivery",
     "check_body",
     "drain_inbox",

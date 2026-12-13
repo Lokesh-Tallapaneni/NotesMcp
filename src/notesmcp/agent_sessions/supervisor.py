@@ -27,6 +27,7 @@ from notesmcp.agent_sessions.managed import (
     RuntimeFactory,
 )
 from notesmcp.agent_sessions.process import pid_alive
+from notesmcp.agent_sessions.progress import ProgressView
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.core.errors import ConfigError, NotFoundError
 
@@ -95,6 +96,11 @@ class Supervisor:
     def state_of(self, agent_id: str) -> str:
         worker = self._workers.get(agent_id)
         return worker[0].state if worker is not None else "stopped"
+
+    def current_progress(self, agent_id: str) -> ProgressView | None:
+        """What the agent's running turn has shown so far, or None when it is not in a turn."""
+        worker = self._workers.get(agent_id)
+        return worker[0].current_progress() if worker is not None else None
 
     def attach_command(self, agent_id: str) -> str | None:
         """The command that opens this agent's session in a terminal, when its runtime has one."""

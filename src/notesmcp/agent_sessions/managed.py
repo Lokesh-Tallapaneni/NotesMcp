@@ -21,8 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
-    Progress,
     Runtime,
     RuntimeConfig,
     TurnError,
@@ -124,23 +124,6 @@ class Batch:
         return self.rows[-1]
 
 
-class _StepLog:
-    """The last outcome of each step a turn reported; thinking and text are not kept."""
-
-    def __init__(self) -> None:
-        self._steps: dict[str, dict[str, str]] = {}
-
-    def add(self, progress: Progress) -> None:
-        if progress.kind == "step" and progress.step_id:
-            self._steps[progress.step_id] = {
-                "id": progress.step_id, "label": progress.label, "outcome": progress.outcome,
-            }  # fmt: skip
-
-    @property
-    def steps(self) -> list[dict[str, str]]:
-        return list(self._steps.values())
-
-
 class ManagedAgent:
     """The worker for one ``managed_agents`` row; ``run`` is its task body."""
 
@@ -150,6 +133,7 @@ class ManagedAgent:
         self._runtime: Runtime | None = None
         self._session_ref = row.session_ref
         self._crashes: collections.deque[float] = collections.deque()
+        self._progress: TurnProgress | None = None
         self.state = "stopped"
 
     @property
@@ -159,6 +143,11 @@ class ManagedAgent:
     @property
     def runtime(self) -> Runtime | None:
         return self._runtime
+
+    def current_progress(self) -> ProgressView | None:
+        """What the running turn has shown so far, or None between turns."""
+        progress = self._progress
+        return progress.snapshot() if progress is not None else None
 
     @property
     def _prefix(self) -> str:
@@ -369,26 +358,46 @@ class ManagedAgent:
         )
         await cache.link_turn_messages(turn.id, [r.id for r in batch.rows])
         await self._set_state("working", turn=turn.id)
-        runtime = self._runtime
-        if runtime is None or not runtime.alive:
-            await self._turn_failed(turn, batch, TurnError("crashed", "the session had ended"))
-            return
-        text = await self._frame(batch)
-        steps = _StepLog()
+        await self._announce(batch)
         try:
-            result = await asyncio.to_thread(
+            runtime = self._runtime
+            if runtime is None or not runtime.alive:
+                raise TurnError("crashed", "the session had ended")
+            result = await self._run(runtime, await self._frame(batch), turn, batch)
+        except TurnError as e:
+            await self._turn_failed(turn, batch, e)
+        else:
+            await self._turn_done(turn, batch, result)
+        await self._announce(batch)
+
+    async def _run(self, runtime: Runtime, text: str, turn: StoredTurn, batch: Batch) -> TurnResult:
+        """One turn of the runtime, its progress published while it runs and its steps kept."""
+        progress = TurnProgress(agent_id=self.agent_id, turn_id=turn.id, chat_id=batch.chat.id)
+        pump = ProgressPump(progress, self._host.publish)
+        self._progress = progress
+        pumping = asyncio.create_task(pump.run())
+        try:
+            return await asyncio.to_thread(
                 runtime.run_turn,
                 text,
                 idle_s=self._setting("idle_s", DEFAULT_IDLE_S),
                 cap_s=self._setting("cap_s", DEFAULT_CAP_S),
-                on_progress=steps.add,
+                on_progress=progress.add,
             )
-        except TurnError as e:
-            await self._turn_failed(turn, batch, e)
-            return
-        if steps.steps:
-            await cache.set_turn_steps(turn.id, steps.steps)
-        await self._turn_done(turn, batch, result)
+        finally:
+            pumping.cancel()
+            await asyncio.wait({pumping})
+            self._progress = None
+            await pump.finish()
+            steps = progress.snapshot().steps
+            if steps:
+                await self._host.cache.set_turn_steps(turn.id, steps)
+
+    async def _announce(self, batch: Batch) -> None:
+        """Statuses in the batch's chat changed (a turn started or ended)."""
+        await messaging.announce_chat(
+            self._host.cache, self._host.publish, chat_id=batch.chat.id, change="status"
+        )
 
     async def _turn_done(self, turn: StoredTurn, batch: Batch, result: TurnResult) -> None:
         cache = self._host.cache
