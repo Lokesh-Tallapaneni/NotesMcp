@@ -5326,6 +5326,38 @@ table.schema-grid td:last-child {
 .ac-status[data-status="answered"] span {
   color: var(--accent);
 }
+.ac-failed {
+  border-color: var(--signal);
+}
+.ac-status-more {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.ac-status-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-status-list [data-status="failed"] {
+  color: var(--signal);
+}
+.ac-stop {
+  min-height: 24px;
+  padding: 0 6px;
+}
+.ac-q-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0;
+}
 .ac-reply-btn {
   min-height: 24px;
   padding: 0 6px;
@@ -5452,6 +5484,10 @@ table.schema-grid td:last-child {
   .ac[data-view="chat"] .ac-list,
   .ac[data-view="list"] .ac-chat {
     display: none;
+  }
+  /* The list is as long as its chats; only an open chat fills the screen. */
+  .ac[data-view="list"] {
+    height: auto;
   }
   .ac-list {
     border-right: 0;

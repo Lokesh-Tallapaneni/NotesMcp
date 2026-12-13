@@ -38,12 +38,12 @@
     function byId(id) { return data ? data.items.filter(function (v) { return v.id === id; })[0] : null; }
     function changed() { return load().then(function () { if (onChange) onChange(); }); }
 
-    function act(btn, action, id) {
+    function act(btn, action, id, toastPrefix) {
       var v = byId(id);
       if (!v) return;
       if (btn) btn.disabled = true;
       NM.server.agentSessions[action](v.id).then(function () {
-        NM.toast(toastText(action, v.name));
+        NM.toast(toastPrefix ? toastPrefix + v.name : toastText(action, v.name));
         return changed();
       }).catch(function (err) { if (btn) btn.disabled = false; NM.showError(err); });
     }

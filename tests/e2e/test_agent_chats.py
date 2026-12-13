@@ -38,6 +38,14 @@ class Live:
     root: Path
     # One script per agent, by its working folder's name.
     scripts: dict[str, Script] = field(default_factory=dict)
+    svc: Any = None
+    wake: Any = None
+    loop: asyncio.AbstractEventLoop | None = None
+
+    def call(self, coro: Any) -> Any:
+        """Run ``coro`` on the server's loop from the browser thread."""
+        assert self.loop is not None
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(10)
 
 
 @pytest.fixture
@@ -63,7 +71,14 @@ async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
     await sup.start()
     try:
         async with LiveServer(app) as server:
-            yield Live(f"http://{server.authority}", tmp_path, scripts)
+            yield Live(
+                f"http://{server.authority}",
+                tmp_path,
+                scripts,
+                svc=svc,
+                wake=wake,
+                loop=asyncio.get_running_loop(),
+            )
     finally:
         await sup.stop()
 
@@ -312,10 +327,35 @@ async def test_another_device_cannot_add_agents(live: Live) -> None:
 
         page.route("**/api/v1/agent-sessions", as_remote)
         page.goto(f"{live.base_url}/agents")
-        empty = page.locator(".ac-list .empty")
-        expect(empty).to_contain_text("Connect an AI tool in Settings")
-        return {"new_agent": page.get_by_role("button", name="New agent").count()}
+        expect(page.locator("#list .empty")).to_contain_text("No AI tool is connected yet")
+        return {
+            "new_agent": page.get_by_role("button", name="New agent").count(),
+            "chats_hidden": page.locator("#agent-chats").is_hidden(),
+        }
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["new_agent"] == 0
+    assert out["chats_hidden"] is True
+
+
+async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.goto(f"{live.base_url}/agents")
+        empty = page.locator("#list .empty")
+        expect(empty).to_contain_text("No AI tool is connected yet")
+        hidden = page.locator("#agent-chats").is_hidden()
+        empty.get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        folder = live.root / "planner"
+        folder.mkdir()
+        dialog.get_by_label("Name").fill("Planner")
+        dialog.get_by_label("Working folder").fill(str(folder))
+        dialog.get_by_role("button", name="Create agent").click()
+        expect(page.locator(".ac-list [data-chat]", has_text="Planner")).to_be_visible()
+        return {"hidden": hidden, "toast": page.locator(".toast-stack").inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["hidden"] is True
+    assert "Created: Planner" in out["toast"]
