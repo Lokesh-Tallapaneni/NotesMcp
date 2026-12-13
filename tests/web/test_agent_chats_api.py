@@ -122,6 +122,17 @@ def test_post_and_view_round_trip(server: Server) -> None:
     assert view["queued"] == [] and view["progress"] == [] and view["held"] == []
 
 
+def test_a_post_carries_its_markdown_rendered_safely(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    body = "**Done**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>x()</script>"
+    posted = server.post("direct:nmcp_plan", body)
+    html = server.view("direct:nmcp_plan")["posts"][0]["rendered_body"]
+    assert posted["body"] == body
+    assert "<strong>Done</strong>" in html and "<table>" in html
+    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert posted["rendered_body"] == html
+
+
 def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     server.post("direct:nmcp_plan", "go")

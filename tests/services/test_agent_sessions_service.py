@@ -112,6 +112,13 @@ async def test_create_keeps_the_key_encrypted_and_starts_it(env: Env) -> None:
     assert env.script.configs[0].mcp_token == token
 
 
+async def test_a_ready_agent_says_it_is_running(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    ready = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert ready.state_text == "Running"
+
+
 async def test_create_answers_the_view(env: Env) -> None:
     view = await env.create(model=" opus ", permission_mode="edit")
     assert (view.runtime_label, view.permission_mode, view.model) == ("Claude Code", "edit", "opus")

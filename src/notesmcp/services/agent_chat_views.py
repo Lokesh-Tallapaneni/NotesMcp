@@ -16,6 +16,7 @@ from notesmcp.services.agent_chats import (
     unstarted_direct_agent,
 )
 from notesmcp.services.agent_sessions import STATE_TEXT
+from notesmcp.services.markdown import render_markdown
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -67,6 +68,8 @@ class PostView:
     author_prefix: str
     mine: bool
     body: str
+    # The body as safe HTML (markdown rendered, raw HTML escaped), as a note's rendered_body.
+    rendered_body: str
     created_at: str
     reply_to: str | None
     mentions: list[str]
@@ -310,6 +313,7 @@ class _PostReader:
             author_prefix=post.from_prefix,
             mine=not post.notice and await self.agents.is_owner(post.from_prefix),
             body=post.body,
+            rendered_body=render_markdown(post.body),
             created_at=post.created_at,
             reply_to=post.reply_to,
             mentions=list(mentions) if isinstance(mentions, list) else [],

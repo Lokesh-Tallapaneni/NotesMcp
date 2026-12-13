@@ -19,7 +19,7 @@ def view(**over: Any) -> dict[str, Any]:
         "runtime_label": "Claude Code",
         "permission_mode": "read-only",
         "state": "idle",
-        "state_text": "Waiting for messages",
+        "state_text": "Running",
         "last_error": None,
         "paused": [],
         "attach_command": None,
@@ -38,7 +38,7 @@ def line(v: dict[str, Any]) -> str:
 
 
 def test_idle_line_names_runtime_state_and_mode() -> None:
-    assert line(view()) == "Claude Code · Waiting for messages · Read only"
+    assert line(view()) == "Claude Code · Running · Read only"
 
 
 def test_working_line_counts_the_time() -> None:

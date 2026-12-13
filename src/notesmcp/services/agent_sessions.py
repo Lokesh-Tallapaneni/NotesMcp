@@ -41,7 +41,7 @@ MAX_CAP_S: Final = 4 * 3600
 STATE_TEXT: Final[dict[str, str]] = {
     "stopped": "Stopped",
     "starting": "Starting",
-    "idle": "Waiting for messages",
+    "idle": "Running",
     "working": "Answering a message",
     "failed": "Stopped after an error",
 }

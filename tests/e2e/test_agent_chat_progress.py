@@ -103,11 +103,14 @@ async def test_the_header_time_counts_while_the_agent_answers(live: Live) -> Non
         expect(chat.locator("[data-progress] .ac-body")).to_have_text("Working on it")
         head = chat.locator("[data-ac-state]")
         expect(head).to_contain_text("Answering a message 0:02", timeout=5000)
+        dot = page.locator(".ac-list [data-chat] .as-working").first
+        pulse = dot.evaluate("el => getComputedStyle(el, '::before').animationName")
         gate.set()
-        return {}
+        return {"pulse": pulse}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
+    assert out["pulse"] == "busy-pulse"
 
 
 async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:

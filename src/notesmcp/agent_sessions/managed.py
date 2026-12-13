@@ -28,6 +28,7 @@ from notesmcp.agent_sessions.runtime import (
     TurnError,
     TurnResult,
 )
+from notesmcp.agent_sessions.runtimes import RUNTIME_LABELS
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotesMCPError
 
@@ -340,6 +341,24 @@ class ManagedAgent:
         where = chat.name or await self._pair_label(chat)
         return f"Messages in {where} {CONTEXT_HEAD}\n" + "\n".join(reversed(lines)) + "\n\n"
 
+    async def _members(self, chat: StoredChat) -> str:
+        """In a group, who else is in it and what runs each, so a name the person uses resolves."""
+        if chat.kind != "group":
+            return ""
+        cache = self._host.cache
+        runtimes = {a.key_prefix: a.runtime for a in await cache.list_managed_agents()}
+        names: list[str] = []
+        for m in await cache.list_chat_members(chat.id):
+            if m.prefix == self._prefix or await chat_routing.is_owner(cache, m.prefix):
+                continue
+            name, runtime = await self._name(m.prefix), runtimes.get(m.prefix)
+            names.append(f"{name} ({RUNTIME_LABELS.get(runtime, runtime)})" if runtime else name)
+        others = ", ".join(names) if names else "no other agents"
+        return (
+            f'Members of "{chat.name}" besides you: {others}. '
+            f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
+        )
+
     async def _pair_label(self, chat: StoredChat) -> str:
         members = await self._host.cache.list_chat_members(chat.id)
         others = [await self._name(m.prefix) for m in members if m.prefix != self._prefix]
@@ -360,7 +379,7 @@ class ManagedAgent:
         else:
             parts = [f"({self._local_time(r.created_at)}) {r.body}" for r in batch.rows]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
-        context = await self._context(batch)
+        context = await self._members(batch.chat) + await self._context(batch)
         # Without this an agent hunts for a way to send its answer back.
         return f"{notices}{context}{body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
 

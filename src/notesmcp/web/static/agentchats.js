@@ -62,8 +62,9 @@
     return names[post.author_prefix] ? post.author + " → " + to.join(", ") : post.author;
   }
   // @names of the chat's agents in the accent colour; everything else is escaped text with links.
-  function bodyHtml(body, members) {
-    var html = NM.linkify(body);
+  /* A post's server-rendered markdown with the chat's @names marked. */
+  function bodyHtml(rendered, members) {
+    var html = rendered;
     members.slice().sort(function (a, b) { return b.name.length - a.name.length; }).forEach(function (m) {
       var at = "@" + NM.esc(m.name);
       html = html.split(at).join('<span class="ac-at">' + at + "</span>");
@@ -174,7 +175,9 @@
     function headHtml() {
       var c = view.chat, agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
       var dots = c.kind === "direct" ? "" : '<span class="ac-members">' + c.members.map(function (m) {
-        return '<span class="ac-member">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' + NM.esc(m.name) + "</span>";
+        // The state in words too: a dot's colour alone does not say whether the agent runs.
+        return '<span class="ac-member">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' + NM.esc(m.name) +
+          ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var line = agent ? '<div class="meta" data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
@@ -248,7 +251,7 @@
       var reply = p.notice ? "" : '<button type="button" class="btn quiet ac-reply-btn" data-ac-reply="' + NM.esc(p.id) + '" aria-label="Reply to ' + NM.esc(p.author) + '">Reply</button>';
       if (mine && worstStatus(p.recipients) === "failed") kind += " ac-failed";
       return '<article class="ac-post ' + kind + '" id="post-' + NM.esc(p.id) + '" data-post="' + NM.esc(p.id) + '">' + head + quote +
-        '<div class="ac-body">' + bodyHtml(p.body, members()) + "</div>" + steps + card + status + reply + "</article>";
+        '<div class="ac-body md">' + bodyHtml(p.rendered_body, members()) + "</div>" + steps + card + status + reply + "</article>";
     }
     function statusHtml(p) {
       var worst = worstStatus(p.recipients), mark = '<span aria-hidden="true">' + (MARK[worst] || "") + "</span> ";

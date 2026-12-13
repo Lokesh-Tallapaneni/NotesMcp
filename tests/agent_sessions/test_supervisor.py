@@ -494,6 +494,29 @@ async def test_an_answer_in_a_group_reaches_the_agents_it_tags(
     assert await env.inbox("nmcp_bob") == []
 
 
+async def test_a_group_turn_names_the_other_members_and_their_runtimes(env: Env) -> None:
+    planner = await env.add_agent("Planner")
+    await env.add_agent("Coder")
+    await messaging.register(env.cache, prefix="nmcp_alice", display_name="Alice")
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder", "nmcp_alice"], mode="auto", now=NOW
+    )
+    await _post(env, chat.id, "nmcp_alice", "nmcp_planner", "@Planner ask Coder for tests")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    text = env.scripts["Planner"].texts[0]
+    assert 'Members of "Launch" besides you: Alice, Coder (fake).' in text
+    assert "The person using NotesMCP on this computer reads the chat too." in text
+
+
+async def test_a_direct_turn_has_no_members_line(env: Env) -> None:
+    planner = await env.add_agent("Planner")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hi")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    assert "Members of" not in env.scripts["Planner"].texts[0]
+
+
 def _context(text: str) -> list[str]:
     if CONTEXT_HEAD not in text:
         return []

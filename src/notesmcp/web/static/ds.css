@@ -5065,6 +5065,7 @@ table.schema-grid td:last-child {
 }
 .as-working::before {
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  animation: busy-pulse var(--t-loop) var(--ease) infinite;
 }
 .as-starting::before {
   border-style: dashed;
@@ -5287,6 +5288,17 @@ table.schema-grid td:last-child {
 }
 .ac-body {
   white-space: pre-wrap;
+}
+/* A finished post is rendered markdown: its blocks space it, and it keeps the chat's type size. */
+.ac-body.md {
+  white-space: normal;
+  font: inherit;
+}
+.ac-body.md > :first-child {
+  margin-top: 0;
+}
+.ac-body.md > :last-child {
+  margin-bottom: 0;
 }
 .ac-at {
   color: var(--accent);
@@ -5544,7 +5556,8 @@ table.schema-grid td:last-child {
   .ac-reply-btn {
     transition: none;
   }
-  .ac-caret {
+  .ac-caret,
+  .as-working::before {
     animation: none;
   }
 }

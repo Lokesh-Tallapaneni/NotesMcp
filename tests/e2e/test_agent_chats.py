@@ -151,6 +151,32 @@ async def test_send_to_an_agent_and_see_the_answer(live: Live) -> None:
     assert "re:" in out["preview"]
 
 
+async def test_an_answer_in_markdown_reads_as_formatted_text(live: Live) -> None:
+    answer = "**Done**\n\n| file | state |\n|---|---|\n| app.py | new |\n\n- one\n- two"
+    live.scripts["planner"] = Script(behaviour=lambda text, n: answer)
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "make it")
+        body = chat.locator(".ac-agent .ac-body")
+        expect(body.locator("strong")).to_have_text("Done")
+        return {
+            "cells": body.locator("table td").all_inner_texts(),
+            "items": body.locator("li").all_inner_texts(),
+            "text": body.inner_text(),
+            "wrap": body.evaluate("el => getComputedStyle(el).whiteSpace"),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["cells"] == ["app.py", "new"]
+    assert out["items"] == ["one", "two"]
+    assert "**" not in out["text"] and "|---|" not in out["text"]
+    assert out["wrap"] == "normal"
+
+
 async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
@@ -244,7 +270,10 @@ async def test_new_group_chat_dialog(live: Live) -> None:
             "approve": mode.get_by_role("button", name="Approve each").get_attribute(
                 "aria-pressed"
             ),
-            "members": chat.locator(".ac-member").all_inner_texts(),
+            "members": [" ".join(t.split()) for t in chat.locator(".ac-member").all_inner_texts()],
+            "pulse": chat.locator(".ac-member .as-dot").first.evaluate(
+                "el => getComputedStyle(el, '::before').animationName"
+            ),
             "rows": page.locator(".ac-list [data-chat]").count(),
         }
 
@@ -253,7 +282,9 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert out["empty"] == "Pick at least one agent."
     assert "Started: Launch" in out["toast"]
     assert out["approve"] == "true"
-    assert sorted(out["members"]) == ["Builder", "Planner"]
+    # Each member says in words whether it runs, not only by the colour of its dot.
+    assert sorted(out["members"]) == ["Builder Running", "Planner Running"]
+    assert out["pulse"] == "none"
     assert out["rows"] == 3
 
 

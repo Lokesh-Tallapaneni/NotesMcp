@@ -31,6 +31,8 @@ class AgentChatPostResponse(WireModel):
     author_prefix: str
     mine: bool
     body: str
+    # The body as safe HTML: markdown rendered, raw HTML escaped.
+    rendered_body: str
     created_at: str
     reply_to: str | None
     mentions: list[str]
