@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.domain.format.chatFolders
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
@@ -122,6 +123,8 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppText(chat.title, Modifier.weight(1f, fill = false), style = AppTheme.type.bodyStrong, maxLines = 1)
+                val folders = chatFolders(chat.members)
+                if (folders.isNotEmpty()) RowDetail("· $folders", maxLines = 1)
                 if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
             }
             RowDetail(previewText(chat), maxLines = 1)

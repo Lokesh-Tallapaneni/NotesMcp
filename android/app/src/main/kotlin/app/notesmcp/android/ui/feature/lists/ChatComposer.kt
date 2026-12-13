@@ -16,7 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.reachableMembers
 import app.notesmcp.android.domain.model.AgentState
+import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppIcon
@@ -78,6 +80,7 @@ internal fun ChatComposer(state: AgentChatState, onEvent: (ChatEvent) -> Unit, m
                 onValueChange = { onEvent(ChatEvent.Typed(it)) },
                 modifier = Modifier.weight(1f),
                 placeholder = placeholder(state),
+                enabled = reachableMembers(chat).isNotEmpty(),
                 singleLine = false,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
             )
@@ -85,16 +88,21 @@ internal fun ChatComposer(state: AgentChatState, onEvent: (ChatEvent) -> Unit, m
                 label = stringResource(R.string.agents_chat_send),
                 onClick = { onEvent(ChatEvent.Send) },
                 style = ButtonStyle.PRIMARY,
-                enabled = state.draft.isNotBlank()
+                enabled = state.draft.isNotBlank() && reachableMembers(chat).isNotEmpty()
             )
         }
     }
 }
 
-/** "Message Planner", or while it answers "Send queues it while Planner works". */
+/** "Message Planner", "Send queues it while Planner works", or why nobody can get a message. */
 @Composable
 private fun placeholder(state: AgentChatState): String {
     val chat = state.chat ?: return ""
+    if (reachableMembers(chat).isEmpty()) {
+        val gone = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
+        return gone?.let { stringResource(R.string.agents_chat_removed, it.name) }
+            ?: stringResource(R.string.agents_chat_no_agents_left)
+    }
     val busy = chat.members.singleOrNull()?.takeIf { it.state == AgentState.WORKING }
     return if (busy != null) {
         stringResource(R.string.agents_chat_queues_while, busy.name)

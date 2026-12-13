@@ -154,10 +154,13 @@ private val NOTE_SIZE = 0.75.em
 /** A note body drawn natively from its Markdown. Lists, quotes, code and emphasis; raw HTML stays text. */
 @Composable
 fun MarkdownView(body: String, modifier: Modifier = Modifier, checklist: Checklist? = null) {
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
+    MarkdownBlocks(body, modifier.fillMaxWidth().padding(horizontal = Spacing.lg), checklist)
+}
+
+/** The blocks of [body] without a page's width and padding, for a body inside a card or a chat bubble. */
+@Composable
+fun MarkdownBlocks(body: String, modifier: Modifier = Modifier, checklist: Checklist? = null) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Markdown.blocks(body).forEach { block -> BlockView(block, checklist) }
     }
 }

@@ -3,7 +3,8 @@ package app.notesmcp.android.domain.model
 import java.time.Instant
 
 /** What a managed agent is doing; [UNKNOWN] is a state this app does not know yet (the row still shows its words). */
-enum class AgentState { STARTING, IDLE, WORKING, STOPPED, FAILED, UNKNOWN }
+/** [REMOVED]: the agent was deleted or its key revoked; its chats stay readable but it gets no messages. */
+enum class AgentState { STARTING, IDLE, WORKING, STOPPED, FAILED, REMOVED, UNKNOWN }
 
 /** The one button an agent offers, chosen by its state as on the web. */
 /** What the person can do to a running agent; [STOP_ANSWER] ends the answer it is writing without trying it again. */
@@ -44,7 +45,9 @@ data class ChatMember(
     /** Null for an agent you run yourself rather than one NotesMCP runs. */
     val agentId: String?,
     val state: AgentState?,
-    val stateText: String?
+    val stateText: String?,
+    /** The folder a managed agent works in; null for one run elsewhere. */
+    val workdir: String? = null
 )
 
 data class Chat(

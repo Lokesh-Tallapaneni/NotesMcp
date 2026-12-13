@@ -9,7 +9,8 @@ data class AgentChatMemberDto(
     val name: String,
     @SerialName("agent_id") val agentId: String? = null,
     val state: String? = null,
-    @SerialName("state_text") val stateText: String? = null
+    @SerialName("state_text") val stateText: String? = null,
+    val workdir: String? = null
 )
 
 @Serializable

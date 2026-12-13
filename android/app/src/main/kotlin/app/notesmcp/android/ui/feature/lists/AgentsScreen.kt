@@ -20,12 +20,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.format.newChatAgents
 import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.Chat
-import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.KeyScope
@@ -94,8 +94,7 @@ fun AgentsRoute(
     }
     if (creating) {
         val list = (chatState as? ResourceState.Content)?.value
-        val agents = list?.let { (it.recent + it.older).filter { c -> c.kind == ChatKind.DIRECT } }
-            ?.mapNotNull { it.members.singleOrNull() }.orEmpty()
+        val agents = list?.let { newChatAgents(it.recent + it.older) }.orEmpty()
         NewChatDialog(
             agents,
             chats.createGroup,

@@ -36,6 +36,28 @@ data class AppColors(
     val isDark: Boolean
 )
 
+/** Agent chip colours (text, soft background), the same values as ds.css --agent-1..6; each passes WCAG AA. */
+private val AGENT_CHIPS_LIGHT = listOf(
+    Color(0xFF0F6E66) to Color(0xFFE0F2F0),
+    Color(0xFF6B46C1) to Color(0xFFEFE9FB),
+    Color(0xFF9A4A12) to Color(0xFFFBEADF),
+    Color(0xFFB0285F) to Color(0xFFFBE7EF),
+    Color(0xFF56650F) to Color(0xFFEEF2D8),
+    Color(0xFF3949AB) to Color(0xFFE8EAF8)
+)
+private val AGENT_CHIPS_DARK = listOf(
+    Color(0xFF6FD0C5) to Color(0xFF15302D),
+    Color(0xFFB9A2F0) to Color(0xFF2A2240),
+    Color(0xFFF0A36B) to Color(0xFF3A2618),
+    Color(0xFFF08FB5) to Color(0xFF3A1D2A),
+    Color(0xFFC3D36B) to Color(0xFF2B2F14),
+    Color(0xFF9AA7F0) to Color(0xFF1F2440)
+)
+
+/** Text and background of agent chip colour [n] (1..6, from chipColours). */
+fun AppColors.agentChip(n: Int): Pair<Color, Color> =
+    (if (isDark) AGENT_CHIPS_DARK else AGENT_CHIPS_LIGHT)[(n - 1).mod(AGENT_CHIPS_LIGHT.size)]
+
 fun colorsFor(palette: Palette, dark: Boolean, black: Boolean = false): AppColors {
     val colors = when (palette) {
         Palette.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight

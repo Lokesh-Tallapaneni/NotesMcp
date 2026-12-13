@@ -556,6 +556,8 @@
     <string name="agents_step_failed">failed</string>
     <string name="agents_chat_message_to">Message %1$s</string>
     <string name="agents_chat_queues_while">Send queues it while %1$s works</string>
+    <string name="agents_chat_removed">%1$s was removed and can no longer get messages</string>
+    <string name="agents_chat_no_agents_left">No agents left in this chat</string>
     <string name="agents_chat_everyone">Everyone in this chat</string>
     <plurals name="agents_chat_new_messages">
         <item quantity="one">%1$d new message</item>

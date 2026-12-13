@@ -33,7 +33,7 @@ class AgentChatScrollTest {
     val rule = createComposeRule()
 
     private val at = Instant.parse("2026-12-13T10:00:00Z")
-    private val planner = ChatMember("Kp3Lr7Qa", "Planner", "a1", AgentState.IDLE, "Waiting for messages")
+    private val planner = ChatMember("Kp3Lr7Qa", "Planner", "a1", AgentState.IDLE, "Running")
     private val chat = Chat(
         "direct:Kp3Lr7Qa", ChatKind.DIRECT, "Planner", ChatMode.APPROVE, paused = false, archived = false,
         members = listOf(planner), lastActivityAt = at, preview = null, previewAuthor = null, waiting = 0

@@ -8,8 +8,8 @@
       "paused": false,
       "archived": false,
       "members": [
-        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "working", "state_text": "Answering a message"},
-        {"prefix": "s5XyitYJ", "name": "Reviewer", "agent_id": null, "state": null, "state_text": null}
+        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "working", "state_text": "Answering a message", "workdir": "C:/work/launch"},
+        {"prefix": "s5XyitYJ", "name": "Reviewer", "agent_id": null, "state": null, "state_text": null, "workdir": null}
       ],
       "last_activity_at": "2026-12-13T10:15:00.000000+00:00",
       "preview": "Ready for review?",
@@ -24,7 +24,7 @@
       "paused": false,
       "archived": false,
       "members": [
-        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Waiting for messages"}
+        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
       ],
       "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
       "preview": "Done: the plan is in the Notes project.",
@@ -41,7 +41,7 @@
       "paused": false,
       "archived": false,
       "members": [
-        {"prefix": "Zz9OldHq", "name": "Old helper", "agent_id": null, "state": null, "state_text": null}
+        {"prefix": "Zz9OldHq", "name": "Old helper", "agent_id": null, "state": "removed", "state_text": "Removed", "workdir": null}
       ],
       "last_activity_at": null,
       "preview": null,

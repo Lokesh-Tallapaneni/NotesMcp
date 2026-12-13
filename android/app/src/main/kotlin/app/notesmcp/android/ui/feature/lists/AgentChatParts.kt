@@ -51,6 +51,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.elapsedText
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatPost
@@ -59,6 +60,7 @@ import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.ui.common.MarkdownBlocks
 import app.notesmcp.android.ui.common.shortDate
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppRichText
@@ -69,6 +71,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -131,7 +134,8 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
         ) {
             if (!post.mine) AuthorLine(post, chat)
             post.replyTo?.let { Quote(it, actions) }
-            AppRichText(withMentions(post.body, chat))
+            // An agent answers in markdown; the person's own words keep their @names marked.
+            if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
             if (post.steps > 0) StepsFold(post, state, actions.onEvent)
             if (post.held == HeldReason.APPROVAL) ApprovalCard(post, post.id in state.busy, actions)
@@ -150,10 +154,28 @@ private fun AuthorLine(post: ChatPost, chat: Chat) {
     } else {
         post.author
     }
+    val colour = chipColours(chat.members.map { it.prefix })[post.authorPrefix]
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-        AppText(name, Modifier.weight(1f, fill = false), style = AppTheme.type.captionLabel, maxLines = 1)
+        NameChip(name, colour, Modifier.weight(1f, fill = false))
         AppText(postTime(post.createdAt), style = AppTheme.type.caption, color = AppTheme.colors.ink3)
     }
+}
+
+/** An agent's name in its chip colour ([colour] from chipColours), or plain when it has none. */
+@Composable
+internal fun NameChip(name: String, colour: Int?, modifier: Modifier = Modifier) {
+    if (colour == null) {
+        AppText(name, modifier, style = AppTheme.type.captionLabel, maxLines = 1)
+        return
+    }
+    val (text, background) = AppTheme.colors.agentChip(colour)
+    AppText(
+        name,
+        modifier.background(background, Radii.small).padding(horizontal = Spacing.xs),
+        style = AppTheme.type.captionLabel,
+        color = text,
+        maxLines = 1
+    )
 }
 
 @Composable
@@ -344,7 +366,13 @@ private fun StepOutcome.word(): Int = when (this) {
  * open while it works, and the text with a caret. The text grows in place; nothing above it moves.
  */
 @Composable
-internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, pinned: Boolean = false) {
+internal fun AnswerInProgress(
+    name: String,
+    colour: Int?,
+    answer: LiveAnswer,
+    onStop: (() -> Unit)?,
+    pinned: Boolean = false
+) {
     Column(
         Modifier.fillMaxWidth()
             .widthIn(max = BUBBLE_MAX)
@@ -354,7 +382,18 @@ internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> U
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
         // While it is pinned over the chat this copy keeps its place but is neither seen nor read out.
-        AnswerHeadline(name, answer, onStop, if (pinned) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
+        AnswerHeadline(
+            name,
+            colour,
+            answer,
+            onStop,
+            if (pinned) {
+                Modifier.alpha(0f).clearAndSetSemantics {
+                }
+            } else {
+                Modifier
+            }
+        )
         if (answer.thinking.isNotBlank()) {
             var open by rememberSaveable(answer.turnId) { mutableStateOf(false) }
             Fold(stringResource(R.string.agents_chat_thinking), open) { open = !open }
@@ -372,14 +411,20 @@ internal fun AnswerInProgress(name: String, answer: LiveAnswer, onStop: (() -> U
 
 /** "Planner is answering… 0:12" and Stop this answer, when this server runs the agent. */
 @Composable
-private fun AnswerHeadline(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun AnswerHeadline(
+    name: String,
+    colour: Int?,
+    answer: LiveAnswer,
+    onStop: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val elapsed = elapsedText(secondsSince(answer.since) ?: 0)
-        AppText(name, style = AppTheme.type.captionLabel)
+        NameChip(name, colour)
         AppText(
             stringResource(R.string.agents_chat_answering, elapsed),
             Modifier.weight(1f),
@@ -397,7 +442,13 @@ private fun AnswerHeadline(name: String, answer: LiveAnswer, onStop: (() -> Unit
  * stays in reach however long the answer gets.
  */
 @Composable
-internal fun PinnedAnswerHeadline(name: String, answer: LiveAnswer, onStop: (() -> Unit)?, modifier: Modifier) {
+internal fun PinnedAnswerHeadline(
+    name: String,
+    colour: Int?,
+    answer: LiveAnswer,
+    onStop: (() -> Unit)?,
+    modifier: Modifier
+) {
     Box(
         modifier.fillMaxWidth()
             .padding(horizontal = Spacing.lg)
@@ -406,7 +457,7 @@ internal fun PinnedAnswerHeadline(name: String, answer: LiveAnswer, onStop: (() 
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(horizontal = Spacing.md, vertical = Spacing.xs)
     ) {
-        AnswerHeadline(name, answer, onStop)
+        AnswerHeadline(name, colour, answer, onStop)
     }
 }
 

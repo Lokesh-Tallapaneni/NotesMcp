@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -37,7 +39,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.format.chipColours
+import app.notesmcp.android.domain.format.folderName
 import app.notesmcp.android.domain.model.AgentMainAction
+import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatMode
@@ -67,6 +72,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
@@ -122,6 +128,7 @@ internal fun AgentChatScreen(
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
         ChatHeader(state, onBack, agents) { overlay = it }
+        chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) }
         when {
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
@@ -164,7 +171,7 @@ private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, agents: AgentA
     PageHeader(
         title = chat?.title.orEmpty(),
         onBack = onBack,
-        subtitle = chat?.let { membersLine(it) },
+        subtitle = chat?.takeIf { it.kind == ChatKind.DIRECT }?.let { membersLine(it) },
         end = chat?.let {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,14 +209,55 @@ private fun DirectAgentButton(chat: Chat, agents: AgentActions) {
 private fun hasMore(chat: Chat): Boolean =
     chat.kind == ChatKind.GROUP || chat.kind == ChatKind.DIRECT && chat.members.singleOrNull()?.agentId != null
 
-/** "Answering a message" for one agent (or "Runs outside this server"), the names for several. */
+/** "Running" or "Answering a message" for the chat's one agent, or "Runs outside this server". */
 @Composable
 private fun membersLine(chat: Chat): String {
     val one = chat.members.singleOrNull()
     return when {
         one == null -> chat.members.joinToString(" · ") { it.name }
-        one.agentId == null -> stringResource(R.string.agents_chat_outside)
-        else -> one.stateText.orEmpty()
+        one.agentId == null -> one.stateText ?: stringResource(R.string.agents_chat_outside)
+        else -> listOf(one.stateText.orEmpty(), folderName(one.workdir)).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+}
+
+/**
+ * A group's members as chips in their colours, each with its state as a mark and in words, so a glance says who
+ * is in the chat and whether each one runs. One line that scrolls sideways, like the web's header chips.
+ */
+@Composable
+private fun MemberChips(chat: Chat) {
+    val colours = chipColours(chat.members.map { it.prefix })
+    val outside = stringResource(R.string.agents_chat_outside)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(
+            rememberScrollState()
+        ).padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        chat.members.forEach { member ->
+            val (text, background) = AppTheme.colors.agentChip(colours.getValue(member.prefix))
+            Row(
+                Modifier.background(
+                    background,
+                    Radii.control
+                ).padding(end = Spacing.sm).semantics(mergeDescendants = true) {
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                AgentStateMark(member.state ?: AgentState.UNKNOWN)
+                AppText(member.name, style = AppTheme.type.captionLabel, color = text, maxLines = 1)
+                folderName(member.workdir).takeIf { it.isNotEmpty() }?.let {
+                    AppText(it, style = AppTheme.type.caption, color = AppTheme.colors.ink3, maxLines = 1)
+                }
+                AppText(
+                    member.stateText ?: outside,
+                    style = AppTheme.type.caption,
+                    color = AppTheme.colors.ink2,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -288,6 +336,7 @@ private fun Messages(
                     val answer = answers[index]
                     AnswerInProgress(
                         agentName(chat, answer),
+                        agentColour(chat, answer),
                         answer,
                         stopFor(answer, chat, agents),
                         pinned = pinned == answer.agentId
@@ -298,6 +347,7 @@ private fun Messages(
         answers.firstOrNull { it.agentId == pinned }?.let { answer ->
             PinnedAnswerHeadline(
                 agentName(chat, answer),
+                agentColour(chat, answer),
                 answer,
                 stopFor(answer, chat, agents),
                 Modifier.align(Alignment.TopCenter).padding(top = Spacing.xs)
@@ -315,6 +365,11 @@ private fun answerKey(agentId: String) = "answer:$agentId"
 
 private fun agentName(chat: Chat, answer: LiveAnswer): String =
     chat.members.firstOrNull { it.agentId == answer.agentId }?.name.orEmpty()
+
+private fun agentColour(chat: Chat, answer: LiveAnswer): Int? =
+    chat.members.firstOrNull {
+        it.agentId == answer.agentId
+    }?.let { chipColours(chat.members.map { m -> m.prefix })[it.prefix] }
 
 private fun stopFor(answer: LiveAnswer, chat: Chat, agents: AgentActions): (() -> Unit)? = {
     agents.run(answer.agentId, agentName(chat, answer), AgentMainAction.STOP_ANSWER)

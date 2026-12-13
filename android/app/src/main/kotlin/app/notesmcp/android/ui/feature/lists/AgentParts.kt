@@ -1,5 +1,10 @@
 package app.notesmcp.android.ui.feature.lists
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -9,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -17,6 +23,7 @@ import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import java.time.Duration
 import java.time.Instant
@@ -28,6 +35,9 @@ private const val MARK_RADIUS = 0.36f
 private const val MARK_DASH = 0.18f
 private const val HALF_TURN = 180f
 private const val CROSS_REACH = 0.7f
+
+// A working mark breathes between full and this opacity, as the web's busy-pulse.
+private const val PULSE_LOW = 0.55f
 
 private fun dashed(length: Float) = PathEffect.dashPathEffect(floatArrayOf(length, length))
 
@@ -51,11 +61,27 @@ internal fun RowDetail(text: String, maxLines: Int = Int.MAX_VALUE) {
     AppText(text, style = AppTheme.type.secondary, color = AppTheme.colors.ink3, maxLines = maxLines)
 }
 
-/** The state as a shape as well as a colour (the row's words say it too): filled, half, ring, dashed ring, cross. */
+/**
+ * The state as a shape as well as a colour (the row's words say it too): filled, half, ring, dashed ring, cross. A
+ * working mark pulses, so an answer in progress shows at a glance; still when the system asks for reduced motion.
+ */
 @Composable
 internal fun AgentStateMark(state: AgentState, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
-    Canvas(modifier.size(Sizes.statusIcon)) {
+    val pulse = if (state == AgentState.WORKING && !AppTheme.reduceMotion) {
+        rememberInfiniteTransition(label = "working").animateFloat(
+            initialValue = 1f,
+            targetValue = PULSE_LOW,
+            animationSpec = infiniteRepeatable(
+                tween(Motion.SHIMMER_LOOP / 2, easing = Motion.easing),
+                RepeatMode.Reverse
+            ),
+            label = "workingAlpha"
+        ).value
+    } else {
+        1f
+    }
+    Canvas(modifier.size(Sizes.statusIcon).alpha(pulse)) {
         val stroke = size.minDimension * MARK_STROKE
         val radius = size.minDimension * MARK_RADIUS
         when (state) {
@@ -74,14 +100,18 @@ internal fun AgentStateMark(state: AgentState, modifier: Modifier = Modifier) {
                 drawLine(colors.signal, a, b, stroke)
                 drawLine(colors.signal, Offset(a.x, b.y), Offset(b.x, a.y), stroke)
             }
-            AgentState.STOPPED, AgentState.UNKNOWN -> drawCircle(colors.ink3, radius, style = Stroke(stroke))
+            AgentState.STOPPED, AgentState.REMOVED, AgentState.UNKNOWN -> drawCircle(
+                colors.ink3,
+                radius,
+                style = Stroke(stroke)
+            )
         }
     }
 }
 
 /** The one button an agent in [state] offers, as on the web: start a stopped one, restart a failed one, else stop. */
 internal fun mainActionFor(state: AgentState?): AgentMainAction = when (state) {
-    AgentState.STOPPED, AgentState.UNKNOWN, null -> AgentMainAction.START
+    AgentState.STOPPED, AgentState.REMOVED, AgentState.UNKNOWN, null -> AgentMainAction.START
     AgentState.FAILED -> AgentMainAction.RESTART
     AgentState.STARTING, AgentState.IDLE, AgentState.WORKING -> AgentMainAction.STOP
 }
