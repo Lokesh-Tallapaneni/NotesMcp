@@ -10,7 +10,7 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 100_850
+LISTING_MAX_CHARS = 101_150
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -100,7 +100,7 @@ TOOL_MAX_CHARS = {
     "receive_messages": 1_700,
     "register_agent": 1_400,
     "rename_tag": 800,
-    "send_message": 1_350,
+    "send_message": 1_600,
     "summarize_items": 1_550,
     "sync_sources": 1_450,
     "unlink_record": 500,

@@ -1852,6 +1852,7 @@
    "params": [],
    "body": [
     "body*",
+    "chat",
     "idempotency_key",
     "reply_to",
     "to_prefix*"
@@ -1859,10 +1860,12 @@
    "response": [
     "acked_at",
     "body",
+    "chat_id",
     "created_at",
     "from_prefix",
     "id",
     "reply_to",
+    "status",
     "to_prefix"
    ]
   },

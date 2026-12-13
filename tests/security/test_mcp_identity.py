@@ -113,6 +113,7 @@ async def test_two_keyless_mcp_sessions_get_two_identities(
     assert first["prefix"] != second["prefix"] and first["prefix"] == again["prefix"]
 
 
+@pytest.mark.usefixtures("agents_talk_without_approval")
 async def test_a_keyless_session_cannot_read_another_sessions_messages(
     live: tuple[LiveServer, AggregatorService],
 ) -> None:

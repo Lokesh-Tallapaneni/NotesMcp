@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from veloce import TestClient
 
 from notesmcp.agents import messaging
@@ -12,6 +13,7 @@ from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
+pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
 
 
 def _send(client: TestClient, from_prefix: str, to_prefix: str, body: str) -> None:  # noqa: F811

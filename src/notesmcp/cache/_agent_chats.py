@@ -154,9 +154,9 @@ class AgentChatsMixin(AgentMessagesMixin):
         """The owner's chat with one agent, created on first use (always Auto)."""
         return await self._ensure_chat(direct_chat_id(prefix), "direct", "auto", [prefix], now)
 
-    async def ensure_pair_chat(self, a: str, b: str, *, now: str) -> StoredChat:
-        """The chat of two agents, created on first use in Approve each."""
-        return await self._ensure_chat(pair_chat_id(a, b), "pair", "approve", sorted((a, b)), now)
+    async def ensure_pair_chat(self, a: str, b: str, *, mode: str, now: str) -> StoredChat:
+        """The chat of two agents, created on first use in ``mode``."""
+        return await self._ensure_chat(pair_chat_id(a, b), "pair", mode, sorted((a, b)), now)
 
     @writes
     async def create_group_chat(
@@ -246,6 +246,32 @@ class AgentChatsMixin(AgentMessagesMixin):
             "WHERE chat_id = ? AND prefix = ?",
             (message_id, chat_id, prefix),
         )
+
+    async def current_turn_chat(self, prefix: str) -> str | None:
+        """The chat of the message the managed agent with key ``prefix`` is answering now."""
+        async with self._db.query(
+            "SELECT c.chat_id FROM agent_turns t "
+            "JOIN managed_agents a ON a.id = t.agent_id "
+            "JOIN agent_message_chat c ON c.message_id = t.message_id "
+            "WHERE a.key_prefix = ? AND t.outcome = 'working' "
+            "ORDER BY t.started_at DESC LIMIT 1",
+            (prefix,),
+        ) as cur:
+            row = await cur.fetchone()
+        return str(row["chat_id"]) if row is not None else None
+
+    async def working_prefixes(self, prefixes: Sequence[str]) -> set[str]:
+        """Which of ``prefixes`` belong to a managed agent that is in a turn right now."""
+        if not prefixes:
+            return set()
+        marks = ", ".join("?" for _ in prefixes)
+        async with self._db.query(
+            "SELECT DISTINCT a.key_prefix FROM managed_agents a "
+            "JOIN agent_turns t ON t.agent_id = a.id "
+            f"WHERE t.outcome = 'working' AND a.key_prefix IN ({marks})",
+            list(prefixes),
+        ) as cur:
+            return {str(r["key_prefix"]) async for r in cur}
 
     async def insert_post(
         self,

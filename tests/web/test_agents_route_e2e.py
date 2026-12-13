@@ -45,9 +45,11 @@ def _client_with_minted_keys(
 
 
 @pytest.fixture
-def two_keys_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, str, str]]:
+def two_keys_client(
+    monkeypatch: pytest.MonkeyPatch, agents_talk_without_approval: None
+) -> Iterator[tuple[TestClient, str, str]]:
     """Two-API-key fixture with the loopback bypass disabled so /api/v1/agents/*
-    actually exercises the API-key middleware."""
+    actually exercises the API-key middleware (their pair chat is Auto)."""
     client, _svc, claude_token, codex_token = _client_with_minted_keys(
         monkeypatch, defeat_loopback=True
     )
@@ -63,6 +65,26 @@ def test_loopback_register_uses_local_identity() -> None:
     body = r.json()
     assert body["prefix"] == "__local__"
     assert body["display_name"] == "Local"
+
+
+def test_send_message_answers_waiting_for_approval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first message between two agents waits for the person, and the sender is told so."""
+    client, _svc, claude_token, codex_token = _client_with_minted_keys(
+        monkeypatch, defeat_loopback=True
+    )
+    claude = {"Authorization": f"Bearer {claude_token}"}
+    codex = {"Authorization": f"Bearer {codex_token}"}
+    client.post("/api/v1/agents/register", json={"display_name": "Claude"}, headers=claude)
+    r = client.post("/api/v1/agents/register", json={"display_name": "Codex"}, headers=codex)
+    codex_prefix = r.json()["prefix"]
+    r = client.post(
+        "/api/v1/agents/send", json={"to_prefix": codex_prefix, "body": "hi"}, headers=claude
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "waiting_for_approval"
+    assert r.json()["chat_id"].startswith("pair:")
+    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=codex)
+    assert r.json()["messages"] == []
 
 
 def test_two_keys_mutual_messaging(
@@ -222,6 +244,7 @@ def test_message_history_cursor_ends(
     assert full["items"][-1]["id"] != rest["items"][0]["id"]
 
 
+@pytest.mark.usefixtures("agents_talk_without_approval")
 def test_every_agents_history_pages_to_the_end() -> None:
     svc = asyncio.run(_build_aggregator())
 

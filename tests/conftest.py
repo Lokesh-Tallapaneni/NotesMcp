@@ -206,3 +206,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             if not reason:
                 raise pytest.UsageError(f"{item.nodeid}: sqlite_only needs a reason")
             item.add_marker(pytest.mark.skip(reason=f"SQLite only: {reason}"))
+
+
+@pytest.fixture
+def agents_talk_without_approval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """New pair chats start in Auto, for tests of the inbox rather than of approval."""
+    from notesmcp.agents import chat_routing
+
+    monkeypatch.setattr(chat_routing, "NEW_PAIR_CHAT_MODE", "auto")

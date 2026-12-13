@@ -27,6 +27,8 @@ from tests.agent_sessions.conftest import fake_program
 from tests.agent_sessions.fake_runtime import Behaviour, FakeRuntime, Script
 from tests.databases import make_cache
 
+pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
+
 
 @dataclass
 class Env:

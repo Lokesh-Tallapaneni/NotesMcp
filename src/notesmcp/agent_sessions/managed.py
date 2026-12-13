@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions.runtime import Runtime, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agents import messaging
+from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotesMCPError
 
 if TYPE_CHECKING:
@@ -231,12 +231,6 @@ class ManagedAgent:
                 return message
         return None
 
-    async def _is_person(self, prefix: str) -> bool:
-        if prefix == messaging.LOOPBACK_PREFIX:
-            return True
-        key = await self._host.cache.get_active_api_key(prefix)
-        return key is not None and key.get("kind") == "person"
-
     async def _frame(self, message: messaging.Message, *, person: bool) -> str:
         sender = message.from_prefix
         ending = "" if person else _MAY_END_THREAD
@@ -252,7 +246,7 @@ class ManagedAgent:
 
     async def _answer(self, message: messaging.Message) -> None:
         cache = self._host.cache
-        person = await self._is_person(message.from_prefix)
+        person = await chat_routing.is_owner(self._host.cache, message.from_prefix)
         if person:
             await self._reset_my_pairs()
         attempt = await cache.count_agent_turn_attempts(self.agent_id, message.id) + 1

@@ -1,0 +1,155 @@
+"""Who the owner is, which chat a message belongs to, who a post reaches, and what is held."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final, Literal
+
+from notesmcp.core.errors import NotFoundError, ValidationError
+
+if TYPE_CHECKING:
+    from notesmcp.agents.messaging import SentPost
+    from notesmcp.cache import StoredChat
+    from notesmcp.cache.unified import UnifiedCache
+
+# The person at this computer; every person API key is the same owner.
+LOOPBACK_PREFIX: Final[str] = "__local__"
+
+# Two agents' own chat starts here: their messages wait for the owner until it is set to Auto.
+NEW_PAIR_CHAT_MODE: Final[str] = "approve"
+
+Mentions = list[str] | Literal["all"] | None
+DeliveryStatus = Literal["delivered", "queued", "waiting_for_approval"]
+
+# A tag starts the text or follows a space or bracket, so an email address is not one.
+_TAG_START = re.compile(r"(?:^|(?<=[\s(\[]))@", re.MULTILINE)
+_ALL = "all"
+
+
+async def is_owner(cache: UnifiedCache, prefix: str) -> bool:
+    """Whether ``prefix`` is the person who owns this server (here, or with a person key)."""
+    if prefix == LOOPBACK_PREFIX:
+        return True
+    key = await cache.get_active_api_key(prefix)
+    return key is not None and key.get("kind") == "person"
+
+
+def parse_mentions(body: str, members: dict[str, str]) -> Mentions:
+    """The agents ``body`` tags by display name (case-insensitive, longest name first), or all.
+
+    ``members`` maps each agent prefix to its display name.
+    """
+    by_length = sorted(members.items(), key=lambda m: len(m[1]), reverse=True)
+    found: list[str] = []
+    for start in _TAG_START.finditer(body):
+        rest = body[start.end() :].casefold()
+        if _is_word(rest, _ALL):
+            return "all"
+        for prefix, name in by_length:
+            if _is_word(rest, name.casefold()):
+                if prefix not in found:
+                    found.append(prefix)
+                break
+    return found or None
+
+
+def _is_word(text: str, word: str) -> bool:
+    if not word or not text.startswith(word):
+        return False
+    after = text[len(word) : len(word) + 1]
+    return not after or not (after.isalnum() or after == "_")
+
+
+def resolve_recipients(
+    members: list[str], *, mentions: Mentions, reply_to_author: str | None
+) -> list[str]:
+    """Tagged agents; with no tag, the replied message's agent author, else every agent."""
+    if isinstance(mentions, list):
+        return [m for m in members if m in mentions]
+    if mentions is None and reply_to_author is not None and reply_to_author in members:
+        return [reply_to_author]
+    return list(members)
+
+
+async def chat_for_send(
+    cache: UnifiedCache, *, sender: str, recipient: str, chat_id: str | None
+) -> StoredChat | None:
+    """The chat a message from ``sender`` to ``recipient`` belongs to; None between two people.
+
+    A named chat must hold both (the owner is in every chat). Without one: the chat of the
+    sender's current turn when the recipient is in it, else the owner's direct chat with the
+    agent, else the two agents' pair chat (created in Approve each).
+    """
+    sender_owner = await is_owner(cache, sender)
+    recipient_owner = await is_owner(cache, recipient)
+    if sender_owner and recipient_owner:
+        if chat_id is not None:
+            raise ValidationError(field="chat", reason="messages between people have no chat")
+        return None
+    if chat_id is not None:
+        return await _named_chat(cache, chat_id, sender, recipient)
+    now = datetime.now(UTC).isoformat()
+    if sender_owner:
+        return await cache.ensure_direct_chat(recipient, now=now)
+    turn_chat = await cache.current_turn_chat(sender)
+    if turn_chat is not None and (
+        recipient_owner or recipient in await _member_prefixes(cache, turn_chat)
+    ):
+        chat = await cache.get_chat(turn_chat)
+        if chat is not None:
+            return chat
+    if recipient_owner:
+        return await cache.ensure_direct_chat(sender, now=now)
+    return await cache.ensure_pair_chat(sender, recipient, mode=NEW_PAIR_CHAT_MODE, now=now)
+
+
+async def _named_chat(cache: UnifiedCache, chat_id: str, sender: str, recipient: str) -> StoredChat:
+    chat = await cache.get_chat(chat_id)
+    if chat is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    members = await _member_prefixes(cache, chat_id)
+    for prefix in (sender, recipient):
+        if prefix not in members and not await is_owner(cache, prefix):
+            raise ValidationError(
+                field="chat", reason=f"{prefix!r} is not in chat {chat_id!r}; leave chat out"
+            )
+    return chat
+
+
+async def _member_prefixes(cache: UnifiedCache, chat_id: str) -> set[str]:
+    return {m.prefix for m in await cache.chat_members(chat_id)}
+
+
+async def hold_for(
+    cache: UnifiedCache, chat: StoredChat | None, *, sender: str, recipient: str
+) -> str | None:
+    """``approval`` for an agent's message to another agent in an Approve-each chat."""
+    if chat is None or chat.mode != "approve":
+        return None
+    if await is_owner(cache, sender) or await is_owner(cache, recipient):
+        return None
+    return "approval"
+
+
+async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus:
+    """What the sender is told: held for the owner, queued behind a turn, or delivered."""
+    if sent.held == "approval":
+        return "waiting_for_approval"
+    if await cache.working_prefixes([m.to_prefix for m in sent.messages]):
+        return "queued"
+    return "delivered"
+
+
+__all__ = [
+    "LOOPBACK_PREFIX",
+    "NEW_PAIR_CHAT_MODE",
+    "DeliveryStatus",
+    "Mentions",
+    "chat_for_send",
+    "delivery_status",
+    "hold_for",
+    "is_owner",
+    "parse_mentions",
+    "resolve_recipients",
+]

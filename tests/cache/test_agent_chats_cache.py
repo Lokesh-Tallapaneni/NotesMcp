@@ -47,9 +47,10 @@ async def _post(cache: UnifiedCache, chat_id: str, to: list[str], **kw: object) 
 
 
 async def test_ensure_pair_chat_is_idempotent_and_order_free(cache: UnifiedCache) -> None:
-    one = await cache.ensure_pair_chat("zed", "amy", now=NOW)
-    two = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    one = await cache.ensure_pair_chat("zed", "amy", mode="approve", now=NOW)
+    two = await cache.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
     assert one.id == two.id == "pair:amy:zed"
+    assert two.mode == "approve"
     assert (one.kind, one.mode) == ("pair", "approve")
     assert [m.prefix for m in await cache.chat_members(one.id)] == ["amy", "zed"]
 
@@ -113,7 +114,7 @@ async def test_posts_page_newest_last(cache: UnifiedCache) -> None:
 
 
 async def test_set_held_releases_and_edits(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    chat = await cache.ensure_pair_chat("amy", "zed", mode="approve", now=NOW)
     [mid] = await _post(cache, chat.id, ["zed"], from_prefix="amy", held="approval")
     assert [m.id for m in await cache.list_held(chat.id)] == [mid]
     assert await cache.count_held() == 1
@@ -133,7 +134,7 @@ async def test_delete_unread_message_refuses_a_read_row(cache: UnifiedCache) -> 
 
 
 async def test_mark_member_seen_moves_the_cursor(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_pair_chat("amy", "zed", now=NOW)
+    chat = await cache.ensure_pair_chat("amy", "zed", mode="approve", now=NOW)
     await cache.mark_member_seen(chat.id, "amy", "m9")
     seen = {m.prefix: m.last_seen_message_id for m in await cache.chat_members(chat.id)}
     assert seen == {"amy": "m9", "zed": None}
