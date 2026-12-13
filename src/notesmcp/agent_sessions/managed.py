@@ -187,13 +187,14 @@ class ManagedAgent:
     async def _set_state(
         self, state: str, *, error: str | None = None, turn: str | None = None
     ) -> None:
-        self.state = state
         fields: dict[str, Any] = {"state": state}
         if state == "failed":
             fields["last_error"] = error
         elif state == "idle":
             fields["last_error"] = None
         await self._host.cache.update_managed_agent(self.agent_id, **fields)
+        # Only once stored, so a read that follows the supervisor's answer finds the same state.
+        self.state = state
         event: dict[str, Any] = {"type": "agent_session", "id": self.agent_id, "state": state}
         if turn is not None:
             event["turn"] = turn

@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import os
+import subprocess
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -174,13 +175,17 @@ async def test_the_command_relays_a_real_stdio_session_in_utf8(
             "params": {"name": "nonexistent_tool_ünïcode", "arguments": {}},
         }
         lines = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in (INIT, INITIALIZED, call))
-        child = await asyncio.create_subprocess_exec(
-            *bridge_command(),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        # A thread, not an asyncio subprocess: the tests' Windows loop (a selector, for psycopg)
+        # cannot start one, and the server keeps answering on the loop meanwhile.
+        child = await asyncio.to_thread(
+            subprocess.run,
+            bridge_command(),
+            input=lines.encode("utf-8"),
+            capture_output=True,
+            timeout=60,
+            check=False,
         )
-        out, err = await asyncio.wait_for(child.communicate(lines.encode("utf-8")), timeout=60)
+        out, err = child.stdout, child.stderr
         assert child.returncode == 0, err.decode("utf-8", "replace")
         answers = [json.loads(line) for line in out.decode("utf-8").splitlines()]
         assert [a["id"] for a in answers] == [1, 3], "stdout carries only MCP messages"
