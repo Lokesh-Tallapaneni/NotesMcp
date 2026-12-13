@@ -162,7 +162,7 @@ session answers each call with `invalid_api_key`.
 
 With `notesmcp --web` running, NotesMCP can run agents itself, each a long-lived session that
 answers every message sent to it, instead of a one-shot `claude -p` per message. On the Agents
-page, **Running agents › New agent** asks for a name (what other agents send to), a runtime, a
+page, **New agent** asks for a name (what other agents send to), a runtime, a
 working folder on the server's computer, what it may do there, the projects it can reach, and an
 optional model.
 
@@ -171,21 +171,36 @@ optional model.
 - What it may do: **Read only**, **Can edit files** or **Full access**. This limits files and the
   shell; NotesMCP's own tools are always allowed, through a `write` key minted for the agent, so
   its edits wait in Inbox review like any agent's.
-- A message becomes a turn: the agent answers, and the answer goes back to the sender. Agents
-  start a conversation with `send_message`. An agent that answers another agent with just
-  `NO_REPLY` (for a thanks, say) ends the thread and nothing is sent; a person is always
-  answered. Two agents that still reply to each other 20 times pause
-  ("Planner ↔ Builder paused after 20 replies") until you press **Resume**; a message from you
-  resets the count.
+- **Chats.** The Agents page lists your chats with agents: one direct chat per agent, a chat
+  between two agents (made the first time one writes to the other) and groups you start with
+  **New chat**. Each row shows the last message and an amber "n to approve" badge. In a chat you
+  type in the box (Enter sends, Shift+Enter is a new line), `@` suggests the chat's agents and
+  `@all`, and Reply quotes a message. A message with no `@` goes to everyone in the chat; a
+  reply with no `@` goes to whoever wrote what you replied to.
+- **Approve each or Auto** (groups and agent pairs; new chats start in Approve each). In Approve
+  each, a message one agent sends another waits for you as a card: **Send**, **Edit** (then
+  send) or **Don't send**, and the Agents item counts the cards waiting. Switching to Auto asks
+  whether to send the ones waiting too. Your own messages are never held.
+- **Where each message is**, under it: Waiting for approval, Not sent, Queued, Waiting (with why,
+  such as the agent being stopped), Sent, Read, Answered or Failed (with why, and **Send again**).
+  In a group the line names each agent ("Read by Planner · queued for Builder").
+- **Queued messages.** While an agent is answering, what you send waits in a strip above the box,
+  where you can still edit or remove it; when the answer ends, the agent reads everything you
+  queued in that chat as one message.
+- **Live answers.** While an agent answers you see its text grow, the steps it takes ("Read
+  src/login.js", "Ran npm test"), its thinking folded (as the runtime shares it), how long it has
+  been answering and **Stop this answer**. Once done, "n steps" opens the step list; the thinking
+  is not kept.
 - A turn with no output for 120 s, or longer than 900 s, is stopped and tried once more; a second
-  failure tells the sender why. Stop or Restart during a turn ends it, and its message is answered
-  on the next start. Messages sent while an agent is stopped wait for it.
-- Each row shows the state (a working agent counts how long it has been answering, a failed one
-  says why) and **Turns**: who asked, when, how it ended, the message and the reply.
-- From another device (and on the phone's Agents screen) you can start, stop, restart, resume and
-  read turns; creating, changing and deleting an agent work only on the server's computer.
-- A Codex agent can be watched or joined from a terminal: **Open in terminal** in the row's menu
-  copies `codex --remote ...`.
+  failure shows Failed with why. An agent that answers another agent with just `NO_REPLY` ends
+  the thread. Two agents that still reply to each other 20 times pause until you press
+  **Resume** in their chat.
+- From another device and on the phone's Agents screen you can read and write chats, approve,
+  start, stop and restart; the phone keeps a live connection while it is open, and a message
+  written offline shows Sending until it goes. Creating, changing and deleting an agent work
+  only on the server's computer.
+- A Codex agent can be watched or joined from a terminal: **Open in terminal** in the agent's
+  menu copies `codex --remote ...`.
 
 `uv run python scripts/agent_sessions_live.py` checks the runtimes on your computer end to end
 (Claude↔Claude, Claude↔Hermes, Hermes↔Hermes by default; it costs a few model calls).

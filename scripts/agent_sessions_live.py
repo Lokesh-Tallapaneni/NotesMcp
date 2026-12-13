@@ -1,11 +1,12 @@
 """Live check of agent sessions with the real runtimes on this computer (dev only, not a test).
 
 Starts a throwaway ``notesmcp --web`` server, creates pairs of managed agents through the API and lets
-each pair talk: a person asks agent A to message agent B, B's answer comes back to A, and so on. For
-every pair it waits until both agents have answered two messages, prints each turn's timing, checks
-that B's turns came from A (the agent's own key identifies it on loopback /mcp), then stops the pair
-and checks no runtime process outlives it. Finally it stops the server with Ctrl+Break / SIGINT and
-checks again.
+each pair talk through chats: a person asks agent A, in A's direct chat, to message agent B. The pair
+chat is in Approve each, so A's message must wait (B stays idle) until this script approves it; every
+later agent-to-agent message is approved the same way. For every pair it checks that each agent's
+answer streamed (an ``agent_progress`` event with text before the turn ended), that B's first message
+came from A, that nothing failed, then stops the pair and checks no runtime process outlives it.
+Finally it stops the server with Ctrl+Break / SIGINT and checks again.
 
     uv run python scripts/agent_sessions_live.py                 # claude-claude, claude-hermes, hermes-hermes
     uv run python scripts/agent_sessions_live.py claude-hermes   # one pair
@@ -22,6 +23,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,9 @@ import httpx
 
 H = {"X-Requested-With": "NotesMCP"}
 P = "/api/v1/agent-sessions"
+C = "/api/v1/agent-chats"
+HELD_STILL_S = 15  # how long a held message must keep its recipient idle
+SETTLED = {"answered", "read", "not_sent"}  # a recipient status nothing more happens to
 PAIRS = {
     "claude-claude": ("claude", "claude"),
     "claude-hermes": ("claude", "hermes"),
@@ -178,21 +183,60 @@ class Server:
             self.log.close()
 
 
-def turns(server: Server, agent: dict[str, Any]) -> list[dict[str, Any]]:
-    return list(server.call("GET", f"{P}/{agent['id']}/turns")["items"])
+class Progress:
+    """Collects ``agent_progress`` events from the live stream, in a thread."""
+
+    def __init__(self, base: str) -> None:
+        self.events: list[dict[str, Any]] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._read, args=(base,), daemon=True)
+        self._thread.start()
+
+    def _read(self, base: str) -> None:
+        timeout = httpx.Timeout(10, read=None)
+        with httpx.stream("GET", f"{base}/api/v1/events", headers=H, timeout=timeout) as r:
+            kind = ""
+            for line in r.iter_lines():
+                if self._stop.is_set():
+                    return
+                if line.startswith("event: "):
+                    kind = line[7:]
+                elif line.startswith("data: ") and kind == "agent_progress":
+                    self.events.append(json.loads(line[6:]))
+
+    def streamed(self, agent_id: str) -> bool:
+        """Whether text came for [agent_id] before one of its turns ended."""
+        texts: dict[str, bool] = {}
+        for e in self.events:
+            if e["agent"] != agent_id:
+                continue
+            if e["text"] and not e["done"]:
+                texts[e["turn"]] = True
+            if e["done"] and texts.get(e["turn"]):
+                return True
+        return False
+
+    def stop(self) -> None:
+        self._stop.set()
 
 
-def seconds(turn: dict[str, Any]) -> float:
-    from datetime import datetime
+def view(server: Server, chat_id: str) -> dict[str, Any]:
+    """The chat's newest page; a pair chat has no posts until one agent first writes to the other."""
+    r = server.http.get(f"/api/ui/agent-chats/{chat_id}/view")
+    if r.status_code == 404:
+        return {"posts": []}
+    if r.status_code >= 400:
+        raise SystemExit(f"GET view {chat_id} -> {r.status_code}: {r.text[:300]}")
+    return dict(r.json())
 
-    if not turn["ended_at"]:
-        return -1
-    return (
-        datetime.fromisoformat(turn["ended_at"]) - datetime.fromisoformat(turn["started_at"])
-    ).total_seconds()
+
+def held_ids(posts: list[dict[str, Any]]) -> list[str]:
+    return [r["message_id"] for p in posts if p["held"] == "approval" for r in p["recipients"]]
 
 
-def run_pair(server: Server, label: str, runtimes: tuple[str, str], workdir: Path) -> list[str]:
+def run_pair(
+    server: Server, label: str, runtimes: tuple[str, str], workdir: Path, progress: Progress
+) -> list[str]:
     problems: list[str] = []
     a_name, b_name = f"{label}-a", f"{label}-b"
     a = server.call(
@@ -201,34 +245,57 @@ def run_pair(server: Server, label: str, runtimes: tuple[str, str], workdir: Pat
     b = server.call(
         "POST", P, json={"name": b_name, "runtime": runtimes[1], "workdir": str(workdir)}
     )
-    states = lambda: {v["name"]: v["state"] for v in server.call("GET", P)["items"]}  # noqa: E731
+
+    def states() -> dict[str, str]:
+        return {v["name"]: v["state"] for v in server.call("GET", P)["items"]}
+
     wait_for(
         lambda: all(states().get(n) == "idle" for n in (a_name, b_name)), 180, f"{label} to start"
     )
     started = time.monotonic()
+    direct = f"direct:{a['key_prefix']}"
+    low, high = sorted((a["key_prefix"], b["key_prefix"]))
+    pair = f"pair:{low}:{high}"
     kickoff = (
         f"Use the send_message tool to send the agent {b_name} (to_prefix {b['key_prefix']}) this question: "
         "'Name one primary colour, in one word.' Then answer me in one short sentence saying you asked."
     )
-    server.call("POST", "/api/v1/agents/send", json={"to_prefix": a["key_prefix"], "body": kickoff})
+    server.call("POST", f"{C}/{direct}/posts", json={"body": kickoff})
+
+    # Approve each: A's message waits, and B must not start on it.
+    first = wait_for(
+        lambda: held_ids(view(server, pair)["posts"]), 300, f"{label}: A's message to wait"
+    )
+    still_until = time.monotonic() + HELD_STILL_S
+    while time.monotonic() < still_until:
+        if states().get(b_name) != "idle":
+            problems.append(f"{label}: {b_name} started before its message was approved")
+            break
+        time.sleep(1)
+    server.call("POST", f"{C}/messages/approve", json={"ids": first})
+    approved = 1
 
     last: dict[str, Any] = {"count": -1, "since": time.monotonic()}
 
     def ended() -> bool:
-        rows = [turns(server, x) for x in (a, b)]
-        failed = [t for r in rows for t in r if t["outcome"] in ("failed", "timed_out")]
+        nonlocal approved
+        posts = view(server, pair)["posts"] + view(server, direct)["posts"]
+        failed = [(p, r) for p in posts for r in p["recipients"] if r["status"] == "failed"]
         if failed:
+            post, who = failed[0]
             raise SystemExit(
-                f"{label}: a turn did not finish: {failed[0]['outcome']} {failed[0]['error']}"
+                f"{label}: {who['name']} did not get {post['author']}'s message: {who['reason']}"
             )
-        done = [sum(t["outcome"] == "done" for t in r) for r in rows]
-        count = sum(len(r) for r in rows)
+        waiting = held_ids(posts)
+        if waiting:
+            server.call("POST", f"{C}/messages/approve", json={"ids": waiting})
+            approved += 1
+        count = len(posts)
         if count != last["count"]:
             last.update(count=count, since=time.monotonic())
-        # A asked (kickoff) and heard back; B answered; then nothing more for QUIET_S.
-        answered = done[0] >= 2 and done[1] >= 1
+        open_ = [r for p in posts for r in p["recipients"] if r["status"] not in SETTLED]
         idle = all(states().get(n) == "idle" for n in (a_name, b_name))
-        return answered and idle and time.monotonic() - last["since"] >= QUIET_S
+        return not open_ and idle and time.monotonic() - last["since"] >= QUIET_S
 
     wait_for(ended, PAIR_TIMEOUT_S, f"{label} to answer and go quiet", every=2)
     took = time.monotonic() - started - QUIET_S
@@ -238,27 +305,24 @@ def run_pair(server: Server, label: str, runtimes: tuple[str, str], workdir: Pat
     children = server.runtime_processes()
     for agent in (a, b):
         server.call("POST", f"{P}/{agent['id']}/stop")
+    pair_posts = view(server, pair)["posts"]
+    for post in view(server, direct)["posts"] + pair_posts:
+        to = ", ".join(f"{r['name']} {r['status']}" for r in post["recipients"])
+        print(f"  {post['author']:<16} -> {to:<34} {post['body'].strip()[:60]!r}")
+    if not pair_posts or pair_posts[0]["author_prefix"] != a["key_prefix"]:
+        problems.append(f"{label}: the pair chat did not start with {a_name}'s message")
+    if not any(p["author_prefix"] == b["key_prefix"] for p in pair_posts):
+        problems.append(f"{label}: {b_name} answered but no reply arrived in the pair chat")
     for agent in (a, b):
-        rows = sorted(turns(server, agent), key=lambda t: t["started_at"])
-        for t in rows:
-            said = t["reply"] if t["outcome"] == "done" else t["error"]
-            print(
-                f"  {agent['name']:<16} from {t['peer_name']:<16} {t['outcome']:<9} {seconds(t):6.1f} s"
-                f"  {(said or '').strip()[:70]!r}"
-            )
-        if agent is b and rows and rows[0]["peer_name"] != a_name:
-            problems.append(
-                f"{label}: {b_name}'s first message came from {rows[0]['peer_name']}, not {a_name}"
-            )
-        if not any(t["reply"] for t in rows if t["outcome"] == "done"):
-            problems.append(f"{label}: {agent['name']} answered but no reply arrived")
+        if not progress.streamed(agent["id"]):
+            problems.append(f"{label}: no answer of {agent['name']} streamed text before it ended")
     left = still_running(children)
     if left:
         problems.append(f"{label}: still running after stop: {left}")
     for agent in (a, b):
         server.call("DELETE", f"{P}/{agent['id']}")
     print(
-        f"  {label}: thread went quiet in {took:.0f} s; "
+        f"  {label}: thread went quiet in {took:.0f} s after {approved} approvals; "
         f"{len(children)} child processes, {len(left)} left"
     )
     return problems
@@ -276,6 +340,7 @@ def main(argv: list[str]) -> int:
     print(f"server {server.base} in {root}")
     problems: list[str] = []
     before: dict[int, str] = {}
+    progress = Progress(server.base)
     try:
         runtimes = {r["runtime"]: r for r in server.call("GET", f"{P}/runtimes")}
         for label in chosen:
@@ -285,7 +350,7 @@ def main(argv: list[str]) -> int:
                 continue
             print(f"{label}:")
             try:
-                problems += run_pair(server, label, PAIRS[label], root / "work")
+                problems += run_pair(server, label, PAIRS[label], root / "work", progress)
             except SystemExit as stopped:
                 problems.append(str(stopped))
         # One agent left running, so the shutdown check has a child to look for.
@@ -302,6 +367,7 @@ def main(argv: list[str]) -> int:
         )
         before = server.runtime_processes()
     finally:
+        progress.stop()
         code = server.stop()
     left = still_running(before)
     if left:
