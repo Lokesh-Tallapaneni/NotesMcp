@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
@@ -13,21 +14,25 @@ from typing import Any
 
 import pytest
 
-from notesmcp.agent_sessions.managed import pair_of, token_source
-from notesmcp.agent_sessions.runtime import RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.managed import CONTEXT_HEAD, token_source
+from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
 from notesmcp.agent_sessions.supervisor import Supervisor
 from notesmcp.agents import messaging
 from notesmcp.agents.messaging import LOOPBACK_PREFIX
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache import pair_chat_id
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.services import agent_chats
 from tests.agent_sessions.conftest import fake_program
 from tests.agent_sessions.fake_runtime import Behaviour, FakeRuntime, Script
 from tests.databases import make_cache
 
 pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
+
+NOW = "2026-12-13T09:00:00+00:00"
 
 
 @dataclass
@@ -289,7 +294,7 @@ async def test_three_crashes_in_five_minutes_fail_agent(env: Env) -> None:
     sup = env.make_supervisor()
     await sup.start()
     await env.send(LOOPBACK_PREFIX, "nmcp_planner", "one")
-    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "two")
+    await env.send("nmcp_peer", "nmcp_planner", "two")
     await until(lambda: sup.state_of(agent) == "failed")
     row = await env.cache.get_managed_agent(agent)
     assert row.state == "failed"
@@ -322,48 +327,52 @@ async def test_missing_working_folder_fails(env: Env) -> None:
     assert "working folder" in row.last_error
 
 
-async def test_backlog_answered_in_order_after_start(env: Env) -> None:
+async def test_backlog_from_an_agent_answered_in_order_after_start(env: Env) -> None:
     await env.add_agent("Planner")
     for body in ("one", "two", "three"):
-        await env.send(LOOPBACK_PREFIX, "nmcp_planner", body)
+        await env.send("nmcp_peer", "nmcp_planner", body)
     await env.make_supervisor().start()
     await until(lambda: len(env.scripts["Planner"].texts) == 3)
     assert [t.split("\n")[1] for t in env.scripts["Planner"].texts] == ["one", "two", "three"]
 
 
-async def test_loop_guard_pauses_after_20(env: Env) -> None:
+async def test_loop_guard_pauses_the_chat_after_20(env: Env) -> None:
     agent = await env.add_agent("Planner")
     sup = env.make_supervisor()
     await sup.start()
-    pair = pair_of("nmcp_peer", "nmcp_planner")
     for n in range(20):
         await env.send("nmcp_peer", "nmcp_planner", f"m{n}")
         await until(lambda n=n: _done(env, agent, n + 1))
-    assert await env.cache.is_pair_paused(pair)
+    chat = await env.cache.get_chat(pair_chat_id("nmcp_peer", "nmcp_planner"))
+    assert chat.paused_at is not None
     await env.send("nmcp_peer", "nmcp_planner", "twenty-one")
     await asyncio.sleep(0.5)
     assert len(env.scripts["Planner"].texts) == 20
 
 
-async def test_person_message_resets_count(env: Env) -> None:
+async def test_owner_post_in_the_chat_resets_its_count_only(env: Env) -> None:
     agent = await env.add_agent("Planner")
-    pair = pair_of("nmcp_peer", "nmcp_planner")
-    for _ in range(19):
-        await env.cache.record_pair_reply(pair)
+    await env.add_agent("Other")
+    here = pair_chat_id("nmcp_peer", "nmcp_planner")
+    there = pair_chat_id("nmcp_peer", "nmcp_other")
+    for chat_id, a, b in ((here, "nmcp_peer", "nmcp_planner"), (there, "nmcp_peer", "nmcp_other")):
+        await env.cache.ensure_pair_chat(a, b, mode="auto", now=NOW)
+        await env.cache.update_chat(chat_id, reply_count=19)
     await env.make_supervisor().start()
-    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "carry on")
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=here, body="@Planner carry on",
+        reply_to=None,
+    )  # fmt: skip
     await until(lambda: _done(env, agent, 1))
-    assert pair not in await env.cache.list_counted_pairs()
-    await env.send("nmcp_peer", "nmcp_planner", "next")
-    await until(lambda: _done(env, agent, 2))
-    assert (await env.cache.list_counted_pairs())[pair] == 1
-    assert not await env.cache.is_pair_paused(pair)
+    assert (await env.cache.get_chat(here)).reply_count == 0
+    assert (await env.cache.get_chat(there)).reply_count == 19
 
 
-async def test_paused_pair_waits_until_resumed(env: Env) -> None:
+async def test_paused_chat_waits_until_resumed(env: Env) -> None:
     agent = await env.add_agent("Planner")
-    pair = pair_of("nmcp_peer", "nmcp_planner")
-    await env.cache.set_pair_paused(pair, True)
+    chat_id = pair_chat_id("nmcp_peer", "nmcp_planner")
+    await env.cache.ensure_pair_chat("nmcp_peer", "nmcp_planner", mode="auto", now=NOW)
+    await env.cache.update_chat(chat_id, paused_at=NOW)
     sup = env.make_supervisor()
     await sup.start()
     await env.send("nmcp_peer", "nmcp_planner", "hi")
@@ -371,9 +380,206 @@ async def test_paused_pair_waits_until_resumed(env: Env) -> None:
     await until(lambda: _done(env, agent, 1))
     await asyncio.sleep(0.3)
     assert len(env.scripts["Planner"].texts) == 1
-    await sup.resume_pair(pair)
+    await sup.resume_chat(chat_id)
     await until(lambda: _done(env, agent, 2))
-    assert not await env.cache.is_pair_paused(pair)
+    # The reply sent after resuming starts the count again from zero.
+    chat = await env.cache.get_chat(chat_id)
+    assert (chat.paused_at, chat.reply_count) == (None, 1)
+
+
+async def test_queued_owner_messages_are_answered_in_one_turn(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sent = [await env.send(LOOPBACK_PREFIX, "nmcp_planner", b) for b in ("one", "two", "three")]
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 1))
+    text = env.scripts["Planner"].texts[0]
+    assert [text.index(b) for b in ("one", "two", "three")] == sorted(
+        text.index(b) for b in ("one", "two", "three")
+    )
+    assert re.search(r"\(\d{2}:\d{2}\)", text)
+    assert len(env.scripts["Planner"].texts) == 1
+    assert await env.cache.list_turn_message_ids(turns[0].id) == sent
+    replies = await env.inbox(LOOPBACK_PREFIX)
+    assert [r.reply_to for r in replies] == [sent[-1]]
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def test_messages_from_other_chats_keep_their_own_turns(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    first = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "owner one")
+    peer = await env.send("nmcp_peer", "nmcp_planner", "peer one")
+    last = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "owner two")
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 2))
+    linked = [await env.cache.list_turn_message_ids(t.id) for t in turns]
+    assert linked == [[first, last], [peer]]
+
+
+async def _group(env: Env, mode: str = "auto") -> str:
+    for name in ("alice", "bob"):
+        await messaging.register(env.cache, prefix=f"nmcp_{name}", display_name=name.title())
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_alice", "nmcp_bob"], mode=mode, now=NOW
+    )
+    return chat.id
+
+
+async def _post(env: Env, chat_id: str, sender: str, to: str, body: str) -> messaging.SentPost:
+    return await messaging.send_post(
+        env.cache, env.wake, from_prefix=sender, to_prefixes=[to], body=body, chat_id=chat_id
+    )
+
+
+def _context(text: str) -> list[str]:
+    if CONTEXT_HEAD not in text:
+        return []
+    block = text.split(CONTEXT_HEAD, 1)[1].split("\n\n", 1)[0]
+    return [line for line in block.strip().splitlines() if line]
+
+
+async def test_group_turn_gets_missed_messages_as_context_and_caps_them(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = await _group(env)
+    for n in range(25):
+        await _post(env, chat_id, "nmcp_alice", "nmcp_bob", f"note {n}")
+    await _post(env, chat_id, "nmcp_alice", "nmcp_planner", "@Planner what now?")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    lines = _context(env.scripts["Planner"].texts[0])
+    assert lines[0] == "Alice: note 5"
+    assert (len(lines), lines[-1]) == (20, "Alice: note 24")
+    await _post(env, chat_id, "nmcp_alice", "nmcp_planner", "@Planner again")
+    await until(lambda: _done(env, agent, 2))
+    assert _context(env.scripts["Planner"].texts[1]) == []
+
+
+async def test_group_context_is_capped_at_8_kb(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = await _group(env)
+    for n in range(15):
+        await _post(env, chat_id, "nmcp_alice", "nmcp_bob", f"{n:02d}" + "x" * 600)
+    await _post(env, chat_id, "nmcp_alice", "nmcp_planner", "@Planner sum up")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    lines = _context(env.scripts["Planner"].texts[0])
+    assert len("\n".join(lines).encode("utf-8")) <= 8 * 1024
+    assert lines[-1].startswith("Alice: 14")
+    assert len(lines) < 15
+
+
+async def test_context_skips_held_and_declined(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = await _group(env, mode="approve")
+    held = await _post(env, chat_id, "nmcp_alice", "nmcp_bob", "secret plan")
+    declined = await _post(env, chat_id, "nmcp_bob", "nmcp_alice", "rejected idea")
+    await agent_chats.decline(env.cache, declined.messages[0].id)
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=chat_id,
+        body="@Bob please wait", reply_to=None,
+    )  # fmt: skip
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=chat_id,
+        body="@Planner status?", reply_to=None,
+    )  # fmt: skip
+    assert held.held == "approval"
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    assert _context(env.scripts["Planner"].texts[0]) == ["The person: @Bob please wait"]
+
+
+async def test_reply_lands_in_the_chat_as_a_reply(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = await _group(env)
+    asked = await _post(env, chat_id, "nmcp_alice", "nmcp_planner", "@Planner ready?")
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 1))
+    reply = await env.cache.get_chat_message(turns[0].reply_message_id)
+    assert (reply.chat_id, reply.reply_to, reply.to_prefix) == (
+        chat_id, asked.messages[0].id, "nmcp_alice",
+    )  # fmt: skip
+
+
+async def test_pause_counts_per_chat_only_in_auto(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.cache.ensure_pair_chat("nmcp_peer", "nmcp_planner", mode="auto", now=NOW)
+    await env.cache.ensure_pair_chat("nmcp_other", "nmcp_planner", mode="approve", now=NOW)
+    sup = env.make_supervisor(pair_limit=2)
+    await sup.start()
+    for n, sender in enumerate(("nmcp_peer", "nmcp_other", "nmcp_peer")):
+        sent = await env.send(sender, "nmcp_planner", f"m{n}")
+        if sender == "nmcp_other":
+            await agent_chats.approve(env.cache, env.wake, [sent], publish_event=None)
+        await until(lambda n=n: _done(env, agent, n + 1))
+    auto = await env.cache.get_chat(pair_chat_id("nmcp_peer", "nmcp_planner"))
+    approve = await env.cache.get_chat(pair_chat_id("nmcp_other", "nmcp_planner"))
+    assert auto.paused_at is not None
+    assert (approve.reply_count, approve.paused_at) == (0, None)
+
+
+async def test_approved_messages_do_not_count_toward_the_pause(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = pair_chat_id("nmcp_peer", "nmcp_planner")
+    await env.cache.ensure_pair_chat("nmcp_peer", "nmcp_planner", mode="approve", now=NOW)
+    await env.make_supervisor().start()
+    sent = await _post(env, chat_id, "nmcp_peer", "nmcp_planner", "question")
+    await agent_chats.approve(env.cache, env.wake, [sent.messages[0].id], publish_event=None)
+    turns = await until(lambda: _done(env, agent, 1))
+    reply = await env.cache.get_chat_message(turns[-1].reply_message_id)
+    assert reply.held == "approval"
+    assert (await env.cache.get_chat(chat_id)).reply_count == 0
+
+
+async def test_notice_does_not_start_a_turn(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await messaging.register(env.cache, prefix="nmcp_peer", display_name="Peer")
+    chat_id = pair_chat_id("nmcp_peer", "nmcp_planner")
+    await env.cache.ensure_pair_chat("nmcp_peer", "nmcp_planner", mode="approve", now=NOW)
+    held = await _post(env, chat_id, "nmcp_planner", "nmcp_peer", "can I deploy?")
+    await agent_chats.decline(env.cache, held.messages[0].id)
+    await env.make_supervisor().start()
+    await asyncio.sleep(0.5)
+    assert env.scripts["Planner"].texts == []
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "status?")
+    await until(lambda: _done(env, agent, 1))
+    assert "The person did not send your message to Peer." in env.scripts["Planner"].texts[0]
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def test_restart_mid_combined_turn_answers_the_batch_once(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sent = [await env.send(LOOPBACK_PREFIX, "nmcp_planner", b) for b in ("one", "two")]
+    turn = await env.cache.add_agent_turn(
+        agent, message_id=sent[0], peer=LOOPBACK_PREFIX, attempt=1
+    )
+    await env.cache.link_turn_messages(turn.id, sent)
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 2))
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (2, "done")]
+    assert await env.cache.list_turn_message_ids(turns[1].id) == sent
+    assert len(env.scripts["Planner"].texts) == 1
+    assert len(await env.inbox(LOOPBACK_PREFIX)) == 1
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def test_steps_are_stored_and_thinking_is_not(env: Env) -> None:
+    progress = [
+        Progress("thinking", text="private musing"),
+        Progress("step", step_id="t1", label="Read a.py"),
+        Progress("text", text="Done"),
+        Progress("step", step_id="t1", label="Read a.py", outcome="done"),
+        Progress("step", step_id="t2", label="Ran npm test"),
+        Progress("step", step_id="t2", label="Ran npm test", outcome="failed"),
+    ]
+    agent = await env.add_agent("Planner", Script(progress=progress))
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "go")
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 1))
+    steps = await env.cache.get_turn_steps(turns[0].id)
+    assert steps == [
+        {"id": "t1", "label": "Read a.py", "outcome": "done"},
+        {"id": "t2", "label": "Ran npm test", "outcome": "failed"},
+    ]
+    assert "private musing" not in json.dumps(steps)
 
 
 async def test_stop_kills_tree(env: Env) -> None:

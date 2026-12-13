@@ -59,7 +59,7 @@ async def _message(cache: UnifiedCache, mid: str, frm: str, to: str, at: str = T
 
 
 async def _rerun_0054(cache: UnifiedCache) -> None:
-    await _sql(cache, "DELETE FROM _schema_version WHERE version = 54")
+    await _sql(cache, "DELETE FROM _schema_version WHERE version >= 54")
     await cache.migrate()
 
 
@@ -135,3 +135,17 @@ async def test_held_rejects_unknown_values(cache: UnifiedCache) -> None:
     await _rerun_0054(cache)
     with pytest.raises(NotesMCPError):
         await _sql(cache, "UPDATE agent_message_chat SET held = 'maybe' WHERE message_id = 'm1'")
+
+
+async def test_0055_moves_a_pair_pause_into_its_pair_chat(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_pair_chat("nmcp_b", "nmcp_a", mode="auto", now=T0)
+    await _sql(
+        cache,
+        "CREATE TABLE IF NOT EXISTS agent_pair_state "
+        "(pair TEXT PRIMARY KEY, replies INTEGER NOT NULL DEFAULT 0, paused_at TEXT)",
+    )
+    await _sql(cache, "INSERT INTO agent_pair_state VALUES ('nmcp_a|nmcp_b', 7, ?)", (T1,))
+    await _sql(cache, "DELETE FROM _schema_version WHERE version = 55")
+    await cache.migrate()
+    moved = await cache.get_chat(chat.id)
+    assert (moved.reply_count, moved.paused_at) == (7, T1)

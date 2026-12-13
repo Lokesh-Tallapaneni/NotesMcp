@@ -260,6 +260,72 @@ class AgentChatsMixin(AgentMessagesMixin):
             row = await cur.fetchone()
         return str(row["chat_id"]) if row is not None else None
 
+    async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
+        """Unread rows to ``prefix`` that its agent may see, in inbox order, with their chat."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
+            "WHERE m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
+            "ORDER BY o.seq ASC LIMIT ?",
+            (prefix, limit),
+        ) as cur:
+            return [_message(r) async for r in cur]
+
+    async def list_chat_context(
+        self, chat_id: str, prefix: str, *, after: str | None, before: str, limit: int
+    ) -> list[StoredChatMessage]:
+        """Posts ``prefix`` neither sent nor got, after row ``after`` and before row ``before``.
+
+        The newest ``limit`` of them, one row per post, oldest first; held, declined and notice
+        posts are left out.
+        """
+        sql = [
+            "SELECT c.post_id, MIN(m.id) AS id FROM agent_message_chat c "
+            "JOIN agent_messages m ON m.id = c.message_id "
+            "WHERE c.chat_id = ? AND c.held IS NULL AND c.notice = 0 AND m.from_prefix <> ? "
+            "AND c.post_id < (SELECT post_id FROM agent_message_chat WHERE message_id = ?) "
+            "AND c.post_id NOT IN (SELECT c2.post_id FROM agent_message_chat c2 "
+            "JOIN agent_messages m2 ON m2.id = c2.message_id "
+            "WHERE c2.chat_id = ? AND m2.to_prefix = ?)"
+        ]
+        params: list[object] = [chat_id, prefix, before, chat_id, prefix]
+        if after is not None:
+            sql.append(
+                "AND c.post_id > (SELECT post_id FROM agent_message_chat WHERE message_id = ?)"
+            )
+            params.append(after)
+        sql.append("GROUP BY c.post_id ORDER BY c.post_id DESC LIMIT ?")
+        params.append(limit)
+        async with self._db.query(" ".join(sql), params) as cur:
+            ids = [str(r["id"]) async for r in cur]
+        if not ids:
+            return []
+        marks = ", ".join("?" for _ in ids)
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
+            f"JOIN agent_message_chat c ON c.message_id = m.id WHERE m.id IN ({marks}) "
+            "ORDER BY c.post_id",
+            ids,
+        ) as cur:
+            return [_message(r) async for r in cur]
+
+    @writes
+    async def count_chat_reply(self, chat_id: str) -> int:
+        """Count one agent-to-agent message in ``chat_id``; returns the count since last cleared."""
+        await self._db.execute(
+            "UPDATE agent_chats SET reply_count = reply_count + 1 WHERE id = ?", (chat_id,)
+        )
+        chat = await self.get_chat(chat_id)
+        return chat.reply_count if chat is not None else 0
+
+    async def list_paused_chats(self) -> list[StoredChat]:
+        async with self._db.query(
+            f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE paused_at IS NOT NULL "
+            "ORDER BY paused_at"
+        ) as cur:
+            return [_chat(r) async for r in cur]
+
     async def working_prefixes(self, prefixes: Sequence[str]) -> set[str]:
         """Which of ``prefixes`` belong to a managed agent that is in a turn right now."""
         if not prefixes:

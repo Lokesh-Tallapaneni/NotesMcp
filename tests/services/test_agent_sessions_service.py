@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.agent_sessions.managed import TOKEN_KEY, pair_of, token_source
+from notesmcp.agent_sessions.managed import TOKEN_KEY, token_source
 from notesmcp.agent_sessions.supervisor import Supervisor
 from notesmcp.agents import messaging
 from notesmcp.agents.messaging import LOOPBACK_PREFIX
@@ -25,6 +25,9 @@ from tests.agent_sessions.fake_runtime import FakeRuntime, Script
 from tests.databases import make_cache
 
 KNOWN = frozenset({"send_message", "receive_messages", "drain_messages", "ack_messages", "find"})
+
+
+NOW = "2026-12-13T09:00:00+00:00"
 
 
 class Env:
@@ -203,14 +206,16 @@ async def test_unknown_agent_is_not_found(env: Env) -> None:
 async def test_paused_threads_show_and_resume(env: Env) -> None:
     view = await env.create()
     await messaging.register(env.agg.cache, prefix="nmcp_peer", display_name="Researcher")
-    pair = pair_of("nmcp_peer", view.key_prefix)
-    await env.agg.cache.set_pair_paused(pair, True)
+    pair = "|".join(sorted(("nmcp_peer", view.key_prefix)))
+    chat = await env.agg.cache.ensure_pair_chat("nmcp_peer", view.key_prefix, mode="auto", now=NOW)
+    await env.agg.cache.update_chat(chat.id, reply_count=20, paused_at=NOW)
     shown = await svc.get_agent(env.agg, env.sup, view.id, local=True)
     assert [(p.pair, p.peer, p.peer_name) for p in shown.paused] == [
         (pair, "nmcp_peer", "Researcher")
     ]
     await svc.resume_pair(env.agg, env.sup, pair)
-    assert not await env.agg.cache.is_pair_paused(pair)
+    resumed = await env.agg.cache.get_chat(chat.id)
+    assert (resumed.paused_at, resumed.reply_count) == (None, 0)
     with pytest.raises(NotFoundError):
         await svc.resume_pair(env.agg, env.sup, pair)
 

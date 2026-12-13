@@ -262,7 +262,7 @@
       if (info && turns[info.id] && turns[info.id] !== "loading") loadTurns(info.id);
       soon();
     });
-    NM.onLive("agent_pair", soon);
+    NM.onLive("agent_chat", soon);
     window.addEventListener("pagehide", function () { if (ticker) { clearInterval(ticker); ticker = null; } });
     return load;
   }

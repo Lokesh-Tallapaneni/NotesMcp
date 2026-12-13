@@ -9,6 +9,7 @@ import pytest
 
 from notesmcp.agents.messaging import register
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.ulid import new_ulid
 from tests.databases import make_cache
 
 NOW = "2026-12-13T10:00:00+00:00"
@@ -27,7 +28,7 @@ async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
 
 
 async def _post(cache: UnifiedCache, chat_id: str, to: list[str], **kw: object) -> list[str]:
-    ids = [f"m{len(to)}{i}{chat_id[-3:]}" for i in range(len(to))]
+    ids = [new_ulid() for _ in to]
     fields: dict[str, object] = {
         "from_prefix": "__local__", "body": "hello", "reply_to": None, "mentions": None,
         "held": None, "notice": False, "created_at": NOW,
@@ -138,3 +139,37 @@ async def test_mark_member_seen_moves_the_cursor(cache: UnifiedCache) -> None:
     await cache.mark_member_seen(chat.id, "amy", "m9")
     seen = {m.prefix: m.last_seen_message_id for m in await cache.chat_members(chat.id)}
     assert seen == {"amy": "m9", "zed": None}
+
+
+async def test_chat_reply_count_and_paused_chats(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
+    assert [await cache.count_chat_reply(chat.id) for _ in range(2)] == [1, 2]
+    assert await cache.list_paused_chats() == []
+    await cache.update_chat(chat.id, paused_at=NOW)
+    assert [c.id for c in await cache.list_paused_chats()] == [chat.id]
+
+
+async def test_unread_chat_rows_skip_held_and_keep_order(cache: UnifiedCache) -> None:
+    chat = await cache.ensure_pair_chat("amy", "zed", mode="approve", now=NOW)
+    first = await _post(cache, chat.id, ["amy"], from_prefix="zed", body="first")
+    await _post(cache, chat.id, ["amy"], from_prefix="zed", body="held", held="approval")
+    last = await _post(cache, chat.id, ["amy"], from_prefix="zed", body="last", notice=True)
+    rows = await cache.list_unread_chat_rows("amy", limit=10)
+    assert [(r.id, r.body, r.notice) for r in rows] == [
+        (first[0], "first", False), (last[0], "last", True),
+    ]  # fmt: skip
+
+
+async def test_chat_context_reads_others_posts_between_two_rows(cache: UnifiedCache) -> None:
+    chat = await cache.create_group_chat("G", ["amy", "zed", "bob"], mode="approve", now=NOW)
+    sent = [("zed", "bob", None), ("bob", "zed", None), ("amy", "zed", None),
+            ("zed", "bob", "approval"), ("zed", "bob", "declined"), ("bob", "zed", None),
+            ("zed", "amy", None)]  # fmt: skip
+    ids = [
+        (await _post(cache, chat.id, [to], from_prefix=sender, body=f"b{n}", held=held))[0]
+        for n, (sender, to, held) in enumerate(sent)
+    ]
+    rows = await cache.list_chat_context(chat.id, "amy", after=ids[0], before=ids[6], limit=10)
+    assert [(r.from_prefix, r.body) for r in rows] == [("bob", "b1"), ("bob", "b5")]
+    newest = await cache.list_chat_context(chat.id, "amy", after=None, before=ids[6], limit=1)
+    assert [r.body for r in newest] == ["b5"]

@@ -45,8 +45,8 @@ class FakeSupervisor:
     async def restart_agent(self, agent_id: str) -> None:
         self.calls.append(("restart", agent_id))
 
-    async def resume_pair(self, pair: str) -> None:
-        self.calls.append(("resume", pair))
+    async def resume_chat(self, chat_id: str) -> None:
+        self.calls.append(("resume", chat_id))
 
 
 class Server:
@@ -167,10 +167,14 @@ def test_turns_page(server: Server) -> None:
 def test_resume_pair(server: Server) -> None:
     made = server.create()
     pair = f"nmcp_peer|{made['key_prefix']}"
-    asyncio.run(server.agg.cache.set_pair_paused(pair, True))
+    cache = server.agg.cache
+    chat = asyncio.run(
+        cache.ensure_pair_chat("nmcp_peer", made["key_prefix"], mode="auto", now="2026-12-13")
+    )
+    asyncio.run(cache.update_chat(chat.id, paused_at="2026-12-13"))
     r = server.remote.post(f"{P}/pairs/resume", json={"pair": pair}, headers=server.token())
     assert r.status_code == 200, r.text
-    assert ("resume", pair) in server.sup.calls
+    assert ("resume", chat.id) in server.sup.calls
     missing = server.local.post(f"{P}/pairs/resume", json={"pair": "a|b"}, headers=H)
     assert missing.status_code == 404
 

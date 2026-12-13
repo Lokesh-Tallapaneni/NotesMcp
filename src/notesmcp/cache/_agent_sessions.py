@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -244,55 +245,36 @@ class AgentSessionsMixin(CacheHost):
         return int(row["n"]) if row is not None else 0
 
     @writes
-    async def record_pair_reply(self, pair: str) -> int:
-        """Count one agent-to-agent reply in ``pair``; returns the count since a person spoke."""
-        await self._db.execute(
-            "INSERT INTO agent_pair_state (pair, replies) VALUES (?, 1) "
-            "ON CONFLICT (pair) DO UPDATE SET replies = agent_pair_state.replies + 1",
-            (pair,),
-        )
+    async def link_turn_messages(self, turn_id: str, message_ids: Sequence[str]) -> None:
+        """Record every message one turn answers (a combined turn answers several)."""
+        for message_id in message_ids:
+            await self._db.execute(
+                "INSERT INTO agent_turn_messages (turn_id, message_id) VALUES (?, ?) "
+                "ON CONFLICT DO NOTHING",
+                (turn_id, message_id),
+            )
+
+    async def list_turn_message_ids(self, turn_id: str) -> list[str]:
         async with self._db.query(
-            "SELECT replies FROM agent_pair_state WHERE pair = ?", (pair,)
+            "SELECT message_id FROM agent_turn_messages WHERE turn_id = ? ORDER BY message_id",
+            (turn_id,),
+        ) as cur:
+            return [str(r["message_id"]) async for r in cur]
+
+    @writes
+    async def set_turn_steps(self, turn_id: str, steps: Sequence[Mapping[str, str]]) -> None:
+        await self._db.execute(
+            "INSERT INTO agent_turn_steps (turn_id, steps) VALUES (?, ?) "
+            "ON CONFLICT (turn_id) DO UPDATE SET steps = excluded.steps",
+            (turn_id, json.dumps(list(steps))),
+        )
+
+    async def get_turn_steps(self, turn_id: str) -> list[dict[str, str]]:
+        async with self._db.query(
+            "SELECT steps FROM agent_turn_steps WHERE turn_id = ?", (turn_id,)
         ) as cur:
             row = await cur.fetchone()
-        return int(row["replies"]) if row is not None else 0
-
-    @writes
-    async def clear_pair_replies(self, pair: str) -> None:
-        await self._db.execute("UPDATE agent_pair_state SET replies = 0 WHERE pair = ?", (pair,))
-
-    @writes
-    async def set_pair_paused(self, pair: str, paused: bool) -> None:
-        """Pause a pair, or resume it, which also restarts its reply count."""
-        if paused:
-            await self._db.execute(
-                "INSERT INTO agent_pair_state (pair, replies, paused_at) VALUES (?, 0, ?) "
-                "ON CONFLICT (pair) DO UPDATE SET paused_at = excluded.paused_at",
-                (pair, _now()),
-            )
-        else:
-            await self._db.execute(
-                "UPDATE agent_pair_state SET paused_at = NULL, replies = 0 WHERE pair = ?", (pair,)
-            )
-
-    async def is_pair_paused(self, pair: str) -> bool:
-        async with self._db.query(
-            "SELECT 1 FROM agent_pair_state WHERE pair = ? AND paused_at IS NOT NULL", (pair,)
-        ) as cur:
-            return await cur.fetchone() is not None
-
-    async def list_counted_pairs(self) -> dict[str, int]:
-        """Running pairs with replies counted since the last reset, and their counts."""
-        async with self._db.query(
-            "SELECT pair, replies FROM agent_pair_state WHERE replies > 0 AND paused_at IS NULL"
-        ) as cur:
-            return {str(r["pair"]): int(r["replies"]) async for r in cur}
-
-    async def list_paused_pairs(self) -> list[str]:
-        async with self._db.query(
-            "SELECT pair FROM agent_pair_state WHERE paused_at IS NOT NULL ORDER BY paused_at"
-        ) as cur:
-            return [str(r["pair"]) async for r in cur]
+        return [dict(step) for step in json.loads(row["steps"])] if row is not None else []
 
 
 __all__ = ["AgentSessionsMixin", "StoredManagedAgent", "StoredTurn"]

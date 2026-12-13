@@ -22,6 +22,7 @@ from notesmcp.agent_sessions.runtimes import (
     missing_text,
 )
 from notesmcp.agents import messaging
+from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security import api_keys as ak
@@ -138,15 +139,23 @@ def _int_setting(settings: dict[str, Any], name: str) -> int | None:
     return int(value) if isinstance(value, int | float) else None
 
 
+async def _paused_pairs(agg: AggregatorService, prefix: str) -> list[tuple[str, str]]:
+    """``(pair, peer)`` for each paused pair chat of ``prefix``; the pair reads ``a|b``."""
+    paused = []
+    for chat in await agg.cache.list_paused_chats():
+        if chat.kind != "pair":
+            continue
+        sides = sorted(m.prefix for m in await agg.cache.chat_members(chat.id))
+        if prefix in sides:
+            peer = next((s for s in sides if s != prefix), prefix)
+            paused.append(("|".join(sides), peer))
+    return paused
+
+
 async def _view(
     agg: AggregatorService, row: StoredManagedAgent, sup: Supervisor | None, *, local: bool
 ) -> AgentView:
-    paused = []
-    for pair in await agg.cache.list_paused_pairs():
-        sides = pair.split("|")
-        if row.key_prefix in sides:
-            peer = next((s for s in sides if s != row.key_prefix), row.key_prefix)
-            paused.append((pair, peer))
+    paused = await _paused_pairs(agg, row.key_prefix)
     names = await _names(agg, {peer for _, peer in paused})
     model = row.settings.get("model")
     return AgentView(
@@ -375,13 +384,15 @@ def _running(sup: Supervisor | None) -> Supervisor:
 
 
 async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str) -> None:
-    """Let a thread paused by the reply limit run again."""
-    if pair not in await agg.cache.list_paused_pairs():
+    """Let the pair chat ``a|b`` paused by the reply limit run again."""
+    sides = pair.split("|")
+    chat = await agg.cache.get_chat(pair_chat_id(*sides)) if len(sides) == 2 else None
+    if chat is None or chat.paused_at is None:
         raise NotFoundError(f"no paused thread {pair}")
     if sup is not None:
-        await sup.resume_pair(pair)
+        await sup.resume_chat(chat.id)
     else:
-        await agg.cache.set_pair_paused(pair, False)
+        await agg.cache.update_chat(chat.id, reply_count=0, paused_at=None)
 
 
 async def list_turns(

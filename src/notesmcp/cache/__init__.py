@@ -1,6 +1,13 @@
 """Async SQLite-backed unified cache for the multi-source aggregator."""
 
-from notesmcp.cache._agent_chats import StoredChat, StoredChatMessage, StoredMember, StoredPost
+from notesmcp.cache._agent_chats import (
+    StoredChat,
+    StoredChatMessage,
+    StoredMember,
+    StoredPost,
+    direct_chat_id,
+    pair_chat_id,
+)
 from notesmcp.cache._agent_sessions import StoredManagedAgent, StoredTurn
 from notesmcp.cache._comments import CommentTarget, StoredComment
 from notesmcp.cache._project_people import StoredPerson
@@ -23,4 +30,6 @@ __all__ = [
     "StoredTurn",
     "StoredWebhook",
     "UnifiedCache",
+    "direct_chat_id",
+    "pair_chat_id",
 ]

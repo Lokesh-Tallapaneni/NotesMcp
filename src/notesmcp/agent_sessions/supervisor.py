@@ -62,6 +62,7 @@ class Supervisor:
             mcp_url=mcp_url,
             state_root=state_root,
             pair_limit=pair_limit,
+            local_day=agg.local_day,
         )
         self._workers: dict[str, tuple[ManagedAgent, asyncio.Task[None]]] = {}
         self._lock = asyncio.Lock()
@@ -132,12 +133,13 @@ class Supervisor:
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
-    async def resume_pair(self, pair: str) -> None:
-        """Let a paused agent-to-agent thread run again, its reply count back at zero."""
-        await self._host.cache.set_pair_paused(pair, False)
-        for prefix in pair.split("|"):
-            self._host.wake.wake(prefix)
-        await self._host.publish({"type": "agent_pair", "pair": pair, "paused": False})
+    async def resume_chat(self, chat_id: str) -> None:
+        """Let a chat paused by the reply limit run again, its reply count back at zero."""
+        cache = self._host.cache
+        await cache.update_chat(chat_id, reply_count=0, paused_at=None)
+        for member in await cache.chat_members(chat_id):
+            self._host.wake.wake(member.prefix)
+        await self._host.publish({"type": "agent_chat", "chat": chat_id, "change": "status"})
 
     async def _require(self, agent_id: str) -> None:
         if await self._host.cache.get_managed_agent(agent_id) is None:

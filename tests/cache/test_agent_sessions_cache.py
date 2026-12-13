@@ -86,18 +86,15 @@ async def test_turns_page_newest_first_and_count_attempts(cache: UnifiedCache) -
     assert await cache.count_agent_turn_attempts(agent_id, "m1") == 2
 
 
-async def test_pair_reply_count_pause_and_resume(cache: UnifiedCache) -> None:
-    pair = "nmcp_a|nmcp_b"
-    assert [await cache.record_pair_reply(pair) for _ in range(3)] == [1, 2, 3]
-    await cache.clear_pair_replies(pair)
-    assert await cache.record_pair_reply(pair) == 1
-    assert await cache.is_pair_paused(pair) is False
-    await cache.set_pair_paused(pair, True)
-    assert await cache.is_pair_paused(pair) is True
-    assert await cache.list_paused_pairs() == [pair]
-    await cache.set_pair_paused(pair, False)
-    assert await cache.list_paused_pairs() == []
-    assert await cache.record_pair_reply(pair) == 1
+async def test_turn_links_its_messages_and_keeps_its_steps(cache: UnifiedCache) -> None:
+    agent_id = await _add(cache)
+    turn = await cache.add_agent_turn(agent_id, message_id="m1", peer="nmcp_b", attempt=1)
+    await cache.link_turn_messages(turn.id, ["m1", "m3", "m2"])
+    assert await cache.list_turn_message_ids(turn.id) == ["m1", "m2", "m3"]
+    assert await cache.get_turn_steps(turn.id) == []
+    steps = [{"id": "t1", "label": "Read a.py", "outcome": "done"}]
+    await cache.set_turn_steps(turn.id, steps)
+    assert await cache.get_turn_steps(turn.id) == steps
 
 
 async def test_deleting_an_agent_deletes_its_turns(cache: UnifiedCache) -> None:
