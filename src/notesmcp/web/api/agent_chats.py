@@ -34,6 +34,7 @@ from notesmcp.web.schemas import (
     AgentChatPostResponse,
     AgentChatResponse,
     AgentChatsResponse,
+    AgentChatStepsResponse,
     AgentChatViewResponse,
     OkResponse,
 )
@@ -222,6 +223,14 @@ async def agent_chats_view(
     sup = app_state.agent_supervisor(request.app)
     view = await views.chat_view(cache, sup, chat_id, before=before)
     return AgentChatViewResponse.model_validate(asdict(view))
+
+
+@ui_router.get("/posts/{post_id}/steps", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_post_steps(request: Request, post_id: str) -> AgentChatStepsResponse:
+    """The steps an agent took to write one answer, opened from its "n steps" line."""
+    cache, _wake = get_cache_and_wake(request)
+    steps = await views.post_steps(cache, post_id)
+    return AgentChatStepsResponse.model_validate({"items": steps})
 
 
 routers = (router,)

@@ -5394,14 +5394,43 @@ table.schema-grid td:last-child {
 }
 .ac-steps ol {
   margin: 4px 0 0;
-  padding-left: 20px;
+  padding-left: 0;
+  list-style: none;
   font: var(--type-small);
 }
-.ac-step-running::marker {
+.ac-step {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.ac-step-mark {
+  flex-shrink: 0;
+  width: 1.2em;
+  text-align: center;
+  color: var(--positive);
+}
+.ac-step-running .ac-step-mark {
   color: var(--accent);
 }
 .ac-step-failed {
   color: var(--signal);
+}
+.ac-step-failed .ac-step-mark {
+  color: var(--signal);
+}
+.ac-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  animation: ac-caret 1s steps(1) infinite;
+}
+@keyframes ac-caret {
+  50% {
+    opacity: 0;
+  }
 }
 .ac-pill {
   position: absolute;
@@ -5504,5 +5533,8 @@ table.schema-grid td:last-child {
   .ac-post,
   .ac-reply-btn {
     transition: none;
+  }
+  .ac-caret {
+    animation: none;
   }
 }

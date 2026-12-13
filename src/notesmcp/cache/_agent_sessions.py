@@ -282,6 +282,29 @@ class AgentSessionsMixin(CacheHost):
             (turn_id, json.dumps(list(steps))),
         )
 
+    async def count_reply_steps(self, reply_ids: Sequence[str]) -> dict[str, int]:
+        """How many steps the turn behind each answer took, for answers with stored steps."""
+        if not reply_ids:
+            return {}
+        marks = ", ".join("?" for _ in reply_ids)
+        async with self._db.query(
+            "SELECT t.reply_message_id AS reply, s.steps FROM agent_turns t "
+            "JOIN agent_turn_steps s ON s.turn_id = t.id "
+            f"WHERE t.reply_message_id IN ({marks})",
+            list(reply_ids),
+        ) as cur:
+            return {str(r["reply"]): len(json.loads(r["steps"])) async for r in cur}
+
+    async def get_reply_steps(self, reply_id: str) -> list[dict[str, str]]:
+        """The stored steps of the turn that wrote an answer; empty when it kept none."""
+        async with self._db.query(
+            "SELECT s.steps FROM agent_turns t JOIN agent_turn_steps s ON s.turn_id = t.id "
+            "WHERE t.reply_message_id = ?",
+            (reply_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return [dict(step) for step in json.loads(row["steps"])] if row is not None else []
+
     async def get_turn_steps(self, turn_id: str) -> list[dict[str, str]]:
         async with self._db.query(
             "SELECT steps FROM agent_turn_steps WHERE turn_id = ?", (turn_id,)

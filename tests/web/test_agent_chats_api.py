@@ -314,3 +314,36 @@ def test_an_unstarted_direct_chat_opens_empty(server: Server) -> None:
     )  # fmt: skip
     missing = server.client.get(f"{UI}/direct:nobody/view", headers=H)
     assert missing.status_code == 404
+
+
+def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+    answer = server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body="done"
+        )
+    )
+    turn = server.run(
+        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+    )
+    steps = [
+        {"id": "s1", "label": "Read a.py", "outcome": "done"},
+        {"id": "s2", "label": "Run tests", "outcome": "failed"},
+    ]
+    server.run(server.cache.set_turn_steps(turn.id, steps))
+    server.run(
+        server.cache.update_agent_turn(
+            turn.id, outcome="done", reply_message_id=answer.messages[0].id
+        )
+    )
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["steps"]) for p in posts] == [("go", 0), ("done", 2)]
+    r = server.client.get(f"{UI}/posts/{answer.messages[0].id}/steps", headers=H)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"items": steps}
+
+
+def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
+    r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
+    assert r.status_code == 404

@@ -58,7 +58,8 @@
       editQueued: function (id, body) { return send("PATCH", "/agent-chats/messages/" + enc(id), { body: body }); },
       removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
       chats: function () { return ui("/agent-chats/list"); },
-      view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); }
+      view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); },
+      steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); }
     },
     agentSessions: {
       list: function () { return get("/agent-sessions"); },

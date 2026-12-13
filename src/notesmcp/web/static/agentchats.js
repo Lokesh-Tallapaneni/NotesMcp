@@ -15,6 +15,8 @@
   ];
   var MARK = { sent: "✓", read: "✓✓", answered: "✓✓", queued: "◷", waiting: "◷", failed: "!", not_sent: "✕", waiting_for_approval: "◷" };
   var AT_BOTTOM = 48;
+  var STEP_MARK = { done: "✓", running: "⟳", failed: "✕" };
+  var STEP_WORD = { done: "done", running: "running", failed: "failed" };
   // Whether the last visit had chats, so the panel takes its place before the list loads.
   var SEEN_KEY = "nm.agentChats.any";
   function remember(any) { try { localStorage.setItem(SEEN_KEY, any ? "1" : "0"); } catch (e) { /* private mode: the panel appears on load */ } }
@@ -68,6 +70,11 @@
     });
     return html.split("@all").join('<span class="ac-at">@all</span>');
   }
+  function stepHtml(s) {
+    return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + '"><span class="ac-step-mark" aria-hidden="true">' + (STEP_MARK[s.outcome] || "·") + "</span>" +
+      NM.esc(s.label) + '<span class="sr-only"> (' + (STEP_WORD[s.outcome] || NM.esc(s.outcome)) + ")</span></li>";
+  }
+  function stepCount(n) { return n === 1 ? "1 step" : n + " steps"; }
   function stepsLine(p) {
     var running = p.order.filter(function (id) { return p.steps[id].outcome === "running"; }).length;
     return p.order.length + (p.order.length === 1 ? " step" : " steps") + (running ? ", " + running + " running" : "");
@@ -237,10 +244,11 @@
           '<button type="button" class="btn quiet" data-ac-decline="' + NM.esc(p.recipients[0].message_id) + '">Don\'t send</button></div>';
       } else if (p.held === "declined") card = '<div class="meta ac-declined">Not sent</div>';
       var status = mine && p.recipients.length ? statusHtml(p) : "";
+      var steps = p.steps ? '<details class="ac-steps" data-ac-steps="' + NM.esc(p.id) + '"><summary class="meta">' + stepCount(p.steps) + '</summary><ol class="ac-step-list"><li class="meta">Loading…</li></ol></details>' : "";
       var reply = p.notice ? "" : '<button type="button" class="btn quiet ac-reply-btn" data-ac-reply="' + NM.esc(p.id) + '" aria-label="Reply to ' + NM.esc(p.author) + '">Reply</button>';
       if (mine && worstStatus(p.recipients) === "failed") kind += " ac-failed";
       return '<article class="ac-post ' + kind + '" id="post-' + NM.esc(p.id) + '" data-post="' + NM.esc(p.id) + '">' + head + quote +
-        '<div class="ac-body">' + bodyHtml(p.body, members()) + "</div>" + card + status + reply + "</article>";
+        '<div class="ac-body">' + bodyHtml(p.body, members()) + "</div>" + steps + card + status + reply + "</article>";
     }
     function statusHtml(p) {
       var worst = worstStatus(p.recipients), mark = '<span aria-hidden="true">' + (MARK[worst] || "") + "</span> ";
@@ -292,14 +300,13 @@
     function progressHtml() {
       return Object.keys(progress).map(function (agentId) {
         var p = progress[agentId], secs = Math.round((Date.now() - p.since) / 1000);
-        var steps = p.order.length ? '<details class="ac-steps"><summary class="meta">' + NM.esc(stepsLine(p)) + "</summary><ol>" + p.order.map(function (id) {
-          var s = p.steps[id];
-          return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + '">' + NM.esc(s.label) + "</li>";
-        }).join("") + (p.more ? '<li class="meta">and ' + p.more + " more</li>" : "") + "</ol></details>" : "";
+        // While it runs the steps are open, so you see what it is doing; the answer folds them.
+        var steps = p.order.length ? '<details class="ac-steps" open><summary class="meta">' + NM.esc(stepsLine(p)) + '</summary><ol class="ac-step-list">' +
+          p.order.map(function (id) { return stepHtml(p.steps[id]); }).join("") + (p.more ? '<li class="meta">and ' + p.more + " more</li>" : "") + "</ol></details>" : "";
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
         return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + NM.esc(agentName(agentId)) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
-          (p.text ? '<div class="ac-body">' + NM.linkify(p.text) + "</div>" : "") + "</article>";
+          '<div class="ac-body">' + NM.linkify(p.text) + '<span class="ac-caret" aria-hidden="true"></span></div></article>';
       }).join("");
     }
     // Only an agent this server runs can be stopped: restarting it ends the turn it is in.
@@ -310,11 +317,13 @@
       var log = chatHost.querySelector(".ac-log");
       if (!log || !view) return;
       var atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < AT_BOTTOM;
-      var open = {};
-      log.querySelectorAll("[data-progress] details[open]").forEach(function (d) { open[d.closest("[data-progress]").getAttribute("data-progress") + d.className] = true; });
+      // Redrawing keeps each fold the way the person left it.
+      var folds = {};
+      function key(d) { return d.closest("[data-progress]").getAttribute("data-progress") + " " + d.className; }
+      log.querySelectorAll("[data-progress] details").forEach(function (d) { folds[key(d)] = d.open; });
       log.querySelectorAll("[data-progress]").forEach(function (el) { el.remove(); });
       log.insertAdjacentHTML("beforeend", progressHtml());
-      log.querySelectorAll("[data-progress] details").forEach(function (d) { if (open[d.closest("[data-progress]").getAttribute("data-progress") + d.className]) d.open = true; });
+      log.querySelectorAll("[data-progress] details").forEach(function (d) { if (key(d) in folds) d.open = folds[key(d)]; });
       if (atEnd) log.scrollTop = log.scrollHeight;
       tick();
     }
@@ -596,6 +605,16 @@
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(box.form); }
       else if (e.key === "Escape" && replyTo) { replyTo = null; paintReply(); }
     });
+    // An answer's stored steps load the first time its "n steps" line opens.
+    root.addEventListener("toggle", function (e) {
+      var box = e.target;
+      if (!box.open || !box.hasAttribute || !box.hasAttribute("data-ac-steps") || box.dataset.loaded) return;
+      box.dataset.loaded = "1";
+      var list = box.querySelector("ol");
+      NM.server.agentChats.steps(box.getAttribute("data-ac-steps")).then(function (r) {
+        list.innerHTML = r.items.map(stepHtml).join("");
+      }, function (err) { delete box.dataset.loaded; list.innerHTML = '<li class="due-over">' + NM.esc(err.message) + "</li>"; });
+    }, true);
     root.addEventListener("input", function (e) {
       if (!e.target.classList.contains("ac-box")) return;
       e.target.style.height = "auto";

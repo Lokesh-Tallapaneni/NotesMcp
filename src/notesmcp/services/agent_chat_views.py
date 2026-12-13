@@ -70,6 +70,8 @@ class PostView:
     edited_by: str | None
     notice: bool
     recipients: list[RecipientView]
+    # Steps the turn behind an agent's answer took (0 for anything else); read with post_steps.
+    steps: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,9 +290,12 @@ class _PostReader:
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
         ids = [m.id for p in posts for m in p.messages]
         turns = await cache.get_latest_turns(ids)
-        return [await self._post(post, turns) for post in posts]
+        steps = await cache.count_reply_steps([p.post_id for p in posts])
+        return [await self._post(post, turns, steps.get(post.post_id, 0)) for post in posts]
 
-    async def _post(self, post: StoredPost, turns: dict[str, StoredTurn]) -> PostView:
+    async def _post(
+        self, post: StoredPost, turns: dict[str, StoredTurn], steps: int = 0
+    ) -> PostView:
         mentions = post.mentions
         recipients = [] if post.notice else await self._recipients(post, turns)
         return PostView(
@@ -308,6 +313,7 @@ class _PostReader:
             edited_by=post.edited_by,
             notice=post.notice,
             recipients=recipients,
+            steps=steps,
         )
 
     async def _recipients(
@@ -395,6 +401,14 @@ async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
         raise NotFoundError(f"chat not found: {post.chat_id}")
     reader = await _PostReader.load(cache, chat)
     return (await reader.read(cache, [post]))[0]
+
+
+async def post_steps(cache: UnifiedCache, post_id: str) -> list[dict[str, str]]:
+    """The steps an agent took to write one answer, as its turn stored them."""
+    _require_sees_chats()
+    if await cache.get_post(post_id) is None:
+        raise NotFoundError(f"post not found: {post_id}")
+    return await cache.get_reply_steps(post_id)
 
 
 def sees_agent_chats() -> bool:

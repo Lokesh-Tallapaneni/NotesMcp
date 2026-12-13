@@ -33,6 +33,7 @@ from notesmcp.web.schemas.agent_chats import (
     AgentChatResponse,
     AgentChatsResponse,
     AgentChatStepResponse,
+    AgentChatStepsResponse,
     AgentChatViewResponse,
 )
 from notesmcp.web.schemas.agent_sessions import (
@@ -280,6 +281,7 @@ __all__ = [
     "AgentChatRecipientResponse",
     "AgentChatResponse",
     "AgentChatStepResponse",
+    "AgentChatStepsResponse",
     "AgentChatViewResponse",
     "AgentChatsResponse",
     "AgentContextCountsResponse",

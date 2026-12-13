@@ -40,6 +40,8 @@ class AgentChatPostResponse(WireModel):
     edited_by: str | None
     notice: bool
     recipients: list[AgentChatRecipientResponse]
+    # Steps the turn behind an agent's answer took; 0 for anything else.
+    steps: int
 
 
 class AgentChatResponse(WireModel):
@@ -75,6 +77,11 @@ class AgentChatStepResponse(WireModel):
     label: str
     # running, done or failed.
     outcome: str
+
+
+class AgentChatStepsResponse(WireModel):
+    # In the order the agent took them.
+    items: list[AgentChatStepResponse]
 
 
 class AgentChatProgressResponse(WireModel):

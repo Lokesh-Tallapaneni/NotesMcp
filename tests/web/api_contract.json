@@ -177,6 +177,15 @@
     "recent"
    ]
   },
+  "GET /api/ui/agent-chats/posts/{post_id}/steps": {
+   "params": [
+    "path:post_id*"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
   "GET /api/ui/agent-chats/{chat_id}/view": {
    "params": [
     "path:chat_id*",
@@ -1804,7 +1813,8 @@
     "mine",
     "notice",
     "recipients",
-    "reply_to"
+    "reply_to",
+    "steps"
    ]
   },
   "POST /api/v1/agent-sessions": {
