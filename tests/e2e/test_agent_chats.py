@@ -275,6 +275,10 @@ async def test_new_group_chat_dialog(live: Live) -> None:
                 "el => getComputedStyle(el, '::before').animationName"
             ),
             "rows": page.locator(".ac-list [data-chat]").count(),
+            "chips": chat.locator(".ac-member").evaluate_all(
+                "els => els.map(e => [e.querySelector('.ac-name').textContent,"
+                " getComputedStyle(e).backgroundColor])"
+            ),
         }
 
     out = await _browse(live, WIDE, run)
@@ -286,6 +290,11 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert sorted(out["members"]) == ["Builder Running", "Planner Running"]
     assert out["pulse"] == "none"
     assert out["rows"] == 3
+    # Each agent has its own chip colour, so a glance tells who is who.
+    colours = dict(out["chips"])
+    assert set(colours) == {"Builder", "Planner"}
+    assert colours["Builder"] != colours["Planner"]
+    assert "rgba(0, 0, 0, 0)" not in colours.values()
 
 
 async def test_scrolled_up_new_message_shows_pill_and_page_does_not_move(live: Live) -> None:

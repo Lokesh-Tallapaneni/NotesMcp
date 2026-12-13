@@ -1293,6 +1293,19 @@
   --positive: #2c7a45;
   --agent: #3d6b73;
   --agent-bg: #e3eff1;
+  /* Agent chip colours: one per agent in a chat (text on its soft background, AA). */
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --on-ink: #ffffff;
   --scrollbar: #c4c4ca;
   --scrollbar-hover: #9d9da5;
@@ -1345,6 +1358,18 @@
   --positive: #5cc28a;
   --agent: #7fb5bd;
   --agent-bg: #1d2d30;
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --on-ink: #141415;
   --scrollbar: #3a3a3f;
   --scrollbar-hover: #55555c;
@@ -5216,7 +5241,30 @@ table.schema-grid td:last-child {
 .ac-member {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 0;
+  border-radius: var(--r-ctl);
+  background: var(--ac-c-bg, transparent);
 }
+/* An agent's name as a chip in its colour (ac-c1..6), so a glance at a group tells who is who. */
+.ac-name {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--ac-c-bg, transparent);
+  color: var(--ac-c, inherit);
+  font-weight: var(--fw-medium);
+}
+.ac-member .ac-name {
+  padding: 0;
+  background: none;
+}
+.ac-c1 { --ac-c: var(--agent-1); --ac-c-bg: var(--agent-1-bg); }
+.ac-c2 { --ac-c: var(--agent-2); --ac-c-bg: var(--agent-2-bg); }
+.ac-c3 { --ac-c: var(--agent-3); --ac-c-bg: var(--agent-3-bg); }
+.ac-c4 { --ac-c: var(--agent-4); --ac-c-bg: var(--agent-4-bg); }
+.ac-c5 { --ac-c: var(--agent-5); --ac-c-bg: var(--agent-5-bg); }
+.ac-c6 { --ac-c: var(--agent-6); --ac-c-bg: var(--agent-6-bg); }
 .ac-paused {
   flex-basis: 100%;
 }

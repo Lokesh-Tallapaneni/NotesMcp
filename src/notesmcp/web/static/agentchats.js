@@ -57,11 +57,28 @@
     var day = NM.day(iso);
     return day === "Today" ? clock(iso) : day;
   }
-  function between(post, names) {
-    var to = post.recipients.map(function (r) { return r.name; });
-    return names[post.author_prefix] ? post.author + " → " + to.join(", ") : post.author;
+  var CHIP_COLOURS = 6;
+  /* An agent's chip colour (1-6): from its prefix, so it stays the same in every chat; a member that
+     would share a colour with an earlier one in the chat takes the next free one. Android does the same. */
+  function chipColours(members) {
+    var out = {}, used = {};
+    members.forEach(function (m) {
+      var n = 0;
+      for (var i = 0; i < m.prefix.length; i++) n = (n + m.prefix.charCodeAt(i)) % CHIP_COLOURS;
+      for (var tries = 0; used[n] && tries < CHIP_COLOURS; tries++) n = (n + 1) % CHIP_COLOURS;
+      used[n] = true;
+      out[m.prefix] = n + 1;
+    });
+    return out;
   }
-  // @names of the chat's agents in the accent colour; everything else is escaped text with links.
+  function nameChip(name, prefix, colours) {
+    return '<span class="ac-name ac-c' + (colours[prefix] || 0) + '">' + NM.esc(name) + "</span>";
+  }
+  function between(post, names, colours) {
+    var to = post.recipients.map(function (r) { return nameChip(r.name, r.prefix, colours); });
+    var from = nameChip(post.author, post.author_prefix, colours);
+    return names[post.author_prefix] ? from + " → " + to.join(", ") : from;
+  }
   /* A post's server-rendered markdown with the chat's @names marked. */
   function bodyHtml(rendered, members) {
     var html = rendered;
@@ -174,9 +191,11 @@
     }
     function headHtml() {
       var c = view.chat, agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
+      var colours = chipColours(c.members);
       var dots = c.kind === "direct" ? "" : '<span class="ac-members">' + c.members.map(function (m) {
         // The state in words too: a dot's colour alone does not say whether the agent runs.
-        return '<span class="ac-member">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' + NM.esc(m.name) +
+        return '<span class="ac-member ac-c' + colours[m.prefix] + '">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' +
+          '<span class="ac-name">' + NM.esc(m.name) + "</span>" +
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var line = agent ? '<div class="meta" data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
@@ -236,7 +255,9 @@
     function postHtml(p) {
       var names = nameMap(), mine = p.mine;
       var kind = p.notice ? "ac-notice" : mine ? "ac-mine" : p.recipients.length ? "ac-between" : "ac-agent";
-      var head = p.notice ? "" : '<div class="ac-meta"><b>' + NM.esc(kind === "ac-between" ? between(p, names) : p.author) + '</b> <time class="meta" datetime="' + NM.esc(p.created_at) + '">' + NM.esc(clock(p.created_at)) + "</time>" +
+      var colours = chipColours(members());
+      var who = mine ? NM.esc(p.author) : kind === "ac-between" ? between(p, names, colours) : nameChip(p.author, p.author_prefix, colours);
+      var head = p.notice ? "" : '<div class="ac-meta"><b>' + who + '</b> <time class="meta" datetime="' + NM.esc(p.created_at) + '">' + NM.esc(clock(p.created_at)) + "</time>" +
         (p.edited_by ? '<span class="meta"> · edited by you</span>' : "") + "</div>";
       var quote = p.reply_to ? quoteHtml(p.reply_to) : "";
       var card = "";
@@ -320,9 +341,9 @@
       if (!apply(p, ev)) { p.waiting.push(ev); soon("view", loadView); return; }
       paintProgress();
     }
-    function agentName(agentId) {
+    function agentChip(agentId) {
       var m = members().filter(function (x) { return x.agent_id === agentId; })[0];
-      return m ? m.name : "The agent";
+      return m ? nameChip(m.name, m.prefix, chipColours(members())) : "The agent";
     }
     function progressHtml() {
       return Object.keys(progress).map(function (agentId) {
@@ -331,7 +352,7 @@
         var steps = p.order.length ? '<details class="ac-steps" open><summary class="meta">' + NM.esc(stepsLine(p)) + '</summary><ol class="ac-step-list">' +
           p.order.map(function (id) { return stepHtml(p.steps[id]); }).join("") + (p.more ? '<li class="meta">and ' + p.more + " more</li>" : "") + "</ol></details>" : "";
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
-        return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + NM.esc(agentName(agentId)) +
+        return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + agentChip(agentId) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
           '<div class="ac-body">' + NM.linkify(p.text) + '<span class="ac-caret" aria-hidden="true"></span></div></article>';
       }).join("");
