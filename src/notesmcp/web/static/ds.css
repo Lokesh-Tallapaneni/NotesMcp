@@ -5425,7 +5425,7 @@ table.schema-grid td:last-child {
   margin-left: 1px;
   vertical-align: text-bottom;
   background: currentColor;
-  animation: ac-caret 1s steps(1) infinite;
+  animation: ac-caret var(--t-loop) steps(1) infinite;
 }
 @keyframes ac-caret {
   50% {
