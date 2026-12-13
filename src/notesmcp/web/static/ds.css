@@ -5181,6 +5181,16 @@ table.schema-grid td:last-child {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ac-row-folder {
+  flex: none;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-row-folder::before {
+  content: "· ";
+}
 .ac-row-when {
   margin-left: auto;
   flex-shrink: 0;

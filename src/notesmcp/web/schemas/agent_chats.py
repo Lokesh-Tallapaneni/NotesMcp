@@ -13,6 +13,7 @@ class AgentChatMemberResponse(WireModel):
     agent_id: str | None
     state: str | None
     state_text: str | None
+    workdir: str | None
 
 
 class AgentChatRecipientResponse(WireModel):

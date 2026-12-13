@@ -47,6 +47,8 @@ class MemberView:
     agent_id: str | None
     state: str | None
     state_text: str | None
+    # The folder a managed agent works in; None for an agent run elsewhere.
+    workdir: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +147,7 @@ class _Agents:
             agent_id=row.id if row is not None else None,
             state=state,
             state_text=STATE_TEXT.get(state) if state is not None else None,
+            workdir=row.workdir if row is not None else None,
         )
 
 

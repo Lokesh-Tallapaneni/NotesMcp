@@ -63,14 +63,22 @@ class Server:
     def run(self, coro: Any) -> Any:
         return asyncio.run(coro)
 
-    def agent(self, prefix: str, name: str, *, managed: bool = False, state: str = "idle") -> str:
+    def agent(
+        self,
+        prefix: str,
+        name: str,
+        *,
+        managed: bool = False,
+        state: str = "idle",
+        workdir: str = ".",
+    ) -> str:
         self.run(messaging.register(self.cache, prefix=prefix, display_name=name))
         if not managed:
             return prefix
         agent_id = f"id-{prefix}"
         self.run(
             self.cache.add_managed_agent(
-                agent_id=agent_id, name=name, runtime="claude", workdir=".",
+                agent_id=agent_id, name=name, runtime="claude", workdir=workdir,
                 permission_mode="read-only", key_prefix=prefix, settings={},
             )
         )  # fmt: skip
@@ -131,6 +139,14 @@ def test_a_post_carries_its_markdown_rendered_safely(server: Server) -> None:
     assert "<strong>Done</strong>" in html and "<table>" in html
     assert "<script>" not in html and "&lt;script&gt;" in html
     assert posted["rendered_body"] == html
+
+
+def test_a_member_carries_its_folder_so_chats_can_be_told_apart(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True, workdir="C:/work/TestC")
+    server.agent("nmcp_far", "Far")
+    view = server.view("direct:nmcp_plan")["chat"]["members"]
+    assert view[0]["workdir"] == "C:/work/TestC"
+    assert server.view("direct:nmcp_far")["chat"]["members"][0]["workdir"] is None
 
 
 def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:

@@ -42,6 +42,16 @@
     }
     return "";
   }
+  /* The last part of an agent's folder ("TestC"), so chats about one project read together. */
+  function folderName(path) {
+    var parts = String(path || "").split(/[\\/]+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : "";
+  }
+  function chatFolders(chat) {
+    var seen = {};
+    chat.members.forEach(function (m) { var f = folderName(m.workdir); if (f) seen[f] = true; });
+    return Object.keys(seen).sort();
+  }
   function previewText(chat) {
     if (!chat.preview) return chat.kind === "direct" ? "No messages yet" : "";
     return (chat.preview_author && chat.kind !== "direct" ? chat.preview_author + ": " : chat.preview_author === "You" ? "You: " : "") + NM.plainTitle(chat.preview);
@@ -135,8 +145,10 @@
     function rowHtml(chat) {
       var badge = chat.waiting ? '<span class="ac-badge">' + NM.esc(waitingText(chat.waiting)) + "</span>" : "";
       var paused = chat.paused ? '<span class="meta"> · paused</span>' : "";
+      var folders = chatFolders(chat).join(", ");
+      var folder = folders ? '<span class="meta ac-row-folder">' + NM.esc(folders) + "</span>" : "";
       return '<button type="button" class="ac-row" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
-        '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + paused +
+        '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + folder + paused +
         '<span class="meta ac-row-when">' + NM.esc(when(chat.last_activity_at)) + "</span></span>" +
         '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span></span></button>";
     }
@@ -196,9 +208,11 @@
         // The state in words too: a dot's colour alone does not say whether the agent runs.
         return '<span class="ac-member ac-c' + colours[m.prefix] + '">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' +
           '<span class="ac-name">' + NM.esc(m.name) + "</span>" +
+          (m.workdir ? ' <span class="meta ac-folder" title="' + NM.esc(m.workdir) + '">' + NM.esc(folderName(m.workdir)) + "</span>" : "") +
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
-      var line = agent ? '<div class="meta" data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
+      var where = c.kind === "direct" && c.members[0].workdir ? ' · <span class="ac-folder" title="' + NM.esc(c.members[0].workdir) + '">' + NM.esc(folderName(c.members[0].workdir)) + "</span>" : "";
+      var line = agent ? '<div class="meta"><span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">Runs outside this server</div>' : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
         '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';
