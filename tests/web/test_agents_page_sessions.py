@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""The Running agents section's wording, run in node (agentsessions.js after ds.js)."""
+"""The Agents page's wording, run in node (agentsessions.js and agentchats.js after ds.js)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def view(**over: Any) -> dict[str, Any]:
 
 
 def sessions(expression: str) -> Any:
-    return run_ds(expression, extra=("agentsessions.js",))
+    return run_ds(expression, extra=("agentsessions.js", "agentchats.js"))
 
 
 def line(v: dict[str, Any]) -> str:
@@ -81,54 +81,46 @@ def test_main_action_follows_the_state() -> None:
     assert got == ["start", "stop", "stop", "stop", "restart"]
 
 
-def test_paused_thread_line_names_both_agents() -> None:
-    v = view(paused=[{"pair": "a|b", "peer": "b", "peer_name": "Builder"}])
-    got = sessions(
-        f"NM.agentSessions.pausedLine({json.dumps(v)}, {json.dumps(v['paused'][0])}, 20)"
-    )
-    assert got == "Planner ↔ Builder paused after 20 replies"
-
-
-def test_turn_outcomes_are_sentences() -> None:
-    turns = [
-        {
-            "outcome": "done",
-            "started_at": "2026-12-12T10:00:00Z",
-            "ended_at": "2026-12-12T10:00:12Z",
-            "error": None,
-        },
-        {
-            "outcome": "timed_out",
-            "started_at": "2026-12-12T10:00:00Z",
-            "ended_at": "2026-12-12T10:02:00Z",
-            "error": "x",
-        },
-        {
-            "outcome": "failed",
-            "started_at": "2026-12-12T10:00:00Z",
-            "ended_at": "2026-12-12T10:00:01Z",
-            "error": "it stopped unexpectedly",
-        },
-        {
-            "outcome": "working",
-            "started_at": "2026-12-12T10:00:00Z",
-            "ended_at": None,
-            "error": None,
-        },
-    ]
-    got = sessions(
-        f"{json.dumps(turns)}.map(function (t) {{ return NM.agentSessions.outcome(t, {NOW}); }})"
-    )
-    assert got == [
-        "Answered in 0:12",
-        "Stopped responding after 2:00",
-        "Failed: it stopped unexpectedly",
-        "Answering for 0:42",
-    ]
-
-
 def test_toasts_name_the_action_and_the_agent() -> None:
     got = sessions(
         "['start','stop','restart'].map(function (a) { return NM.agentSessions.toastText(a, 'Planner'); })"
     )
     assert got == ["Started: Planner", "Stopped: Planner", "Restarted: Planner"]
+
+
+def status(recipients: list[dict[str, Any]]) -> str:
+    return str(sessions(f"NM.agentChats.statusLine({json.dumps(recipients)})"))
+
+
+def to(name: str, state: str, reason: str | None = None) -> dict[str, Any]:
+    return {"message_id": name, "prefix": name, "name": name, "status": state, "reason": reason}
+
+
+def test_one_recipient_status_is_a_word_and_a_failure_gives_the_reason() -> None:
+    assert status([to("Planner", "answered")]) == "Answered"
+    assert status([to("Planner", "failed", "it stopped responding")]) == (
+        "Failed: it stopped responding"
+    )
+
+
+def test_several_recipients_are_named_per_status_worst_first() -> None:
+    got = status([to("Planner", "read"), to("Builder", "queued"), to("Critic", "read")])
+    assert got == "Queued for Builder · read by Planner, Critic"
+
+
+def test_list_preview_names_who_spoke_in_a_group_and_you_in_a_direct_chat() -> None:
+    chats = [
+        {"kind": "group", "preview": "ship it", "preview_author": "Planner"},
+        {"kind": "direct", "preview": "status?", "preview_author": "You"},
+        {"kind": "direct", "preview": None, "preview_author": None},
+    ]
+    got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
+    assert got == ["Planner: ship it", "You: status?", "No messages yet"]
+
+
+def test_waiting_badge_counts_what_needs_you() -> None:
+    assert sessions("[0, 1, 3].map(NM.agentChats.waitingText)") == [
+        "",
+        "1 to approve",
+        "3 to approve",
+    ]

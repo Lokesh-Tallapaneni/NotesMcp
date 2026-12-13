@@ -10,10 +10,10 @@
   function kpi(label, value, sub) {
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="n nums s-4bdfdaa">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
-  // Running agents load with the page, so its Retry and refreshes reload them too.
-  var loadSessions = NM.agentSessions.mount($("agent-sessions"));
+  // The chats load with the page, so its Retry and refreshes reload them too.
+  var loadChats = NM.agentChats.mount($("agent-chats"), { autoload: false });
   function fetchAgents() {
-    if (loadSessions) loadSessions();
+    if (loadChats) loadChats();
     return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules()]);
   }
   var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };

@@ -14,8 +14,9 @@
 </form>
 <p id="q-hint" class="meta due-over s-d12bcf8" role="alert"></p>
 {% endif %}
-{% if nav == 'agents' %}<section id="agent-sessions" class="as-section" aria-labelledby="h-agent-sessions" hidden></section>
-<dialog id="agent-session-dialog" class="panel dialog-box" aria-label="Agent" style="--dialog-w:520px"></dialog>{% endif %}
+{% if nav == 'agents' %}<section id="agent-chats" class="ac panel" aria-labelledby="h-chats" data-view="list" hidden><aside class="ac-list"></aside><div class="ac-chat"><div class="empty">Pick a chat.</div></div></section>
+<dialog id="agent-session-dialog" class="panel dialog-box" aria-label="Agent" style="--dialog-w:520px"></dialog>
+<dialog id="agent-chat-dialog" class="panel dialog-box" aria-label="Chat" style="--dialog-w:480px"></dialog>{% endif %}
 <div id="top">{% if nav == 'agents' %}<div class="panel s-bb4503a tile-strip">{% for label in ("Active now", "Changes today", "Changes this week", "Tool set") %}<div class="s-db50155"><div class="meta">{{ label }}</div><div class="n nums s-4bdfdaa">—</div><div class="meta">&nbsp;</div></div>{% endfor %}</div>{% endif %}</div>
 {% if nav == 'review' %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>{% endif %}
 {% if nav == 'inbox' %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>H</kbd> schedule · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
@@ -26,4 +27,4 @@
 {% if nav in ('inbox', 'review') %}<div id="list-foot"></div>{% endif %}
 {% if nav == 'agents' %}<div id="agent-rules" class="u-mt-16"></div>{% endif %}
 {% endblock %}
-{% block scripts %}{% if nav == 'search' %}<script src="/static/search.js?v={{ asset_v }}"></script>{% elif nav in ('inbox', 'review') %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% elif nav == 'agents' %}<script src="/static/agentsessions.js?v={{ asset_v }}"></script><script src="/static/agents.js?v={{ asset_v }}"></script>{% else %}<script src="/static/connect.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if nav == 'search' %}<script src="/static/search.js?v={{ asset_v }}"></script>{% elif nav in ('inbox', 'review') %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% elif nav == 'agents' %}<script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/agentsessions.js?v={{ asset_v }}"></script><script src="/static/agentchats.js?v={{ asset_v }}"></script><script src="/static/agents.js?v={{ asset_v }}"></script>{% else %}<script src="/static/connect.js?v={{ asset_v }}"></script>{% endif %}{% endblock %}

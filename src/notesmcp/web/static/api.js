@@ -47,6 +47,19 @@
       messages: function (limit) { return get("/agents/messages?limit=" + limit); },
       broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
     },
+    agentChats: {
+      list: function (params) { return withQuery("/agent-chats", params); },
+      create: function (body) { return post("/agent-chats", body); },
+      update: function (id, body) { return send("PATCH", "/agent-chats/" + enc(id), body); },
+      post: function (id, body) { return post("/agent-chats/" + enc(id) + "/posts", body); },
+      approve: function (ids) { return post("/agent-chats/messages/approve", { ids: ids }); },
+      sendEdited: function (id, body) { return post("/agent-chats/messages/" + enc(id) + "/send-edited", { body: body }); },
+      decline: function (id) { return post("/agent-chats/messages/" + enc(id) + "/decline", {}); },
+      editQueued: function (id, body) { return send("PATCH", "/agent-chats/messages/" + enc(id), { body: body }); },
+      removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
+      chats: function () { return ui("/agent-chats/list"); },
+      view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); }
+    },
     agentSessions: {
       list: function () { return get("/agent-sessions"); },
       get: function (id) { return get("/agent-sessions/" + enc(id)); },

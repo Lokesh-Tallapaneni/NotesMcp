@@ -24,7 +24,7 @@ LITERAL = re.compile(r"\"([^\"\n]*[?&][a-z_]+=[^\"\n]*)\"|'([^'\n]*[?&][a-z_]+=[
 KEY = re.compile(r"[?&]([a-z_]+)=")
 # Page URLs: their query is read by the page's own script, not by an API route
 # (``?show=archived`` is the Projects page keeping its tab in its own address).
-PAGES = ("/settings", "/search?", "/notes?", "/settings/login", "?show=")
+PAGES = ("/settings", "/search?", "/notes?", "/agents?", "/settings/login", "?show=")
 
 
 @pytest.fixture(scope="module")

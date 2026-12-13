@@ -1,0 +1,321 @@
+"""The Agents page as chats, driven in a browser with fake runtimes for Planner and Builder."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from veloce import LiveServer  # noqa: E402
+
+from notesmcp.agent_sessions.supervisor import Supervisor  # noqa: E402
+from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
+from notesmcp.web.app import create_app  # noqa: E402
+from notesmcp.web.state import wake_registry  # noqa: E402
+from tests.agent_sessions.fake_runtime import FakeRuntime, Script  # noqa: E402
+from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
+from tests.web.conftest import _build_aggregator  # noqa: E402
+
+pytestmark = pytest.mark.e2e
+H = {"X-Requested-With": "NotesMCP"}
+WIDE = {"width": 1280, "height": 900}
+PHONE = {"width": 390, "height": 844}
+
+
+@dataclass
+class Live:
+    base_url: str
+    root: Path
+    # One script per agent, by its working folder's name.
+    scripts: dict[str, Script] = field(default_factory=dict)
+
+
+@pytest.fixture
+async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Live]:
+    monkeypatch.setattr(sessions_service, "find_runtime_program", lambda r: f"/bin/{r}")
+    svc = await _build_aggregator(master_key="agent-chats-e2e-key")
+    app = create_app(service=svc)
+    wake = wake_registry(app)
+    assert wake is not None
+    scripts: dict[str, Script] = {}
+
+    def runtime(cfg: Any) -> FakeRuntime:
+        return FakeRuntime(cfg, scripts.setdefault(cfg.workdir.name, Script()))
+
+    sup = Supervisor(
+        svc,
+        wake=wake,
+        mcp_url="http://127.0.0.1:1/mcp",
+        state_root=tmp_path / "agents",
+        runtimes={"claude": runtime},
+    )
+    app.state.agent_supervisor = sup
+    await sup.start()
+    try:
+        async with LiveServer(app) as server:
+            yield Live(f"http://{server.authority}", tmp_path, scripts)
+    finally:
+        await sup.stop()
+
+
+def _agent(page: Any, live: Live, name: str) -> dict[str, Any]:
+    folder = live.root / name.lower()
+    folder.mkdir(exist_ok=True)
+    made = page.request.post(
+        f"{live.base_url}/api/v1/agent-sessions",
+        data={"name": name, "runtime": "claude", "workdir": str(folder)},
+        headers=H,
+    )
+    assert made.status == 201, made.text()
+    body: dict[str, Any] = made.json()
+    return body
+
+
+def _browse(live: Live, viewport: dict[str, int], run: Callable[[Any], dict[str, Any]]) -> Any:
+    def go() -> dict[str, Any]:
+        with sync_api.sync_playwright() as pw:
+            browser = _launch(pw)
+            page = browser.new_context(viewport=viewport).new_page()
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            out = run(page)
+            out["errors"] = errors
+            browser.close()
+        return out
+
+    return asyncio.to_thread(_in_browser_thread, go)
+
+
+def _open_chat(page: Any, title: str) -> Any:
+    page.locator(".ac-list [data-chat]", has_text=title).first.click()
+    chat = page.locator(".ac-chat")
+    expect(chat.locator(".ac-head h2")).to_have_text(title)
+    return chat
+
+
+def _say(chat: Any, text: str) -> None:
+    box = chat.get_by_role("textbox", name="Message")
+    box.fill(text)
+    box.press("Enter")
+
+
+async def test_send_to_an_agent_and_see_the_answer(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "status?")
+        answer = chat.locator(".ac-agent", has_text="re:")
+        expect(answer).to_be_visible()
+        mine = chat.locator(".ac-mine", has_text="status?")
+        expect(mine.locator(".ac-status")).to_contain_text("Answered")
+        row = page.locator(".ac-list [data-chat]", has_text="Planner")
+        expect(row).to_contain_text("re:")
+        return {
+            "box": chat.get_by_role("textbox", name="Message").input_value(),
+            "url": page.url,
+            "author": answer.locator(".ac-meta b").inner_text(),
+            "preview": row.inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["box"] == ""
+    assert "?chat=direct%3A" in out["url"]
+    assert out["author"] == "Planner"
+    assert "re:" in out["preview"]
+
+
+async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={
+                "name": "Launch",
+                "members": [planner["key_prefix"], builder["key_prefix"]],
+                "mode": "auto",
+            },
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Launch")
+        box = chat.get_by_role("textbox", name="Message")
+        box.fill("@Pl")
+        options = page.get_by_role("option")
+        expect(options.first).to_contain_text("Planner")
+        names = page.get_by_role("listbox").inner_text()
+        box.press("Enter")
+        picked = box.input_value()
+        box.press_sequentially("plan it")
+        box.press("Enter")
+        expect(chat.locator(".ac-agent", has_text="re:")).to_have_count(1)
+        time.sleep(1.5)
+        return {
+            "names": names,
+            "picked": picked,
+            "answers": chat.locator(".ac-agent .ac-meta b").all_inner_texts(),
+            "builder_turns": live.scripts.get("builder", Script()).turn,
+            "tag": chat.locator(".ac-mine .ac-at").first.inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "Builder" not in out["names"]
+    assert out["picked"] == "@Planner "
+    assert out["answers"] == ["Planner"]
+    assert out["builder_turns"] == 0
+    assert out["tag"] == "@Planner"
+
+
+async def test_reply_quotes_and_jumps(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "first")
+        first_answer = chat.locator(".ac-agent", has_text="re:").first
+        expect(first_answer).to_be_visible()
+        first_answer.hover()
+        first_answer.get_by_role("button", name="Reply to Planner").click()
+        bar = chat.locator(".ac-replying")
+        expect(bar).to_contain_text("Replying to Planner")
+        page.keyboard.press("Escape")
+        expect(bar).to_be_hidden()
+        first_answer.get_by_role("button", name="Reply to Planner").click()
+        _say(chat, "follow up")
+        quote = chat.locator(".ac-mine", has_text="follow up").locator(".ac-quote")
+        expect(quote).to_contain_text("Planner")
+        quote.click()
+        expect(first_answer).to_have_class(re.compile("ac-flash"))
+        return {"bar_hidden": bar.is_hidden()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["bar_hidden"] is True
+
+
+async def test_new_group_chat_dialog(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-list [data-chat]")).to_have_count(2)
+        page.get_by_role("button", name="New chat").click()
+        dialog = page.locator("#agent-chat-dialog")
+        dialog.get_by_label("Name").fill("Launch")
+        dialog.get_by_role("button", name="Start chat").click()
+        empty = dialog.locator("#ac-new-err").inner_text()
+        dialog.get_by_label("Planner").check()
+        dialog.get_by_label("Builder").check()
+        dialog.get_by_role("button", name="Start chat").click()
+        chat = page.locator(".ac-chat")
+        expect(chat.locator(".ac-head h2")).to_have_text("Launch")
+        mode = chat.get_by_role("group", name="Messages between agents")
+        return {
+            "empty": empty,
+            "toast": page.locator(".toast-stack").inner_text(),
+            "approve": mode.get_by_role("button", name="Approve each").get_attribute(
+                "aria-pressed"
+            ),
+            "members": chat.locator(".ac-member").all_inner_texts(),
+            "rows": page.locator(".ac-list [data-chat]").count(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["empty"] == "Pick at least one agent."
+    assert "Started: Launch" in out["toast"]
+    assert out["approve"] == "true"
+    assert sorted(out["members"]) == ["Builder", "Planner"]
+    assert out["rows"] == 3
+
+
+async def test_scrolled_up_new_message_shows_pill_and_page_does_not_move(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "line\n" * 30 + f"re:{n}")
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        for n, word in enumerate(("one", "two", "three"), start=1):
+            _say(chat, word)
+            expect(chat.locator(".ac-agent", has_text=f"re:{n}")).to_be_visible()
+        log = chat.locator(".ac-log")
+        log.evaluate("el => { el.scrollTop = 0; }")
+        page.wait_for_timeout(200)
+        sent = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{'direct:' + agent['key_prefix']}/posts",
+            data={"body": "four"},
+            headers=H,
+        )
+        assert sent.status == 201, sent.text()
+        pill = chat.locator("[data-ac-pill]")
+        expect(pill).to_be_visible()
+        top = log.evaluate("el => el.scrollTop")
+        text = pill.inner_text()
+        pill.click()
+        expect(pill).to_be_hidden()
+        at_end = log.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight < 48")
+        return {"top": top, "pill": text, "at_end": at_end}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["top"] == 0
+    assert out["pill"].endswith("new message") or out["pill"].endswith("new messages")
+    assert out["at_end"] is True
+
+
+async def test_phone_width_list_then_chat_with_back(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        rows = page.locator(".ac-list [data-chat]")
+        expect(rows).to_have_count(1)
+        chat_hidden_first = page.locator(".ac-chat").is_hidden()
+        rows.first.click()
+        chat = page.locator(".ac-chat")
+        expect(chat.locator(".ac-head h2")).to_have_text("Planner")
+        list_hidden = page.locator(".ac-list").is_hidden()
+        wide = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        chat.get_by_role("button", name="All chats").click()
+        expect(rows.first).to_be_visible()
+        rows.first.click()
+        expect(chat.locator(".ac-head h2")).to_be_visible()
+        page.go_back()
+        expect(rows.first).to_be_visible()
+        return {"chat_hidden_first": chat_hidden_first, "list_hidden": list_hidden, "fits": wide}
+
+    out = await _browse(live, PHONE, run)
+    assert out["errors"] == []
+    assert out == {"chat_hidden_first": True, "list_hidden": True, "fits": True, "errors": []}
+
+
+async def test_another_device_cannot_add_agents(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        def as_remote(route: Any) -> None:
+            answer = route.fetch()
+            body = answer.json()
+            body["can_manage"] = False
+            route.fulfill(response=answer, body=json.dumps(body))
+
+        page.route("**/api/v1/agent-sessions", as_remote)
+        page.goto(f"{live.base_url}/agents")
+        empty = page.locator(".ac-list .empty")
+        expect(empty).to_contain_text("Connect an AI tool in Settings")
+        return {"new_agent": page.get_by_role("button", name="New agent").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["new_agent"] == 0

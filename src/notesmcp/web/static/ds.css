@@ -5037,25 +5037,6 @@ table.schema-grid td:last-child {
 }
 
 /* Agents page › Running agents (agentsessions.js). */
-.as-row {
-  gap: 12px;
-  align-items: center;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--line);
-}
-.as-text-col {
-  min-width: 0;
-}
-.as-text-col .meta {
-  overflow-wrap: anywhere;
-}
-.as-actions {
-  gap: 4px;
-  flex-shrink: 0;
-}
-.as-section {
-  margin-bottom: 24px;
-}
 .as-dot {
   display: inline-grid;
   place-items: center;
@@ -5091,42 +5072,9 @@ table.schema-grid td:last-child {
 .as-failed {
   color: var(--signal);
 }
-.as-paused {
-  background: var(--wait-soft);
-}
-.as-paused .as-dot {
-  color: var(--wait);
-}
 .as-form > label,
 .as-form > fieldset {
   margin-bottom: 12px;
-}
-.as-turns {
-  padding: 8px 16px 12px 52px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
-.as-turn {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.as-turn:last-of-type {
-  border-bottom: 0;
-}
-.as-msg {
-  margin-top: 4px;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: var(--type-small);
-}
-.as-reply {
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-}
-.as-reply .meta {
-  display: block;
 }
 .as-field {
   border: 0;
@@ -5135,15 +5083,390 @@ table.schema-grid td:last-child {
 .as-field .meta {
   margin: 4px 0 0;
 }
-@media (max-width: 640px) {
-  .as-row {
-    flex-wrap: wrap;
+/* Agents page › Chats: list and open chat side by side; one at a time below 720 px. */
+.ac {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  height: min(76vh, 780px);
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+.ac-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+.ac-list-head,
+.ac-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ac-list-head .h2 {
+  flex: 1;
+}
+.ac-rows {
+  overflow-y: auto;
+  min-height: 0;
+}
+.ac-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+@media (hover: hover) {
+  .ac-row:hover {
+    background: var(--hover);
   }
-  .as-actions {
-    width: 100%;
-    justify-content: flex-end;
+}
+.ac-row[aria-current] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ac-row-text,
+.ac-row-top,
+.ac-row-bottom {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+.ac-row-text {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.ac-row-title {
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-row-when {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.ac-row-preview {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font: var(--type-small);
+}
+.ac-older summary {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.as-group,
+.as-elsewhere {
+  color: var(--ink-3);
+}
+.ac-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.ac-head {
+  flex-wrap: wrap;
+}
+.ac-title {
+  flex: 1;
+  min-width: 0;
+}
+.ac-title .h2 {
+  overflow-wrap: anywhere;
+}
+.ac-head-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ac-back {
+  display: none;
+}
+.ac-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font: var(--type-small);
+  color: var(--ink-2);
+}
+.ac-member {
+  display: inline-flex;
+  align-items: center;
+}
+.ac-paused {
+  flex-basis: 100%;
+}
+.ac-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ac-start {
+  margin: auto;
+  text-align: center;
+}
+.ac-older-posts {
+  align-self: center;
+}
+.ac-post {
+  max-width: min(72ch, 85%);
+  padding: 8px 12px;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  transition: box-shadow var(--t-slow) var(--ease);
+}
+.ac-mine {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.ac-agent {
+  align-self: flex-start;
+}
+.ac-between {
+  align-self: stretch;
+  max-width: none;
+  background: var(--agent-bg);
+  border-color: transparent;
+}
+.ac-notice {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: var(--type-small);
+}
+.ac-live {
+  border-style: dashed;
+}
+.ac-flash {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ac-meta {
+  margin-bottom: 2px;
+}
+.ac-body {
+  white-space: pre-wrap;
+}
+.ac-at {
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+.ac-quote {
+  display: block;
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-small);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-approve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+}
+.ac-approve .meta {
+  flex: 1;
+  color: var(--wait);
+}
+.ac-declined {
+  margin-top: 4px;
+  text-decoration: line-through;
+}
+.ac-status {
+  margin-top: 4px;
+  text-align: right;
+}
+.ac-status[data-status="failed"] {
+  color: var(--signal);
+}
+.ac-status[data-status="answered"] span {
+  color: var(--accent);
+}
+.ac-reply-btn {
+  min-height: 24px;
+  padding: 0 6px;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.ac-post:focus-within .ac-reply-btn {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .ac-post:hover .ac-reply-btn {
+    opacity: 1;
   }
-  .as-turns {
-    padding-left: 16px;
+}
+@media (hover: none) {
+  .ac-reply-btn {
+    opacity: 1;
+  }
+}
+.ac-thinking,
+.ac-steps {
+  margin: 4px 0;
+}
+.ac-thinking summary,
+.ac-steps summary {
+  cursor: pointer;
+}
+.ac-thought {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--ink-2);
+  font: var(--type-small);
+}
+.ac-steps ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font: var(--type-small);
+}
+.ac-step-running::marker {
+  color: var(--accent);
+}
+.ac-step-failed {
+  color: var(--signal);
+}
+.ac-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.ac-queued {
+  margin: 0 16px 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+.ac-queued ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+.ac-queued-row::marker {
+  color: var(--ink-3);
+}
+.ac-queued-row > * {
+  vertical-align: middle;
+}
+.ac-queued-body {
+  overflow-wrap: anywhere;
+  margin-right: 8px;
+}
+.ac-compose {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.ac-replying {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ac-replying .meta {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-compose-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.ac-box {
+  flex: 1;
+  min-height: 40px;
+  max-height: 200px;
+  resize: none;
+}
+.ac-edit-box {
+  width: 100%;
+  margin: 8px 0;
+}
+.ac-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+@media (max-width: 719px) {
+  .ac {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100dvh - var(--tabbar-h) - 140px);
+  }
+  .ac[data-view="chat"] .ac-list,
+  .ac[data-view="list"] .ac-chat {
+    display: none;
+  }
+  .ac-list {
+    border-right: 0;
+  }
+  .ac-back {
+    display: inline-grid;
+  }
+  .ac-post {
+    max-width: 92%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-row,
+  .ac-post,
+  .ac-reply-btn {
+    transition: none;
   }
 }
