@@ -917,3 +917,37 @@ async def test_current_progress_mid_turn(env: Env) -> None:
     release.set()
     await until(lambda: _done(env, agent, 1))
     assert sup.current_progress(agent) is None
+
+
+async def test_a_failure_while_closing_a_turn_leaves_no_half_sent_answer(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The reply, the acks, the read mark and the turn record land together or not at all, so a
+    # crash between them cannot leave an answer whose question is answered again after a restart.
+    agent = await env.add_agent("Planner")
+    real = env.cache.mark_member_seen
+    calls = {"n": 0}
+
+    async def crash_once(*args: Any, **kwargs: Any) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("crashed between the reply and the read mark")
+        await real(*args, **kwargs)
+
+    monkeypatch.setattr(env.cache, "mark_member_seen", crash_once)
+    supervisor = env.make_supervisor()
+    await supervisor.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+
+    async def failed() -> bool:
+        row = await env.cache.get_managed_agent(agent)
+        return row is not None and row.state == "failed"
+
+    await until(failed)
+    assert await env.inbox(LOOPBACK_PREFIX) == []
+    assert [m.body for m in await env.inbox("nmcp_planner")] == ["hello"]
+    await supervisor.restart_agent(agent)
+    replies = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    await asyncio.sleep(0.3)
+    assert len(await env.inbox(LOOPBACK_PREFIX)) == len(replies) == 1
+

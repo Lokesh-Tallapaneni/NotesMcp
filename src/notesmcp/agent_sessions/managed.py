@@ -509,14 +509,17 @@ class ManagedAgent:
         to_agent = not batch.person and batch.for_person is None
         if text and to_agent and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
             text = ""
-        if text and batch.answers.from_prefix not in result.sent_to:
-            reply = await self._reply(fit_reply(text), batch)
-        await self._ack(batch.rows + batch.notices)
-        await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
-        reply_id = reply.messages[0].id if reply is not None else None
-        await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
-        if reply is not None and not reply.held and to_agent:
-            await self._count_reply(batch.chat)
+        # All or nothing: a crash part way would leave an answer whose question is still unread,
+        # and a restart would answer it again. Wake-ups and live events wait for the commit.
+        async with cache.transaction():
+            if text and batch.answers.from_prefix not in result.sent_to:
+                reply = await self._reply(fit_reply(text), batch)
+            await self._ack(batch.rows + batch.notices)
+            await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
+            reply_id = reply.messages[0].id if reply is not None else None
+            await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
+            if reply is not None and not reply.held and to_agent:
+                await self._count_reply(batch.chat)
         await self._set_state("idle")
 
     async def _turn_failed(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
@@ -619,7 +622,8 @@ class ManagedAgent:
             return
         if await cache.count_chat_reply(chat.id) >= self._host.pair_limit:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
-            await self._host.publish({"type": "agent_chat", "chat": chat.id, "change": "status"})
+            event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
+            await cache.defer_until_commit(lambda: self._host.publish(event))
 
 
 def _cut_to(text: str, size: int) -> str:
