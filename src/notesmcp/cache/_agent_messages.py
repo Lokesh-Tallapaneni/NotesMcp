@@ -82,6 +82,15 @@ class AgentMessagesMixin(CacheHost):
         async with self._db.query(_DEAD_KEYS_SQL, (now,)) as cur:
             return {str(row[0]) for row in await cur.fetchall()}
 
+    async def list_keyed_agent_names(self, now: str) -> dict[str, str]:
+        """The display names of agents whose API key works at ``now``, by prefix."""
+        async with self._db.query(
+            "SELECT a.prefix, a.display_name FROM agents a JOIN api_keys k ON k.prefix = a.prefix "
+            "WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?)",
+            (now,),
+        ) as cur:
+            return {str(r[0]): str(r[1]) for r in await cur.fetchall()}
+
     async def get_agent_message_ends(self, message_id: str) -> tuple[str, str] | None:
         """The sender and recipient of a message, or None when there is no such message."""
         async with self._db.query(

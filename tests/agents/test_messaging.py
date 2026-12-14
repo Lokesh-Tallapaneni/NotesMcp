@@ -683,3 +683,56 @@ async def test_reply_to_a_message_in_the_same_chat_threads_it(
         cache, wake, from_prefix="b", to_prefix="a", body="answer", reply_to=question.id
     )
     assert answer.reply_to == question.id
+
+
+# display names ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["The person", "the  PERSON", "The person using NotesMCP on this computer", "NotesMCP"]
+)
+async def test_an_agent_cannot_take_a_name_that_speaks_for_the_person_or_the_server(
+    cache: UnifiedCache, name: str
+) -> None:
+    with pytest.raises(ValidationError, match="display_name"):
+        await register(cache, prefix="a", display_name=name)
+
+
+async def _agent_key(cache: UnifiedCache, prefix: str) -> None:
+    await cache.insert_api_key(
+        prefix=prefix,
+        secret_sha256=b"x" * 32,
+        label=prefix,
+        created_at="2026-12-01T00:00:00+00:00",
+        scope="write",
+        expires_at=None,
+        kind="agent",
+    )
+
+
+async def test_an_agent_cannot_take_another_live_agents_name(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    with pytest.raises(ValidationError, match="already"):
+        await register(cache, prefix="b", display_name="reviewer")
+
+
+async def test_an_agent_keeps_its_own_name_and_may_change_its_case(cache: UnifiedCache) -> None:
+    await register(cache, prefix="a", display_name="Reviewer")
+    again = await register(cache, prefix="a", display_name="REVIEWER")
+    assert again.display_name == "REVIEWER"
+
+
+async def test_a_revoked_agents_name_is_free_again(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    await cache.mark_api_key_revoked("a", "2026-12-02T00:00:00+00:00")
+    taken = await register(cache, prefix="b", display_name="Reviewer")
+    assert taken.display_name == "Reviewer"
+
+
+async def test_keyless_sessions_may_share_a_name_after_a_restart(cache: UnifiedCache) -> None:
+    # A restarted MCP client is a new keyless session; its old one still holds the row.
+    await register(cache, prefix="mcp-old", display_name="Claude Code")
+    again = await register(cache, prefix="mcp-new", display_name="Claude Code")
+    assert again.display_name == "Claude Code"

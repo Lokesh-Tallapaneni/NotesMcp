@@ -134,8 +134,36 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
             field="display_name",
             reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
+    if not await chat_routing.is_owner(cache, prefix):
+        await _check_name_is_free(cache, prefix, display_name)
     return _agent(await cache.upsert_agent(prefix, display_name, _now_iso()))
 
+
+# Names that would let an agent's words pass for the person's or the server's in a prompt or chat.
+_RESERVED_NAMES: Final = frozenset(
+    {"the person", "person", "the person using notesmcp on this computer", "notesmcp", "you"}
+)
+
+
+def _name_key(name: str) -> str:
+    return " ".join(name.casefold().split())
+
+
+async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> None:
+    """Refuse a reserved name, or the name of another agent whose key still works.
+
+    A keyless MCP session holds no name: it cannot prove it is the client that used one before.
+    """
+    key = _name_key(name)
+    if key in _RESERVED_NAMES:
+        raise ValidationError(
+            field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
+        )
+    for other, other_name in (await cache.list_keyed_agent_names(_now_iso())).items():
+        if other != prefix and _name_key(other_name) == key:
+            raise ValidationError(
+                field="display_name", reason=f"another agent is already called {other_name!r}"
+            )
 
 
 async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
