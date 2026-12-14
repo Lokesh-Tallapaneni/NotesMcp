@@ -489,6 +489,8 @@
     <string name="a11y_expanded">Expanded</string>
     <string name="a11y_collapsed">Collapsed</string>
     <string name="agents_chats_older">Older chats</string>
+    <string name="agents_chats_archived">Archived</string>
+    <string name="agents_chat_restore_named">Restore %1$s</string>
     <string name="agents_chat_new">New chat</string>
     <string name="agents_chat_no_messages">No messages yet</string>
     <string name="agents_chat_empty_note">Messages in this chat show here. Tag an agent with @ to ask only that one.</string>
@@ -577,7 +579,6 @@
     <string name="agents_toast_approve">Approve each: %1$s</string>
     <string name="agents_toast_resumed">Resumed: %1$s</string>
     <string name="agents_toast_renamed">Renamed: %1$s</string>
-    <string name="agents_toast_archived">Archived: %1$s</string>
     <string name="agents_new_chat_note">A chat with several agents. Tag one with @ to ask only that one; the others still read along.</string>
     <string name="agents_new_chat_name">Name</string>
     <string name="agents_new_chat_name_hint">Launch plan</string>

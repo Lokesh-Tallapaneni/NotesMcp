@@ -91,7 +91,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
     }
-    // Undo of a restore archives the project again; Undo of a removed view saves it again.
+    // Undo of a restore archives the project again; of a removed view saves it again; of an archived chat restores it.
     val undo = done?.undo()?.let { back -> { onEvent(CatalogEvent.Run(back)) } }
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo) },
@@ -116,6 +116,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
+    is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
+    is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
     else -> null
 }
 
@@ -147,6 +149,8 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.RunAgent -> action.doneNamed()
+    is CatalogAction.ArchiveChat -> R.string.notice_done_archive
+    is CatalogAction.RestoreChat -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */

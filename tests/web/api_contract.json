@@ -173,6 +173,7 @@
    "params": [],
    "body": [],
    "response": [
+    "archived",
     "older",
     "recent"
    ]

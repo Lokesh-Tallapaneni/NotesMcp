@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
@@ -57,11 +58,16 @@ internal class ChatListActions(
     val onOpen: (String) -> Unit,
     val onNewChat: () -> Unit,
     val onRetry: () -> Unit,
-    val onToggleOlder: () -> Unit
+    val onToggleOlder: () -> Unit,
+    val onToggleArchived: () -> Unit = {},
+    val onRestore: (Chat) -> Unit = {}
 )
 
-/** The chats with agents, first on the Agents screen: recent ones, then the older ones folded. */
-internal fun LazyListScope.chatList(state: ResourceState<ChatList>, showOlder: Boolean, actions: ChatListActions) {
+/** Which folded groups of the chat list are open. */
+internal data class ChatFolds(val older: Boolean = false, val archived: Boolean = false)
+
+/** The chats with agents, first on the Agents screen: recent ones, then the older and the archived ones folded. */
+internal fun LazyListScope.chatList(state: ResourceState<ChatList>, folds: ChatFolds, actions: ChatListActions) {
     if (state is ResourceState.Content && !state.value.allowed) return
     item(key = "chats-title") { ChatsHeader(actions.onNewChat) }
     when (state) {
@@ -73,13 +79,16 @@ internal fun LazyListScope.chatList(state: ResourceState<ChatList>, showOlder: B
                 ChatRow(list.recent[index]) { actions.onOpen(list.recent[index].id) }
             }
             if (list.older.isNotEmpty()) {
-                item(key = "chats-older") { OlderToggle(list.older.size, showOlder, actions.onToggleOlder) }
+                item(key = "chats-older") {
+                    FoldToggle(R.string.agents_chats_older, list.older.size, folds.older, actions.onToggleOlder)
+                }
             }
-            if (showOlder) {
+            if (folds.older) {
                 items(list.older.size, key = { "chat:${list.older[it].id}" }, contentType = { "chat" }) { index ->
                     ChatRow(list.older[index]) { actions.onOpen(list.older[index].id) }
                 }
             }
+            archivedChats(list.archived, folds.archived, actions)
         }
     }
 }
@@ -180,8 +189,38 @@ internal fun WaitingBadge(count: Int) {
     )
 }
 
+/** Archived chats under their own fold, each with Restore, as on the web. */
+private fun LazyListScope.archivedChats(archived: List<Chat>, open: Boolean, actions: ChatListActions) {
+    if (archived.isEmpty()) return
+    item(key = "chats-archived") {
+        FoldToggle(R.string.agents_chats_archived, archived.size, open, actions.onToggleArchived)
+    }
+    if (!open) return
+    items(archived.size, key = { "archived:${archived[it].id}" }, contentType = { "archived" }) { index ->
+        ArchivedRow(archived[index]) { actions.onRestore(archived[index]) }
+    }
+}
+
 @Composable
-private fun OlderToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
+private fun ArchivedRow(chat: Chat, onRestore: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(start = Spacing.lg, end = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppText(chat.title, Modifier.weight(1f), style = AppTheme.type.body, maxLines = 1)
+        val named = stringResource(R.string.agents_chat_restore_named, chat.title)
+        AppButton(
+            stringResource(R.string.action_restore),
+            onRestore,
+            Modifier.semantics { contentDescription = named },
+            style = ButtonStyle.QUIET
+        )
+    }
+}
+
+@Composable
+private fun FoldToggle(label: Int, count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.touchTarget)
@@ -191,7 +230,7 @@ private fun OlderToggle(count: Int, open: Boolean, onToggle: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         AppText(
-            "${stringResource(R.string.agents_chats_older)} ($count)",
+            "${stringResource(label)} ($count)",
             style = AppTheme.type.secondary,
             color = AppTheme.colors.ink2
         )

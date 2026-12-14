@@ -22,7 +22,8 @@ import app.notesmcp.android.domain.model.TurnStep
 import java.time.Instant
 import java.time.OffsetDateTime
 
-fun AgentChatListDto.toChatList() = ChatList(recent.map { it.toChat() }, older.map { it.toChat() }, allowed)
+fun AgentChatListDto.toChatList() =
+    ChatList(recent.map { it.toChat() }, older.map { it.toChat() }, allowed, archived.map { it.toChat() })
 
 fun AgentChatDto.toChat() = Chat(
     id = id,

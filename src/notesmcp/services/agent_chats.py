@@ -160,7 +160,7 @@ async def create_group(
     return chat
 
 
-async def change_group(
+async def change_chat(
     cache: UnifiedCache,
     chat_id: str,
     *,
@@ -169,14 +169,16 @@ async def change_group(
     archived: bool | None = None,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Rename a group, change who is in it, or archive and restore it."""
+    """Archive or restore any chat; rename a group or change who is in it."""
     async with cache.transaction():
         chat = await cache.get_chat(chat_id)
         if chat is None:
             raise NotFoundError(f"chat not found: {chat_id}")
-        if chat.kind != "group":
-            field = "name" if name is not None else "members" if members is not None else "archived"
-            raise ValidationError(field=field, reason="only a group can be changed this way")
+        if chat.kind != "group" and (name is not None or members is not None):
+            field = "name" if name is not None else "members"
+            raise ValidationError(
+                field=field, reason="only a group can be renamed or change members"
+            )
         fields: dict[str, object] = {}
         if name is not None:
             fields["name"] = _check_name(name)
@@ -432,7 +434,7 @@ __all__ = [
     "DIRECT_PREFIX",
     "StatusView",
     "approve",
-    "change_group",
+    "change_chat",
     "create_group",
     "decline",
     "edit_and_send",

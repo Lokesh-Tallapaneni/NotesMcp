@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
@@ -112,6 +112,8 @@ class ChatList:
 
     recent: list[ChatSummary]
     older: list[ChatSummary]
+    # Archived chats, newest activity first: listed apart, restored by hand.
+    archived: list[ChatSummary] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,9 +251,14 @@ def _require_sees_chats() -> None:
 
 
 async def list_archived(cache: UnifiedCache) -> list[ChatSummary]:
-    """Archived groups, newest activity first."""
+    """Archived chats, newest activity first."""
     _require_sees_chats()
-    agents = await _Agents.load(cache)
+    return await _archived(cache, await _Agents.load(cache))
+
+
+async def _archived(cache: UnifiedCache, agents: _Agents) -> list[ChatSummary]:
+    if not await cache.count_archived_chats():
+        return []
     chats = await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
     return [await _summary(cache, agents, c, 0) for c in chats if c.archived_at is not None]
 
@@ -273,10 +280,13 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
         (recent if is_recent else older).append(summary)
+    archived = await _archived(cache, agents)
+    # An archived direct chat is started too: it must not come back as an empty one.
+    started.update(c.id for c in archived)
     for prefix, name in active.items():
         if f"{DIRECT_PREFIX}{prefix}" not in started:
             recent.append(_unstarted_direct(prefix, name, agents))
-    return ChatList(recent=recent, older=older)
+    return ChatList(recent=recent, older=older, archived=archived)
 
 
 async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:

@@ -8,6 +8,7 @@ import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
+import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
@@ -51,7 +52,9 @@ class DefaultCatalogEditor(
             action == CatalogAction.SyncAll ||
             action is CatalogAction.DeleteForever ||
             action == CatalogAction.EmptyArchive ||
-            action is CatalogAction.RunAgent
+            action is CatalogAction.RunAgent ||
+            action is CatalogAction.ArchiveChat ||
+            action is CatalogAction.RestoreChat
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -102,6 +105,8 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
         CatalogAction.EmptyArchive -> api.emptyArchive()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
+        is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
+        is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
     }
 }
 

@@ -99,7 +99,7 @@ async def agent_chats_update(
     cache, wake = get_cache_and_wake(request)
     publish = get_event_publisher(request)
     if name is not None or members is not None or archived is not None:
-        await service.change_group(
+        await service.change_chat(
             cache, chat_id, name=name, members=members, archived=archived, publish_event=publish
         )
     if mode is not None:
@@ -206,11 +206,13 @@ async def agent_chats_remove_queued(request: Request, message_id: str) -> None:
 
 @ui_router.get("/list", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
-    """The Agents page's chat list: recent chats, then Older chats."""
+    """The Agents page's chat list: recent chats, then Older chats, then the archived ones."""
     cache, _wake = get_cache_and_wake(request)
     found = await views.list_chats(cache)
     return AgentChatListResponse(
-        recent=[_chat(c) for c in found.recent], older=[_chat(c) for c in found.older]
+        recent=[_chat(c) for c in found.recent],
+        older=[_chat(c) for c in found.older],
+        archived=[_chat(c) for c in found.archived],
     )
 
 

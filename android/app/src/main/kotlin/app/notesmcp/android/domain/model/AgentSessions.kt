@@ -72,7 +72,13 @@ data class Chat(
 
 /** The chat list: chats with recent activity, and those whose agents have been gone a week. */
 /** The chats, newest first; [allowed] is false for a key that may not read them (the section is not shown). */
-data class ChatList(val recent: List<Chat>, val older: List<Chat>, val allowed: Boolean = true)
+data class ChatList(
+    val recent: List<Chat>,
+    val older: List<Chat>,
+    val allowed: Boolean = true,
+    /** Archived chats, newest first: shown folded under the others, each with Restore. */
+    val archived: List<Chat> = emptyList()
+)
 
 data class Recipient(
     val messageId: String,

@@ -248,6 +248,12 @@ async def send(
 
 
 @requires_scope("write")
+async def _needs_the_person(
+    cache: UnifiedCache, recipients: Sequence[str], held: str | None
+) -> bool:
+    return held == "approval" or bool(await chat_routing.owners_among(cache, list(recipients)))
+
+
 async def send_post(
     cache: UnifiedCache,
     wake: WakeRegistry,
@@ -329,6 +335,9 @@ async def send_post(
         )
 
     if chat is not None:
+        if chat.archived_at is not None and await _needs_the_person(cache, recipients, held):
+            # As an archived mail thread comes back on a reply: the person would not see it.
+            await cache.update_chat(chat.id, archived_at=None)
         change = "post" if held is None else "held"
         await announce_chat(cache, publish_event, chat_id=chat.id, change=change)
     if held is None:

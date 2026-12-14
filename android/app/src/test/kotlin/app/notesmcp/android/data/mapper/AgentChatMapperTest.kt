@@ -45,6 +45,8 @@ class AgentChatMapperTest {
         assertEquals(Instant.parse("2026-12-13T09:40:00Z"), direct.lastActivityAt)
         assertNull(list.older.single().preview)
         assertNull(list.older.single().lastActivityAt)
+        // Archived chats come in the same answer, so the screen folds them in without another request.
+        assertEquals(listOf("Launch"), list.archived.map { it.title })
     }
 
     @Test

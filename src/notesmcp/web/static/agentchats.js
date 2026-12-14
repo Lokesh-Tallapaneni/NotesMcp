@@ -162,7 +162,7 @@
         '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span></span></button>";
     }
     function canManage() { return !!(sessions.data() && sessions.data().can_manage); }
-    function any() { return !!lists && (lists.recent.length + lists.older.length) > 0; }
+    function any() { return !!lists && (lists.recent.length + lists.older.length + lists.archived.length) > 0; }
     function paintList() {
       var can = canManage();
       var head = '<div class="ac-list-head"><h2 class="h2" id="h-chats">Chats</h2><span class="hstack">' +
@@ -171,13 +171,15 @@
       var recent = lists.recent.map(rowHtml).join("");
       var olderOpen = lists.older.some(function (c) { return c.id === openId; }) ? " open" : "";
       var older = lists.older.length ? '<details class="ac-older"' + olderOpen + '><summary class="meta">Older chats (' + lists.older.length + ")</summary>" + lists.older.map(rowHtml).join("") + "</details>" : "";
+      var archived = lists.archived.length ? '<details class="ac-older" data-ac-archived><summary class="meta">Archived (' + lists.archived.length + ")</summary>" + lists.archived.map(archivedRow).join("") + "</details>" : "";
       // With no agent there is nothing to chat with: no panel (the page's empty state offers New agent).
       remember(any());
       root.hidden = !any();
       if (!any()) { listHost.innerHTML = ""; return; }
-      listHost.innerHTML = head + '<nav class="ac-rows" aria-label="Chats">' + recent + older + "</nav>";
+      listHost.innerHTML = head + '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
       // The chat a link names wins over the newest one.
-      if (!openId && window.matchMedia("(min-width: 720px)").matches) open(start || (lists.recent[0] || lists.older[0]).id, { replace: true });
+      var first = start || (lists.recent[0] || lists.older[0] || {}).id;
+      if (!openId && first && window.matchMedia("(min-width: 720px)").matches) open(first, { replace: true });
     }
 
     /* ---------------- one chat ---------------- */
@@ -573,12 +575,29 @@
     function heldTo(p) { return p.recipients.map(function (r) { return r.name; }).join(", "); }
     function sentText(p, body) { return "Sent to " + heldTo(p) + ": " + NM.plainTitle(body).slice(0, 60); }
     function declinedText(p) { return "Not sent: " + p.author + "'s message to " + heldTo(p); }
+    /* Archive leaves the chat, as Gmail does; Undo brings it back where it was. */
+    function archive(c) {
+      return NM.server.agentChats.update(c.id, { archived: true }).then(function () {
+        NM.toast("Archived: " + c.title, function () { return restore(c.id, c.title, true); });
+        return loadList().then(function () { if (openId === c.id) back(); });
+      }).catch(NM.showError);
+    }
+    function restore(id, title, quiet) {
+      return NM.server.agentChats.update(id, { archived: false }).then(function () {
+        if (!quiet) NM.toast("Restored: " + title);
+        return loadList().then(function () { return open(id); });
+      }).catch(NM.showError);
+    }
+    function archivedRow(c) {
+      return '<div class="ac-archived-row"><span class="ac-row-title">' + NM.esc(c.title) + '</span><button type="button" class="btn quiet" data-ac-restore="' + NM.esc(c.id) + '" data-title="' + NM.esc(c.title) + '" aria-label="Restore ' + NM.esc(c.title) + '">Restore</button></div>';
+    }
     function chatMenu(anchor) {
       var c = view.chat, items = [];
       var agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
       if (agent && agent.state !== "stopped") items.push(["restart", "Restart"]);
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
-      if (c.kind === "group") { items.push(["rename", "Rename"]); items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]); }
+      if (c.kind === "group") items.push(["rename", "Rename"]);
+      items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["delete", "Delete agent"]);
       if (!items.length) { NM.toast("Nothing more to do here"); return; }
       var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
@@ -596,16 +615,15 @@
         else if (choice === "rename") editDialog("Rename " + c.title, c.title, "Rename", function (name) {
           return NM.server.agentChats.update(c.id, { name: name }).then(function () { NM.toast("Renamed: " + name); loadList(); loadView(); });
         });
-        else NM.server.agentChats.update(c.id, { archived: choice === "archive" }).then(function () {
-          NM.toast((choice === "archive" ? "Archived: " : "Restored: ") + c.title);
-          return loadList();
-        }).catch(NM.showError);
+        else if (choice === "archive") archive(c);
+        else restore(c.id, c.title);
       });
     }
     root.addEventListener("click", function (e) {
       var btn = e.target.closest("button");
       if (!btn) return;
       if (btn.hasAttribute("data-chat")) { open(btn.getAttribute("data-chat")); return; }
+      if (btn.hasAttribute("data-ac-restore")) { btn.disabled = true; restore(btn.getAttribute("data-ac-restore"), btn.getAttribute("data-title")); return; }
       if (btn.hasAttribute("data-ac-new-chat")) { newChat(); return; }
       if (btn.hasAttribute("data-ac-new-agent")) { sessions.newAgent(); return; }
       if (btn.hasAttribute("data-ac-retry")) { loadView(true); return; }

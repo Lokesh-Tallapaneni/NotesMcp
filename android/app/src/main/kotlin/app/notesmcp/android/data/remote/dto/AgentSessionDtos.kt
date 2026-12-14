@@ -33,6 +33,8 @@ data class AgentChatDto(
 data class AgentChatListDto(
     val recent: List<AgentChatDto>,
     val older: List<AgentChatDto>,
+    /** Archived chats, shown apart and restored by hand. */
+    val archived: List<AgentChatDto> = emptyList(),
     /** False only on this phone, for a key that may not read chats: the Agents screen then has no chats section. */
     val allowed: Boolean = true
 )

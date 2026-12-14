@@ -40,8 +40,6 @@ interface AgentChatStore {
 
     suspend fun rename(chatId: String, name: String): AppResult<Unit>
 
-    suspend fun archive(chatId: String): AppResult<Unit>
-
     suspend fun approve(messageIds: List<String>): AppResult<Unit>
 
     suspend fun sendEdited(messageId: String, body: String): AppResult<Unit>
@@ -114,9 +112,6 @@ class AgentSessionsRepository(
 
     override suspend fun rename(chatId: String, name: String): AppResult<Unit> =
         api.update(chatId, AgentChatUpdateRequestDto(name = name))
-
-    override suspend fun archive(chatId: String): AppResult<Unit> =
-        api.update(chatId, AgentChatUpdateRequestDto(archived = true))
 
     override suspend fun earlier(chatId: String, before: String): AppResult<ChatView> =
         api.chatView(chatId, before).map { it.toChatView() }

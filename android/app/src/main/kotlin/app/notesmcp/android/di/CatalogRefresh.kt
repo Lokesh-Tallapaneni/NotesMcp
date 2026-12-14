@@ -13,7 +13,11 @@ internal class CatalogRefresh(
     private val todayRepository: TodayRepository,
     private val countsRepository: CountsRepository
 ) {
-    suspend fun after(action: CatalogAction) = refreshTogether(reads(action))
+    suspend fun after(action: CatalogAction) {
+        // The chat list follows the server's live chat events; nothing else depends on a chat.
+        if (action is CatalogAction.ArchiveChat || action is CatalogAction.RestoreChat) return
+        refreshTogether(reads(action))
+    }
 
     private fun reads(action: CatalogAction): List<suspend () -> Unit> = buildList {
         when (action) {

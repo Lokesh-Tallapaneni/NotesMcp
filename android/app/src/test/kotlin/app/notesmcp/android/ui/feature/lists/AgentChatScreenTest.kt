@@ -112,8 +112,6 @@ class AgentChatScreenTest {
 
         override suspend fun rename(chatId: String, name: String) = ok("rename $name")
 
-        override suspend fun archive(chatId: String) = ok("archive")
-
         override suspend fun approve(messageIds: List<String>) = ok("approve $messageIds")
 
         override suspend fun sendEdited(messageId: String, body: String) = ok("send-edited $messageId $body")

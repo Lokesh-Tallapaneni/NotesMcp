@@ -70,6 +70,7 @@ fun AgentsRoute(
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val chatState by chats.chats.state.collectAsStateWithLifecycle()
     var showOlder by rememberSaveable { mutableStateOf(false) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     LaunchedEffect(chats.changes) {
@@ -83,11 +84,13 @@ fun AgentsRoute(
         onOpen = chats.onOpen,
         onNewChat = { creating = true },
         onRetry = chats.chats::refreshNow,
-        onToggleOlder = { showOlder = !showOlder }
+        onToggleOlder = { showOlder = !showOlder },
+        onToggleArchived = { showArchived = !showArchived },
+        onRestore = { catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreChat(it.id, it.title))) }
     )
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
-            chatList(chatState, showOlder, actions)
+            chatList(chatState, ChatFolds(showOlder, showArchived), actions)
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))

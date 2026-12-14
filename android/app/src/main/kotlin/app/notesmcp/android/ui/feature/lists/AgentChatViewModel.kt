@@ -70,7 +70,6 @@ data class ChatNotice(
         MODE_APPROVE,
         RESUMED,
         RENAMED,
-        ARCHIVED,
         FAILED
     }
 }
@@ -95,7 +94,7 @@ data class AgentChatState(
     /** Switching to Auto with this many messages waiting asks whether to send them. */
     val askSendWaiting: Int? = null,
     val notice: ChatNotice? = null,
-    /** The chat was archived here, so the screen closes. */
+    /** The chat was archived, so the screen closes. */
     val closed: Boolean = false
 ) {
     val chat: Chat? get() = view?.chat
@@ -146,7 +145,8 @@ sealed interface ChatEvent {
 
     data class Rename(val name: String) : ChatEvent
 
-    data object Archive : ChatEvent
+    /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
+    data object Archived : ChatEvent
 
     data class LoadSteps(val postId: String) : ChatEvent
 
@@ -203,7 +203,8 @@ class AgentChatViewModel(
             ChatEvent.Refresh -> refresh()
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
-            is ChatEvent.Resume, is ChatEvent.Rename, is ChatEvent.Archive -> actOnChat(event)
+            ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
+            is ChatEvent.Resume, is ChatEvent.Rename -> actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -237,10 +238,6 @@ class AgentChatViewModel(
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
             is ChatEvent.Rename -> perform(null, { store.rename(chat.id, event.name) }) {
                 notice(ChatNotice.Kind.RENAMED, event.name)
-            }
-            ChatEvent.Archive -> perform(null, { store.archive(chat.id) }) {
-                notice(ChatNotice.Kind.ARCHIVED, chat.title)
-                mutableState.update { it.copy(closed = true) }
             }
             else -> Unit
         }

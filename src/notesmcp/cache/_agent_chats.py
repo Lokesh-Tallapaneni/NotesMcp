@@ -208,6 +208,13 @@ class AgentChatsMixin(AgentMessagesMixin):
         async with self._db.query(" ".join(sql), params) as cur:
             return [_chat(r) async for r in cur]
 
+    async def count_archived_chats(self) -> int:
+        async with self._db.query(
+            "SELECT COUNT(*) AS n FROM agent_chats WHERE archived_at IS NOT NULL"
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["n"]) if row is not None else 0
+
     @writes
     async def update_chat(self, chat_id: str, /, **fields: object) -> None:
         unknown = set(fields) - _CHAT_FIELDS

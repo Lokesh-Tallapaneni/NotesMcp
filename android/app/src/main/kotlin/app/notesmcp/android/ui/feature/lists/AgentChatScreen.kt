@@ -102,6 +102,16 @@ fun AgentChatRoute(
 internal class AgentActions(val allowed: Boolean, val onCatalog: (CatalogEvent) -> Unit) {
     fun run(agentId: String, name: String, action: AgentMainAction) =
         onCatalog(CatalogEvent.Run(CatalogAction.RunAgent(agentId, name, action)))
+
+    /** Archives [chat]; false (and a toast saying why) when this key or connection cannot. */
+    fun archive(chat: Chat): Boolean {
+        if (!allowed) {
+            onCatalog(CatalogEvent.TappedAdminOnly)
+            return false
+        }
+        onCatalog(CatalogEvent.Run(CatalogAction.ArchiveChat(chat.id, chat.title)))
+        return true
+    }
 }
 
 /** What is open over the chat: a sheet or a dialog. */
@@ -509,10 +519,10 @@ private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentA
     }
     if (chat.kind == ChatKind.GROUP) {
         ChoiceButton(stringResource(R.string.agents_chat_rename)) { show(ChatOverlay.Rename) }
-        ChoiceButton(stringResource(R.string.agents_chat_archive)) {
-            close()
-            onEvent(ChatEvent.Archive)
-        }
+    }
+    ChoiceButton(stringResource(R.string.agents_chat_archive)) {
+        close()
+        if (agents.archive(chat)) onEvent(ChatEvent.Archived)
     }
 }
 
@@ -567,7 +577,6 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.MODE_APPROVE -> stringResource(R.string.agents_toast_approve, w[0])
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
-        ChatNotice.Kind.ARCHIVED -> stringResource(R.string.agents_toast_archived, w[0])
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()
     }
 }

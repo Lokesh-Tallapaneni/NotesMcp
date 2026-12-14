@@ -5261,6 +5261,20 @@ table.schema-grid td:last-child {
   padding: 8px 12px;
   cursor: pointer;
 }
+.ac-archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  min-height: 32px;
+}
+.ac-archived-row .ac-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .as-group,
 .as-elsewhere {
   color: var(--ink-3);

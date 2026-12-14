@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pydantic import Field
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
@@ -75,6 +77,8 @@ class AgentChatListResponse(WireModel):
     recent: list[AgentChatResponse]
     # Chats whose agents are neither running nor seen in the last 7 days.
     older: list[AgentChatResponse]
+    # Archived chats, newest activity first: shown apart, restored by hand.
+    archived: list[AgentChatResponse] = Field(default_factory=list)
 
 
 class AgentChatStepResponse(WireModel):

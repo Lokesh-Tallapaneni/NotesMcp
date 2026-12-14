@@ -478,3 +478,42 @@ async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> 
     assert "/settings/login?next=/agents" in out["login"]
     assert "Agents run on this computer" in out["note"]
     assert out["back"].startswith(f"{live.base_url}/agents")
+
+
+async def test_archive_any_chat_with_undo_and_restore_from_archived(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "noted")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "hello")
+        expect(chat.locator(".ac-agent", has_text="noted")).to_be_visible()
+
+        def archive() -> None:
+            page.get_by_role("button", name="More actions for Planner").click()
+            page.get_by_role("menuitem", name="Archive").click()
+
+        rows = page.locator(".ac-list [data-chat]", has_text="Planner")
+        archive()
+        toast = page.locator(".toast.show", has_text="Archived: Planner")
+        expect(toast).to_be_visible()
+        expect(rows).to_have_count(0)
+        shelf = page.locator("[data-ac-archived] summary")
+        expect(shelf).to_have_text("Archived (1)")
+        toast.get_by_role("button", name="Undo").click()
+        expect(rows).to_have_count(1)
+        expect(shelf).to_have_count(0)
+
+        _open_chat(page, "Planner")
+        archive()
+        expect(shelf).to_have_text("Archived (1)")
+        shelf.click()
+        page.get_by_role("button", name="Restore Planner").click()
+        expect(page.locator(".toast.show", has_text="Restored: Planner")).to_be_visible()
+        expect(page.locator(".ac-chat .ac-head h2")).to_have_text("Planner")
+        return {"rows": rows.count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["rows"] == 1
