@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- A project page opens on its tasks with Add task as the main button (on a phone the + button adds in that project). The figures, the burn-up chart, the updates, Set target and Post update sit under an Overview tab; `#overview` in the address reopens it.
 - Review, Agents and Records join the sidebar and the phone Menu only once they hold something: Agents and Review once an AI tool is connected or an agent runs here (Review also once an agent changed anything), Records once a record type exists. The page you are on always stays listed. `GET /api/ui/nav/counts` carries `pages_in_use`.
 - A shorter sidebar: Today, Inbox, Upcoming, Tasks and Notes at the top, then your eight most recently active projects (named by path, one click away), and every other page under one More that still shows the Review count and opens by itself on a page it holds (and always in the phone Menu). `GET /api/ui/nav/counts` carries the `projects` list.
 - How long an agent's answer took: an answer shows "Took 0:42 · 6 steps" (or "Took 0:42" when it kept no steps) on the web and the phone, and the Markdown export carries the same line. Chat posts carry `took_s`, the whole seconds from the turn's start to its end.

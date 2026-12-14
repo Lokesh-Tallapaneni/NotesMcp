@@ -5,6 +5,28 @@
   var $ = function (id) { return document.getElementById(id); };
   var pid = location.pathname.split("/").filter(Boolean)[1];
   var view = null;
+  // Tasks is where the page opens; Overview (figures, chart, updates) is kept in the address so a link reopens it.
+  var tab = location.hash === "#overview" ? "overview" : "tasks";
+  var PANELS = { tasks: "project-body", overview: "project-overview" };
+  var WHOLE_PAGE = ["project-actions", "project-tabs", "project-body", "project-overview"];
+  function showTab(name, moved) {
+    tab = name;
+    Object.keys(PANELS).forEach(function (key) {
+      $("tab-" + key).setAttribute("aria-selected", String(key === name));
+      $(PANELS[key]).hidden = key !== name;
+    });
+    history.replaceState(null, "", location.pathname + location.search + (name === "overview" ? "#overview" : ""));
+    if (name === "overview" && view) drawBurn();
+    if (moved) NM.swapIn($(PANELS[name]), name === "overview" ? 1 : -1);
+  }
+  /* The whole project, or none of it: an archived or unknown project shows one notice instead. */
+  function showProject(shown) {
+    WHOLE_PAGE.forEach(function (id) { $(id).hidden = !shown; });
+    if (shown) showTab(tab, false);
+  }
+  function drawBurn() {
+    NM.fitChart($("burn"), function (width) { return burnup(view.burnup, width); });
+  }
 
   function tile(label, value, sub, cls) {
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + ' s-4bdfdaa">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
@@ -28,7 +50,7 @@
     document.title = d.project.name + " · NotesMCP";
     // An archived project's items are hidden everywhere, so its figures would all read 0; it is one notice with Restore.
     var archived = !!d.project.archived;
-    ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = archived; });
+    showProject(!archived);
     $("project-missing").hidden = !archived;
     if (archived) {
       $("title").textContent = d.project.name;
@@ -40,13 +62,14 @@
     $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
-    NM.fitChart($("burn"), function (width) { return burnup(d.burnup, width); });
+    // Measured only while Overview shows; a hidden chart is drawn when its tab is chosen.
+    if (tab === "overview") drawBurn();
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
       var mine = u.author === "web" || u.author === "local";
       var h = u.health ? ' <span class="pill ' + NM.HEALTH[u.health][1] + '">' + NM.HEALTH[u.health][0] + "</span>" : "";
       return '<div class="row s-b168b8b"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div class="s-a548ea7">' + NM.esc(u.body) + "</div></div></div>";
     }).join("") : "";
-    // Nothing posted yet: the section stays hidden; Post update in the header is how one starts.
+    // Nothing posted yet: the section stays hidden; Post update above the figures is how one starts.
     $("updates-section").hidden = !d.updates.length;
     $("tasks-n").textContent = d.tasks.length + " open";
     $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
@@ -84,7 +107,7 @@
       $("sub").textContent = "";
       // A project that does not exist is one empty state, without the controls of a project.
       var missing = e && e.status === 404;
-      ["project-actions", "tiles", "project-body"].forEach(function (id) { $(id).hidden = missing; });
+      showProject(!missing);
       $("project-missing").hidden = !missing;
       if (missing) {
         $("project-missing").innerHTML = '<div class="empty">This project does not exist. <a class="link" href="/projects">See all projects</a>.</div>';
@@ -128,6 +151,15 @@
       NM.toast("Removed from People: " + name, function () { return addPerson(name); });
       return people();
     }).catch(function (err) { btn.disabled = false; NM.toast(err.message); });
+  });
+  showTab(tab, false);
+  $("project-tabs").addEventListener("click", function (e) {
+    var chosen = e.target.closest("[data-ptab]");
+    if (chosen && chosen.getAttribute("data-ptab") !== tab) showTab(chosen.getAttribute("data-ptab"), true);
+  });
+  $("add-task-btn").addEventListener("click", function () {
+    if (tab !== "tasks") showTab("tasks", true);
+    $("add-task-input").focus();
   });
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {

@@ -1911,6 +1911,7 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
         page.locator("#title", has_text="Targeted").wait_for()
+        page.get_by_role("tab", name="Overview").click()
         out["no_updates"] = page.locator("#updates-section").is_visible()
         out["burn"] = page.locator("#burn svg").get_attribute("aria-label")
         page.get_by_role("button", name="Post update").first.click()

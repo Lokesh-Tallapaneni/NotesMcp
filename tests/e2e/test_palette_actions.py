@@ -142,6 +142,8 @@ def _project_page(seeded: Seeded, project_id: str) -> dict[str, Any]:
         expect(page.locator("#tasks", has_text="Order samples")).to_be_visible()
         out["tasks_n"] = page.locator("#tasks-n").inner_text()
         # the burn-up text is drawn at the type scale and the last date stays inside the chart
+        page.get_by_role("tab", name="Overview").click()
+        page.locator("#burn svg").wait_for()
         out["chart"] = page.evaluate(
             "(() => { const s = document.querySelector('#burn svg'); const r = s.getBoundingClientRect(); const vb = s.viewBox.baseVal;"
             " const t = [...s.querySelectorAll('text')]; const last = t[t.length - 1].getBoundingClientRect();"

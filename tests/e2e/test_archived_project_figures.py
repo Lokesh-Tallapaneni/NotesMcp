@@ -35,6 +35,7 @@ def _archived_views(seeded: Seeded, project_id: str) -> dict[str, Any]:
         out["body_hidden"] = page.locator("#project-body").is_hidden()
         notice.get_by_role("button", name="Restore").click()
         expect(page.locator(".toast", has_text="Restored: Shelved")).to_be_visible()
+        page.get_by_role("tab", name="Overview").click()
         expect(page.locator("#tiles")).to_be_visible()
         out["tiles"] = page.locator("#tiles").inner_text()
         browser.close()
