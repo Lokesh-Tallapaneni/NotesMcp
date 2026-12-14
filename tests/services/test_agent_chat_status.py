@@ -13,7 +13,7 @@ NOW = "2026-12-13T10:00:00+00:00"
 ROW = StoredChatMessage(
     id="m1", chat_id="direct:amy", post_id="m1", from_prefix="__local__", to_prefix="amy",
     reply_to=None, body="hi", created_at=NOW, acked_at=None, mentions=None, held=None,
-    edited_by=None, notice=False,
+    edited_by=None, notice=False, seq=1,
 )  # fmt: skip
 TURN = StoredTurn(
     id="t1", agent_id="ag1", message_id="m1", peer="__local__", attempt=1, outcome="working",

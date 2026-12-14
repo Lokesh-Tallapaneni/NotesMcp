@@ -7,6 +7,8 @@ from collections.abc import Sequence
 
 from notesmcp.cache._agent_chats import (
     _ROW_COLUMNS,
+    _ROW_FROM,
+    SEQ_OF,
     AgentChatsMixin,
     Mentions,
     StoredChatMessage,
@@ -71,8 +73,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
 
     async def get_chat_message(self, message_id: str) -> StoredChatMessage | None:
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id WHERE m.id = ?",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE m.id = ?",
             (message_id,),
         ) as cur:
             row = await cur.fetchone()
@@ -80,8 +81,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
 
     async def get_post(self, post_id: str) -> StoredPost | None:
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id WHERE c.post_id = ? ORDER BY m.id",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.post_id = ? ORDER BY o.seq",
             (post_id,),
         ) as cur:
             rows = [_message(r) async for r in cur]
@@ -90,51 +90,52 @@ class AgentChatPostsMixin(AgentChatsMixin):
     async def list_chat_posts(
         self, chat_id: str, *, before: str | None, limit: int
     ) -> list[StoredPost]:
-        """The chat's newest ``limit`` posts before the ``before`` post id, oldest first."""
-        sql = "SELECT DISTINCT post_id FROM agent_message_chat WHERE chat_id = ?"
+        """The chat's newest ``limit`` posts written before post ``before``, oldest first."""
+        sql = (
+            "SELECT c.post_id, MIN(o.seq) AS first FROM agent_message_chat c "
+            "JOIN agent_message_order o ON o.message_id = c.message_id WHERE c.chat_id = ? "
+            "GROUP BY c.post_id"
+        )
         params: list[object] = [chat_id]
         if before is not None:
-            sql += " AND post_id < ?"
+            # The post's first row: its id is the post id.
+            sql += f" HAVING MIN(o.seq) < {SEQ_OF}"
             params.append(before)
         params.append(limit)
-        async with self._db.query(sql + " ORDER BY post_id DESC LIMIT ?", params) as cur:
+        async with self._db.query(sql + " ORDER BY first DESC LIMIT ?", params) as cur:
             post_ids = [str(r["post_id"]) async for r in cur]
         if not post_ids:
             return []
         marks = ", ".join("?" for _ in post_ids)
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            f"WHERE c.post_id IN ({marks}) ORDER BY c.post_id, m.id",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.post_id IN ({marks}) ORDER BY o.seq",
             post_ids,
         ) as cur:
             rows = [_message(r) async for r in cur]
         grouped: dict[str, list[StoredChatMessage]] = {}
         for row in rows:
             grouped.setdefault(row.post_id, []).append(row)
-        return [_post(grouped[p]) for p in sorted(grouped)]
+        return [_post(posted) for posted in grouped.values()]
 
-    async def get_last_posts_by_member(self, chat_id: str) -> dict[str, str]:
-        """Each sender's newest post id in the chat (held and declined posts left out)."""
+    async def get_last_post_seqs(self, chat_id: str) -> dict[str, int]:
+        """Each sender's newest message in the chat as its ``seq`` (held and declined left out)."""
         async with self._db.query(
-            "SELECT m.from_prefix, MAX(c.post_id) AS last_post FROM agent_messages m "
+            "SELECT m.from_prefix, MAX(o.seq) AS last FROM agent_messages m "
             "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
             "WHERE c.chat_id = ? AND c.held IS NULL GROUP BY m.from_prefix",
             (chat_id,),
         ) as cur:
-            return {str(r["from_prefix"]): str(r["last_post"]) async for r in cur}
+            return {str(r["from_prefix"]): int(r["last"]) async for r in cur}
 
     async def list_held(self, chat_id: str | None) -> list[StoredChatMessage]:
         """Rows waiting for the owner's approval, oldest first (one chat or all)."""
-        sql = (
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id WHERE c.held = 'approval'"
-        )
+        sql = f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.held = 'approval'"
         params: list[object] = []
         if chat_id is not None:
             sql += " AND c.chat_id = ?"
             params.append(chat_id)
-        async with self._db.query(sql + " ORDER BY m.id", params) as cur:
+        async with self._db.query(sql + " ORDER BY o.seq", params) as cur:
             return [_message(r) async for r in cur]
 
     async def count_held(self) -> int:

@@ -23,6 +23,14 @@ _DELIVERABLE = (
     "agent_messages.id NOT IN (SELECT message_id FROM agent_message_chat WHERE held IS NOT NULL)"
 )
 
+# Reads order by insertion (seq, taken under the write lock), never by id: ids minted by two
+# processes (stdio and --web) do not sort in writing order.
+_ORDERED = "JOIN agent_message_order o ON o.message_id = agent_messages.id"
+_SEQ_OF = "(SELECT seq FROM agent_message_order WHERE message_id = ?)"
+# Written before a cursor message; a cursor pruned meanwhile falls back to id order.
+_BEFORE = (
+    f"(o.seq < {_SEQ_OF} OR (NOT EXISTS (SELECT 1 FROM agent_messages WHERE id = ?) AND id < ?))"
+)
 # Declined by the person: never delivered or acked, so out of the cap and pruned like read ones.
 _DECLINED = "SELECT message_id FROM agent_message_chat WHERE held = 'declined'"
 # Unread rows of one pair that still count against its cap (waiting for approval counts).
@@ -247,7 +255,8 @@ class AgentMessagesMixin(CacheHost):
         )
         if ack_through is not None:
             handled = (
-                "id IN (SELECT message_id FROM agent_message_leases) AND id <= ?",
+                "id IN (SELECT message_id FROM agent_message_leases) AND id IN ("
+                f"SELECT message_id FROM agent_message_order WHERE seq <= {_SEQ_OF})",
                 (ack_through,),
             )
         await db.execute(
@@ -265,7 +274,9 @@ class AgentMessagesMixin(CacheHost):
             f"AND {_DELIVERABLE} AND id NOT IN (SELECT message_id FROM agent_message_leases)"
         )
         async with self._db.query(
-            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages WHERE {free} ORDER BY id ASC LIMIT ?",
+            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
+            "JOIN agent_message_order o ON o.message_id = agent_messages.id "
+            f"WHERE {free} ORDER BY o.seq ASC LIMIT ?",
             (prefix, limit + 1),
         ) as cur:
             rows = [dict(r) async for r in cur]
@@ -298,29 +309,29 @@ class AgentMessagesMixin(CacheHost):
     async def list_thread_messages(
         self, prefix: str, with_prefix: str, *, before_message_id: str | None, limit: int
     ) -> list[dict[str, Any]]:
-        """Both directions of one pair's thread, newest first."""
+        """Both directions of one pair's thread, newest written first."""
         sql = (
-            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
+            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages {_ORDERED} "
             "WHERE ((from_prefix = ? AND to_prefix = ?) OR (from_prefix = ? AND to_prefix = ?)) "
             f"AND {_DELIVERABLE}"
         )
         params: list[object] = [prefix, with_prefix, with_prefix, prefix]
         if before_message_id is not None:
-            sql += " AND id < ?"
-            params.append(before_message_id)
+            sql += f" AND {_BEFORE}"
+            params.extend([before_message_id] * 3)
         params.append(limit)
-        async with self._db.query(sql + " ORDER BY id DESC LIMIT ?", params) as cur:
+        async with self._db.query(sql + " ORDER BY o.seq DESC LIMIT ?", params) as cur:
             return [dict(r) async for r in cur]
 
     async def list_recent_messages(
         self, *, before_message_id: str | None, limit: int
     ) -> list[dict[str, Any]]:
-        """The newest messages across every pair, newest first."""
-        sql = f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages WHERE {_DELIVERABLE}"
+        """The newest messages across every pair, newest written first."""
+        sql = f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages {_ORDERED} WHERE {_DELIVERABLE}"
         params: list[object] = []
         if before_message_id is not None:
-            sql += " AND id < ?"
-            params.append(before_message_id)
+            sql += f" AND {_BEFORE}"
+            params.extend([before_message_id] * 3)
         params.append(limit)
-        async with self._db.query(sql + " ORDER BY id DESC LIMIT ?", params) as cur:
+        async with self._db.query(sql + " ORDER BY o.seq DESC LIMIT ?", params) as cur:
             return [dict(r) async for r in cur]

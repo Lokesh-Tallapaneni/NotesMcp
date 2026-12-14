@@ -292,7 +292,7 @@ class _PostReader:
         chat: StoredChat,
         agents: _Agents,
         names: dict[str, str],
-        last_post: dict[str, str],
+        last_post: dict[str, int],
     ) -> None:
         self.chat = chat
         self.agents = agents
@@ -305,7 +305,7 @@ class _PostReader:
             chat,
             await _Agents.load(cache),
             await member_names(cache, chat.id),
-            await cache.get_last_posts_by_member(chat.id),
+            await cache.get_last_post_seqs(chat.id),
         )
 
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
@@ -359,7 +359,7 @@ class _PostReader:
             turn=turns.get(row.id),
             agent_state=managed.state if managed is not None else None,
             chat_paused=self.chat.paused_at is not None,
-            replied=self.last_post.get(row.to_prefix, "") > row.post_id,
+            replied=self.last_post.get(row.to_prefix, 0) > row.seq,
         )
 
 

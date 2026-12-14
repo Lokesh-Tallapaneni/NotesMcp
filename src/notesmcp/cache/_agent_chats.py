@@ -24,8 +24,16 @@ _CHAT_FIELDS = frozenset({"name", "mode", "reply_count", "paused_at", "last_acti
                           "archived_at"})  # fmt: skip
 _ROW_COLUMNS = (
     "m.id, c.chat_id, c.post_id, m.from_prefix, m.to_prefix, m.reply_to, m.body, m.created_at, "
-    "m.acked_at, c.mentions, c.held, c.edited_by, c.notice"
+    "m.acked_at, c.mentions, c.held, c.edited_by, c.notice, o.seq"
 )
+# Every chat row query reads from here: rows are ordered by ``seq`` (insertion), never by id,
+# since ids minted by two processes (stdio and --web) do not sort in writing order.
+_ROW_FROM = (
+    "FROM agent_messages m JOIN agent_message_chat c ON c.message_id = m.id "
+    "JOIN agent_message_order o ON o.message_id = m.id"
+)
+# The insertion order of one message.
+SEQ_OF = "(SELECT seq FROM agent_message_order WHERE message_id = ?)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +71,7 @@ class StoredChatMessage:
     held: str | None
     edited_by: str | None
     notice: bool
+    seq: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,9 +304,7 @@ class AgentChatsMixin(AgentMessagesMixin):
         cannot fill the page and hide every other chat.
         """
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
             "JOIN agent_chats ch ON ch.id = c.chat_id "
             "WHERE m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
             "AND ch.paused_at IS NULL "
@@ -309,10 +316,7 @@ class AgentChatsMixin(AgentMessagesMixin):
     async def get_chat_row(self, message_id: str) -> StoredChatMessage | None:
         """One chat message as stored, read or not."""
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
-            "WHERE m.id = ?",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE m.id = ?",
             (message_id,),
         ) as cur:
             row = await cur.fetchone()
@@ -324,9 +328,7 @@ class AgentChatsMixin(AgentMessagesMixin):
             return []
         marks = ", ".join("?" for _ in message_ids)
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
             f"WHERE m.id IN ({marks}) AND m.acked_at IS NULL AND c.held IS NULL "
             "ORDER BY o.seq ASC",
             list(message_ids),
@@ -341,33 +343,29 @@ class AgentChatsMixin(AgentMessagesMixin):
         The newest ``limit`` of them, one row per post, oldest first; held, declined and notice
         posts are left out.
         """
+        # A post's rows are written together, so comparing rows by seq orders whole posts.
         sql = [
-            "SELECT c.post_id, MIN(m.id) AS id FROM agent_message_chat c "
-            "JOIN agent_messages m ON m.id = c.message_id "
+            f"SELECT MIN(o.seq) AS first {_ROW_FROM} "
             "WHERE c.chat_id = ? AND c.held IS NULL AND c.notice = 0 AND m.from_prefix <> ? "
-            "AND c.post_id < (SELECT post_id FROM agent_message_chat WHERE message_id = ?) "
+            f"AND o.seq < {SEQ_OF} "
             "AND c.post_id NOT IN (SELECT c2.post_id FROM agent_message_chat c2 "
             "JOIN agent_messages m2 ON m2.id = c2.message_id "
             "WHERE c2.chat_id = ? AND m2.to_prefix = ?)"
         ]
         params: list[object] = [chat_id, prefix, before, chat_id, prefix]
         if after is not None:
-            sql.append(
-                "AND c.post_id > (SELECT post_id FROM agent_message_chat WHERE message_id = ?)"
-            )
+            sql.append(f"AND o.seq > {SEQ_OF}")
             params.append(after)
-        sql.append("GROUP BY c.post_id ORDER BY c.post_id DESC LIMIT ?")
+        sql.append("GROUP BY c.post_id ORDER BY first DESC LIMIT ?")
         params.append(limit)
         async with self._db.query(" ".join(sql), params) as cur:
-            ids = [str(r["id"]) async for r in cur]
-        if not ids:
+            seqs = [int(r["first"]) async for r in cur]
+        if not seqs:
             return []
-        marks = ", ".join("?" for _ in ids)
+        marks = ", ".join("?" for _ in seqs)
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
-            f"JOIN agent_message_chat c ON c.message_id = m.id WHERE m.id IN ({marks}) "
-            "ORDER BY c.post_id",
-            ids,
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE o.seq IN ({marks}) ORDER BY o.seq",
+            seqs,
         ) as cur:
             return [_message(r) async for r in cur]
 
