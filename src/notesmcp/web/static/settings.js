@@ -294,8 +294,8 @@
   function sources() { return load(); }
   function keys() { return load(); }
 
-  // At 900 px and wider the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
-  var vertical = window.matchMedia("(min-width: 900px)");
+  // With room for two panes the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
+  var vertical = NM.atLeast("panes");
   function orient() { $("tabs").setAttribute("aria-orientation", vertical.matches ? "vertical" : "horizontal"); }
   orient();
   if (vertical.addEventListener) vertical.addEventListener("change", orient);

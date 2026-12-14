@@ -495,6 +495,16 @@
   NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 
   /* True while a key press belongs to a field or an open dialog, so page shortcuts must leave it alone. */
+  /* The three widths shared with Android: phone below rail (600), two panes from 840, the full sidebar from
+     1200. CSS repeats them as numbers, a max-width as n - 0.02px (tests/web/test_breakpoints.py). */
+  NM.BREAKPOINTS = { rail: 600, panes: 840, wide: 1200 };
+  function breakpoint(name) {
+    var px = NM.BREAKPOINTS[name];
+    if (!px) throw new Error("Unknown breakpoint: " + name);
+    return px;
+  }
+  NM.below = function (name) { var query = "(max-width: " + (breakpoint(name) - 0.02) + "px)"; return window.matchMedia(query); };
+  NM.atLeast = function (name) { var query = "(min-width: " + breakpoint(name) + "px)"; return window.matchMedia(query); };
   NM.isTyping = function (e) {
     var t = e && e.target;
     if (document.querySelector("dialog[open]")) return true;

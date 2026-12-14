@@ -512,7 +512,7 @@
   });
 
   /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
-  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  var PHONE = NM.below("panes"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
   // held: a press that selected and is still down; lifted: where it was let go, until its own click arrives.
   var press = null, held = null, lifted = null;
   function near(e, at) { return Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) <= PRESS_SLOP_PX; }

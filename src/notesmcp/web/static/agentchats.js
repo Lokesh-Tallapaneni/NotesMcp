@@ -1,5 +1,5 @@
 /* Agents page › Chats: the chat list and one open chat with the agents (direct, pair and group chats).
-   Two columns from 720 px; below that the list and the chat are separate views with a back arrow.
+   Two columns from 840 px (NM.atLeast("panes")); below that the list and the chat are separate views with a back arrow.
    The wording helpers are on NM.agentChats so the node harness can check them. */
 (function () {
   "use strict";
@@ -203,7 +203,7 @@
       if (!searching()) listHost.querySelector("[data-ac-body]").innerHTML = '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
       // The chat a link names wins over the newest one.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
-      if (!openId && first && window.matchMedia("(min-width: 720px)").matches) open(first, { replace: true });
+      if (!openId && first && NM.atLeast("panes").matches) open(first, { replace: true });
     }
 
     /* ---------------- search: across chats, or in one ---------------- */

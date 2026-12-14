@@ -66,7 +66,7 @@ def _walk(base: str, width: int) -> dict[str, Any]:
         chip = page.locator("#update-chip")
         out["in_sidebar"] = page.locator("#side #update-chip").count()
         out["title_top"] = page.locator("main h1").first.bounding_box()["y"]
-        if width < 860:
+        if width < 840:
             closed = chip.bounding_box()
             out["hidden_until_menu"] = closed is None or closed["x"] + closed["width"] <= 0
             page.locator("#tab-menu").click()
@@ -106,7 +106,7 @@ async def test_a_ready_update_sits_in_the_sidebar_and_installs(
     assert out["text"].replace("\n", " ") == "Update 1.3.0 ready Install"
     assert out["fits"]
     assert out["installing"].startswith("Installing 1.3.0")
-    if width < 860:
+    if width < 840:
         assert out["hidden_until_menu"], "on a phone the sidebar is Menu"
     for _ in range(40):
         if channel.applied:

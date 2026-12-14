@@ -117,7 +117,7 @@
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
     var menu = document.getElementById("tab-menu");
-    var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
+    var narrow = NM.below("panes");
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
     // An open phone menu is a modal sheet: everything else on the page is out of reach until it closes.
     function syncInert() {

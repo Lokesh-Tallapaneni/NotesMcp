@@ -2686,7 +2686,7 @@ a.title {
   }
 }
 /* A record's field names stay on one line; the value column has the room to wrap. */
-@media (min-width: 601px) {
+@media (min-width: 600px) {
   #records-body th[scope="row"] {
     min-width: 120px;
     white-space: nowrap;
@@ -2703,7 +2703,7 @@ a.title {
     opacity: 1;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.stack-grid.rec-table tbody tr {
     position: relative;
     padding-right: 52px;
@@ -2738,7 +2738,7 @@ a.title {
 .rec-sort-phone {
   display: none;
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .rec-sort-phone {
     display: inline-flex;
   }
@@ -3102,7 +3102,7 @@ body:has(.bulkbar:not([hidden])) .main {
 body:has(.bulkbar:not([hidden])) .toast-stack {
   bottom: 88px;
 }
-@media (max-width: 860px) {
+@media (max-width: 839.98px) {
   .bulkbar {
     left: 16px;
     right: 16px;
@@ -3546,7 +3546,7 @@ bdi {
 }
 
 /* --- responsive --------------------------------------------------------------------------- */
-@media (max-width: 1100px) {
+@media (max-width: 1199.98px) {
   .cols {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3564,7 +3564,7 @@ bdi {
 :root {
   --bottom-chrome: 0px;
 }
-@media (max-width: 860px) {
+@media (max-width: 839.98px) {
   :root {
     --bottom-chrome: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
@@ -3880,7 +3880,7 @@ bdi {
   font-weight: var(--fw-medium);
 }
 /* On a phone only the current step keeps a visible name; the others stay readable to screen readers. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .stepper {
     flex-wrap: nowrap;
     gap: 12px;
@@ -3957,7 +3957,7 @@ dialog[open] {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   /* The circle completes the task; Snooze is on the item page on a phone. */
   #act .row-actions {
     display: none;
@@ -3982,7 +3982,7 @@ dialog[open] {
   grid-template-columns: minmax(0, 1fr);
   gap: 32px;
 }
-@media (min-width: 1000px) {
+@media (min-width: 1200px) {
   .welcome-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
     align-items: start;
@@ -4129,12 +4129,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 839.98px) {
   #inbox-keys {
     display: none;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list .row:has(.inbox-actions) {
     flex-wrap: wrap;
   }
@@ -4147,7 +4147,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .graph-only {
     display: none;
   }
@@ -4166,7 +4166,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #proj th:nth-child(n + 5),
   #proj td:nth-child(n + 5) {
     display: none;
@@ -4191,16 +4191,22 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 }
 /* On a laptop the table fits without scrolling sideways: the open, overdue and waiting columns move into
    the meta line under the name, as on a phone. */
-@media (min-width: 601px) and (max-width: 1300px) {
-  .proj-figures {
-    display: inline;
-  }
-  #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
-  #list[data-kind="projects"] .row-actions {
-    display: none;
-  }
-  #list[data-kind="projects"] .row-more {
-    display: inline-flex;
+#list[data-kind="projects"] {
+  container: projects / inline-size;
+}
+/* The table's own width decides, not the window's: about 990 px is what its eight columns need. */
+@media (min-width: 600px) {
+  @container projects (max-width: 990px) {
+    .proj-figures {
+      display: inline;
+    }
+    #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
+    #list[data-kind="projects"] .row-actions {
+      display: none;
+    }
+    #list[data-kind="projects"] .row-more {
+      display: inline-flex;
+    }
   }
 }
 /* A table on a phone (stack-grid): no header row; the first column is the row's line, the rest follow it
@@ -4208,7 +4214,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .cell-label {
   display: none;
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.stack-grid thead {
     display: none;
   }
@@ -4252,7 +4258,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 /* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .proj-figures {
     display: inline;
   }
@@ -4284,14 +4290,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .cols {
     grid-template-columns: minmax(0, 1fr) !important;
     gap: 24px;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list table.grid th:nth-child(3),
   #list table.grid td:nth-child(3),
   #list table.grid th:nth-child(5),
@@ -4301,14 +4307,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 }
 
 /* The Sources table keeps its fifth column: it holds the Sync, Reconnect and Finish setup buttons. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list[data-kind="sources"] table.grid th:nth-child(5),
   #list[data-kind="sources"] table.grid td:nth-child(5) {
     display: table-cell;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.grid.grid-tight th,
   table.grid.grid-tight td {
     padding-inline: 6px;
@@ -4327,7 +4333,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
 /* Inbox rows: hover actions on desktop, one "..." button on phones so titles keep their width. */
 .inbox-row .row-more { display: none; min-width: 44px; justify-content: center; }
-@media (max-width: 860px) {
+@media (max-width: 839.98px) {
   .inbox-row .row-actions { display: none; }
   .inbox-row .row-more { display: inline-flex; }
 }
@@ -4657,7 +4663,7 @@ body.v3 input[type="checkbox"].ticked:checked::after {
     display: none;
   }
 }
-@media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
+@media (max-width:839.98px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
 
 /* One box for every modal dialog; a dialog sets only its width with --dialog-w. */
@@ -4765,7 +4771,7 @@ h2.palette-head {
   padding: 8px;
   border-radius: var(--r-ctl);
 }
-@media (max-width: 480px) {
+@media (max-width: 599.98px) {
   .reach-sub {
     margin-left: 0;
   }
@@ -4881,7 +4887,7 @@ table.schema-grid [data-details] .field {
 table.schema-grid td:last-child {
   text-align: right;
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #rec-q,
   #new-type-project {
     flex: 1 1 100%;
@@ -5174,7 +5180,7 @@ table.schema-grid td:last-child {
     text-decoration: underline;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .board-col {
     flex-basis: 85vw;
   }
@@ -5872,7 +5878,7 @@ button.ac-folder::after {
   gap: 8px;
   min-height: 32px;
 }
-@media (max-width: 719px) {
+@media (max-width: 839.98px) {
   .ac {
     grid-template-columns: minmax(0, 1fr);
     height: calc(100dvh - var(--tabbar-h) - 140px);

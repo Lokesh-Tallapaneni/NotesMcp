@@ -11,7 +11,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 .sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
 /* The label wraps with its control, never alone at the end of a line. */
 .group-by{display:flex;align-items:center;gap:8px}
-@media (max-width:860px){
+@media (max-width:839.98px){
   .filter-btn{display:inline-flex;flex:none}
   /* The filter button sits beside the search field, so the header needs no row of actions. */
   .desk-actions{display:none!important}
@@ -27,7 +27,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   .task{-webkit-touch-callout:none}
   dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
 }
-@media (min-width:861px){dialog.sheet{display:none!important}}
+@media (min-width:840px){dialog.sheet{display:none!important}}
 @keyframes sheet-in{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
 </style>{% endblock %}
