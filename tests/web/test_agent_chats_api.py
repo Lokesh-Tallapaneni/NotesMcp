@@ -168,7 +168,7 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
         {
             "agent_id": agent_id, "turn_id": "t1", "chat_id": "direct:nmcp_plan", "text": "Hel",
             "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running"}],
-            "more_steps": 0, "part": 3,
+            "more_steps": 0, "part": 3, "html": "", "stable_lines": 0,
         }
     ]  # fmt: skip
 

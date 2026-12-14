@@ -101,7 +101,8 @@ fun AgentChatViewDto.toChatView() = ChatView(
             p.thinking,
             p.steps.map { it.toStep() },
             p.moreSteps,
-            p.part
+            p.part,
+            p.stableLines
         )
     },
     nextCursor = nextCursor

@@ -18,7 +18,9 @@ sealed interface LiveEvent {
         val steps: List<TurnStep>,
         val moreSteps: Int,
         val part: Int,
-        val done: Boolean
+        val done: Boolean,
+        /** How many lines of the answer so far are finished blocks, drawn as markdown; the rest is still open. */
+        val stableLines: Int = 0
     ) : LiveEvent
 
     data class AgentSession(val id: String, val state: String) : LiveEvent

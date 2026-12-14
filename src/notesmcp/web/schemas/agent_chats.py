@@ -118,6 +118,9 @@ class AgentChatProgressResponse(WireModel):
     more_steps: int
     # The last live event this holds; a client applies only the events after it.
     part: int
+    # The finished blocks of text as markdown; the lines after stable_lines are still open.
+    html: str = ""
+    stable_lines: int = 0
 
 
 class AgentChatViewResponse(WireModel):

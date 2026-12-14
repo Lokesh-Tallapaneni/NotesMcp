@@ -315,3 +315,39 @@ async def test_an_answer_whose_end_was_missed_goes_after_a_resync(live: Live) ->
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
+
+
+async def test_finished_blocks_show_as_markdown_while_the_answer_streams(live: Live) -> None:
+    gate = _streaming(
+        live,
+        [
+            Progress("text", "## Plan\n\n| Step | Who |\n|---|---|\n| Read | Planner |\n\n"),
+            Progress("text", "```py\nprint(1)\n```\n\nNow writing **the res"),
+        ],
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        body = chat.locator("[data-progress] .ac-body")
+        expect(body.locator("table")).to_be_visible()
+        expect(body.locator(".ac-tail")).to_have_text("Now writing **the res")
+        live_shape = {
+            "heading": body.locator("h3").inner_text(),
+            "cells": _rows(body.locator("td")),
+            "copy": body.locator(".md-copy").count(),
+            "caret_in_tail": body.locator(".ac-tail .ac-caret").count(),
+        }
+        page.reload()
+        again = page.locator(".ac-chat [data-progress] .ac-body")
+        expect(again.locator("table")).to_be_visible()
+        expect(again.locator(".ac-tail")).to_have_text("Now writing **the res")
+        gate.set()
+        expect(page.locator(".ac-chat .ac-agent", has_text="done:1")).to_be_visible()
+        return live_shape
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["heading"] == "Plan"
+    assert out["cells"] == ["Read", "Planner"]
+    assert out["copy"] == 1
+    assert out["caret_in_tail"] == 1

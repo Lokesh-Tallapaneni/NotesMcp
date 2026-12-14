@@ -104,7 +104,8 @@ class LiveEvents(
                 it.steps.map { step -> step.toStep() },
                 it.moreSteps,
                 it.part,
-                it.done
+                it.done,
+                it.stableLines
             )
         }
         "agent_session" -> json.decodeFromString(SessionEventDto.serializer(), data).let {
@@ -158,7 +159,8 @@ class LiveEvents(
         val steps: List<AgentChatStepDto>,
         @SerialName("more_steps") val moreSteps: Int,
         val part: Int,
-        val done: Boolean
+        val done: Boolean,
+        @SerialName("stable_lines") val stableLines: Int = 0
     )
 
     @Serializable

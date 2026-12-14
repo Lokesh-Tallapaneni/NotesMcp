@@ -406,8 +406,18 @@ internal fun AnswerInProgress(
             RowDetail(if (running > 0) stringResource(R.string.agents_chat_steps_running, count, running) else count)
             StepRows(answer.steps, answer.moreSteps)
         }
-        if (answer.text.isNotEmpty()) GrowingText(answer.text)
+        if (answer.text.isNotEmpty()) LiveText(answer)
     }
+}
+
+/** Finished blocks as markdown, so a table or list does not jump when the answer ends; the open block grows as text. */
+@Composable
+private fun LiveText(answer: LiveAnswer) {
+    val lines = answer.text.split('\n')
+    val stable = answer.stableLines.coerceAtMost(lines.size)
+    if (stable > 0) MarkdownBlocks(lines.take(stable).joinToString("\n"))
+    val tail = lines.drop(stable).joinToString("\n")
+    if (tail.isNotEmpty() || stable == 0) GrowingText(tail)
 }
 
 /** "Planner is answering… 0:12" and Stop this answer, when this server runs the agent. */

@@ -36,7 +36,9 @@ data class LiveAnswer(
     val moreSteps: Int,
     val since: Instant,
     val part: Int = 0,
-    val waiting: List<LiveEvent.AgentProgress> = emptyList()
+    val waiting: List<LiveEvent.AgentProgress> = emptyList(),
+    /** Lines of [text] in finished blocks: shown as markdown, the open block after them as growing text. */
+    val stableLines: Int = 0
 ) {
     /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
     fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
@@ -47,7 +49,8 @@ data class LiveAnswer(
             thinking = thinking + event.thinking,
             steps = mergeSteps(steps, event.steps),
             moreSteps = event.moreSteps,
-            part = event.part
+            part = event.part,
+            stableLines = maxOf(stableLines, event.stableLines)
         )
     }
 }
@@ -424,7 +427,8 @@ class AgentChatViewModel(
             progress.steps,
             progress.moreSteps,
             same?.since ?: now(),
-            progress.part
+            progress.part,
+            stableLines = progress.stableLines
         )
         return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
             answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)

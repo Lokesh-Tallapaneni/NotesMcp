@@ -4,17 +4,23 @@ The runtime thread adds pieces; the worker's pump sends what was added since the
 most every ``interval_s``, each numbered by ``part``. A client that joins mid-turn reads
 ``snapshot()``, which holds what the events up to its ``part`` carried, and applies only the
 events after it. Nothing here is stored: once the turn ends the answer and the step list are.
+
+Finished blocks of the answer (up to a blank line outside a code fence) are also sent as rendered
+markdown, so tables and lists do not jump when the answer ends; ``stable_lines`` says how many
+lines of the text that markdown covers, and the open block after it is shown as plain text.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
 from notesmcp.agent_sessions.runtime import Progress
+from notesmcp.services.markdown import render_markdown
 
 MAX_TEXT_BYTES: Final = 64 * 1024
 MAX_THINKING_BYTES: Final = 32 * 1024
@@ -37,6 +43,9 @@ class ProgressView:
     steps: list[Step]
     more_steps: int
     part: int
+    # The finished blocks of ``text`` as markdown, and how many of its lines they cover.
+    html: str = ""
+    stable_lines: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +57,23 @@ class ProgressDelta:
     steps: list[Step]
     more_steps: int
     part: int
+    # Blocks finished since the last delta, as markdown; ``stable_lines`` counts from the start.
+    html: str = ""
+    stable_lines: int = 0
+
+
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def _stable_lines(text: str) -> int:
+    """How many whole lines of ``text`` end in a blank line outside a code fence."""
+    stable, in_fence = 0, False
+    for n, line in enumerate(text.split("\n")[:-1]):
+        if _FENCE.match(line):
+            in_fence = not in_fence
+        elif not in_fence and not line.strip():
+            stable = n + 1
+    return stable
 
 
 def _tail(text: str, size: int) -> str:
@@ -80,6 +106,8 @@ class TurnProgress:
         self._part = 0
         self._sent_text = ""
         self._sent_thinking = ""
+        self._html = ""
+        self._stable_lines = 0
 
     def add(self, progress: Progress) -> None:
         with self._lock:
@@ -118,25 +146,45 @@ class TurnProgress:
                 steps=[dict(s) for s in self._steps.values()],
                 more_steps=self._more_steps,
                 part=self._part,
+                html=self._html,
+                stable_lines=self._stable_lines,
             )
 
     def drain_delta(self) -> ProgressDelta | None:
-        """What changed since the last call, numbered one past it, or None when nothing did."""
+        """What changed since the last call, numbered one past it, or None when nothing did.
+
+        Only the pump calls this, so the markdown is rendered outside the lock: the runtime
+        thread keeps adding meanwhile, and that text goes in the next delta.
+        """
         with self._lock:
             if not (self._new_text or self._new_thinking or self._changed or self._more_changed):
                 return None
-            self._part += 1
-            self._sent_text, self._sent_thinking = self._text, self._thinking
-            delta = ProgressDelta(
-                text=self._new_text,
-                thinking=self._new_thinking,
-                steps=[dict(self._steps[s]) for s in self._changed],
-                more_steps=self._more_steps,
-                part=self._part,
-            )
+            text, thinking, new_text, new_thinking = (
+                self._text, self._thinking, self._new_text, self._new_thinking
+            )  # fmt: skip
+            steps = [dict(self._steps[s]) for s in self._changed]
+            more_steps = self._more_steps
             self._new_text, self._new_thinking = "", ""
             self._changed, self._more_changed = [], False
-            return delta
+        stable = _stable_lines(text)
+        html = ""
+        if stable > self._stable_lines:
+            lines = text.split("\n")
+            html = render_markdown("\n".join(lines[self._stable_lines : stable]))
+        with self._lock:
+            self._part += 1
+            self._sent_text, self._sent_thinking = text, thinking
+            self._html += html
+            self._stable_lines = max(stable, self._stable_lines)
+            return ProgressDelta(
+                text=new_text,
+                thinking=new_thinking,
+                steps=steps,
+                more_steps=more_steps,
+                part=self._part,
+                html=html,
+                stable_lines=self._stable_lines,
+            )
 
 
 class ProgressPump:
@@ -175,6 +223,8 @@ class ProgressPump:
                 "steps": delta.steps if delta else [],
                 "more_steps": delta.more_steps if delta else p.snapshot().more_steps,
                 "part": delta.part if delta else p.snapshot().part,
+                "html": delta.html if delta else "",
+                "stable_lines": delta.stable_lines if delta else p.snapshot().stable_lines,
                 "done": done,
             }
         )

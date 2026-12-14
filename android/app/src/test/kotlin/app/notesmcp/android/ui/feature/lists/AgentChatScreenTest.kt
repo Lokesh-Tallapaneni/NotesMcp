@@ -182,6 +182,16 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `finished blocks of a live answer only grow`() {
+        val answer = LiveAnswer("a1", "t1", "", "", emptyList(), 0, at)
+        fun event(part: Int, text: String, stable: Int) =
+            LiveEvent.AgentProgress("a1", "t1", chat.id, text, "", emptyList(), 0, part, false, stable)
+        val grown = answer.plus(event(1, "# Plan\n\nHal", 2))!!.plus(event(2, "f", 0))!!
+        assertEquals("# Plan\n\nHalf", grown.text)
+        assertEquals(2, grown.stableLines)
+    }
+
+    @Test
     fun `a read chat is not marked again`() {
         open(view(emptyList()))
         model.onEvent(ChatEvent.Shown(true))

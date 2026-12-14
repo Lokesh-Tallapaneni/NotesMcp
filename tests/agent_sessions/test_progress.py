@@ -96,7 +96,7 @@ async def test_final_event_marks_done() -> None:
             "type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:nmcp_a",
             "text": "Hello", "thinking": "",
             "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            "more_steps": 0, "part": 1, "done": True,
+            "more_steps": 0, "part": 1, "html": "", "stable_lines": 0, "done": True,
         }
     ]  # fmt: skip
 
@@ -143,3 +143,57 @@ async def test_a_client_joining_mid_turn_rebuilds_the_text_exactly() -> None:
     parts = [e["part"] for e in seen if e["text"]]
     assert parts == list(range(1, len(parts) + 1))
     assert joined.text + "".join(e["text"] for e in after) == "".join(f"w{n} " for n in range(30))
+
+
+def _drain(progress: TurnProgress, text: str) -> Any:
+    progress.add(Progress("text", text=text))
+    return progress.drain_delta()
+
+
+def test_finished_blocks_are_sent_as_markdown_and_the_open_one_stays_text() -> None:
+    progress = _turn()
+    first = _drain(progress, "# Plan\n\n| a | b |\n|---|---|\n| 1 | 2")
+    assert "<h2>Plan</h2>" in first.html
+    assert first.stable_lines == 2
+    assert "<table>" not in first.html
+    second = _drain(progress, " |\n\nThen")
+    assert "<table>" in second.html and "<h2>" not in second.html
+    assert second.stable_lines == 6
+
+
+def test_a_blank_line_inside_an_open_code_fence_does_not_end_a_block() -> None:
+    progress = _turn()
+    first = _drain(progress, "```py\nx = 1\n\ny = 2\n")
+    assert (first.html, first.stable_lines) == ("", 0)
+    second = _drain(progress, "```\n\nDone")
+    assert 'class="language-py"' in second.html and "<pre" in second.html
+    assert second.stable_lines == 6
+
+
+def test_a_delta_without_a_finished_block_adds_no_markdown() -> None:
+    progress = _turn()
+    delta = _drain(progress, "still typing **bo")
+    assert (delta.html, delta.stable_lines) == ("", 0)
+
+
+def test_the_snapshot_holds_the_markdown_published_so_far() -> None:
+    progress = _turn()
+    first = _drain(progress, "One\n\n")
+    second = _drain(progress, "Two\n\nthr")
+    view = progress.snapshot()
+    assert view.html == first.html + second.html
+    assert "<p>One</p>" in view.html and "<p>Two</p>" in view.html
+    assert view.stable_lines == second.stable_lines == 4
+
+
+async def test_the_published_event_carries_the_markdown_and_its_line_count() -> None:
+    progress = _turn()
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    progress.add(Progress("text", text="- a\n- b\n\nmore"))
+    await ProgressPump(progress, publish).finish()
+    assert "<li>a</li>" in seen[0]["html"]
+    assert seen[0]["stable_lines"] == 3

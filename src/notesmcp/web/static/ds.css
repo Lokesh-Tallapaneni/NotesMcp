@@ -5492,6 +5492,9 @@ table.schema-grid td:last-child {
   white-space: normal;
   font: inherit;
 }
+.ac-body.md > .ac-tail {
+  white-space: pre-wrap;
+}
 .ac-body.md > :first-child {
   margin-top: 0;
 }

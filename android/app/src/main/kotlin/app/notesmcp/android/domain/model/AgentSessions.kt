@@ -147,7 +147,9 @@ data class TurnProgress(
     /** Steps left out of [steps] to keep it short. */
     val moreSteps: Int,
     /** How many live events this holds: the next one to apply is [part] + 1. */
-    val part: Int
+    val part: Int,
+    /** How many lines of [text] are finished blocks, drawn as markdown. */
+    val stableLines: Int = 0
 )
 
 /** One open chat: its posts oldest first, your queued messages, approvals and answers in progress. */

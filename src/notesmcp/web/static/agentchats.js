@@ -344,12 +344,14 @@
     /* Each progress event carries ``part``, one past the last; the view's snapshot holds everything up to its own part.
        An event at or below what is shown was already counted; one that skips a number means some were missed, so it
        waits while the view is read again. */
-    function blank(turn, chat) { return { turn: turn, chat: chat, part: 0, text: "", thinking: "", steps: {}, order: [], more: 0, since: Date.now(), waiting: [] }; }
+    function blank(turn, chat) { return { turn: turn, chat: chat, part: 0, text: "", html: "", lines: 0, thinking: "", steps: {}, order: [], more: 0, since: Date.now(), waiting: [] }; }
     function apply(p, ev) {
       if (ev.part <= p.part) return true;
       if (ev.part !== p.part + 1) return false;
       p.part = ev.part;
       p.text += ev.text || "";
+      p.html += ev.html || "";
+      p.lines = ev.stable_lines || p.lines;
       p.thinking += ev.thinking || "";
       (ev.steps || []).forEach(function (s) { if (!p.steps[s.id]) p.order.push(s.id); p.steps[s.id] = s; });
       p.more = ev.more_steps || 0;
@@ -359,7 +361,7 @@
       var known = progress[s.agent_id], same = known && known.turn === s.turn_id;
       if (same && known.part >= s.part) return;
       var p = blank(s.turn_id, s.chat_id);
-      p.part = s.part; p.text = s.text; p.thinking = s.thinking; p.more = s.more_steps;
+      p.part = s.part; p.text = s.text; p.html = s.html; p.lines = s.stable_lines; p.thinking = s.thinking; p.more = s.more_steps;
       s.steps.forEach(function (st) { p.steps[st.id] = st; p.order.push(st.id); });
       if (same) {
         p.since = known.since;
@@ -396,8 +398,13 @@
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
         return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + agentChip(agentId) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
-          '<div class="ac-body">' + NM.linkify(p.text) + '<span class="ac-caret" aria-hidden="true"></span></div></article>';
+          '<div class="ac-body md">' + liveBody(p) + "</div></article>";
       }).join("");
+    }
+    /* Finished blocks come rendered from the server; the block still being written stays plain text, so half a table never flickers. */
+    function liveBody(p) {
+      var tail = p.text.split("\n").slice(p.lines).join("\n");
+      return bodyHtml(p.html, members()) + '<p class="ac-tail">' + NM.linkify(tail) + '<span class="ac-caret" aria-hidden="true"></span></p>';
     }
     // Only an agent this server runs can be stopped; its messages then show as failed, with Send again.
     function stopHtml(agentId) {
@@ -414,6 +421,7 @@
       log.querySelectorAll("[data-progress]").forEach(function (el) { el.remove(); });
       log.insertAdjacentHTML("beforeend", progressHtml());
       log.querySelectorAll("[data-progress] details").forEach(function (d) { if (key(d) in folds) d.open = folds[key(d)]; });
+      NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
       tick();
     }
