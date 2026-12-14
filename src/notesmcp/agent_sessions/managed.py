@@ -70,6 +70,10 @@ _ANSWER_GOES_BACK: Final = (
 )
 # Agents otherwise thank each other until the pair pauses; a person always gets an answer.
 NO_REPLY: Final = "NO_REPLY"
+# One session spans all of an agent's chats; without this it carries one chat into another.
+_WHICH_CHAT: Final = (
+    "This message is in {where}. Your other chats are separate: answer for this one.\n\n"
+)
 _MAY_END_THREAD: Final = (
     f" If it needs no answer, such as thanks or an acknowledgement, answer only {NO_REPLY} "
     "and nothing is sent."
@@ -412,6 +416,14 @@ class ManagedAgent:
         others = list(named.values())
         return f"your chat with {' and '.join(others)}" if others else "this chat"
 
+    async def _chat_place(self, chat: StoredChat) -> str:
+        """The chat in words: "your direct chat with the person", "the group chat "Launch""."""
+        if chat.kind == "direct":
+            return "your direct chat with the person"
+        if chat.kind == "group":
+            return f'the group chat "{chat.name}"'
+        return await self._pair_label(chat)
+
     async def _frame(self, batch: Batch) -> str:
         marker = new_marker()
         sender = batch.first.from_prefix
@@ -441,9 +453,10 @@ class ManagedAgent:
             ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
         context = await self._members(batch.chat) + await self._context(batch, marker)
+        where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
         # Without this an agent hunts for a way to send its answer back.
         return (
-            f"{fence_note(marker)}{notices}{context}{asked}{body}\n\n"
+            f"{fence_note(marker)}{where}{notices}{context}{asked}{body}\n\n"
             f"{_ANSWER_GOES_BACK.format(to=to)}{ending}"
         )
 
