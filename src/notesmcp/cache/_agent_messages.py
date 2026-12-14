@@ -311,7 +311,17 @@ class AgentMessagesMixin(CacheHost):
             "INSERT INTO agent_message_leases (message_id, leased_until) VALUES (?, ?)",
             [(str(r["id"]), lease_until) for r in rows],
         )
+        await self.mark_agent_messages_delivered([str(r["id"]) for r in rows], at=now)
         return rows, more
+
+    @writes
+    async def mark_agent_messages_delivered(self, message_ids: list[str], *, at: str) -> None:
+        """Note that the recipient received these messages; the first time is kept."""
+        await self._db.executemany(
+            "INSERT INTO agent_message_deliveries (message_id, delivered_at) VALUES (?, ?) "
+            "ON CONFLICT (message_id) DO NOTHING",
+            [(m, at) for m in message_ids],
+        )
 
     async def has_unacked_messages(self, prefix: str) -> bool:
         async with self._db.query(

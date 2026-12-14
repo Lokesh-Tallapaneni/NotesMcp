@@ -503,7 +503,17 @@ async def _select_inbox(
         after_message_id=after_message_id,
         limit=limit,
     )
+    await _mark_delivered(cache, rows, to_prefix=recipient_prefix)
     return [_message(r) for r in rows]
+
+
+async def _mark_delivered(
+    cache: UnifiedCache, rows: list[dict[str, Any]], *, to_prefix: str
+) -> None:
+    """Record that ``to_prefix`` received the rows addressed to it, so they can no longer change."""
+    mine = [str(r["id"]) for r in rows if r["to_prefix"] == to_prefix]
+    if mine:
+        await cache.mark_agent_messages_delivered(mine, at=_now_iso())
 
 
 async def recv(
@@ -719,6 +729,7 @@ async def list_messages(
     rows = await cache.list_thread_messages(
         prefix, with_prefix, before_message_id=before_message_id, limit=limit
     )
+    await _mark_delivered(cache, rows, to_prefix=prefix)
     return [_message(r) for r in rows]
 
 

@@ -170,21 +170,23 @@ class AgentChatPostsMixin(AgentChatsMixin):
 
     @writes
     async def update_unread_body(self, message_id: str, body: str) -> bool:
-        """Replace a queued row's body; False once it was read or a turn took it."""
+        """Replace a queued row's body; False once it was read, received or a turn took it."""
         changed = await self._db.execute(
             "UPDATE agent_messages SET body = ? WHERE id = ? AND acked_at IS NULL "
-            "AND NOT EXISTS (SELECT 1 FROM agent_turn_messages t WHERE t.message_id = ?)",
-            (body, message_id, message_id),
+            "AND NOT EXISTS (SELECT 1 FROM agent_turn_messages t WHERE t.message_id = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM agent_message_deliveries d WHERE d.message_id = ?)",
+            (body, message_id, message_id, message_id),
         )
         return changed == 1
 
     @writes
     async def delete_unread_message(self, message_id: str) -> bool:
-        """Remove a queued row; False once it was read or a turn took it."""
+        """Remove a queued row; False once it was read, received or a turn took it."""
         changed = await self._db.execute(
             "DELETE FROM agent_messages WHERE id = ? AND acked_at IS NULL "
-            "AND NOT EXISTS (SELECT 1 FROM agent_turn_messages t WHERE t.message_id = ?)",
-            (message_id, message_id),
+            "AND NOT EXISTS (SELECT 1 FROM agent_turn_messages t WHERE t.message_id = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM agent_message_deliveries d WHERE d.message_id = ?)",
+            (message_id, message_id, message_id),
         )
         return changed == 1
 

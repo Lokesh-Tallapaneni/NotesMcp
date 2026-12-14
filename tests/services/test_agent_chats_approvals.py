@@ -261,3 +261,45 @@ async def test_old_declined_messages_are_pruned_like_read_ones(
     later = datetime.now(UTC) + messaging.ACKED_MESSAGE_RETENTION + timedelta(days=1)
     assert await messaging.prune_messages(cache, now=later) == 1
     assert await cache.get_chat_message(declined.id) is None
+
+
+async def test_once_an_agent_received_a_message_it_cannot_be_edited_or_taken_back(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    assert await _inbox(cache, wake, "amy") == ["first"]
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+    with pytest.raises(ConflictError):
+        await agent_chats.remove_queued(cache, queued.id)
+    assert await _inbox(cache, wake, "amy") == ["first"]
+
+
+async def test_a_drained_message_cannot_be_edited(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    assert [m.id for m in await messaging.drain_inbox(cache, prefix="amy")] == [queued.id]
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+
+
+async def test_reading_the_thread_delivers_only_what_was_sent_to_the_reader(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    # The sender reading its own thread is not the agent reading the message.
+    await messaging.list_messages(cache, prefix=LOCAL, with_prefix="amy")
+    await agent_chats.edit_queued(cache, queued.id, "still mine to change")
+    await messaging.list_messages(cache, prefix="amy", with_prefix=LOCAL)
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+
+
+async def test_a_received_message_reads_as_read(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    await _inbox(cache, wake, "amy")
+    row = await cache.get_chat_message(queued.id)
+    assert row is not None and row.delivered_at is not None
+    status = agent_chats.message_status(
+        row, turn=None, agent_state=None, chat_paused=False, replied=False
+    )
+    assert status.kind == "read"

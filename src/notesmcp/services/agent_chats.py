@@ -367,7 +367,7 @@ def message_status(
         # Unread after a failed turn means another attempt is coming.
         if turn.outcome in _TURN_FAILED and row.acked_at is not None:
             return StatusView("failed", turn.error)
-    elif row.acked_at is not None:
+    elif row.acked_at is not None or row.delivered_at is not None:
         return StatusView("answered" if replied else "read", None)
     if agent_state in _AGENT_DOWN:
         return StatusView("waiting", STATE_TEXT[agent_state])

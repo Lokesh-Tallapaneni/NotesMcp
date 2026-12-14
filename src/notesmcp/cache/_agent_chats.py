@@ -24,13 +24,14 @@ _CHAT_FIELDS = frozenset({"name", "mode", "reply_count", "paused_at", "last_acti
                           "archived_at"})  # fmt: skip
 _ROW_COLUMNS = (
     "m.id, c.chat_id, c.post_id, m.from_prefix, m.to_prefix, m.reply_to, m.body, m.created_at, "
-    "m.acked_at, c.mentions, c.held, c.edited_by, c.notice, o.seq"
+    "m.acked_at, c.mentions, c.held, c.edited_by, c.notice, o.seq, d.delivered_at"
 )
 # Every chat row query reads from here: rows are ordered by ``seq`` (insertion), never by id,
 # since ids minted by two processes (stdio and --web) do not sort in writing order.
 _ROW_FROM = (
     "FROM agent_messages m JOIN agent_message_chat c ON c.message_id = m.id "
-    "JOIN agent_message_order o ON o.message_id = m.id"
+    "JOIN agent_message_order o ON o.message_id = m.id "
+    "LEFT JOIN agent_message_deliveries d ON d.message_id = m.id"
 )
 # The insertion order of one message.
 SEQ_OF = "(SELECT seq FROM agent_message_order WHERE message_id = ?)"
@@ -72,6 +73,8 @@ class StoredChatMessage:
     edited_by: str | None
     notice: bool
     seq: int
+    # When the recipient first received it outside a turn (recv, drain or its thread history).
+    delivered_at: str | None
 
 
 @dataclass(frozen=True, slots=True)

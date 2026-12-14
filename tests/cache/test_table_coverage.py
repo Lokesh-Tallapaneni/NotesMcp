@@ -94,6 +94,7 @@ NOT_EXPORTED: dict[str, str] = {
     "agent_messages": "transient agent messaging",
     "agent_message_order": "transient agent messaging",
     "agent_message_leases": "transient agent messaging",
+    "agent_message_deliveries": "transient agent messaging",
     "item_changes": "change history stays on this server",
     "idempotency_keys": "short-lived retry keys",
     "idempotent_responses": "the stored answers of those retry keys",
