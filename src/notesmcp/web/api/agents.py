@@ -13,6 +13,8 @@ here. Loopback callers without a key fall back to the reserved
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Annotated
 
@@ -44,7 +46,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send_post as msg_send_post,
 )
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
@@ -85,6 +87,16 @@ from notesmcp.web.schemas import (
 )
 
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+
+@contextmanager
+def _counting_refusals(request: Request) -> Iterator[None]:
+    """Count a refused agent send in /metrics by its error code, then let it through."""
+    try:
+        yield
+    except NotesMCPError as exc:
+        app_state.agent_send_refusals(request.app).record(exc.code)
+        raise
 
 
 # The register answer lists at most this many peers; list_agents has the rest.
@@ -163,16 +175,17 @@ async def send_message(
     cache, wake = get_cache_and_wake(request)
 
     async def send() -> AgentSendResponse:
-        post = await msg_send_post(
-            cache,
-            wake,
-            from_prefix=get_identity(request),
-            to_prefixes=[to_prefix],
-            body=body,
-            reply_to=reply_to,
-            chat_id=chat,
-            publish_event=get_event_publisher(request),
-        )
+        with _counting_refusals(request):
+            post = await msg_send_post(
+                cache,
+                wake,
+                from_prefix=get_identity(request),
+                to_prefixes=[to_prefix],
+                body=body,
+                reply_to=reply_to,
+                chat_id=chat,
+                publish_event=get_event_publisher(request),
+            )
         return AgentSendResponse(
             **asdict(post.messages[0]),
             chat_id=post.chat_id,
@@ -240,10 +253,11 @@ async def broadcast_message(
     me = get_identity(request)
 
     async def fan_out() -> AgentBroadcastResponse:
-        app_state.broadcast_limiter(request.app).check(me)
-        sent = await service.broadcast(
-            cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
-        )
+        with _counting_refusals(request):
+            app_state.broadcast_limiter(request.app).check(me)
+            sent = await service.broadcast(
+                cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
+            )
         return AgentBroadcastResponse(sent_to=sent.sent_to, held=sent.held, skipped=sent.skipped)
 
     return await create_once(

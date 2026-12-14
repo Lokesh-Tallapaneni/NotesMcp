@@ -244,6 +244,13 @@ class AgentSessionsMixin(CacheHost):
             row = await cur.fetchone()
         return _turn(row) if row is not None else None
 
+    async def list_agent_turns_ended_since(self, since: str) -> list[StoredTurn]:
+        """Every agent's turns that ended at or after ``since``."""
+        async with self._db.query(
+            "SELECT * FROM agent_turns WHERE ended_at IS NOT NULL AND ended_at >= ?", (since,)
+        ) as cur:
+            return [_turn(r) async for r in cur]
+
     async def list_working_agent_turns(self) -> list[StoredTurn]:
         async with self._db.query(
             "SELECT * FROM agent_turns WHERE outcome = 'working' ORDER BY id"

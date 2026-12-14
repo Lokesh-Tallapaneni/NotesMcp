@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
     from notesmcp.security.agent_rate_limit import BroadcastLimiter
+    from notesmcp.services.agents import SendRefusals
 
 
 def _state(request: Any) -> Any:
@@ -85,6 +86,12 @@ def mcp_sessions(app: Any) -> LiveMcpSessions:
 def broadcast_limiter(app: Any) -> BroadcastLimiter:
     """Each sender's agent-broadcast budget (always set by ``create_app``)."""
     value: BroadcastLimiter = app.state.broadcast_limiter
+    return value
+
+
+def agent_send_refusals(app: Any) -> SendRefusals:
+    """Agent sends refused since start, by error code (always set by ``create_app``)."""
+    value: SendRefusals = app.state.agent_send_refusals
     return value
 
 

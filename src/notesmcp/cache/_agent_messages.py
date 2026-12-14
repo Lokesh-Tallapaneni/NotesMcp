@@ -333,6 +333,14 @@ class AgentMessagesMixin(CacheHost):
             [(m, at) for m in message_ids],
         )
 
+    async def count_unread_agent_messages(self) -> dict[str, int]:
+        """Unread, deliverable messages per recipient (held and declined ones left out)."""
+        async with self._db.query(
+            "SELECT to_prefix, COUNT(*) AS n FROM agent_messages "
+            f"WHERE acked_at IS NULL AND {_DELIVERABLE} GROUP BY to_prefix"
+        ) as cur:
+            return {str(r["to_prefix"]): int(r["n"]) async for r in cur}
+
     async def has_unacked_messages(self, prefix: str) -> bool:
         async with self._db.query(
             "SELECT 1 FROM agent_messages WHERE to_prefix = ? AND acked_at IS NULL "

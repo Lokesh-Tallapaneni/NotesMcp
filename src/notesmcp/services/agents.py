@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import math
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -130,3 +132,52 @@ async def broadcast(
         else:
             (held if post.held is not None else sent).append(peer.prefix)
     return Broadcast(sent_to=sent, held=held, skipped=skipped)
+
+
+TURN_OUTCOMES = ("done", "failed", "timed_out")
+_METRICS_WINDOW = timedelta(hours=1)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentMetrics:
+    """Agent messaging at one moment, for ``/metrics``."""
+
+    unread: dict[str, int]
+    held: int
+    turns: dict[str, int]
+    # Turn seconds over the last hour by quantile (nearest rank); empty with no ended turn.
+    turn_seconds: dict[str, float]
+
+
+class SendRefusals:
+    """Agent sends and broadcasts refused since the server started, by error code."""
+
+    def __init__(self) -> None:
+        self.counts: Counter[str] = Counter()
+
+    def record(self, code: str) -> None:
+        self.counts[code] += 1
+
+
+async def agent_metrics(cache: UnifiedCache, *, now: datetime) -> AgentMetrics:
+    """Inbox depth per agent, held messages, and the last hour's turn outcomes and times."""
+    ended = await cache.list_agent_turns_ended_since((now - _METRICS_WINDOW).isoformat())
+    turns = dict.fromkeys(TURN_OUTCOMES, 0)
+    seconds: list[float] = []
+    for turn in ended:
+        turns[turn.outcome] = turns.get(turn.outcome, 0) + 1
+        if turn.ended_at is not None:
+            started = datetime.fromisoformat(turn.started_at)
+            seconds.append((datetime.fromisoformat(turn.ended_at) - started).total_seconds())
+    seconds.sort()
+    quantiles = (
+        {q: seconds[max(0, math.ceil(float(q) * len(seconds)) - 1)] for q in ("0.5", "0.95")}
+        if seconds
+        else {}
+    )
+    return AgentMetrics(
+        unread=await cache.count_unread_agent_messages(),
+        held=await cache.count_held(),
+        turns=turns,
+        turn_seconds=quantiles,
+    )

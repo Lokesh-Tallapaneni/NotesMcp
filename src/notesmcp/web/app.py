@@ -6,6 +6,7 @@ import mimetypes
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -48,7 +49,9 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services import agents as agent_service
 from notesmcp.services import outbound_webhooks as webhook_service
+from notesmcp.services.agents import SendRefusals
 from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
@@ -423,6 +426,35 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 "Repeating tasks completed without their next copy since the server started",
                 registry=registry,
             ),
+            "agent_unread": Gauge(
+                "notesmcp_agent_inbox_unread",
+                "Unread messages waiting in each agent's inbox",
+                ["agent"],
+                registry=registry,
+            ),
+            "agent_held": Gauge(
+                "notesmcp_agent_messages_held",
+                "Agent messages waiting for the person's approval",
+                registry=registry,
+            ),
+            "agent_refusals": Gauge(
+                "notesmcp_agent_send_refusals",
+                "Agent sends and broadcasts refused since the server started, by error code",
+                ["code"],
+                registry=registry,
+            ),
+            "agent_turns": Gauge(
+                "notesmcp_agent_turns_last_hour",
+                "Managed agent turns that ended in the last hour, by outcome",
+                ["outcome"],
+                registry=registry,
+            ),
+            "agent_turn_seconds": Gauge(
+                "notesmcp_agent_turn_seconds_last_hour",
+                "Managed agent turn time in the last hour (nearest-rank quantile)",
+                ["quantile"],
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
@@ -441,6 +473,11 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
     gauges["follow_ups"].set(service.follow_up_failures())
     for webhook_id, count in (await webhook_service.failure_counts(service)).items():
         gauges["webhooks"].labels(webhook_id).set(count)
+    _set_agent_gauges(
+        gauges,
+        await agent_service.agent_metrics(service.cache, now=datetime.now(UTC)),
+        app_state.agent_send_refusals(app),
+    )
     for card in await service.list_sources():
         if card.unconfigured:
             continue
@@ -448,6 +485,23 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
         if card.last_sync_age_secs is not None:
             gauges["age"].labels(card.name).set(card.last_sync_age_secs)
         gauges["failing"].labels(card.name).set(1 if card.health == "red" else 0)
+
+
+def _set_agent_gauges(
+    gauges: dict[str, Gauge], metrics: agent_service.AgentMetrics, refusals: SendRefusals
+) -> None:
+    # Cleared first, so an agent whose inbox emptied or a quiet hour shows no stale series.
+    for name in ("agent_unread", "agent_turn_seconds"):
+        gauges[name].clear()
+    for prefix, count in metrics.unread.items():
+        gauges["agent_unread"].labels(prefix).set(count)
+    gauges["agent_held"].set(metrics.held)
+    for code, count in refusals.counts.items():
+        gauges["agent_refusals"].labels(code).set(count)
+    for outcome, count in metrics.turns.items():
+        gauges["agent_turns"].labels(outcome).set(count)
+    for quantile, seconds in metrics.turn_seconds.items():
+        gauges["agent_turn_seconds"].labels(quantile).set(seconds)
 
 
 async def _readiness(app: Veloce) -> Response:
@@ -650,6 +704,7 @@ def create_app(
     app.state.wake_registry = _WakeRegistry()
     app.state.mcp_sessions = LiveMcpSessions()
     app.state.broadcast_limiter = BroadcastLimiter()
+    app.state.agent_send_refusals = SendRefusals()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)
