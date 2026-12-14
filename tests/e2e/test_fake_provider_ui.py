@@ -1,6 +1,6 @@
 """A provider registered only in the registry shows with its own name and offers only what it can.
 
-The fake declares completing and reopening but not SET_DUE or SET_BODY: its item has no due or
+The fake declares completing and reopening but not SET_DUE or SET_BODY: its item has no due row or
 body control, the palette offers no Due action, its chip reads its title, and no script throws.
 """
 
@@ -110,7 +110,8 @@ def _flow(base: str) -> dict[str, Any]:
         page.on("pageerror", lambda e: out["errors"].append(str(e)))
         page.goto(f"{base}/item/fk1")
         expect(page.locator("#title-h")).to_have_text("A fake task")
-        expect(page.locator("#meta")).to_contain_text("Due")
+        expect(page.locator("#meta")).to_contain_text("Status")
+        out["meta"] = page.locator("#meta").inner_text()
         out["due_button"] = page.locator("#due-btn").count()
         out["edit_body_hidden"] = page.locator("#edit-body").is_hidden()
         out["title_disabled"] = page.locator("#title").is_disabled()
@@ -136,6 +137,7 @@ async def test_a_fake_providers_item_offers_only_what_its_spec_declares(server: 
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(server))
     assert out["errors"] == []
     assert out["due_button"] == 0 and out["edit_body_hidden"] is True
+    assert "Due" not in out["meta"]
     assert out["title_disabled"] is True
     assert out["complete"] == 1 and out["snooze"] == 0
     assert out["chip_label"] == "Fake One" and out["chip_text"] == "Fake One"

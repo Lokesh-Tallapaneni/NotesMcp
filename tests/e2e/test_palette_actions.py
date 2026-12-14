@@ -219,7 +219,7 @@ def _place_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
 async def test_an_item_page_sets_its_project_parent_and_what_it_waits_on(seeded: Seeded) -> None:
     item = await seeded.svc.add_item(title="Placed task", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _place_flow(seeded, str(item.id)))
-    assert "Project\nNone" in out["project_field"] and "Source" not in out["project_field"]
+    assert "Project" not in out["project_field"] and "Source" not in out["project_field"]
     assert out["parent_button"] == "Change parent"
 
 

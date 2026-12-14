@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._item_props import show_property  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -27,9 +28,8 @@ def _assign(seeded: Seeded, item_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
         browser, page = _page(pw, seeded, item_id)
-        btn = page.locator("#assignee-btn")
+        btn = show_property(page, "Assignee")
         expect(btn).to_have_text("Nobody")
-        btn.click()
         expect(page.locator("#assignee-opts [role=option]")).to_have_count(3)
         out["options"] = page.locator(
             "#assignee-opts [role=option] span:first-child"
@@ -112,16 +112,16 @@ async def test_cannot_assign_shows_text_not_a_control(seeded: Seeded) -> None:
         is_task=True,
         project_id="gh-p",
     )
+    await seeded.svc.cache.set_assignee("gh-1", "octo")
     count, text = await asyncio.to_thread(_in_browser_thread, lambda: _synced_text(seeded, "gh-1"))
     assert count == 0
-    assert text.startswith("Nobody")
+    assert text.startswith("octo")
 
 
 def _assign_without_project(seeded: Seeded, item_id: str) -> str:
     with sync_api.sync_playwright() as pw:
         browser, page = _page(pw, seeded, item_id)
-        btn = page.locator("#assignee-btn")
-        btn.click()
+        btn = show_property(page, "Assignee")
         page.fill("#assignee-filter", "Meera")
         expect(page.locator("#assignee-opts [role=option]").last).to_contain_text("Add Meera")
         page.keyboard.press("ArrowUp")

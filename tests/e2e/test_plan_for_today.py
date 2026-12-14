@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._item_props import show_property  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -22,10 +23,10 @@ def _flow(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{first}")
-        page.locator("#plan-sel").select_option("today")
+        show_property(page, "Plan for").select_option("today")
         expect(page.locator(".toast.show", has_text="Planned for today")).to_be_visible()
         page.goto(f"{seeded.base_url}/item/{second}")
-        page.locator("#plan-sel").select_option("evening")
+        show_property(page, "Plan for").select_option("evening")
         expect(page.locator(".toast.show", has_text="this evening")).to_be_visible()
         page.goto(f"{seeded.base_url}/today")
         expect(page.locator("#planned-sec")).to_be_visible()

@@ -25,6 +25,7 @@ from veloce import LiveServer  # noqa: E402
 
 from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e._item_props import show_property  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -406,8 +407,8 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{seeded.note_id}")
-        page.locator("#att-list .muted").wait_for()
-        out["empty"] = page.locator("#att-list .muted").inner_text()
+        page.get_by_role("button", name="Add property").wait_for()
+        out["empty_hidden"] = page.locator("#attachments").is_hidden()
         files = [
             {"name": "shot.png", "mimeType": "image/png", "buffer": _PIXEL},
             {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
@@ -442,7 +443,7 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
 
 async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _attachment_flow(seeded))
-    assert "No files attached" in str(out["empty"])
+    assert out["empty_hidden"] is True
     assert out["names"] == ["shot.png", "notes.txt"] and out["thumb_is_image"] == 1
     assert out["viewer_title"] == "shot.png" and out["counter"] == "1 of 2"
     assert out["zoom"] == "125%"
@@ -1329,7 +1330,7 @@ def _date_picker(seeded: Seeded) -> dict[str, object]:
             return None if item["due_at"] is None else str(item["due_at"])[:10]
 
         page.goto(f"{base}/item/{made}")
-        page.get_by_role("button", name="Set date").click()
+        show_property(page, "Due date")
         dialog = page.get_by_role("dialog", name="Due date")
         dialog.wait_for()
         dialog.get_by_label("Type a date").fill("zzzzzz qqq")
@@ -2166,8 +2167,8 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
         out["text"] = page.locator("#remote-att").inner_text()
         page.unroute(f"**/api/ui/items/{made}/view")
         page.reload()
-        page.locator("#att-list").wait_for()
-        out["local_hidden"] = page.locator("#remote-att").is_hidden()
+        page.get_by_role("button", name="Add property").wait_for()
+        out["local_hidden"] = page.locator("#attachments").is_hidden()
         browser.close()
     return out
 

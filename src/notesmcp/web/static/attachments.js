@@ -5,7 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var itemId = $("page").getAttribute("data-item");
   var MAX = 5 * 1024 * 1024;
-  var list = [], view = null, opener = null, confirming = null;
+  var list = [], view = null, opener = null, confirming = null, failed = false;
   var TEXT_LIMIT = 512 * 1024;
 
   function isImage(a) { return a.mime_type.indexOf("image/") === 0; }
@@ -14,7 +14,13 @@
   function shows(a) { return isImage(a) && !lost[a.id]; }
   function kind(a) { return NM.fileKind(a.file_name, a.mime_type); }
 
+  /* The section shows only with something in it: a file, a source's files, an upload under way or a load error.
+     Add property › File, dropping and pasting still add the first one. */
+  NM.showAttachments = function () {
+    $("attachments").hidden = !list.length && $("remote-att").hidden && $("att-progress").hidden && !failed;
+  };
   function render() {
+    NM.showAttachments();
     $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
     $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
       var thumb = shows(a) ? '<img data-att-img="' + NM.esc(a.id) + '" src="' + NM.href(a.url) + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
@@ -27,7 +33,9 @@
   }
 
   function load() {
-    return NM.server.attachments.forItem(itemId).then(function (d) { list = d.items; render(); }).catch(function (e) {
+    return NM.server.attachments.forItem(itemId).then(function (d) { failed = false; list = d.items; render(); }).catch(function (e) {
+      failed = true;
+      NM.showAttachments();
       $("att-list").innerHTML = '<p class="due-over" role="alert">Could not load attachments: ' + NM.esc(e.message) + "</p>";
     });
   }
@@ -52,8 +60,9 @@
         label.textContent = "Uploading " + file.name + " · " + pct + "%";
       });
       box.hidden = false; bar.value = 0; label.textContent = "Uploading " + file.name + " · 0%";
+      NM.showAttachments();
       $("att-cancel").onclick = job.cancel;
-      return job.promise.finally(function () { box.hidden = true; });
+      return job.promise.finally(function () { box.hidden = true; NM.showAttachments(); });
     }).then(function () { NM.toast("Attached: " + file.name); return load(); }).catch(function (e) {
       if (e.code === "cancelled") { NM.toast("Upload of " + file.name + " cancelled"); return; }
       NM.reportError(e, function () { upload(file); });
@@ -192,8 +201,8 @@
     this.value = "";
     uploadAll(files);
   });
-  /* Drop files on the section, or paste them anywhere on the page outside a text field. */
-  var zone = $("attachments");
+  /* Drop files anywhere on the item (the section may still be hidden), or paste them outside a text field. */
+  var zone = $("page");
   zone.addEventListener("dragover", function (e) {
     if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, "Files") !== -1) { e.preventDefault(); zone.classList.add("att-drop"); }
   });

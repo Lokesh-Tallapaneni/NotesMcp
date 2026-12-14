@@ -35,7 +35,7 @@ def _note_page(seeded: Seeded, note_id: str) -> dict[str, Any]:
         out["no_complete"] = page.get_by_role("button", name="Complete").count()
         page.get_by_role("button", name="Make it a task").click()
         expect(page.locator("#meta")).to_contain_text("Status")
-        out["now_task"] = page.locator("#prio-sel").count()
+        out["now_task"] = page.locator("#add-prop").count()
         out["tasks_current"] = page.locator('.nav-link[href="/tasks"]').get_attribute(
             "aria-current"
         )

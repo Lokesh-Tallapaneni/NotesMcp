@@ -51,6 +51,7 @@
   function remoteFiles(view) {
     var box = $("remote-att"), files = view.remote_attachments || [];
     box.hidden = !files.length;
+    if (NM.showAttachments) NM.showAttachments();
     if (!files.length) { box.innerHTML = ""; return; }
     box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.srcName(view.source)) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
       return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.href(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.srcName(f.from)) + "</div></div></div>";
@@ -86,6 +87,66 @@
     if (wait) wait.remove();
     $("page").hidden = false;
   }
+  /* The properties card: a property shows once it has a value (or was just added from the menu), so a plain
+     task is not a wall of "Set date", "None" and "Nobody"; the rest wait under one Add property menu. */
+  var revealed = {};
+  // The project is a link back to its page, like the ancestors after it.
+  function projectLink() {
+    var it = v.item;
+    if (!v.project_name) return "";
+    return it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name);
+  }
+  function renderMeta(project) {
+    var it = v.item, r = v.relationships, can = v.can, open = !it.archived;
+    var rows = [], missing = [];
+    function prop(key, label, isSet, canSet, html) {
+      if (isSet || (revealed[key] && canSet)) rows.push(html);
+      else if (canSet) missing.push([key, label]);
+    }
+    var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
+    if (it.is_task) rows.push("<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>");
+    if (it.is_task) prop("due", "Due date", !!it.due_at, can.due && open, "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(NM.day(it.due_at))) + "</dd></div>");
+    rows.push("<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (can.title && open ? ' <button type="button" class="btn s-3a8bc58" data-do="mktask">Make it a task</button>' : "")) + "</dd></div>");
+    if (it.is_task && !it.done) prop("plan", "Plan for", planChoice() !== "none", open, '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>" : NM.esc(v.plan ? NM.day(v.plan.day) : "")) + "</dd></div>");
+    if (it.is_task && can.repeat) prop("repeat", "Repeat", !!v.repeat, open, '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (x) { return '<option value="' + x[0] + '"' + (v.repeat && v.repeat.rule === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (x) { return x[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(' + NM.esc(NM.srcName(v.repeat.managed_by)) + " repeats it)</span>" : "") : NM.esc(v.repeat ? v.repeat.label : "")) + "</dd></div>");
+    if (it.is_task) prop("priority", "Priority", !!v.priority, open, '<div><dt><label for="prio-sel">Priority</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" : NM.esc(v.priority || "")) + "</dd></div>");
+    // The assignee is picked from the project's people; peopleReady() turns it into text when nobody can be.
+    if (it.is_task) prop("assignee", "Assignee", !!it.assignee, can.assignee && open, can.assignee && open ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>" : "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>");
+    // Project is set here, in the open; Source only shows when there is more than one.
+    prop("project", "Project", !!v.project_name, can.move && open, "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && open ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>");
+    if (NM.srcTag(v.source, v.external_id)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>");
+    if (open) missing.push(["file", "File"]);
+    addable = missing;
+    $("meta").innerHTML = rows.join("") + (missing.length ? '<div class="meta-add"><dt class="sr-only">More properties</dt><dd><button type="button" class="btn quiet" id="add-prop" aria-haspopup="menu">Add property</button></dd></div>' : "");
+    peopleReady();
+  }
+  var addable = [];
+  /* Each choice shows its row and opens its control; File opens the file picker (dropping or pasting still adds one). */
+  var OPENS = { due: "#due-btn", plan: "#plan-sel", repeat: "#repeat-sel", priority: "#prio-sel", assignee: "#assignee-btn", project: '[data-pal="move"]' };
+  function addProperty(key) {
+    if (key === "file") { $("att-file").click(); return; }
+    revealed[key] = true;
+    renderMeta(projectLink());
+    var control = document.querySelector("#meta " + OPENS[key]);
+    if (!control) return;
+    control.focus();
+    if (control.tagName === "BUTTON") control.click();
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("#add-prop");
+    if (!btn) return;
+    var menu = document.createElement("div");
+    menu.id = "add-prop-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Add property");
+    menu.innerHTML = addable.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-add-prop="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
+    var box = btn.getBoundingClientRect();
+    var stop = NM.popover(menu, { anchor: btn, at: function () { return { left: box.left, top: box.bottom + 4 }; } });
+    menu.addEventListener("click", function (ev) {
+      var pick = ev.target.closest("[data-add-prop]");
+      if (!pick) return;
+      stop(false);
+      addProperty(pick.getAttribute("data-add-prop"));
+    });
+  });
   function render() {
     var it = v.item, r = v.relationships, can = v.can;
     document.title = NM.plainTitle(it.title) + " · NotesMCP";
@@ -105,23 +166,9 @@
       if (it.is_task) { notesLink.removeAttribute("aria-current"); tasksLink.setAttribute("aria-current", "page"); }
       else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
     }
-    // The project is a link back to its page, like the ancestors after it.
-    var project = v.project_name ? (it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name)) : "";
+    var project = projectLink();
     $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
-    var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
-    $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
-      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (can.title && !it.archived ? ' <button type="button" class="btn s-3a8bc58" data-do="mktask">Make it a task</button>' : "")) + "</dd></div>" +
-      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      (it.is_task && can.repeat ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(' + NM.esc(NM.srcName(v.repeat.managed_by)) + " repeats it)</span>" : "")) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
-      // The assignee is picked from the project's people; peopleReady() turns it into text when nobody can be.
-      (it.is_task && can.assignee && !it.archived ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>"
-        : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
-      // Project is set here, in the open; Source only shows when there is more than one.
-      (can.move || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && !it.archived ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
-      (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
-    peopleReady();
+    renderMeta(project);
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
     NM.codeCopy($("body-view"));
@@ -479,10 +526,13 @@
     put(o.value, true).catch(function (err) { NM.reportError(err, function () { put(o.value, true); }); });
   }
   /* When the source cannot assign anyone here, the field is text with the reason. */
+  /* When nobody can be assigned here, Add property stops offering Assignee and a set one reads as text. */
   function peopleReady() {
-    if (!$("assignee-dd")) return;
+    if (!v.item.is_task || !v.can.assignee || v.item.archived) return;
     people().then(function (r) {
-      if (r.can_assign || !$("assignee-dd")) return;
+      if (r.can_assign) return;
+      addable = addable.filter(function (a) { return a[0] !== "assignee"; });
+      if (!$("assignee-dd")) return;
       $("assignee-dd").innerHTML = NM.esc(v.item.assignee || "Nobody") + (r.note ? ' <span class="meta">' + NM.esc(r.note) + "</span>" : "");
     }).catch(function () { /* the button still works and reports its own error */ });
   }

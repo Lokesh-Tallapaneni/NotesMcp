@@ -16,6 +16,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
 .metacard{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px 20px;padding:14px 16px;margin:0 0 20px}
 .metacard dt{font:var(--type-caption);color:var(--ink-2);margin-bottom:2px}
 .metacard dd{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.metacard .meta-add{align-self:end}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .sidegroup{padding:14px 0;border-bottom:1px solid var(--line)}
 .sidegroup:last-child{border-bottom:0}
@@ -112,10 +113,10 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:var(--type-code-block);pa
     </div>
     <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
-    <section class="section" id="attachments" aria-labelledby="h-att">
+    <section class="section" id="attachments" aria-labelledby="h-att" hidden>
       <div class="section-head"><h2 class="h2" id="h-att">Attachments <span class="meta" id="att-count"></span></h2><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
       <div id="att-progress" class="panel s-ac9949e" role="status" hidden><progress class="s-97445a8" id="att-bar" max="100" value="0" aria-labelledby="att-progress-label"></progress><span class="meta" id="att-progress-label"></span><button type="button" class="btn quiet" id="att-cancel">Cancel</button></div>
-      <div id="att-list" aria-live="polite"><div class="skeleton s-dc39b8f"></div></div>
+      <div id="att-list" aria-live="polite"></div>
       <div id="remote-att" hidden></div>
     </section>
 
