@@ -49,6 +49,14 @@ class StoredManagedAgent:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplyTurn:
+    """What a chat shows about the turn that wrote an answer."""
+
+    steps: int
+    attempt: int
+
+
+@dataclass(frozen=True, slots=True)
 class StoredTurn:
     id: str
     agent_id: str
@@ -331,18 +339,24 @@ class AgentSessionsMixin(CacheHost):
             (turn_id, json.dumps(list(steps))),
         )
 
-    async def count_reply_steps(self, reply_ids: Sequence[str]) -> dict[str, int]:
-        """How many steps the turn behind each answer took, for answers with stored steps."""
+    async def get_reply_turns(self, reply_ids: Sequence[str]) -> dict[str, ReplyTurn]:
+        """The turn behind each of these answers, for answers a managed agent wrote."""
         if not reply_ids:
             return {}
         marks = ", ".join("?" for _ in reply_ids)
         async with self._db.query(
-            "SELECT t.reply_message_id AS reply, s.steps FROM agent_turns t "
-            "JOIN agent_turn_steps s ON s.turn_id = t.id "
+            "SELECT t.reply_message_id AS reply, t.attempt, s.steps FROM agent_turns t "
+            "LEFT JOIN agent_turn_steps s ON s.turn_id = t.id "
             f"WHERE t.reply_message_id IN ({marks})",
             list(reply_ids),
         ) as cur:
-            return {str(r["reply"]): len(json.loads(r["steps"])) async for r in cur}
+            return {
+                str(r["reply"]): ReplyTurn(
+                    steps=len(json.loads(r["steps"])) if r["steps"] is not None else 0,
+                    attempt=int(r["attempt"]),
+                )
+                async for r in cur
+            }
 
     async def get_reply_steps(self, reply_id: str) -> list[dict[str, str]]:
         """The stored steps of the turn that wrote an answer; empty when it kept none."""
@@ -362,4 +376,4 @@ class AgentSessionsMixin(CacheHost):
         return [dict(step) for step in json.loads(row["steps"])] if row is not None else []
 
 
-__all__ = ["AgentSessionsMixin", "StoredManagedAgent", "StoredTurn"]
+__all__ = ["AgentSessionsMixin", "ReplyTurn", "StoredManagedAgent", "StoredTurn"]

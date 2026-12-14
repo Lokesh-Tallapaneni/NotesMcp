@@ -52,6 +52,8 @@ class AgentChatPostResponse(WireModel):
     recipients: list[AgentChatRecipientResponse]
     # Steps the turn behind an agent's answer took; 0 for anything else.
     steps: int
+    # Written on the agent's second try, after its session was restarted.
+    after_restart: bool = False
 
 
 class AgentChatResponse(WireModel):

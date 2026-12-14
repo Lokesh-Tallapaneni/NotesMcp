@@ -69,6 +69,7 @@ class AgentChatMapperTest {
         assertEquals(ChatKind.GROUP, chat.chat.kind)
         val (mine, answer, held) = chat.posts
         assertEquals(3, answer.steps)
+        assertEquals(true, answer.afterRestart)
         assertEquals(mine.id, answer.replyTo)
         assertEquals(HeldReason.APPROVAL, held.held)
         assertEquals(listOf("01JF1MSG000000000000000004"), chat.held)

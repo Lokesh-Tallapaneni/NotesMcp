@@ -81,7 +81,8 @@ data class AgentChatPostDto(
     @SerialName("edited_by") val editedBy: String? = null,
     val notice: Boolean,
     val recipients: List<AgentChatRecipientDto>,
-    val steps: Int
+    val steps: Int,
+    @SerialName("after_restart") val afterRestart: Boolean = false
 )
 
 @Serializable

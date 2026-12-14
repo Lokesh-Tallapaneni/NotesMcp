@@ -138,6 +138,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             // An agent answers in markdown; the person's own words keep their @names marked.
             if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
+            if (post.afterRestart) RowDetail(stringResource(R.string.agents_chat_after_restart))
             if (post.steps > 0) StepsFold(post, state, actions.onEvent)
             if (post.held == HeldReason.APPROVAL) ApprovalCard(post, post.id in state.busy, actions)
             if (post.held == HeldReason.DECLINED) RowDetail(stringResource(R.string.chat_status_not_sent))

@@ -124,6 +124,8 @@ data class ChatPost(
     val recipients: List<Recipient>,
     /** Steps the turn behind an agent's answer took; 0 for anything else. */
     val steps: Int,
+    /** The agent wrote this answer on its second try, after its session was restarted. */
+    val afterRestart: Boolean = false,
     /** The queue row of a message this phone has not sent yet; null once the server has it. */
     val queuedOnPhone: Long? = null,
     /** The server refused it, so it waits in the queue for you to retry or discard it. */

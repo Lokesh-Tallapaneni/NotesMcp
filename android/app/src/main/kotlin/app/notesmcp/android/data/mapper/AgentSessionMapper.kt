@@ -83,7 +83,8 @@ fun AgentChatPostDto.toPost() = ChatPost(
     editedBy = editedBy,
     notice = notice,
     recipients = recipients.map { Recipient(it.messageId, it.prefix, it.name, messageStatusOf(it.status), it.reason) },
-    steps = steps
+    steps = steps,
+    afterRestart = afterRestart
 )
 
 fun AgentChatStepDto.toStep() = TurnStep(

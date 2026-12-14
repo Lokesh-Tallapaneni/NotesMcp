@@ -18,6 +18,7 @@ expect = sync_api.expect
 
 from veloce import LiveServer  # noqa: E402
 
+from notesmcp.agent_sessions.runtime import TurnError  # noqa: E402
 from notesmcp.agent_sessions.supervisor import Supervisor  # noqa: E402
 from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
@@ -611,3 +612,25 @@ async def test_tapping_the_folder_copies_its_full_path(live: Live, viewport: Any
     assert out["errors"] == []
     assert out["label"] == "planner"
     assert out["copied"].endswith("planner") and len(out["copied"]) > len("planner")
+
+
+async def test_an_answer_after_a_crash_says_it_came_after_a_restart(live: Live) -> None:
+    def crash_once(text: str, n: int) -> str:
+        if n == 1:
+            raise TurnError("crashed", "segfault")
+        return "Built it."
+
+    live.scripts["planner"] = Script(behaviour=crash_once)
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "build it")
+        answer = chat.locator(".ac-agent", has_text="Built it.")
+        expect(answer).to_be_visible(timeout=15000)
+        return {"meta": answer.locator(".ac-meta").inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["meta"].endswith("· answered after a restart")

@@ -410,6 +410,37 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
     assert r.json() == {"items": steps}
 
 
+def test_an_answer_given_after_a_restart_says_so(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+
+    def answer(body: str, attempt: int) -> None:
+        sent = server.run(
+            messaging.send_post(
+                server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body=body
+            )
+        )
+        turn = server.run(
+            server.cache.add_agent_turn(
+                agent_id, message_id=asked["id"], peer=LOCAL, attempt=attempt
+            )
+        )
+        server.run(
+            server.cache.update_agent_turn(
+                turn.id, outcome="done", reply_message_id=sent.messages[0].id
+            )
+        )
+
+    answer("first try", 1)
+    answer("second try", 2)
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["after_restart"], p["steps"]) for p in posts] == [
+        ("go", False, 0),
+        ("first try", False, 0),
+        ("second try", True, 0),
+    ]
+
+
 def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
     assert r.status_code == 404

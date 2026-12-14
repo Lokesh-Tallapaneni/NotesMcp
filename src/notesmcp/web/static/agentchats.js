@@ -305,7 +305,8 @@
       var colours = chipColours(members());
       var who = mine ? NM.esc(p.author) : kind === "ac-between" ? between(p, names, colours) : nameChip(p.author, p.author_prefix, colours);
       var head = p.notice ? "" : '<div class="ac-meta"><b>' + who + '</b> <time class="meta" datetime="' + NM.esc(p.created_at) + '">' + NM.esc(clock(p.created_at)) + "</time>" +
-        (p.edited_by ? '<span class="meta"> · edited by you</span>' : "") + "</div>";
+        (p.edited_by ? '<span class="meta"> · edited by you</span>' : "") +
+        (p.after_restart ? '<span class="meta"> · answered after a restart</span>' : "") + "</div>";
       var quote = p.reply_to ? quoteHtml(p.reply_to) : "";
       var card = "";
       if (p.held === "approval") {

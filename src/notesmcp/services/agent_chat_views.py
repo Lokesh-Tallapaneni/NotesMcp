@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.cache import (
+        ReplyTurn,
         StoredChat,
         StoredChatMessage,
         StoredManagedAgent,
@@ -90,6 +91,8 @@ class PostView:
     recipients: list[RecipientView]
     # Steps the turn behind an agent's answer took (0 for anything else); read with post_steps.
     steps: int = 0
+    # The agent wrote this answer on its second try, after its session was restarted.
+    after_restart: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,11 +383,11 @@ class _PostReader:
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
         ids = [m.id for p in posts for m in p.messages]
         turns = await cache.get_latest_turns(ids)
-        steps = await cache.count_reply_steps([p.post_id for p in posts])
-        return [await self._post(post, turns, steps.get(post.post_id, 0)) for post in posts]
+        replies = await cache.get_reply_turns([p.post_id for p in posts])
+        return [await self._post(post, turns, replies.get(post.post_id)) for post in posts]
 
     async def _post(
-        self, post: StoredPost, turns: dict[str, StoredTurn], steps: int = 0
+        self, post: StoredPost, turns: dict[str, StoredTurn], reply: ReplyTurn | None = None
     ) -> PostView:
         mentions = post.mentions
         recipients = [] if post.notice else await self._recipients(post, turns)
@@ -404,7 +407,8 @@ class _PostReader:
             edited_by=post.edited_by,
             notice=post.notice,
             recipients=recipients,
-            steps=steps,
+            steps=reply.steps if reply is not None else 0,
+            after_restart=reply is not None and reply.attempt >= 2,
         )
 
     async def _recipients(
