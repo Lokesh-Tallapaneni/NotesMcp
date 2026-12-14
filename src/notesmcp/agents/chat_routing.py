@@ -35,6 +35,13 @@ async def is_owner(cache: UnifiedCache, prefix: str) -> bool:
     return key is not None and key.get("kind") == "person"
 
 
+async def owners_among(cache: UnifiedCache, prefixes: list[str]) -> set[str]:
+    """The prefixes among ``prefixes`` that are the owner (see ``is_owner``), in one read."""
+    keyed = [p for p in prefixes if p != LOOPBACK_PREFIX]
+    found = await cache.list_person_key_prefixes(keyed)
+    return found | ({LOOPBACK_PREFIX} & set(prefixes))
+
+
 def parse_mentions(body: str, members: dict[str, str]) -> Mentions:
     """The agents ``body`` tags by display name (case-insensitive, longest name first), or all.
 

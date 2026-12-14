@@ -72,6 +72,16 @@ class AgentMessagesMixin(CacheHost):
             row = await cur.fetchone()
         return None if row is None else dict(row)
 
+    async def list_agent_names(self, prefixes: list[str]) -> dict[str, str]:
+        """Display names of the registered agents among ``prefixes``, in one read."""
+        if not prefixes:
+            return {}
+        marks = ", ".join("?" for _ in prefixes)
+        async with self._db.query(
+            f"SELECT prefix, display_name FROM agents WHERE prefix IN ({marks})", prefixes
+        ) as cur:
+            return {str(r["prefix"]): str(r["display_name"]) async for r in cur}
+
     async def has_agent(self, prefix: str) -> bool:
         async with self._db.query(
             "SELECT 1 FROM agents WHERE prefix = ? LIMIT 1", (prefix,)

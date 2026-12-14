@@ -343,10 +343,15 @@ class ManagedAgent:
         return None
 
     async def _name(self, prefix: str) -> str:
-        if await chat_routing.is_owner(self._host.cache, prefix):
-            return _PERSON_NAME
-        agent = await self._host.cache.get_agent(prefix)
-        return str(agent["display_name"]) if agent else prefix
+        return (await self._names([prefix]))[prefix]
+
+    async def _names(self, prefixes: list[str]) -> dict[str, str]:
+        """How each prefix is named in a prompt, in two reads however many there are."""
+        cache = self._host.cache
+        unique = list(dict.fromkeys(prefixes))
+        owners = await chat_routing.owners_among(cache, unique)
+        registered = await cache.list_agent_names([p for p in unique if p not in owners])
+        return {p: _PERSON_NAME if p in owners else registered.get(p, p) for p in unique}
 
     async def _context(self, batch: Batch, marker: str) -> str:
         """The chat's messages this agent missed since it last spoke, newest kept within caps."""
@@ -364,8 +369,9 @@ class ManagedAgent:
         )
         lines: list[str] = []
         room = CONTEXT_MAX_BYTES
+        names = await self._names([row.from_prefix for row in rows])
         for row in reversed(rows):
-            line = f"{await self._name(row.from_prefix)}: {' '.join(row.body.split())}"
+            line = f"{names[row.from_prefix]}: {' '.join(row.body.split())}"
             size = len(line.encode("utf-8")) + 1
             if size > room:
                 if not lines:
@@ -386,11 +392,13 @@ class ManagedAgent:
             return ""
         cache = self._host.cache
         runtimes = {a.key_prefix: a.runtime for a in await cache.list_managed_agents()}
+        members = [m.prefix for m in await cache.list_chat_members(chat.id)]
+        owners = await chat_routing.owners_among(cache, members)
+        peers = [p for p in members if p != self._prefix and p not in owners]
+        named = await self._names(peers)
         names: list[str] = []
-        for m in await cache.list_chat_members(chat.id):
-            if m.prefix == self._prefix or await chat_routing.is_owner(cache, m.prefix):
-                continue
-            name, runtime = await self._name(m.prefix), runtimes.get(m.prefix)
+        for prefix in peers:
+            name, runtime = named[prefix], runtimes.get(prefix)
             names.append(f"{name} ({RUNTIME_LABELS.get(runtime, runtime)})" if runtime else name)
         others = ", ".join(names) if names else "no other agents"
         return (
@@ -400,7 +408,8 @@ class ManagedAgent:
 
     async def _pair_label(self, chat: StoredChat) -> str:
         members = await self._host.cache.list_chat_members(chat.id)
-        others = [await self._name(m.prefix) for m in members if m.prefix != self._prefix]
+        named = await self._names([m.prefix for m in members if m.prefix != self._prefix])
+        others = list(named.values())
         return f"your chat with {' and '.join(others)}" if others else "this chat"
 
     async def _frame(self, batch: Batch) -> str:
@@ -601,7 +610,7 @@ class ManagedAgent:
             m.prefix for m in await self._host.cache.list_chat_members(batch.chat.id)
             if m.prefix not in (self._prefix, besides)
         ]  # fmt: skip
-        names = {prefix: await self._name(prefix) for prefix in others}
+        names = await self._names(others)
         mentions = chat_routing.parse_mentions(body, names)
         if mentions == "all":
             return others

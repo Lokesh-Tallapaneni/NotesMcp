@@ -212,3 +212,30 @@ async def test_messages_between_two_people_have_no_chat(
         cache, wake, from_prefix=LOCAL, to_prefixes=["phone1"], body="note to self"
     )
     assert sent.chat_id is None
+
+
+async def _reads_for_member_names(cache: UnifiedCache, members: list[str]) -> int:
+    chat = await cache.create_group_chat(f"G{len(members)}", members, mode="auto", now=NOW)
+    reads = 0
+    query = cache._db.query
+
+    def counted(*args: object, **kwargs: object) -> object:
+        nonlocal reads
+        reads += 1
+        return query(*args, **kwargs)  # type: ignore[arg-type]
+
+    cache._db.query = counted  # type: ignore[method-assign]
+    try:
+        names = await agent_chats.member_names(cache, chat.id)
+    finally:
+        cache._db.query = query  # type: ignore[method-assign]
+    assert set(names) == set(members)
+    return reads
+
+
+async def test_member_names_reads_the_same_whatever_the_chat_size(cache: UnifiedCache) -> None:
+    for n in range(6):
+        await messaging.register(cache, prefix=f"m{n}", display_name=f"Member {n}")
+    two = await _reads_for_member_names(cache, ["m0", "m1"])
+    six = await _reads_for_member_names(cache, [f"m{n}" for n in range(6)])
+    assert six == two

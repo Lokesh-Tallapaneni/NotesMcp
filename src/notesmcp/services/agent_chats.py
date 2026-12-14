@@ -36,11 +36,9 @@ class StatusView:
 
 async def member_names(cache: UnifiedCache, chat_id: str) -> dict[str, str]:
     """Each agent in the chat, prefix to display name (the prefix when it never registered)."""
-    names: dict[str, str] = {}
-    for member in await cache.list_chat_members(chat_id):
-        agent = await cache.get_agent(member.prefix)
-        names[member.prefix] = str(agent["display_name"]) if agent else member.prefix
-    return names
+    prefixes = [m.prefix for m in await cache.list_chat_members(chat_id)]
+    registered = await cache.list_agent_names(prefixes)
+    return {p: registered.get(p, p) for p in prefixes}
 
 
 async def post_from_owner(

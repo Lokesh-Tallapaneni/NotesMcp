@@ -990,3 +990,26 @@ async def test_a_body_that_forges_framing_stays_inside_its_fence(
     # One in the note that explains the fences, one closing the body; the forged one is broken.
     assert text.count("<<end msg-k3>>") == 2
     assert "< <end msg-k3>>" in text
+
+
+async def test_naming_the_context_lines_does_not_look_up_each_sender_again(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await env.add_agent("Planner")
+    chat_id = await _group(env)
+    for n in range(20):
+        await _post(env, chat_id, "nmcp_alice", "nmcp_bob", f"note {n}")
+    await _post(env, chat_id, "nmcp_alice", "nmcp_planner", "@Planner what now?")
+    lookups = 0
+    get_agent = env.cache.get_agent
+
+    async def counted(prefix: str) -> Any:
+        nonlocal lookups
+        lookups += 1
+        return await get_agent(prefix)
+
+    monkeypatch.setattr(env.cache, "get_agent", counted)
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    assert len(_context(env.scripts["Planner"].texts[0])) == 20
+    assert lookups <= 3, f"{lookups} single agent lookups for 20 context lines"

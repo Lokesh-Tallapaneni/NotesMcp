@@ -103,6 +103,18 @@ class ApiKeysMixin(CacheHost):
             row = await cur.fetchone()
         return dict(row) if row is not None else None
 
+    async def list_person_key_prefixes(self, prefixes: list[str]) -> set[str]:
+        """The prefixes among ``prefixes`` that are unrevoked person keys, in one read."""
+        if not prefixes:
+            return set()
+        marks = ", ".join("?" for _ in prefixes)
+        async with self._db.query(
+            f"SELECT prefix FROM api_keys WHERE prefix IN ({marks}) AND revoked_at IS NULL "
+            "AND kind = 'person'",
+            prefixes,
+        ) as cur:
+            return {str(r["prefix"]) async for r in cur}
+
     @writes
     async def stamp_api_key_used(self, prefix: str, at: str) -> None:
         await self._db.execute(
