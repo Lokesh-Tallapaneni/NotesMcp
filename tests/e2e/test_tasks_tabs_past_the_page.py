@@ -17,6 +17,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import open_filter  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -89,7 +90,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         out["no_filters_note"] = page.locator("#list", has_text="Filters cover").count()
         out["asked_overdue"] = any(q.get("tab") == ["overdue"] for q in asked)
         with page.expect_request(lambda r: "assignee=me" in r.url):
-            page.locator("#assigned-me").check()
+            open_filter(page).locator("#assigned-me").check()
         out["asked_mine"] = any(q.get("assignee") == ["me"] for q in asked)
         browser.close()
     return out
@@ -134,16 +135,16 @@ def _source_flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/tasks")
         expect(page.locator(".task[data-id]").first).to_be_visible()
         page.evaluate("NM.sourceNames = ['github', 'local']")
-        page.locator("#open-display").click()
+        open_filter(page)
         with page.expect_request(lambda r: "source=github" in r.url):
-            page.locator('#display-pop [data-sheet-s="github"]').click()
+            page.locator('#filter-pop [data-sheet-s="github"]').click()
         expect(page.locator("#list", has_text="Review the PR")).to_be_visible()
         out["rows"] = page.locator(".task[data-id]").count()
         out["nothing"] = page.locator("#list", has_text="Nothing matches").count()
         out["note"] = page.locator("#list", has_text="Filters cover").count()
         # The popover stays open after a pick.
         with page.expect_request(lambda r: "tasks/view" in r.url and "source=" not in r.url):
-            page.locator('#display-pop [data-sheet-s="all"]').click()
+            page.locator('#filter-pop [data-sheet-s="all"]').click()
         expect(page.locator(".task[data-id]")).to_have_count(3)
         browser.close()
     return out

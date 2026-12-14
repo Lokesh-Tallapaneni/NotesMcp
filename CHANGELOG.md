@@ -59,6 +59,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Changed
+- On desktop the Tasks toolbar is now search plus two buttons. Filter holds Assigned to me, Show done and Source, and Display holds Group by, List or Board, and Order. Filter shows how many filters are on, and the bar stays on one line. A phone's Filter button still opens one sheet with both.
 - From 600 to 1199 px the sidebar is a 72 px icon rail. Each label shows as a tip on hover or keyboard focus and stays readable by screen readers, and counts show as dots. A tablet or small laptop now keeps the desktop controls beside the rail; the phone tab bar and drawer start below 600 px.
 - Every page now changes layout at the same three widths as the Android app: phone below 600 px, two panes from 840 px, and the full sidebar from 1200 px. Ten different widths were in use before. Scripts check widths through `NM.below` and `NM.atLeast`, and the projects table hides its extra columns based on its own width, not the window's.
 - **An agent's full folder can be read and copied without a mouse.** On the web the folder name in a chat's header is a button that copies the whole path ("Copied: C:/work/TestC"); its tooltip stays for desktop. On Android the chat's More sheet lists each agent's full folder with a Copy button.

@@ -26,6 +26,7 @@ from veloce import LiveServer  # noqa: E402
 from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from tests.e2e._item_props import show_property  # noqa: E402
+from tests.e2e._tasks_menus import open_filter  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -559,12 +560,12 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         phone.goto(f"{seeded.base_url}/tasks")
         phone.wait_for_selector(".task[data-id]")
-        out["button"] = phone.locator("#open-sheet").is_visible()
+        out["button"] = phone.locator("#open-filter").is_visible()
         out["inline_group"] = phone.locator("#group").is_visible()
         out["sheet_closed"] = phone.locator("#sheet").is_visible()
-        phone.locator("#open-sheet").click()
+        phone.locator("#open-filter").click()
         phone.locator("#sheet[open]").wait_for()
-        out["sections"] = phone.locator(".sheet-sec h3").all_inner_texts()
+        out["sections"] = phone.locator("#sheet .sheet-sec h3").all_inner_texts()
         out["heads_before"] = phone.locator(".group-head").all_inner_texts()
         phone.locator("[data-sheet-g=status]").click()
         out["pressed"] = phone.locator("[data-sheet-g=status]").get_attribute("aria-pressed")
@@ -579,7 +580,7 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{seeded.base_url}/tasks")
         desktop.wait_for_selector(".task[data-id]")
-        out["desktop_button"] = desktop.locator("#open-sheet").is_visible()
+        out["desktop_display"] = desktop.locator("#open-display").is_visible()
         out["desktop_group"] = desktop.locator("#group").is_visible()
         browser.close()
     return out
@@ -592,7 +593,8 @@ async def test_phones_filter_and_group_tasks_from_a_bottom_sheet(seeded: Seeded)
     assert out["sections"] == ["Group by", "Order"]
     assert out["pressed"] == "true" and out["heads_before"] != out["heads_after"]
     assert out["closed"] is True
-    assert out["desktop_button"] is False and out["desktop_group"] is True
+    # Desktop keeps Group by in the Display menu, closed until asked for.
+    assert out["desktop_display"] is True and out["desktop_group"] is False
 
 
 def _reschedule(seeded: Seeded) -> dict[str, object]:
@@ -1445,10 +1447,10 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
-        page.get_by_label("Show done").check()
+        open_filter(page).get_by_label("Show done").check()
         page.locator(".task", has_text="Wrapped up").wait_for()
         out["shown"] = True
-        page.get_by_label("Show done").uncheck()
+        open_filter(page).get_by_label("Show done").uncheck()
         page.locator(".task", has_text="Wrapped up").wait_for(state="detached")
         out["hidden_again"] = True
         browser.close()
@@ -1478,13 +1480,14 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
-        expect(page.get_by_label("Assigned to me")).to_be_enabled()
+        menu = open_filter(page)
+        expect(menu.get_by_label("Assigned to me")).to_be_enabled()
         rows = page.locator(".task[data-id]")
         # The server answers "assigned to me" (assignee=me), so the rows change once it has.
-        page.get_by_label("Assigned to me").check()
+        menu.get_by_label("Assigned to me").check()
         expect(rows).not_to_have_count(int(out["all"]))
         out["mine"] = rows.count()
-        page.get_by_label("Assigned to me").uncheck()
+        open_filter(page).get_by_label("Assigned to me").uncheck()
         expect(rows).to_have_count(int(out["all"]))
         out["back"] = rows.count()
         browser.close()
@@ -2426,7 +2429,8 @@ def _checkbox_style(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Box me", "is_task": True}, headers=hdr
         )
         page.goto(f"{base}/tasks")
-        box = page.get_by_label("Show done")
+        page.wait_for_selector(".task[data-id]")
+        box = open_filter(page).get_by_label("Show done")
         box.wait_for()
         out["appearance"] = box.evaluate("e => getComputedStyle(e).appearance")
         out["unchecked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
@@ -2730,12 +2734,12 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         # The search runs on the server.
         with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("display")
-        page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()
         page.get_by_role("button", name="Display", exact=True).click()
         pop.wait_for()
-        out["sections"] = pop.locator("h3").all_inner_texts()
+        pop.get_by_role("button", name="None", exact=True).click()
+        out["sections"] = [h.inner_text() for h in pop.locator("h3").all() if h.is_visible()]
         pop.get_by_role("button", name="Title").click()
         page.wait_for_timeout(200)
         out["by_title"] = [t.strip() for t in page.locator(".task .t-title").all_inner_texts()]
@@ -2754,7 +2758,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_display_popover_orders_tasks_and_closes_like_a_popover(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _display_popover(seeded))
-    assert out["closed_first"] is True and out["sections"] == ["Order", "Source"]
+    assert out["closed_first"] is True and out["sections"] == ["Group by", "Order"]
     assert out["by_title"] == ["Alpha display", "Mid display", "Zeta display"]
     assert out["by_due"] == ["Mid display", "Zeta display", "Alpha display"]
     assert (
@@ -2780,7 +2784,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
             and phone.get_by_label("Assigned to me").is_hidden()
         )
         out["row_checkbox_hidden"] = phone.locator(".task input[type=checkbox]").first.is_hidden()
-        phone.get_by_role("button", name="Filter and display").click()
+        phone.get_by_role("button", name="Filter", exact=True).click()
         sheet = phone.get_by_role("dialog", name="Filter and display")
         sheet.wait_for()
         out["has_done"] = sheet.locator("[data-sheet-done]").count() == 1
@@ -2794,7 +2798,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{base}/tasks")
         desktop.wait_for_selector(".task[data-id]")
-        out["desktop_inline"] = desktop.get_by_label("Show done").is_visible()
+        out["desktop_inline"] = open_filter(desktop).get_by_label("Show done").is_visible()
         out["desktop_checkbox"] = desktop.locator(".task input[type=checkbox]").first.is_visible()
         browser.close()
     return out

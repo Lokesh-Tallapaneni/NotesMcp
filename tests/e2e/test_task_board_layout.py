@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import open_display  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -38,7 +39,7 @@ def _board(seeded: Seeded) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.locator('#group [data-g="status"]').click()
+        open_display(page).locator('#group [data-g="status"]').click()
         page.locator('#layout [data-layout="board"]').click()
         page.wait_for_selector(".board-card")
         out["rest"] = page.evaluate(MEASURE)

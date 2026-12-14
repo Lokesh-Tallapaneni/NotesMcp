@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._tasks_menus import open_filter  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -51,7 +52,7 @@ def _tabs_with_done(seeded: Seeded) -> dict[str, Any]:
         out["open"] = view["tab_counts"]["all"]
         page.goto(f"{seeded.base_url}/tasks")
         page.locator(".task[data-id]").first.wait_for()
-        page.locator("#show-done").check()
+        open_filter(page).locator("#show-done").check()
         expect(page.locator(".task[data-id]", has_text="Finished 0")).to_be_visible()
         out["tab"] = page.locator("[data-tab=all] .count").inner_text()
         browser.close()

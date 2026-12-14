@@ -68,17 +68,37 @@
       '<div class="sheet-sec"><label class="s-13313b1"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
-  function renderDisplay() {
+  /* Desktop: Filter and Display each open a menu under their button; their switches and segments are
+     static markup, so only the chips are drawn here. */
+  var POPS = { "open-filter": "filter-pop", "open-display": "display-pop" };
+  function renderPops() {
     var sources = sourceOptions();
-    document.getElementById("display-pop").innerHTML =
-      '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
-      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
+    document.getElementById("filter-src").innerHTML = sources.length > 2 ? '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" : "";
+    document.getElementById("order-opts").innerHTML = opts("data-sheet-o", ORDERS, state.order);
   }
-  function closeDisplay() {
-    var pop = document.getElementById("display-pop"), btn = document.getElementById("open-display");
-    if (pop.hidden) return false;
-    pop.hidden = true; btn.setAttribute("aria-expanded", "false");
-    return true;
+  function openPop(btnId) {
+    closePops();
+    renderPops();
+    document.getElementById(POPS[btnId]).hidden = false;
+    document.getElementById(btnId).setAttribute("aria-expanded", "true");
+  }
+  function openPopButton() {
+    var open = Object.keys(POPS).filter(function (btnId) { return !document.getElementById(POPS[btnId]).hidden; })[0];
+    return open ? document.getElementById(open) : null;
+  }
+  /* Closes the open menu and returns its button, or null when none was open. */
+  function closePops() {
+    var opener = openPopButton();
+    if (!opener) return null;
+    document.getElementById(POPS[opener.id]).hidden = true;
+    opener.setAttribute("aria-expanded", "false");
+    return opener;
+  }
+  /* The Filter button counts the filters that narrow the list, so a hidden one is never forgotten. */
+  function syncFilterCount() {
+    var n = (state.mine ? 1 : 0) + (state.showDone ? 1 : 0) + (state.source !== "all" ? 1 : 0);
+    document.getElementById("filter-n").textContent = n ? String(n) : "";
+    document.getElementById("open-filter").setAttribute("aria-label", n ? "Filter, " + n + " on" : "Filter");
   }
   function syncGroupSeg() {
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false"); });
@@ -176,7 +196,7 @@
   function onBoard() { return state.group === "status" && state.layout === "board"; }
   function syncLayout() {
     var seg = document.getElementById("layout");
-    seg.hidden = state.group !== "status";
+    document.getElementById("layout-sec").hidden = state.group !== "status";
     seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-layout") === state.layout)); });
   }
   function showBoard(on) {
@@ -340,7 +360,7 @@
     });
   }
 
-  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); }
+  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); syncFilterCount(); }
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#show-more")) return;
     state.shown += 100;
@@ -461,13 +481,14 @@
       return;
     }
     var dlg = document.getElementById("sheet");
-    if (e.target.closest("#open-display")) {
-      var pop = document.getElementById("display-pop");
-      if (pop.hidden) { renderDisplay(); pop.hidden = false; e.target.closest("#open-display").setAttribute("aria-expanded", "true"); } else closeDisplay();
+    var popBtn = e.target.closest("#open-filter, #open-display");
+    if (popBtn) {
+      // A phone has no room for two menus: Filter opens one sheet holding both.
+      if (NM.below("rail").matches) { renderSheet(); dlg.showModal(); return; }
+      if (popBtn.getAttribute("aria-expanded") === "true") closePops(); else openPop(popBtn.id);
       return;
     }
-    if (!e.target.closest("#display-pop")) closeDisplay();
-    if (e.target.closest("#open-sheet")) { renderSheet(); dlg.showModal(); return; }
+    if (!e.target.closest(".pop-panel")) closePops();
     if (e.target.closest("#sheet-done") || e.target === dlg) { dlg.close(); return; }
     if (e.target.id === "sheet-save-view") { dlg.close(); document.getElementById("save-view").click(); return; }
     var sg = e.target.closest("[data-sheet-g]"), so = e.target.closest("[data-sheet-o]"), ss = e.target.closest("[data-sheet-s]");
@@ -476,7 +497,7 @@
       if (so) state.order = so.getAttribute("data-sheet-o");
       var sourceWas = state.source;
       if (ss) state.source = ss.getAttribute("data-sheet-s");
-      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay();
+      syncGroupSeg(); renderSheet(); if (openPopButton()) renderPops(); syncFilterCount();
       // The source is filtered on the server, so a paged list never hides a match past the loaded rows.
       if (state.source !== sourceWas) narrow(); else paint();
       return;
@@ -569,7 +590,7 @@
     }
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
+    if (e.key === "Escape") { var opener = closePops(); if (opener) { opener.focus(); return; } }
     // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
     if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;

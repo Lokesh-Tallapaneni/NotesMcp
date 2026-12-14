@@ -17,6 +17,7 @@ from playwright.sync_api import expect  # noqa: E402
 
 from notesmcp.core.records import FieldDef, FieldKind, RecordTypeDef  # noqa: E402
 from notesmcp.services import record_types, records  # noqa: E402
+from tests.e2e._tasks_menus import open_display  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -140,7 +141,7 @@ def _task_board(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        out["layout_hidden"] = page.locator("#layout").is_hidden()
+        out["layout_hidden"] = open_display(page).locator("#layout").is_hidden()
         page.locator('#group [data-g="status"]').click()
         expect(page.locator("#layout")).to_be_visible()
         page.locator('#layout [data-layout="board"]').click()
