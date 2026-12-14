@@ -56,22 +56,26 @@ async def test_message_moves_from_queue_into_chat_when_picked_up(live: Live) -> 
 
     def run(page: Any) -> dict[str, Any]:
         chat = _busy(page, live)
-        placeholder = chat.get_by_role("textbox", name="Message").get_attribute("placeholder")
+        # Each check waits for its state: the busy composer and the queue arrive by live events.
+        expect(chat.get_by_role("textbox", name="Message")).to_have_attribute(
+            "placeholder", "Enter queues it while Planner works"
+        )
         _say(chat, "two")
         strip = chat.locator(".ac-queued")
         expect(strip).to_contain_text("two")
-        heading = strip.locator(".meta").first.inner_text()
-        in_log_before = chat.locator(".ac-log .ac-mine", has_text="two").count()
+        expect(strip.locator(".meta").first).to_have_text(
+            "Queued — Planner reads these after it finishes, together"
+        )
+        expect(chat.locator(".ac-log .ac-mine", has_text="two")).to_have_count(0)
         script.gate.set()  # type: ignore[attr-defined]
-        expect(strip).to_be_hidden()
+        # The first answer lands, then Planner takes "two" from the queue into the chat.
+        expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible(timeout=15_000)
+        expect(strip).to_be_hidden(timeout=15_000)
         expect(chat.locator(".ac-log .ac-mine", has_text="two")).to_be_visible()
-        return {"placeholder": placeholder, "heading": heading, "in_log_before": in_log_before}
+        return {}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["placeholder"] == "Enter queues it while Planner works"
-    assert out["heading"] == "Queued — Planner reads these after it finishes, together"
-    assert out["in_log_before"] == 0
 
 
 async def test_queued_messages_are_answered_together(live: Live) -> None:

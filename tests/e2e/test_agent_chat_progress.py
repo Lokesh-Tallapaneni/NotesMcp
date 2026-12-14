@@ -242,16 +242,15 @@ async def test_reduced_motion_has_no_caret_animation(live: Live) -> None:
         chat = _start(page, live)
         caret = chat.locator("[data-progress] .ac-caret")
         expect(caret).to_have_count(1)
-        name = caret.evaluate("el => getComputedStyle(el).animationName")
+        # The progress line is redrawn as text streams in, so the style is awaited, not read once.
+        expect(caret).to_have_css("animation-name", "none")
         page.emulate_media(reduced_motion="no-preference")
-        blinking = caret.evaluate("el => getComputedStyle(el).animationName")
+        expect(caret).to_have_css("animation-name", "ac-caret")
         gate.set()
-        return {"reduced": name, "normal": blinking}
+        return {}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["reduced"] == "none"
-    assert out["normal"] == "ac-caret"
 
 
 def _hear(page: Any, message: str) -> None:

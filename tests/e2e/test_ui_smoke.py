@@ -2039,7 +2039,9 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
                 else route.continue_()
             ),
         )
-        page.get_by_label("Hold deletes and archives by agents").uncheck()
+        # A plain click: the page undoes the switch as soon as the server refuses, which
+        # uncheck() would report as a click that changed nothing.
+        page.get_by_label("Hold deletes and archives by agents").click()
         page.locator("#rules-err", has_text="It needs admin access").wait_for()
         out["rolled_back"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         browser.close()
