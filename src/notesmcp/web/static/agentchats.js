@@ -276,7 +276,11 @@
         '<button type="submit" class="btn primary">Send</button></div><p class="due-over ac-err" role="alert"></p></form>';
       paintedId = openId;
       var box = chatHost.querySelector(".ac-box");
-      NM.bodyEditor.attach(box, { people: mentionPeople, mentionText: function (p) { return "@" + p.name + " "; } });
+      NM.bodyEditor.attach(box, {
+        people: mentionPeople, mentionText: function (p) { return "@" + p.name + " "; },
+        // A named note's text goes to the agent with the message; an empty new one would send nothing.
+        links: { head: "Send a note or task", create: false },
+      });
       repaint(null, true);
       box.focus({ preventScroll: true });
     }
@@ -483,7 +487,7 @@
       var working = members().filter(function (m) { return m.state === "working"; })[0];
       var reachable = members().filter(function (m) { return m.state !== "removed"; });
       if (box) {
-        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.title : "the chat") + " (@ to tag)";
+        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.title : "the chat") + " (@ to tag, [[ for a note)";
         box.disabled = !reachable.length;
         chatHost.querySelector(".ac-compose [type=submit]").disabled = !reachable.length;
       }

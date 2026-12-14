@@ -16,6 +16,8 @@ import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.lists.AgentChatViewModel
 import app.notesmcp.android.ui.feature.lists.AnswerSaver
+import app.notesmcp.android.ui.feature.lists.NoteSuggester
+import app.notesmcp.android.ui.feature.lists.NoteSuggestion
 import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
@@ -138,7 +140,10 @@ fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = v
             agentSessions,
             live.events,
             chatId,
-            saver = AnswerSaver(outbox.repository) { connectivity.state.value == ConnectionState.ONLINE }
+            saver = AnswerSaver(outbox.repository) { connectivity.state.value == ConnectionState.ONLINE },
+            notes = NoteSuggester { text, limit ->
+                searchRepository.savedTitles(text, limit).map { NoteSuggestion(it.title, it.isTask) }
+            }
         )
     }
 }

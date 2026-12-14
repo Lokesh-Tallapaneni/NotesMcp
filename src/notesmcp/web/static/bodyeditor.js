@@ -1,5 +1,5 @@
 /* The body editor shared by the Notes page and the item page: an insert toolbar ([[ link, checkbox, #, @), the
- * [[ picker that suggests items and offers to create a note, and the @ picker for the project's people (when
+ * [[ picker that suggests items and offers to create a note (unless opts.links.create is false), and the @ picker for the project's people (when
  * attach() is given opts.people, a function answering the people list). toolsHtml() draws the toolbar for the
  * textarea with the given id. */
 (function () {
@@ -27,7 +27,7 @@
   NM.mentionNames = function (text) { return String(text == null ? "" : text).replace(/@\[([^\]\n]+)\]\(person:[^)\n]+\)/g, "@$1"); };
 
   /* ---------------- pickers: [[ suggests items (or a new note); @ suggests the project's people ---------------- */
-  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0, area: null };
+  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0, area: null, links: null };
   var HEADS = { link: "Link to an item or note", mention: "Mention someone" };
   function closePicker() { if (picker.box) { picker.box.remove(); picker.box = null; } picker.opts = []; picker.start = -1; picker.area = null; }
   function openTrigger(area) {
@@ -45,11 +45,12 @@
   }
   function paintPicker(area, kind) {
     if (!picker.box) { picker.box = document.createElement("div"); picker.box.className = "menu"; picker.box.setAttribute("role", "listbox"); document.body.appendChild(picker.box); }
-    picker.box.setAttribute("aria-label", HEADS[kind]);
+    var head = kind === "link" && picker.links && picker.links.head || HEADS[kind];
+    picker.box.setAttribute("aria-label", head);
     picker.area = area;
     var r = area.getBoundingClientRect();
     picker.box.style.left = r.left + 12 + "px"; picker.box.style.top = Math.min(window.innerHeight - 260, r.bottom - 6) + "px";
-    picker.box.innerHTML = '<div class="menu-head">' + HEADS[kind] + "</div>" + picker.opts.map(function (o, i) {
+    picker.box.innerHTML = '<div class="menu-head">' + NM.esc(head) + "</div>" + picker.opts.map(function (o, i) {
       return '<button type="button" role="option" class="menu-item' + (i === picker.at ? " s-120fda6" : "") + '" data-pick-i="' + i + '" aria-selected="' + (i === picker.at) + '"><span>' + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
     }).join("");
   }
@@ -58,13 +59,15 @@
     if (!opts.length) { closePicker(); return; }
     paintPicker(area, kind);
   }
-  function suggest(area, query) {
+  /* links: { head, create } — a page where a new note makes no sense (a chat) turns Create off. */
+  function suggest(area, query, links) {
     var mine = ++picker.seq;
+    picker.links = links || null;
     var make = function (items) {
       if (mine !== picker.seq) return;
       var opts = items.slice(0, 6).map(function (i) { return { label: i.title, detail: i.is_task ? "Task" : "Note", insert: "[[" + i.title + "]]" }; });
       var exact = items.some(function (i) { return i.title.toLowerCase() === query.toLowerCase(); });
-      if (query.trim() && !exact) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
+      if (query.trim() && !exact && !(links && links.create === false)) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
       show(area, "link", opts);
     };
     if (!query.trim()) { make([]); return; }
@@ -99,7 +102,7 @@
       var t = openTrigger(area);
       if (!t || (t.kind === "mention" && !people)) { if (picker.area === area || !picker.area) closePicker(); return; }
       clearTimeout(picker.timer);
-      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query); else suggestPeople(area, t.query, people, opts.mentionText); }, 120);
+      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query, opts && opts.links); else suggestPeople(area, t.query, people, opts.mentionText); }, 120);
     });
     area.addEventListener("keydown", function (e) {
       if (!picker.box || picker.area !== area) return;

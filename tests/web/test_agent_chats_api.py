@@ -468,3 +468,15 @@ def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     recorded = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
     gone = _missing(recorded, live, fixture)
     assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_a_named_note_in_a_message_links_to_it(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    note = server.client.post(
+        "/api/v1/items", json={"title": "Release plan", "is_task": False}, headers=H
+    ).json()
+    server.post("direct:nmcp_plan", "Follow [[release plan]], not [[Nope]]")
+    html = server.view("direct:nmcp_plan")["posts"][0]["rendered_body"]
+    assert f'<a class="wikilink" href="/item/{note["id"]}">release plan</a>' in html
+    assert "[[Nope]]" in html
+    assert "data-create-title" not in html

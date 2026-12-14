@@ -176,6 +176,23 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `open_brackets_suggest_saved_notes_and_picking_one_completes_it`() {
+        open(view(emptyList()))
+        val titles = NoteSuggester { text, _ ->
+            listOf(NoteSuggestion("Release plan", isTask = false), NoteSuggestion("Release v2", isTask = true))
+                .filter { it.title.contains(text, ignoreCase = true) }
+        }
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, notes = titles)
+        model.onEvent(ChatEvent.Typed("Follow [[plan"))
+        assertEquals(listOf("Release plan"), model.state.value.notes.map { it.title })
+        model.onEvent(ChatEvent.LinkNote("Release plan"))
+        assertEquals("Follow [[Release plan]] ", model.state.value.draft)
+        assertTrue(model.state.value.notes.isEmpty())
+        model.onEvent(ChatEvent.Typed("Follow [[Release plan]] ok"))
+        assertTrue(model.state.value.notes.isEmpty())
+    }
+
+    @Test
     fun `queued_message_moves_into_chat_on_pickup`() {
         open(view(emptyList(), queued = listOf(queued)))
         assertEquals(listOf(queued.id), model.state.value.queued.map { it.id })

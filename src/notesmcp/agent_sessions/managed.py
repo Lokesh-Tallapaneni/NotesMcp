@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
+from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
     Runtime,
@@ -487,6 +488,9 @@ class ManagedAgent:
             ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
         context = await self._members(batch.chat) + await self._context(batch, marker)
+        if batch.person:
+            rows = [r.body for r in batch.rows]
+            context += await mentioned_items(self._host.cache, rows, marker=marker)
         where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
         # Without this an agent hunts for a way to send its answer back.
         return (

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError
+from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.security.scope import current_actor, has_scope, is_agent
 from notesmcp.services.agent_chats import (
     DIRECT_PREFIX,
@@ -384,10 +385,15 @@ class _PostReader:
         ids = [m.id for p in posts for m in p.messages]
         turns = await cache.get_latest_turns(ids)
         replies = await cache.get_reply_turns([p.post_id for p in posts])
-        return [await self._post(post, turns, replies.get(post.post_id)) for post in posts]
+        links = await _wikilinks(cache, posts)
+        return [await self._post(post, turns, replies.get(post.post_id), links) for post in posts]
 
     async def _post(
-        self, post: StoredPost, turns: dict[str, StoredTurn], reply: ReplyTurn | None = None
+        self,
+        post: StoredPost,
+        turns: dict[str, StoredTurn],
+        reply: ReplyTurn | None,
+        links: dict[str, list[str]],
     ) -> PostView:
         mentions = post.mentions
         recipients = [] if post.notice else await self._recipients(post, turns)
@@ -398,7 +404,7 @@ class _PostReader:
             author_prefix=post.from_prefix,
             mine=not post.notice and await self.agents.is_owner(post.from_prefix),
             body=post.body,
-            rendered_body=render_markdown(post.body),
+            rendered_body=render_markdown(post.body, links, create_missing=False),
             created_at=post.created_at,
             reply_to=post.reply_to,
             mentions=list(mentions) if isinstance(mentions, list) else [],
@@ -440,6 +446,13 @@ def _is_queued(post: PostView) -> bool:
     return (
         post.mine and bool(post.recipients) and all(r.status == "queued" for r in post.recipients)
     )
+
+
+async def _wikilinks(cache: UnifiedCache, posts: Sequence[StoredPost]) -> dict[str, list[str]]:
+    """``[[Title]]`` in a page of posts, by normalized title, to the ids of items titled so."""
+    titles = list({t: None for p in posts for t in extract_wikilink_titles(p.body)})
+    found = await cache.find_item_ids_by_title(titles)
+    return {normalize_title(t): found.get(t.casefold(), []) for t in titles}
 
 
 async def chat_view(

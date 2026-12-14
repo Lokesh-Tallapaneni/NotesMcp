@@ -220,8 +220,10 @@ def _enable_task_checkboxes(tokens: list[Token]) -> None:
                 break
 
 
-def _wikilink_html(title: str, ids: Sequence[str]) -> str:
+def _wikilink_html(title: str, ids: Sequence[str], *, create_missing: bool = True) -> str:
     label = escape(title)
+    if not ids and not create_missing:
+        return escape(f"[[{title}]]")
     if len(ids) == 1:
         return f'<a class="wikilink" href="/item/{escape(ids[0])}">{label}</a>'
     if ids:
@@ -237,7 +239,9 @@ def _wikilink_html(title: str, ids: Sequence[str]) -> str:
     )
 
 
-def _expand_wikilinks(tokens: list[Token], resolved: Mapping[str, Sequence[str]]) -> None:
+def _expand_wikilinks(
+    tokens: list[Token], resolved: Mapping[str, Sequence[str]], *, create_missing: bool = True
+) -> None:
     """Turn ``[[Title]]`` in text nodes into links; code spans and blocks are left alone."""
     for block in tokens:
         if not block.children:
@@ -257,7 +261,8 @@ def _expand_wikilinks(tokens: list[Token], resolved: Mapping[str, Sequence[str]]
                     plain.content = child.content[pos : match.start()]
                     rebuilt.append(plain)
                 link = Token("html_inline", "", 0)
-                link.content = _wikilink_html(title, resolved.get(normalize_title(title), ()))
+                ids = resolved.get(normalize_title(title), ())
+                link.content = _wikilink_html(title, ids, create_missing=create_missing)
                 rebuilt.append(link)
                 pos = match.end()
             if pos < len(child.content):
@@ -347,11 +352,17 @@ def _show_mentions(tokens: list[Token], marks: _Marks) -> None:
         block.children = rebuilt
 
 
-def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = None) -> str:
+def render_markdown(
+    text: str,
+    wikilinks: Mapping[str, Sequence[str]] | None = None,
+    *,
+    create_missing: bool = True,
+) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
     ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
-    becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
+    becomes a link (one match), a disambiguation link (several) or a "create" affordance (none);
+    ``create_missing=False`` leaves an unmatched one as text, for a page with no way to create it.
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
     marked, marks = _mark_mentions(text)
@@ -361,7 +372,7 @@ def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = N
     _demote_headings(tokens)
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:
-        _expand_wikilinks(tokens, wikilinks)
+        _expand_wikilinks(tokens, wikilinks, create_missing=create_missing)
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 

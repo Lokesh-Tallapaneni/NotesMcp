@@ -100,6 +100,8 @@ data class AgentChatState(
     val notice: ChatNotice? = null,
     /** The chat was archived, so the screen closes. */
     val closed: Boolean = false,
+    /** Saved notes and tasks matching the title typed after "[[". */
+    val notes: List<NoteSuggestion> = emptyList(),
     /** An answer just kept as a note or task; the shell's "Added to Notes" toast takes it, with Undo. */
     val saved: AddedItem? = null
 ) {
@@ -122,6 +124,9 @@ sealed interface ChatEvent {
     data class Typed(val text: String) : ChatEvent
 
     data class Mention(val name: String) : ChatEvent
+
+    /** A note picked after "[[": its title closes the brackets. */
+    data class LinkNote(val title: String) : ChatEvent
 
     data object Send : ChatEvent
 
@@ -177,8 +182,10 @@ class AgentChatViewModel(
     live: Flow<LiveEvent>,
     private val chatId: String,
     private val now: () -> Instant = Instant::now,
-    private val saver: AnswerSaver? = null
+    private val saver: AnswerSaver? = null,
+    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() }
 ) : ViewModel() {
+    private val draftNotes = DraftNotes(viewModelScope, notes, ::showNotes)
     private val resource = store.chatView(chatId)
     private val mutableState = MutableStateFlow(AgentChatState())
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
@@ -207,7 +214,14 @@ class AgentChatViewModel(
 
     fun onEvent(event: ChatEvent) {
         when (event) {
-            is ChatEvent.Typed -> mutableState.update { it.copy(draft = event.text) }
+            is ChatEvent.Typed -> {
+                mutableState.update { it.copy(draft = event.text) }
+                draftNotes.typed(event.text)
+            }
+            is ChatEvent.LinkNote -> {
+                mutableState.update { it.copy(draft = completeLink(it.draft, event.title)) }
+                draftNotes.typed(mutableState.value.draft)
+            }
             is ChatEvent.Mention -> mutableState.update { it.copy(draft = completeMention(it.draft, event.name)) }
             ChatEvent.Send -> send()
             is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
@@ -425,6 +439,8 @@ class AgentChatViewModel(
             markingRead = false
         }
     }
+
+    private fun showNotes(found: List<NoteSuggestion>) = mutableState.update { it.copy(notes = found) }
 
     private fun save(post: ChatPost, asTask: Boolean) {
         val saver = saver ?: return

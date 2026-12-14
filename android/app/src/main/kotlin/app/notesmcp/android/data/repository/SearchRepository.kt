@@ -27,12 +27,15 @@ interface SearchRepository {
 
     /** The next page of records matching [text], after the page [cursor] ended. */
     suspend fun moreRecords(text: String, cursor: String): AppResult<RecordMatches>
+
+    /** Saved tasks and notes whose title contains [text], newest first: offline, for picking one. */
+    suspend fun savedTitles(text: String, limit: Int): List<NoteSummary>
 }
 
 class DefaultSearchRepository(
     private val api: NotesApi,
     /** Saved items whose title matches an escaped LIKE pattern, at most the given number. */
-    private val savedTitles: suspend (String, Int) -> List<ItemEntity>,
+    private val titlesLike: suspend (String, Int) -> List<ItemEntity>,
     private val notes: Resource<List<NoteSummary>>,
     private val connectivity: ConnectivityMonitor,
     private val records: RecordSearch = RecordSearch { _, _ -> AppResult.Success(RecordMatches(emptyList(), 0)) }
@@ -65,8 +68,8 @@ class DefaultSearchRepository(
     override suspend fun moreRecords(text: String, cursor: String): AppResult<RecordMatches> =
         records.find(text, cursor)
 
-    private suspend fun local(text: String): SearchResults {
-        val tasks = savedTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)
+    override suspend fun savedTitles(text: String, limit: Int): List<NoteSummary> =
+        titlesLike("%${escapeLike(text.trim())}%", limit)
             .map {
                 NoteSummary(
                     it.id,
@@ -79,6 +82,9 @@ class DefaultSearchRepository(
                     archived = false
                 )
             }
+
+    private suspend fun local(text: String): SearchResults {
+        val tasks = savedTitles(text, LOCAL_LIMIT)
         val savedNotes = NoteGroups.filter(notes.observe().first()?.value.orEmpty(), text)
         val all = (tasks + savedNotes).distinctBy { it.id }.take(LOCAL_LIMIT)
         return SearchResults(all, emptyList(), fromSavedData = true)

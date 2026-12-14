@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Name a note or task in a message to an agent with `[[Title]]`: its current text goes to the agent with the message (up to three, each cut at 4 KB), and the name links to the item in the chat. Only the person's own messages are read for names.
 - Keep an agent's answer as a note or a task: Save on the answer (web) or a long press (phone) creates it with the answer and where it came from, and the toast offers Undo.
 - **You hear when an agent answers you or a message waits for your approval.** On the web, every page but Agents shows a toast ("Planner answered: Done", "Builder wants to send to Reviewer: please review") with Open, or a desktop notification when the tab is hidden and the browser already allows them; the `agent_chat` live event carries a `notify` object (post, kind, author, recipients for approvals, the first 200 characters) only for posts that need the person. On Android a check every 15 minutes (with a connection, for a key that sees agent chats) shows one notification per chat, hidden on a secure lock screen, that opens the chat through the new `notesmcp://chat/<id>` link.
 - **A message nobody has taken says how long it has waited.** After five minutes the status under your message adds "no answer for 12 min" beside the reason its status already gives (queued behind another message, agent stopped, chat paused), and keeps counting while the chat is open, on the web and Android. Read, answered and failed messages are not counted.

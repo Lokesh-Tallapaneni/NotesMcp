@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.agent_sessions import managed
+from notesmcp.agent_sessions import managed, mentioned
 from notesmcp.agent_sessions.managed import CONTEXT_HEAD, NO_REPLY, token_source
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
@@ -30,9 +30,11 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import agent_chats
+from notesmcp.sources.local.source import LocalSource
 from tests.agent_sessions.conftest import fake_program
 from tests.agent_sessions.fake_runtime import Behaviour, FakeRuntime, Script
 from tests.databases import make_cache
+from tests.providers._context import source_context
 
 pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
 
@@ -106,7 +108,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
     await cache.migrate()
     agg = AggregatorService(
         cache=cache,
-        sources={},
+        sources={"local": LocalSource(source_context(cache, "local"))},
         settings=Settings(),
         credential_store=CredentialStore(cache=cache, master_key="agent-sessions-test-key"),
     )
@@ -1198,3 +1200,41 @@ async def test_a_new_message_long_after_the_question_is_not_its_answer(
     await env.make_supervisor().start()
     await until(lambda: _done(env, agent, 2))
     assert "for the person" not in env.scripts["Planner"].texts[1]
+
+
+async def test_a_note_the_person_names_goes_to_the_agent_with_its_text(env: Env) -> None:
+    await env.agg.add_item(title="Release plan", body="1. Tag v2\n2. Ship it")
+    planner = await env.add_agent("Planner")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "Follow [[release plan]] and [[Nope]] please")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    framed = env.scripts["Planner"].texts[0]
+    shared = framed.split(mentioned.MENTIONED_HEAD, 1)[1]
+    assert "Note “Release plan”" in shared
+    assert "1. Tag v2\n2. Ship it" in shared
+    assert "[[Nope]]: no note or task has this title." in shared
+
+
+async def test_a_note_an_agent_names_is_not_read_for_it(env: Env) -> None:
+    await env.agg.add_item(title="Release plan", body="secret steps")
+    planner = await env.add_agent("Planner", Script(behaviour=lambda text, n: NO_REPLY))
+    await env.add_agent("Coder", Script(behaviour=lambda text, n: NO_REPLY))
+    await env.send("nmcp_coder", "nmcp_planner", "See [[Release plan]]")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    framed = env.scripts["Planner"].texts[0]
+    assert mentioned.MENTIONED_HEAD not in framed
+    assert "secret steps" not in framed
+
+
+async def test_a_long_note_is_cut_and_says_so(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mentioned, "MENTIONED_MAX_BYTES", 40)
+    await env.agg.add_item(title="Log", body="x" * 500, is_task=True)
+    planner = await env.add_agent("Planner")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "Read [[Log]]")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    shared = env.scripts["Planner"].texts[0].split(mentioned.MENTIONED_HEAD, 1)[1]
+    assert "Task “Log”" in shared
+    assert "x" * 41 not in shared
+    assert mentioned.MENTIONED_CUT in shared

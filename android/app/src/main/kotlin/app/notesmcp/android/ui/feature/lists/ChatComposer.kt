@@ -53,6 +53,17 @@ internal fun mentionSuggestions(members: List<ChatMember>, draft: String): List<
     return agents + listOfNotNull(all)
 }
 
+/** The title being typed after the last "[[" of [draft], until it is closed or the line ends. */
+internal fun linkQuery(draft: String): String? {
+    val open = draft.lastIndexOf("[[")
+    if (open < 0) return null
+    return draft.substring(open + 2).takeIf { typed -> typed.none { it == ']' || it == '\n' } }
+}
+
+/** [draft] with the title being typed replaced by "[[title]] ". */
+internal fun completeLink(draft: String, title: String): String =
+    draft.substring(0, draft.lastIndexOf("[[")) + "[[$title]] "
+
 /** [draft] with the @word being typed replaced by "@[name] ". */
 internal fun completeMention(draft: String, name: String): String =
     draft.substring(0, draft.lastIndexOf('@')) + "@$name "
@@ -69,6 +80,7 @@ internal fun ChatComposer(state: AgentChatState, onEvent: (ChatEvent) -> Unit, m
         state.suggestions.forEach { suggestion ->
             SuggestionRow(suggestion) { onEvent(ChatEvent.Mention(suggestion.name)) }
         }
+        NoteSuggestions(state.notes) { onEvent(ChatEvent.LinkNote(it.title)) }
         state.replyTo?.let { ReplyBar(it.author, preview(it.body)) { onEvent(ChatEvent.CancelReply) } }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),

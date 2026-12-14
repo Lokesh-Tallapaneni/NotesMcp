@@ -698,3 +698,45 @@ async def test_an_answer_can_be_saved_as_a_note_or_a_task(live: Live, kind: str)
     assert item["body"].startswith(answer)
     footer = "*Saved from a chat with Planner on " + item["created_at"][:10] + ".*"
     assert item["body"].endswith(footer)
+
+
+async def test_naming_a_note_sends_its_text_and_links_it(live: Live) -> None:
+    def behaviour(text: str, n: int) -> str:
+        return "read the plan" if "Tag v2 then ship" in text else "no plan here"
+
+    live.scripts["planner"] = Script(behaviour=behaviour)
+
+    def run(page: Any) -> dict[str, Any]:
+        note = page.request.post(
+            f"{live.base_url}/api/v1/items",
+            data={"title": "Release plan", "body": "Tag v2 then ship", "is_task": False},
+            headers=H,
+        ).json()
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        box = chat.get_by_role("textbox", name="Message")
+        placeholder = box.get_attribute("placeholder")
+        box.fill("Follow [[Relea")
+        listbox = page.get_by_role("listbox", name="Send a note or task")
+        expect(listbox.get_by_role("option").first).to_contain_text("Release plan")
+        options = listbox.get_by_role("option").all_inner_texts()
+        box.press("Enter")
+        picked = box.input_value()
+        box.press("Enter")
+        expect(chat.locator(".ac-agent", has_text="read the plan")).to_be_visible()
+        link = chat.locator(".ac-mine a.wikilink")
+        return {
+            "note": note["id"],
+            "placeholder": placeholder,
+            "options": options,
+            "picked": picked,
+            "href": link.get_attribute("href"),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "[[ for a note" in out["placeholder"]
+    assert not any("Create note" in o for o in out["options"])
+    assert out["picked"] == "Follow [[Release plan]]"
+    assert out["href"] == f"/item/{out['note']}"
