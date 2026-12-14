@@ -1799,6 +1799,7 @@
     "mine",
     "notice",
     "recipients",
+    "rendered_body",
     "reply_to",
     "steps"
    ]
