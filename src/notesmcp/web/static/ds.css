@@ -5252,6 +5252,17 @@ table.schema-grid td:last-child {
   flex-direction: column;
   gap: 2px;
 }
+.ac-row.unread .ac-row-title {
+  font-weight: var(--fw-strong);
+}
+.ac-unread {
+  flex-shrink: 0;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .ac-row-title {
   font-weight: var(--fw-medium);
   overflow: hidden;

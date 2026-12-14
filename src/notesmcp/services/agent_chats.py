@@ -193,6 +193,17 @@ async def change_chat(
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
 
 
+async def mark_read(
+    cache: UnifiedCache, chat_id: str, *, publish_event: messaging.EventPublisher | None = None
+) -> None:
+    """The person has seen everything in ``chat_id`` so far; their other devices drop the mark."""
+    async with cache.transaction():
+        if await cache.get_chat(chat_id) is None:
+            raise NotFoundError(f"chat not found: {chat_id}")
+        await cache.mark_chat_seen(chat_id)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="read")
+
+
 async def _reply_author(cache: UnifiedCache, chat_id: str, reply_to: str | None) -> str | None:
     if reply_to is None:
         return None
@@ -450,6 +461,7 @@ __all__ = [
     "decline",
     "edit_and_send",
     "edit_queued",
+    "mark_read",
     "member_names",
     "message_status",
     "post_from_owner",

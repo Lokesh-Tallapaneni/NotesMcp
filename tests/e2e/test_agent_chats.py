@@ -554,3 +554,41 @@ async def test_code_blocks_have_a_copy_button_in_answers_and_notes(live: Live) -
     assert out["errors"] == []
     assert out["copied"] == "npm run build\nnpm test"
     assert out["note"] == "make all"
+
+
+async def test_an_unread_answer_marks_the_row_until_the_chat_is_opened(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: f"re:{n}")
+    live.scripts["builder"] = Script(behaviour=lambda text, n: "built")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "status?")
+        expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible()
+        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        # Read while it was open: no mark.
+        expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
+        _open_chat(page, "Builder")
+        planner_id = planner.get_attribute("data-chat")
+        page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{planner_id}/posts",
+            data={"body": "and now?"},
+            headers=H,
+        )
+        expect(planner).to_have_class(re.compile(r"\bunread\b"))
+        label = planner.inner_text()
+        planner.click()
+        expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
+        return {
+            "label": label,
+            "weight": planner.locator(".ac-row-title").evaluate(
+                "el => getComputedStyle(el).fontWeight"
+            ),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "Unread" in out["label"]
+    assert out["weight"] == "500"

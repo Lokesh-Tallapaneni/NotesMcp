@@ -1495,6 +1495,7 @@
     "preview",
     "preview_author",
     "title",
+    "unread",
     "waiting"
    ]
   },
@@ -1746,6 +1747,7 @@
     "preview",
     "preview_author",
     "title",
+    "unread",
     "waiting"
    ]
   },
@@ -1806,6 +1808,15 @@
     "rendered_body",
     "reply_to",
     "steps"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/read": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
    ]
   },
   "POST /api/v1/agent-sessions": {

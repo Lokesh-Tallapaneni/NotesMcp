@@ -152,6 +152,14 @@ async def agent_chats_post(
     return posted
 
 
+@router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_read(request: Request, chat_id: str) -> OkResponse:
+    """You have seen this chat so far: its row stops showing as unread on every device."""
+    cache, _wake = get_cache_and_wake(request)
+    await service.mark_read(cache, chat_id, publish_event=get_event_publisher(request))
+    return OkResponse()
+
+
 @router.post("/messages/approve", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_approve(
     request: Request, ids: Annotated[list[str], Body(embed=True)]

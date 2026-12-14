@@ -50,7 +50,8 @@ fun AgentChatDto.toChat() = Chat(
     lastActivityAt = lastActivityAt?.let(::instantOf),
     preview = preview,
     previewAuthor = previewAuthor,
-    waiting = waiting
+    waiting = waiting,
+    unread = unread
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(

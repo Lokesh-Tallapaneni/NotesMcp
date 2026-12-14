@@ -494,6 +494,7 @@
     <string name="a11y_collapsed">Collapsed</string>
     <string name="agents_chats_older">Older chats</string>
     <string name="agents_chats_archived">Archived</string>
+    <string name="agents_chat_unread">Unread</string>
     <string name="agents_chat_restore_named">Restore %1$s</string>
     <string name="agents_chat_new">New chat</string>
     <string name="agents_chat_no_messages">No messages yet</string>

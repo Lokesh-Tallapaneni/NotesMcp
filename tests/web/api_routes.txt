@@ -154,6 +154,7 @@ POST /api/v1/agent-chats/messages/approve
 POST /api/v1/agent-chats/messages/{message_id}/decline
 POST /api/v1/agent-chats/messages/{message_id}/send-edited
 POST /api/v1/agent-chats/{chat_id}/posts
+POST /api/v1/agent-chats/{chat_id}/read
 POST /api/v1/agent-sessions
 POST /api/v1/agent-sessions/pairs/resume
 POST /api/v1/agent-sessions/{agent_id}/restart

@@ -64,7 +64,9 @@ data class Chat(
     val preview: String?,
     val previewAuthor: String?,
     /** Agents' messages waiting for your approval. */
-    val waiting: Int
+    val waiting: Int,
+    /** A message for you that you have not opened yet: a bold row with a dot, never a count. */
+    val unread: Boolean = false
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }

@@ -46,6 +46,8 @@ interface AgentChatStore {
 
     suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit>
 
+    suspend fun markRead(chatId: String): AppResult<Unit>
+
     suspend fun editQueued(messageId: String, body: String): AppResult<Unit>
 
     suspend fun removeQueued(messageId: String): AppResult<Unit>
@@ -125,6 +127,8 @@ class AgentSessionsRepository(
     override suspend fun sendEdited(messageId: String, body: String): AppResult<Unit> = api.sendEdited(messageId, body)
 
     override suspend fun decline(messageId: String, reason: String?): AppResult<Unit> = api.decline(messageId, reason)
+
+    override suspend fun markRead(chatId: String): AppResult<Unit> = api.markRead(chatId)
 
     override suspend fun editQueued(messageId: String, body: String): AppResult<Unit> = api.editQueued(messageId, body)
 

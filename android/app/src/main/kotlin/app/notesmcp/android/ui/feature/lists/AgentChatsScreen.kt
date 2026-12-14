@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -26,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -118,10 +121,12 @@ private fun ChatsHeader(onNewChat: () -> Unit) {
 /** State dot (a direct chat shows its agent's), name, the last message, its time, and what waits for approval. */
 @Composable
 private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
+    val unreadWord = stringResource(R.string.agents_chat_unread)
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
             .clickable(onClick = onOpen)
+            .semantics { if (chat.unread) stateDescription = unreadWord }
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically
@@ -133,7 +138,16 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppText(chat.title, Modifier.weight(1f, fill = false), style = AppTheme.type.bodyStrong, maxLines = 1)
+                // Unread is a heavier title and a dot, never a count: count badges mean "needs you".
+                if (chat.unread) {
+                    Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
+                }
+                AppText(
+                    chat.title,
+                    Modifier.weight(1f, fill = false),
+                    style = if (chat.unread) unreadTitle() else AppTheme.type.bodyStrong,
+                    maxLines = 1
+                )
                 val folders = chatFolders(chat.members)
                 if (folders.isNotEmpty()) RowDetail("· $folders", maxLines = 1)
                 if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
@@ -325,3 +339,6 @@ internal fun ModeChoice(mode: ChatMode, onPick: (ChatMode) -> Unit) {
         stringResource(if (mode == ChatMode.AUTO) R.string.agents_mode_auto_note else R.string.agents_mode_approve_note)
     )
 }
+
+@Composable
+private fun unreadTitle() = AppTheme.type.bodyStrong.copy(fontWeight = FontWeight.SemiBold)

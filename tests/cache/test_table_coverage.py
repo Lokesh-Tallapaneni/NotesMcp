@@ -85,6 +85,7 @@ NOT_EXPORTED: dict[str, str] = {
     "agent_chats": "chats with the agents of this server",
     "agent_chat_members": "who is in those chats",
     "agent_message_chat": "the chat, approval and notice marks of agent messages",
+    "agent_chat_seen": "how far the person has read each of those chats",
     "credentials": "encrypted provider secrets",
     "api_keys": "key hashes and scopes of this server",
     "api_key_projects": "the project fence of this server's keys",

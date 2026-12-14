@@ -208,6 +208,34 @@ class AgentChatsMixin(AgentMessagesMixin):
         async with self._db.query(" ".join(sql), params) as cur:
             return [_chat(r) async for r in cur]
 
+    async def list_unread_chat_ids(self, loopback: str) -> set[str]:
+        """Chats with a message for the person (``loopback`` or a person key) after their read mark.
+
+        Held rows are the Waiting for you queue, not unread messages.
+        """
+        async with self._db.query(
+            "SELECT DISTINCT c.chat_id FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
+            "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
+            "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
+            "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
+            "AND revoked_at IS NULL))",
+            (loopback,),
+        ) as cur:
+            return {str(r["chat_id"]) async for r in cur}
+
+    @writes
+    async def mark_chat_seen(self, chat_id: str) -> None:
+        """Mark everything in ``chat_id`` so far as read by the person."""
+        await self._db.execute(
+            "INSERT INTO agent_chat_seen (chat_id, seen_seq) "
+            "SELECT ?, COALESCE(MAX(o.seq), 0) FROM agent_message_order o "
+            "JOIN agent_message_chat c ON c.message_id = o.message_id WHERE c.chat_id = ? "
+            "ON CONFLICT (chat_id) DO UPDATE SET seen_seq = excluded.seen_seq",
+            (chat_id, chat_id),
+        )
+
     async def count_archived_chats(self) -> int:
         async with self._db.query(
             "SELECT COUNT(*) AS n FROM agent_chats WHERE archived_at IS NOT NULL"

@@ -156,8 +156,10 @@
       var folders = chatFolders(chat).join(", ");
       var paths = chat.members.map(function (m) { return m.workdir; }).filter(Boolean).filter(function (w, i, all) { return all.indexOf(w) === i; }).join("\n");
       var folder = folders ? '<span class="meta ac-row-folder" title="' + NM.esc(paths) + '">' + NM.esc(folders) + "</span>" : "";
-      return '<button type="button" class="ac-row" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
-        '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + folder + paused +
+      // Unread is a bold title and a dot, never a count: count badges mean "needs you" (approvals).
+      var unread = chat.unread ? '<span class="ac-unread" aria-hidden="true"></span><span class="sr-only">Unread, </span>' : "";
+      return '<button type="button" class="ac-row' + (chat.unread ? " unread" : "") + '" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
+        '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + folder + paused +
         '<span class="meta ac-row-when">' + NM.esc(when(chat.last_activity_at)) + "</span></span>" +
         '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span></span></button>";
     }
@@ -212,12 +214,20 @@
         view = v;
         settleProgress(v.progress, asked);
         if (paintedId !== id) paintChat(); else repaint(before, first);
+        markRead();
       }, function (err) {
         if (id !== openId) return;
         paintedId = null;
         chatHost.innerHTML = '<div class="empty">This chat did not load: ' + NM.esc(err.message) + ' <button type="button" class="btn quiet" data-ac-retry>Retry</button></div>';
       });
     }
+    /* What the person is looking at is read; a chat left open in a hidden tab waits until it shows. */
+    function markRead() {
+      if (!view || !view.chat.unread || document.visibilityState !== "visible") return;
+      view.chat.unread = false;
+      NM.server.agentChats.read(view.chat.id).then(function () { soon("list", loadList); }, NM.showError);
+    }
+    document.addEventListener("visibilitychange", markRead);
     function headHtml() {
       var c = view.chat, agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
       var colours = chipColours(c.members);

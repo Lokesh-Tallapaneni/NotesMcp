@@ -122,6 +122,8 @@ class AgentChatScreenTest {
 
         override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
 
+        override suspend fun markRead(chatId: String) = ok("read $chatId")
+
         override suspend fun earlier(chatId: String, before: String) = AppResult.Success(view(emptyList()))
 
         private fun ok(call: String): AppResult<Unit> {
@@ -164,6 +166,26 @@ class AgentChatScreenTest {
         assertEquals(1, resource.refreshes)
         assertEquals(emptyList<ChatPost>(), model.state.value.queued)
         assertEquals(listOf(queued.id), model.state.value.posts.map { it.id })
+    }
+
+    @Test
+    fun `an unread chat is marked read only while it is on show`() {
+        val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
+        open(unread)
+        assertEquals(emptyList<String>(), store.calls)
+        model.onEvent(ChatEvent.Shown(true))
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+        model.onEvent(ChatEvent.Shown(false))
+        resource.next = unread
+        live.tryEmit(LiveEvent.AgentChat(chat.id, "post"))
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+    }
+
+    @Test
+    fun `a read chat is not marked again`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Shown(true))
+        assertEquals(emptyList<String>(), store.calls)
     }
 
     @Test

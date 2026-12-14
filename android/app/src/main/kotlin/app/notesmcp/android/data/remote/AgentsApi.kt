@@ -100,6 +100,10 @@ class AgentsApi(private val client: ApiClient) {
         strategy = JsonElement.serializer()
     ).map { }
 
+    /** You have seen [chatId] so far; its row stops showing as unread everywhere. */
+    suspend fun markRead(chatId: String): AppResult<Unit> =
+        client.post(Endpoints.agentChatRead(chatId), strategy = JsonElement.serializer()).map { }
+
     /** Don't send a held message; [reason], when given, reaches the agent that wrote it. */
     suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit> = client.post(
         Endpoints.agentChatMessageDecline(messageId),

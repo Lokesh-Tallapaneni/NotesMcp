@@ -76,6 +76,7 @@ import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 @Composable
@@ -88,7 +89,15 @@ fun AgentChatRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     // Read again whenever the screen comes back; the live stream keeps it current while it is shown.
-    WhileVisible(viewModel) { viewModel.onEvent(ChatEvent.Refresh) }
+    WhileVisible(viewModel) {
+        viewModel.onEvent(ChatEvent.Refresh)
+        viewModel.onEvent(ChatEvent.Shown(true))
+        try {
+            awaitCancellation()
+        } finally {
+            viewModel.onEvent(ChatEvent.Shown(false))
+        }
+    }
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {

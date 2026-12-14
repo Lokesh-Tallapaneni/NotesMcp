@@ -67,6 +67,8 @@ class AgentChatResponse(WireModel):
     preview_author: str | None
     # Agents' messages waiting for your approval.
     waiting: int
+    # A message for you that you have not opened yet.
+    unread: bool = False
 
 
 class AgentChatsResponse(PageFields):

@@ -148,6 +148,9 @@ sealed interface ChatEvent {
     /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
     data object Archived : ChatEvent
 
+    /** The screen came into view ([shown]) or left it; only a chat on show is marked read. */
+    data class Shown(val shown: Boolean) : ChatEvent
+
     data class LoadSteps(val postId: String) : ChatEvent
 
     data object LoadEarlier : ChatEvent
@@ -168,6 +171,8 @@ class AgentChatViewModel(
     private val mutableState = MutableStateFlow(AgentChatState())
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
     private var noticeIds = 0L
+    private var shown = false
+    private var markingRead = false
 
     /** Asks to read the chat again; asks that arrive while a read is under way become one more read. */
     private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -201,6 +206,10 @@ class AgentChatViewModel(
             is ChatEvent.LoadSteps -> loadSteps(event.postId)
             ChatEvent.LoadEarlier -> loadEarlier()
             ChatEvent.Refresh -> refresh()
+            is ChatEvent.Shown -> {
+                shown = event.shown
+                markReadIfSeen()
+            }
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
@@ -389,6 +398,17 @@ class AgentChatViewModel(
             val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
             val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
             current.copy(view = view, loadError = null, answers = streamed + seeded)
+        }
+        markReadIfSeen()
+    }
+
+    /** What is on show is read; a failed mark is left for the next read of the chat to try again. */
+    private fun markReadIfSeen() {
+        if (!shown || markingRead || state.value.chat?.unread != true) return
+        markingRead = true
+        viewModelScope.launch {
+            store.markRead(chatId)
+            markingRead = false
         }
     }
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
@@ -104,6 +104,8 @@ class ChatSummary:
     preview: str | None
     preview_author: str | None
     waiting: int
+    # A message for the person they have not opened yet: a bold row with a dot, never a count.
+    unread: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,8 +293,10 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     recent: list[ChatSummary] = []
     older: list[ChatSummary] = []
     started: set[str] = set()
+    unread = await cache.list_unread_chat_ids(chat_routing.LOOPBACK_PREFIX)
     for chat in await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
         summary = await _summary(cache, agents, chat, waiting.get(chat.id, 0))
+        summary = replace(summary, unread=chat.id in unread)
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
         (recent if is_recent else older).append(summary)
@@ -445,6 +449,9 @@ async def chat_view(
         return ChatView(summary, [], [], [], _progress(sup, summary), None)
     agents = await _Agents.load(cache)
     summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)))
+    if before is None:
+        unread = chat_id in await cache.list_unread_chat_ids(chat_routing.LOOPBACK_PREFIX)
+        summary = replace(summary, unread=unread)
     page = await cache.list_chat_posts(chat_id, before=before, limit=limit + 1)
     more = len(page) > limit
     page = page[1:] if more else page
