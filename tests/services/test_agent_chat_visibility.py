@@ -62,8 +62,14 @@ PROGRESS: dict[str, Any] = {
         PROGRESS,
         {"type": "agent_chat", "chat": "direct:nmcp_a", "change": "post"},
         {"type": "agent_session", "id": "a1", "state": "working"},
+        {
+            "type": "agent_message",
+            "recipient_prefix": "nmcp_b",
+            "from_prefix": "nmcp_a",
+            "message_id": "m1",
+        },
     ],
-    ids=["progress", "chat", "session"],
+    ids=["progress", "chat", "session", "message"],
 )
 async def test_agent_events_reach_only_callers_who_read_chats(
     agg: AggregatorService, event: dict[str, Any]

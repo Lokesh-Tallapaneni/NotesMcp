@@ -37,7 +37,7 @@ SUBSCRIBER_RETRY_AFTER_SECS = 30
 SHUTDOWN_EVENT = "__shutdown__"
 
 # Events that carry what agents say and do; only a caller who may read agent chats gets them.
-AGENT_EVENT_TYPES = frozenset({"agent_chat", "agent_progress", "agent_session"})
+AGENT_EVENT_TYPES = frozenset({"agent_chat", "agent_message", "agent_progress", "agent_session"})
 
 
 class EventBus:
