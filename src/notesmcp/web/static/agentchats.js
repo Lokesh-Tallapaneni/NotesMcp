@@ -271,6 +271,7 @@
       var top = log.scrollTop;
       log.innerHTML = (view.next_cursor ? '<button type="button" class="btn quiet ac-older-posts" data-ac-older>Earlier messages</button>' : "") +
         (view.posts.length ? view.posts.map(postHtml).join("") : '<p class="meta ac-start">' + NM.esc(startText()) + "</p>") + progressHtml();
+      NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
       else { log.scrollTop = top; unseen += added; }
       paintPill();

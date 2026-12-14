@@ -179,4 +179,23 @@
     return (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Clipboard is not available here")))
       .then(function () { NM.toast(done || "Copied"); }, function (err) { NM.toast(err.message); });
   };
+
+  /* A Copy button on each code block of rendered markdown under root, as GitHub does: selecting
+     a command by hand is fiddly, worst on a phone. Safe to call again after a repaint. */
+  NM.codeCopy = function (root) {
+    root.querySelectorAll(".md pre").forEach(function (pre) {
+      if (pre.parentNode.classList.contains("md-code")) return;
+      var box = document.createElement("div");
+      box.className = "md-code";
+      pre.parentNode.insertBefore(box, pre);
+      box.appendChild(pre);
+      box.insertAdjacentHTML("beforeend", '<button type="button" class="btn quiet md-copy" aria-label="Copy code">Copy</button>');
+    });
+  };
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest(".md-copy");
+    if (!btn) return;
+    var text = btn.parentNode.querySelector("pre").textContent.replace(/\n$/, "");
+    NM.copyText(text, "Copied: " + (text.split("\n")[0].trim().slice(0, 60) || "code"));
+  });
 })();

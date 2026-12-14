@@ -265,6 +265,10 @@
     <string name="item_updated">Updated</string>
     <string name="item_external">Link</string>
     <string name="link_copied">Link copied</string>
+    <string name="action_copy">Copy</string>
+    <string name="code_copy">Copy code</string>
+    <string name="code_copied">Copied: %1$s</string>
+    <string name="code_copied_fallback">code</string>
     <string name="item_progress">%1$d of %2$d done</string>
     <string name="item_subtasks">Subtasks</string>
     <string name="item_waits_on">Waits on</string>

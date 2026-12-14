@@ -517,3 +517,40 @@ async def test_archive_any_chat_with_undo_and_restore_from_archived(live: Live) 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["rows"] == 1
+
+
+async def test_code_blocks_have_a_copy_button_in_answers_and_notes(live: Live) -> None:
+    live.scripts["planner"] = Script(
+        behaviour=lambda text, n: "Run:\n\n```\nnpm run build\nnpm test\n```"
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "how do I build?")
+        block = chat.locator(".ac-agent .md-code")
+        expect(block.locator("pre")).to_contain_text("npm test")
+        block.hover()
+        block.get_by_role("button", name="Copy code").click()
+        expect(page.locator(".toast.show", has_text="Copied: npm run build")).to_be_visible()
+        copied = page.evaluate("navigator.clipboard.readText()")
+        note = page.request.post(
+            f"{live.base_url}/api/v1/items",
+            data={"title": "Build steps", "body": "```\nmake all\n```"},
+            headers=H,
+        ).json()
+        page.goto(f"{live.base_url}/item/{note['id']}")
+        page.locator("#body-view .md-code").hover()
+        page.locator("#body-view").get_by_role("button", name="Copy code").click()
+        expect(page.locator(".toast.show", has_text="Copied: make all")).to_be_visible()
+        return {
+            "copied": copied,
+            "note": page.evaluate("navigator.clipboard.readText()"),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["copied"] == "npm run build\nnpm test"
+    assert out["note"] == "make all"

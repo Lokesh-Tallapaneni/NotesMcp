@@ -124,6 +124,7 @@
     peopleReady();
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
+    NM.codeCopy($("body-view"));
     $("edit-body").hidden = !can.body;
 
     var acts = "";

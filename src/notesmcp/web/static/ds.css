@@ -2054,6 +2054,35 @@ button.link {
   overflow: auto;
   overflow-wrap: normal;
 }
+.md-code {
+  position: relative;
+}
+.md-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.md-code:focus-within .md-copy {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .md-code:hover .md-copy {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .md-copy {
+    opacity: 1;
+  }
+  .md-code pre {
+    padding-right: 64px;
+  }
+}
 .md pre code {
   font: inherit;
   background: none;
@@ -5711,7 +5740,8 @@ table.schema-grid td:last-child {
 @media (prefers-reduced-motion: reduce) {
   .ac-row,
   .ac-post,
-  .ac-reply-btn {
+  .ac-reply-btn,
+  .md-copy {
     transition: none;
   }
   .ac-caret,
