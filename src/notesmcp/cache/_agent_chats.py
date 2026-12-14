@@ -289,12 +289,18 @@ class AgentChatsMixin(AgentMessagesMixin):
         return str(row["chat_id"]) if row is not None else None
 
     async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
-        """Unread rows to ``prefix`` that its agent may see, in inbox order, with their chat."""
+        """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.
+
+        Rows in a paused chat are left out here, not after the limit, so a paused chat's backlog
+        cannot fill the page and hide every other chat.
+        """
         async with self._db.query(
             f"SELECT {_ROW_COLUMNS} FROM agent_messages m "
             "JOIN agent_message_chat c ON c.message_id = m.id "
             "JOIN agent_message_order o ON o.message_id = m.id "
+            "JOIN agent_chats ch ON ch.id = c.chat_id "
             "WHERE m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
+            "AND ch.paused_at IS NULL "
             "ORDER BY o.seq ASC LIMIT ?",
             (prefix, limit),
         ) as cur:

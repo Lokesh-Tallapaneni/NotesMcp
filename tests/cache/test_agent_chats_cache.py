@@ -159,6 +159,16 @@ async def test_unread_chat_rows_skip_held_and_keep_order(cache: UnifiedCache) ->
     ]  # fmt: skip
 
 
+async def test_unread_chat_rows_leave_out_paused_chats(cache: UnifiedCache) -> None:
+    paused = await cache.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
+    open_chat = await cache.ensure_pair_chat("amy", "bob", mode="auto", now=NOW)
+    await _post(cache, paused.id, ["amy"], from_prefix="zed", body="waits")
+    kept = await _post(cache, open_chat.id, ["amy"], from_prefix="bob", body="now")
+    await cache.update_chat(paused.id, paused_at=NOW)
+    rows = await cache.list_unread_chat_rows("amy", limit=1)
+    assert [r.id for r in rows] == kept
+
+
 async def test_chat_context_reads_others_posts_between_two_rows(cache: UnifiedCache) -> None:
     chat = await cache.create_group_chat("G", ["amy", "zed", "bob"], mode="approve", now=NOW)
     sent = [("zed", "bob", None), ("bob", "zed", None), ("amy", "zed", None),

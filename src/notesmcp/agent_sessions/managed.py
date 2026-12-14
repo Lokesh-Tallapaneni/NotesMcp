@@ -289,7 +289,8 @@ class ManagedAgent:
             await self._host.cache.update_managed_agent(self.agent_id, session_ref=ref)
 
     async def _next_batch(self) -> Batch | None:
-        """The oldest unread message outside a paused chat, with the person's later ones there.
+        """The oldest unread message, with the person's later ones in its chat (paused chats are
+        left out by the query).
 
         Messages from agents get a turn each; notices are never answered on their own.
         """
@@ -305,7 +306,7 @@ class ManagedAgent:
         notices = tuple(r for r in rows if r.notice)
         for row in rows:
             chat = chats[row.chat_id]
-            if row.notice or chat is None or chat.paused_at is not None:
+            if row.notice or chat is None:
                 continue
             person = owners[row.from_prefix]
             batch: tuple[StoredChatMessage, ...] = (row,)

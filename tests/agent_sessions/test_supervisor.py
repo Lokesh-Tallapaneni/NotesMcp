@@ -377,6 +377,22 @@ async def test_owner_post_in_the_chat_resets_its_count_only(env: Env) -> None:
     assert (await env.cache.get_chat(there)).reply_count == 19
 
 
+async def test_a_full_paused_chat_does_not_hold_up_other_chats(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(messaging, "MAX_LIST_LIMIT", 3)
+    agent = await env.add_agent("Planner")
+    paused = pair_chat_id("nmcp_peer", "nmcp_planner")
+    await env.cache.ensure_pair_chat("nmcp_peer", "nmcp_planner", mode="auto", now=NOW)
+    await env.cache.update_chat(paused, paused_at=NOW)
+    for n in range(4):  # more than one read of the inbox holds
+        await env.send("nmcp_peer", "nmcp_planner", f"queued {n}")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "from the person")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 1))
+    assert "from the person" in env.scripts["Planner"].texts[0]
+
+
 async def test_paused_chat_waits_until_resumed(env: Env) -> None:
     agent = await env.add_agent("Planner")
     chat_id = pair_chat_id("nmcp_peer", "nmcp_planner")
