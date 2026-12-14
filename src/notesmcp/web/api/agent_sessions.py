@@ -23,6 +23,7 @@ from notesmcp.web.deps import (
     needs_local,
     needs_person,
     needs_scope,
+    needs_sign_in,
 )
 from notesmcp.web.schemas import (
     AgentPausedThreadResponse,
@@ -66,7 +67,15 @@ async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
     return [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
 
 
-@router.post("", dependencies=[needs_scope("admin"), _PERSON, needs_local("create agents")])
+@router.post(
+    "",
+    dependencies=[
+        needs_scope("admin"),
+        _PERSON,
+        needs_local("create agents"),
+        needs_sign_in("add an agent"),
+    ],
+)
 async def agent_sessions_create(
     request: Request,
     agg: Agg,
@@ -93,6 +102,7 @@ async def agent_sessions_create(
         model=model,
         known_actions=all_action_names(request.app),
     )
+    _agents_changed(request)
     answer_created()
     return _agent(view)
 
@@ -150,6 +160,14 @@ async def agent_sessions_update(
 async def agent_sessions_delete(request: Request, agg: Agg, agent_id: str) -> None:
     """Stop the agent and revoke its key; messages sent to it stay unread."""
     await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
+    _agents_changed(request)
+
+
+def _agents_changed(request: Request) -> None:
+    """Whether agents exist decides who a keyless local call is; read it again."""
+    store = app_state.settings_store(request)
+    if store is not None:
+        store.forget_snapshot()
 
 
 @router.post("/{agent_id}/start", dependencies=[needs_scope("admin"), _PERSON])

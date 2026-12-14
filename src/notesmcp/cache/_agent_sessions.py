@@ -87,6 +87,10 @@ class AgentSessionsMixin(CacheHost):
         async with self._db.query("SELECT * FROM managed_agents ORDER BY created_at, id") as cur:
             return [_agent(r) async for r in cur]
 
+    async def has_managed_agents(self) -> bool:
+        async with self._db.query("SELECT 1 FROM managed_agents LIMIT 1") as cur:
+            return await cur.fetchone() is not None
+
     async def get_managed_agent(self, agent_id: str) -> StoredManagedAgent | None:
         async with self._db.query("SELECT * FROM managed_agents WHERE id = ?", (agent_id,)) as cur:
             row = await cur.fetchone()

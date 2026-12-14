@@ -23,7 +23,7 @@ from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import AdapterError, LocalOnlyError, ValidationError
+from notesmcp.core.errors import AdapterError, LocalOnlyError, SignInRequiredError, ValidationError
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.web import state as app_state
@@ -65,6 +65,21 @@ def needs_local(action: str) -> Any:
     def check(request: Request) -> None:
         if not is_local_caller(request):
             raise LocalOnlyError(action)
+
+    return Depends(check)
+
+
+def needs_sign_in(action: str) -> Any:
+    """Route dependency: a signed-in browser or a key, not just a keyless call from this computer.
+
+    For actions that make this computer stop counting as the person (creating an agent), so the
+    person is signed in before the dashboard starts asking for it.
+    """
+
+    def check(request: Request) -> None:
+        signed_in = getattr(request.state, "signed_in", False)
+        if not signed_in and getattr(request.state, "api_key_prefix", None) is None:
+            raise SignInRequiredError(action)
 
     return Depends(check)
 

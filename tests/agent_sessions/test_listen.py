@@ -9,7 +9,12 @@ from collections.abc import AsyncIterator
 import pytest
 from veloce import LiveServer
 
-from notesmcp.agent_sessions.listen import KEY_REFUSED_EXIT, listen
+from notesmcp.agent_sessions.listen import (
+    KEY_REFUSED_EXIT,
+    KeyRefusedError,
+    listen,
+    refused_text,
+)
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.web.app import create_app
 from tests.agent_sessions._live import agent_key, send_as_local, until
@@ -139,3 +144,9 @@ async def test_waits_for_a_server_that_is_not_up_yet(svc: AggregatorService) -> 
         assert json.loads(lines[0])["preview"] == "you're early"
     finally:
         await _stop(task)
+
+
+def test_a_keyless_refusal_asks_for_a_key_not_a_new_one() -> None:
+    text = refused_text(KeyRefusedError("Agents run on this server", keyless=True))
+    assert "Pass --key or set NOTESMCP_API_KEY" in text
+    assert "refused this key" not in text

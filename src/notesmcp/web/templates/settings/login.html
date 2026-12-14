@@ -3,6 +3,7 @@
 {% block content %}
 <h1 class="h2" style="margin:0 0 4px;font:var(--type-heading)">{% if password_set %}Password{% else %}Master key{% endif %}</h1>
 <p class="meta" style="margin:0 0 16px">{% if password_set %}The password you set for NotesMCP.{% else %}Needed for the credential vault and access control. You can set your own password after you sign in.{% endif %}</p>
+{% if agents_here %}<p class="meta" role="note" style="margin:0 0 12px">Agents run on this computer and can run commands here, so NotesMCP asks you to sign in on this computer too.</p>{% endif %}
 {% if signed_out %}<p class="meta" role="status" style="margin:0 0 12px"><b>You are signed out.</b> Other browsers stay signed in.</p>{% endif %}
 <form method="post" action="/settings/login">
   <input type="hidden" name="next" value="{{ next_path }}">

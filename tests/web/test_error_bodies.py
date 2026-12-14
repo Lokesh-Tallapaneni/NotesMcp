@@ -84,6 +84,7 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
             "control the desktop app"
         ),
         "notesmcp.core.errors.LocalOnlyError": lambda: e.LocalOnlyError("create agents"),
+        "notesmcp.core.errors.SignInRequiredError": lambda: e.SignInRequiredError("add an agent"),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),

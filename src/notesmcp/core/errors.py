@@ -247,6 +247,23 @@ class LocalCallerRequiredError(NotesMCPError):
         return {"action": self.action}
 
 
+class SignInRequiredError(NotesMCPError):
+    """Sign in or send a key: with agents running here, a call from this computer is not you."""
+
+    code: ClassVar[str] = "session_required"
+    status: ClassVar[int] = 401
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(
+            f"Sign in to {action}: agents can run commands on this computer, so NotesMCP needs "
+            "your sign-in (master key or password) or an API key, not just a call from here."
+        )
+
+    def details(self) -> dict[str, Any]:
+        return {"action": self.action}
+
+
 class LocalOnlyError(LocalCallerRequiredError):
     """A person may do this only on the computer the server runs on, never from another device."""
 
@@ -420,6 +437,7 @@ __all__ = [
     "RecordValidationError",
     "ReleaseVerificationError",
     "ReviewNotAllowedError",
+    "SignInRequiredError",
     "StaleWriteError",
     "TooManySubscribersError",
     "ValidationError",

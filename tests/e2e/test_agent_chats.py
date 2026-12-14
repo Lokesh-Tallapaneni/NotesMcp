@@ -28,6 +28,7 @@ from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 H = {"X-Requested-With": "NotesMCP"}
+MASTER = "agent-chats-e2e-key"
 WIDE = {"width": 1280, "height": 900}
 PHONE = {"width": 390, "height": 844}
 
@@ -51,7 +52,8 @@ class Live:
 @pytest.fixture
 async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Live]:
     monkeypatch.setattr(sessions_service, "find_runtime_program", lambda r: f"/bin/{r}")
-    svc = await _build_aggregator(master_key="agent-chats-e2e-key")
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", MASTER)
+    svc = await _build_aggregator(master_key=MASTER)
     app = create_app(service=svc)
     wake = wake_registry(app)
     assert wake is not None
@@ -101,6 +103,7 @@ def _browse(live: Live, viewport: dict[str, int], run: Callable[[Any], dict[str,
         with sync_api.sync_playwright() as pw:
             browser = _launch(pw)
             page = browser.new_context(viewport=viewport).new_page()
+            _sign_in(page, live)
             errors: list[str] = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             out = run(page)
@@ -109,6 +112,14 @@ def _browse(live: Live, viewport: dict[str, int], run: Callable[[Any], dict[str,
         return out
 
     return asyncio.to_thread(_in_browser_thread, go)
+
+
+def _sign_in(page: Any, live: Live) -> None:
+    """Sign in through the form: with agents on this computer the dashboard asks for it."""
+    page.goto(f"{live.base_url}/settings/login")
+    page.locator("#passphrase").fill(MASTER)
+    page.get_by_role("button", name="Sign in").click()
+    page.wait_for_load_state()
 
 
 def _open_chat(page: Any, title: str) -> Any:
@@ -448,3 +459,22 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
     assert out["errors"] == []
     assert out["hidden"] is True
     assert "Created: Planner" in out["toast"]
+
+
+async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        guest = page.context.browser.new_context(viewport=WIDE).new_page()
+        guest.goto(f"{live.base_url}/agents")
+        note = guest.get_by_role("note").inner_text()
+        login_url = guest.url
+        guest.locator("#passphrase").fill(MASTER)
+        guest.get_by_role("button", name="Sign in").click()
+        expect(guest.locator(".ac-list [data-chat]", has_text="Planner")).to_be_visible()
+        return {"login": login_url, "note": note, "back": guest.url}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "/settings/login?next=/agents" in out["login"]
+    assert "Agents run on this computer" in out["note"]
+    assert out["back"].startswith(f"{live.base_url}/agents")

@@ -23,7 +23,7 @@ from notesmcp.security.public_listener import mark_remote
 from notesmcp.web import state as app_state
 from notesmcp.web.app import create_app
 from tests.mcp_server._helpers import list_tool_names, make_server, make_service
-from tests.web.conftest import _build_aggregator
+from tests.web.conftest import _build_aggregator, sign_in
 
 P = "/api/v1/agent-chats"
 UI = "/api/ui/agent-chats"
@@ -48,13 +48,18 @@ class FakeSupervisor:
         self.resumed.append(chat_id)
 
 
+MASTER = "agent-chats-api-key"
+
+
 class Server:
     def __init__(self) -> None:
-        self.agg = asyncio.run(_build_aggregator(master_key="agent-chats-api-key"))
+        self.agg = asyncio.run(_build_aggregator(master_key=MASTER))
         self.app = create_app(service=self.agg)
         self.sup = FakeSupervisor()
         self.app.state.agent_supervisor = self.sup
         self.client = TestClient(self.app)
+        # Managed agents exist in these tests, so this computer alone is not the person.
+        sign_in(self.client, MASTER)
 
     @property
     def cache(self) -> Any:
@@ -112,7 +117,8 @@ class Server:
 
 
 @pytest.fixture
-def server() -> Iterator[Server]:
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", MASTER)
     s = Server()
     yield s
     s.run(s.cache.close())

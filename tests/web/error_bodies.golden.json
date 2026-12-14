@@ -240,6 +240,16 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.SignInRequiredError": {
+    "status": 401,
+    "body": {
+      "code": "session_required",
+      "message": "Sign in to add an agent: agents can run commands on this computer, so NotesMCP needs your sign-in (master key or password) or an API key, not just a call from here.",
+      "details": {
+        "action": "add an agent"
+      }
+    }
+  },
   "notesmcp.core.errors.StaleWriteError": {
     "status": 409,
     "body": {
