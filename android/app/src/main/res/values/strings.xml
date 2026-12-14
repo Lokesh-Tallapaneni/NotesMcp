@@ -481,7 +481,7 @@
     <string name="agents_last_used">last used %1$s</string>
     <string name="agents_reaches">Reaches %1$s</string>
     <string name="agents_start">Start</string>
-    <string name="agents_stop">Stop</string>
+    <string name="agents_stop">Stop agent</string>
     <string name="agents_restart">Restart</string>
     <string name="agents_resume">Resume</string>
     <string name="agents_action_for">%1$s %2$s</string>

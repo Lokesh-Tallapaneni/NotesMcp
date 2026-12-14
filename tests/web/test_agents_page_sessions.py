@@ -88,6 +88,11 @@ def test_toasts_name_the_action_and_the_agent() -> None:
     assert got == ["Started: Planner", "Stopped: Planner", "Restarted: Planner"]
 
 
+def test_the_stop_button_says_it_stops_the_agent_not_one_answer() -> None:
+    got = sessions("['start','stop','restart'].map(NM.agentSessions.label)")
+    assert got == ["Start", "Stop agent", "Restart"]
+
+
 def status(recipients: list[dict[str, Any]]) -> str:
     return str(sessions(f"NM.agentChats.statusLine({json.dumps(recipients)})"))
 

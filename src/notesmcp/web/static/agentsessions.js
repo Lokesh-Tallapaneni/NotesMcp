@@ -11,7 +11,7 @@
     full: "It may run any command on this computer, without asking. Use only for a folder you trust it with."
   };
   var DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
-  var LABEL = { start: "Start", stop: "Stop", restart: "Restart" };
+  var LABEL = { start: "Start", stop: "Stop agent", restart: "Restart" };
 
   function two(n) { return (n < 10 ? "0" : "") + n; }
   function elapsed(secs) {
