@@ -139,5 +139,7 @@ data class NavCountsDto(
     val agents: Int = 0,
     val timezone: String? = null,
     /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
-    @SerialName("timezone_source") val timezoneSource: String? = null
+    @SerialName("timezone_source") val timezoneSource: String? = null,
+    /** Of review, agents and records, the screens with something in them; null from a server that does not say. */
+    @SerialName("pages_in_use") val pagesInUse: List<String>? = null
 )

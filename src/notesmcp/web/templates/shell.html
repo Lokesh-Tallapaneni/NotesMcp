@@ -50,8 +50,11 @@
 </svg>
 {%- endmacro %}
 
+{#- Review, Agents and Records join the sidebar once they hold something; the page you are on always shows. #}
+{%- set gated = ('review', 'agents', 'records') %}
 {% macro link(href, key, label, count_key=none) -%}
-<a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>
+<a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}
+  {%- if key in gated %} data-in-use="{{ key }}"{% if pages_in_use is not none and key not in pages_in_use and nav != key %} hidden{% endif %}{% endif %}>
   {{ icon(key) }}<span>{{ label }}</span>
   {%- if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}
   {%- if key == 'sources' %}<span class="nav-dot" id="src-dot" hidden title="Sources need attention"></span>{% endif %}

@@ -101,9 +101,19 @@ fun NavCountsDto.toEntity() = NavCountsEntity(
     sourcesAttention = sourcesAttention,
     timezone = timezone,
     review = review,
-    agents = agents
+    agents = agents,
+    pagesInUse = pagesInUse?.joinToString(",")
 )
 
-fun NavCountsEntity.toDomain() = NavCounts(inbox, tasks, notes, today, sourcesAttention, review, agents)
+fun NavCountsEntity.toDomain() = NavCounts(
+    inbox,
+    tasks,
+    notes,
+    today,
+    sourcesAttention,
+    review,
+    agents,
+    pagesInUse = pagesInUse?.split(",")?.filter { it.isNotEmpty() }?.toSet()
+)
 
 private const val UNKNOWN_SOURCE = "local"

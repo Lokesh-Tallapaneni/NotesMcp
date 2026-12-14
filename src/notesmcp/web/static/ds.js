@@ -1136,6 +1136,12 @@
       })
       .join("");
   }
+  /* Review, Agents and Records join the sidebar once they hold something; the open page always shows. */
+  function showPagesInUse(inUse) {
+    document.querySelectorAll("[data-in-use]").forEach(function (link) {
+      link.hidden = inUse.indexOf(link.getAttribute("data-in-use")) < 0 && link.getAttribute("aria-current") !== "page";
+    });
+  }
   /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
      (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
      ({ fresh: true }, the sidebar after a change) asks the server again. */
@@ -1162,6 +1168,7 @@
         NM.sourceNames = connected.map(function (s) { return s.name; });
         renderSources(connected);
         renderProjects(d.projects || []);
+        showPagesInUse(d.pages_in_use || []);
       })
       .catch(function () {
         var s = document.getElementById("side-sources");

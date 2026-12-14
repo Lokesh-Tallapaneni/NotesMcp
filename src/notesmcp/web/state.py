@@ -111,6 +111,16 @@ def set_palette(app: Any, value: str) -> None:
     app.state.palette = value
 
 
+def pages_in_use(app: Any) -> list[str] | None:
+    """Of review, agents and records, the pages the shell shows; None before the first look."""
+    value: list[str] | None = app.state.get("pages_in_use")
+    return value
+
+
+def set_pages_in_use(app: Any, value: list[str]) -> None:
+    app.state.pages_in_use = value
+
+
 def bg_tasks(app: Any) -> set[asyncio.Task[Any]]:
     """Strong references to in-flight background tasks (so they are not garbage collected)."""
     value: set[asyncio.Task[Any]] = app.state.bg_tasks

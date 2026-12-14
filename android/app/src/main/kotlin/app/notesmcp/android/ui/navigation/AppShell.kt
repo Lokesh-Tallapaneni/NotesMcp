@@ -71,7 +71,8 @@ fun AppShell(
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
-    val all = navEntries(Destination.reachable(state.canAdmin), state.counts)
+    val pagesInUse = state.counts?.pagesInUse
+    val all = navEntries(Destination.reachable(state.canAdmin, pagesInUse, state.destination), state.counts)
     val barDestinations = Destination.phoneBar()
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts)
     val onKey: (String) -> Unit = { key ->
@@ -124,7 +125,7 @@ fun AppShell(
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    groups = Destination.menuGroups(state.canAdmin).map {
+                    groups = Destination.menuGroups(state.canAdmin, pagesInUse, state.destination).map {
                         MenuSection(it.title, navEntries(it.destinations, state.counts))
                     },
                     pinned = navEntries(listOf(Destination.MENU_PINNED), state.counts).single(),

@@ -38,6 +38,8 @@ class NavCountsResponse(WireModel):
     timezone_source: str
     # Active projects whose items changed last, at most eight, for the sidebar.
     projects: list[NavProjectResponse]
+    # Of review, agents and records: the pages with something in them.
+    pages_in_use: list[str]
 
 
 class NavAboutResponse(WireModel):

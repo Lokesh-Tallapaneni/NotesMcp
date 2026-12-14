@@ -83,5 +83,7 @@ data class NavCounts(
     /** Agent changes waiting for review, badged on the Menu entry. */
     val review: Int = 0,
     /** Agents' messages to each other waiting for your approval, badged on Agents. */
-    val agents: Int = 0
+    val agents: Int = 0,
+    /** Of review, agents and records, the screens with something in them; null until the server has said. */
+    val pagesInUse: Set<String>? = null
 )

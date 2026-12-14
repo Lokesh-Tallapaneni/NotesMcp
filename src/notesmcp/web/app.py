@@ -221,6 +221,13 @@ async def restore_palette(app: Veloce) -> None:
     app_state.set_palette(app, (await get_palette(app_state.service(app)))["palette"])
 
 
+async def restore_pages_in_use(app: Veloce) -> None:
+    """Hide Review, Agents and Records on the first page drawn when they hold nothing yet."""
+    from notesmcp.services.nav import pages_in_use
+
+    app_state.set_pages_in_use(app, await pages_in_use(app_state.service(app)))
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -256,6 +263,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
         context.setdefault("palette", app_state.palette(self._app))
+        context.setdefault("pages_in_use", app_state.pages_in_use(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
         # Only the owner (this machine or a session) can install, so only they see the chip.
@@ -639,6 +647,7 @@ def create_app(
         if templates is not None:
             await asyncio.to_thread(warm_templates, templates)
         await restore_palette(app)
+        await restore_pages_in_use(app)
         try:
             yield
         finally:

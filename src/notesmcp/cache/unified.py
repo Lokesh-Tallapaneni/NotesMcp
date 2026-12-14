@@ -47,6 +47,7 @@ from notesmcp.cache._remote_keys import RemoteKeysMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
+from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
@@ -112,6 +113,7 @@ class UnifiedCache(
     RemoteKeysMixin,
     SearchMixin,
     SnapshotMixin,
+    SyncStateMixin,
     WebhooksMixin,
     CacheBase,
 ):

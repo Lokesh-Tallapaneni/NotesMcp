@@ -25,7 +25,7 @@ def test_the_types_page_is_a_shell_for_the_overview(client: TestClient) -> None:
     html = response.text
     assert _root(html)["view"] == "types"
     assert "/static/records.js?v=" in html
-    assert re.search(r'<a class="nav-link" href="/records" aria-current="page">', html)
+    assert re.search(r'<a class="nav-link" href="/records" aria-current="page"[^>]*>', html)
 
 
 def test_the_table_page_names_its_project_and_type(client: TestClient) -> None:  # noqa: F811
@@ -52,7 +52,7 @@ def test_other_pages_link_to_records_without_marking_it_current(
     path: str,
 ) -> None:
     html = client.get(path, headers=H).text
-    assert re.search(r'<a class="nav-link" href="/records">', html)
+    assert re.search(r'<a class="nav-link" href="/records"[ >]', html)
     assert 'href="/records" aria-current' not in html
 
 

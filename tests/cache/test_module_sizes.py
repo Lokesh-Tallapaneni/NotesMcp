@@ -25,6 +25,7 @@ def test_unified_cache_composes_every_component() -> None:
     from notesmcp.cache._item_rows import ItemRowsMixin
     from notesmcp.cache._relationships import RelationshipsMixin
     from notesmcp.cache._search import SearchMixin
+    from notesmcp.cache._sync_state import SyncStateMixin
     from notesmcp.cache.unified import UnifiedCache
 
     for mixin in (
@@ -35,6 +36,7 @@ def test_unified_cache_composes_every_component() -> None:
         ItemRowsMixin,
         RelationshipsMixin,
         SearchMixin,
+        SyncStateMixin,
     ):
         assert issubclass(UnifiedCache, mixin)
     assert hasattr(UnifiedCache, "count_grouped") and hasattr(UnifiedCache, "search_item_rows")

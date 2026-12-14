@@ -32,6 +32,8 @@ class NavCounts(TypedDict):
     timezone: str
     timezone_source: str
     projects: list[NavProject]
+    # Of review, agents and records, those with something in them; a new workspace hides the rest.
+    pages_in_use: list[str]
 
 
 async def nav_counts(agg: AggregatorService) -> NavCounts:
@@ -71,7 +73,21 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "timezone": day.zone_name,
         "timezone_source": agg.settings.timezone_source,
         "projects": await _busiest_projects(agg),
+        "pages_in_use": await pages_in_use(agg),
     }
+
+
+async def pages_in_use(agg: AggregatorService) -> list[str]:
+    """Agents once an AI tool is connected or one runs here; Review also once an agent changed
+    something; Records once a record type exists."""
+    cache = agg.cache
+    agents = await cache.has_active_agent_key() or await cache.has_managed_agents()
+    in_use = {
+        "agents": agents,
+        "records": bool(await cache.list_record_type_projects()),
+        "review": agents or await cache.has_agent_changes(),
+    }
+    return sorted(key for key, used in in_use.items() if used)
 
 
 async def _busiest_projects(agg: AggregatorService) -> list[NavProject]:

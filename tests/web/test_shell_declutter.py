@@ -32,6 +32,15 @@ async def _service(names: list[str], **settings_values: object) -> AggregatorSer
     )
 
 
+def _render_shell(nav: str, *, pages_in_use: list[str] | None) -> str:
+    """The shell alone, drawn with a chosen set of pages in use."""
+    from jinja2 import Environment, FileSystemLoader
+
+    templates = Path(__file__).resolve().parents[2] / "src/notesmcp/web/templates"
+    env = Environment(loader=FileSystemLoader(templates), autoescape=True)
+    return env.get_template("shell.html").render(nav=nav, pages_in_use=pages_in_use)
+
+
 def _body_tag(html: str) -> str:
     match = re.search(r"<body[^>]*>", html)
     assert match, "no <body> tag"
@@ -252,3 +261,24 @@ def test_every_other_page_folds_under_more_which_still_counts_review(client) -> 
 @pytest.mark.parametrize("path", ["/map", "/activity", "/review"])
 def test_more_starts_open_on_a_page_it_holds(client, path: str) -> None:  # noqa: F811
     assert '<details class="nav-more" open' in _side(client.get(path).text)
+
+
+@pytest.mark.parametrize("key", ["review", "records", "agents"])
+def test_a_page_not_yet_in_use_starts_hidden_in_the_sidebar(key: str) -> None:
+    html = _render_shell("today", pages_in_use=[])
+    link = re.search(rf'<a class="nav-link" href="/{key}"[^>]*>', html)
+    assert link and f'data-in-use="{key}"' in link.group(0) and " hidden" in link.group(0)
+
+
+def test_pages_in_use_and_the_open_page_are_shown() -> None:
+    html = _render_shell("records", pages_in_use=["agents"])
+    for key in ("agents", "records"):
+        link = re.search(rf'<a class="nav-link" href="/{key}"[^>]*>', html)
+        assert link and " hidden" not in link.group(0)
+    review = re.search(r'<a class="nav-link" href="/review"[^>]*>', html)
+    assert review and " hidden" in review.group(0)
+
+
+def test_before_the_server_knows_every_page_is_shown() -> None:
+    html = _render_shell("today", pages_in_use=None)
+    assert not re.search(r'<a class="nav-link"[^>]* hidden', html)

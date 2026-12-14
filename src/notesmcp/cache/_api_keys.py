@@ -138,6 +138,12 @@ class ApiKeysMixin(CacheHost):
         )
         return changed > 0
 
+    async def has_active_agent_key(self) -> bool:
+        async with self._db.query(
+            "SELECT 1 FROM api_keys WHERE revoked_at IS NULL AND kind = 'agent' LIMIT 1"
+        ) as cur:
+            return await cur.fetchone() is not None
+
     async def has_active_api_key(self) -> bool:
         async with self._db.query("SELECT 1 FROM api_keys WHERE revoked_at IS NULL LIMIT 1") as cur:
             return await cur.fetchone() is not None

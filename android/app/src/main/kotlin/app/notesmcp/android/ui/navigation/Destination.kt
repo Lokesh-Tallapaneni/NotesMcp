@@ -37,15 +37,44 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         /** Screens whose data only an admin key may read (the server answers 403 to any other key). */
         val ADMIN_ONLY = setOf(AGENTS)
 
+        /** Screens empty until something uses them, by the server's `pages_in_use` name; listed only after that. */
+        private val SHOWN_ONCE_IN_USE = mapOf(REVIEW to "review", AGENTS to "agents", RECORDS to "records")
+
+        /**
+         * Whether [destination] is offered: not an admin screen for a key without admin scope, and not one of the
+         * screens that hold nothing yet ([pagesInUse] null means the server has not said, so all show). The [open]
+         * screen is always offered, so the one you are on never disappears from under you.
+         */
+        private fun offered(
+            destination: Destination,
+            canAdmin: Boolean,
+            pagesInUse: Set<String>?,
+            open: Destination?
+        ): Boolean {
+            if (!canAdmin && destination in ADMIN_ONLY) return false
+            val page = SHOWN_ONCE_IN_USE[destination] ?: return true
+            return destination == open || pagesInUse == null || page in pagesInUse
+        }
+
         /** The screens a key may open: one without admin scope is not offered a screen that can never load. */
-        fun reachable(canAdmin: Boolean): List<Destination> = entries.filter { canAdmin || it !in ADMIN_ONLY }
+        fun reachable(
+            canAdmin: Boolean,
+            pagesInUse: Set<String>? = null,
+            open: Destination? = null
+        ): List<Destination> = entries.filter { offered(it, canAdmin, pagesInUse, open) }
 
         /** The Menu sheet: what is not on the bar, grouped as the web sidebar groups it (Workspace, System). */
-        fun menuGroups(canAdmin: Boolean = true): List<MenuGroup> = listOf(
+        fun menuGroups(
+            canAdmin: Boolean = true,
+            pagesInUse: Set<String>? = null,
+            open: Destination? = null
+        ): List<MenuGroup> = listOf(
             MenuGroup(null, listOf(REVIEW, UPCOMING, SEARCH)),
             MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, RECORDS, TREE, MAP, INSIGHTS, TAGS)),
             MenuGroup(R.string.nav_group_system, listOf(ACTIVITY, AGENTS, SOURCES, ARCHIVE))
-        ).map { group -> group.copy(destinations = group.destinations.filter { canAdmin || it !in ADMIN_ONLY }) }
+        ).map { group ->
+            group.copy(destinations = group.destinations.filter { offered(it, canAdmin, pagesInUse, open) })
+        }
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
 
