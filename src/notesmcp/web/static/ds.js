@@ -1142,7 +1142,7 @@
       .map(function (p) {
         var href = "/projects/" + encodeURIComponent(p.id);
         return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
-          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span>' + NM.esc(p.name) + "</span></a>";
+          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span class="side-label">' + NM.esc(p.name) + "</span></a>";
       })
       .join("");
   }

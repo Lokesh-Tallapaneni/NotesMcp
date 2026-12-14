@@ -55,7 +55,7 @@
 {% macro link(href, key, label, count_key=none) -%}
 <a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}
   {%- if key in gated %} data-in-use="{{ key }}"{% if pages_in_use is not none and key not in pages_in_use and nav != key %} hidden{% endif %}{% endif %}>
-  {{ icon(key) }}<span>{{ label }}</span>
+  {{ icon(key) }}<span class="side-label">{{ label }}</span>
   {%- if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}
   {%- if key == 'sources' %}<span class="nav-dot" id="src-dot" hidden title="Sources need attention"></span>{% endif %}
 </a>
@@ -64,9 +64,9 @@
 <a class="skip" href="#main">Skip to main content</a>
 <div class="app">
   <aside class="side" id="side" aria-label="Main">
-    <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span>NotesMCP</a>
-    <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
-    <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
+    <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span><span class="side-label">NotesMCP</span></a>
+    <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}<span class="side-label">New item</span></span><kbd>C</kbd></button>
+    <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}<span class="side-label">Search or jump</span></span><kbd data-mod="K">Ctrl K</kbd></a>
     {#- Five everyday views, then your busiest projects, then every other page under More. #}
     <nav aria-label="Primary">
       {{ link('/today', 'today', 'Today', 'today') }}
@@ -75,12 +75,12 @@
       {{ link('/tasks', 'tasks', 'Tasks') }}
       {{ link('/notes', 'notes', 'Notes') }}
       <section class="side-projects" aria-labelledby="side-projects-h">
-        <a class="nav-group nav-group-link" id="side-projects-h" href="/projects"{% if nav == 'projects' %} aria-current="page"{% endif %}>Projects</a>
+        <a class="nav-group nav-group-link" id="side-projects-h" href="/projects"{% if nav == 'projects' %} aria-current="page"{% endif %}>{{ icon('projects') }}<span class="side-label">Projects</span></a>
         <div id="side-projects"></div>
       </section>
       {%- set more_keys = ('review', 'records', 'tree', 'map', 'insights', 'tags', 'activity', 'agents', 'sources', 'archive', 'settings') %}
       <details class="nav-more"{% if nav in more_keys %} open{% endif %}>
-        <summary class="nav-link">{{ icon('menu') }}<span>More</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></summary>
+        <summary class="nav-link">{{ icon('menu') }}<span class="side-label">More</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></summary>
         {{ link('/review', 'review', 'Review', 'review') }}
         {{ link('/records', 'records', 'Records') }}
         {{ link('/tree', 'tree', 'Tree') }}

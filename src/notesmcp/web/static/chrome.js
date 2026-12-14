@@ -117,7 +117,7 @@
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
     var menu = document.getElementById("tab-menu");
-    var narrow = NM.below("panes");
+    var narrow = NM.below("rail");
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
     // An open phone menu is a modal sheet: everything else on the page is out of reach until it closes.
     function syncInert() {
@@ -174,7 +174,32 @@
         } catch (e) {}
       });
     }
+    wireRailTips(side);
     NM.wirePalette();
+  }
+  /* On the rail (600 to 1199 px) a link's hidden label shows as a tip beside it, on hover or keyboard focus. */
+  function wireRailTips(side) {
+    if (!side) return;
+    var rail = NM.atLeast("rail"), wide = NM.atLeast("wide");
+    var tip = document.createElement("div");
+    tip.id = "rail-tip"; tip.className = "rail-tip"; tip.setAttribute("aria-hidden", "true"); tip.hidden = true;
+    document.body.appendChild(tip);
+    function hide() { tip.hidden = true; }
+    function show(e) {
+      var control = e.target.closest ? e.target.closest("a, button, summary") : null;
+      var label = control && side.contains(control) ? control.querySelector(".side-label") : null;
+      if (!label || !rail.matches || wide.matches) { hide(); return; }
+      var box = control.getBoundingClientRect();
+      tip.textContent = label.textContent;
+      tip.style.top = box.top + box.height / 2 + "px";
+      tip.style.left = side.getBoundingClientRect().right + 6 + "px";
+      tip.hidden = false;
+    }
+    side.addEventListener("pointerover", show);
+    side.addEventListener("focusin", show);
+    side.addEventListener("pointerleave", hide);
+    side.addEventListener("focusout", hide);
+    side.addEventListener("scroll", hide, { passive: true });
   }
 
   /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; this file only decides when ---------- */

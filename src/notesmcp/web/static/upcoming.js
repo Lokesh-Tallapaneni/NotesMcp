@@ -7,7 +7,7 @@
   var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   // Days are the server's (nav/counts.timezone), like Today: a Date here only carries a calendar day.
   // A month grid is unreadable at phone width (about 50 px a day), so phones open on the list.
-  var PHONE = NM.below("panes").matches;
+  var PHONE = NM.below("rail").matches;
   var state = { mode: PHONE ? "agenda" : "month", anchor: null, tasks: [], overdue: [], undated: 0 }, zone = "UTC";
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }

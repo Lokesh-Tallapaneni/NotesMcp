@@ -145,7 +145,7 @@ def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
 
 
 def test_phone_tab_strips_stay_on_one_line() -> None:
-    phone = CSS[CSS.index("@media (max-width: 839.98px)") :]
+    phone = CSS[CSS.index("@media (max-width: 599.98px) {\n  :root {") :]
     tabs = _block(phone, "  .tabs {")
     assert "flex-wrap: nowrap" in tabs and "overflow-x: auto" in tabs
 

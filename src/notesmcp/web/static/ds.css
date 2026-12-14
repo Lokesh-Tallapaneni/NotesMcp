@@ -1957,6 +1957,124 @@ body.v3 .nums {
 .side-foot .btn.quiet {
   padding-inline: 8px;
 }
+.nav-group-link svg {
+  display: none;
+}
+/* From 600 to 1199 px the sidebar is a 72 px rail of icons. Each label stays for screen readers and shows
+   as a tip beside its icon on hover or focus (chrome.js); a count becomes a dot. */
+@media (min-width: 600px) and (max-width: 1199.98px) {
+  :root,
+  :root[data-theme] {
+    --sidebar-w: 72px;
+  }
+  .side {
+    align-items: center;
+    overflow-x: hidden;
+    padding: 16px 12px;
+    scrollbar-width: thin;
+  }
+  .side .side-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .brand {
+    padding: 0 0 12px;
+  }
+  .side .btn.primary,
+  .side .btn.wide {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .side .btn kbd,
+  #side-projects,
+  .side-sources > h2,
+  #side-sources,
+  .nav-more > summary::after {
+    display: none;
+  }
+  .nav-link,
+  .nav-group-link {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    margin-inline: auto;
+    padding: 0;
+    justify-content: center;
+  }
+  .nav-group-link {
+    display: flex;
+    align-items: center;
+    margin-top: 8px;
+    color: var(--ink-3);
+  }
+  .nav-group-link svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .nav-link .count {
+    position: absolute;
+  }
+  .nav-link .count:not(:empty),
+  .nav-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    margin: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--accent);
+    color: transparent;
+  }
+  .nav-dot {
+    background: var(--wait);
+  }
+  .side-sources {
+    width: 100%;
+    padding-top: 12px;
+  }
+  .side-foot {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .side-foot .btn.quiet {
+    padding-inline: 4px;
+    font: var(--type-caption);
+  }
+  .update-chip {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    font: var(--type-caption);
+  }
+}
+.rail-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: var(--r-ctl);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--type-caption-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: rail-tip-in var(--t-fast) var(--ease-out);
+}
+@keyframes rail-tip-in {
+  from {
+    opacity: 0;
+  }
+}
 .main {
   min-width: 0;
   padding: 24px 32px 56px;
@@ -3102,7 +3220,7 @@ body:has(.bulkbar:not([hidden])) .main {
 body:has(.bulkbar:not([hidden])) .toast-stack {
   bottom: 88px;
 }
-@media (max-width: 839.98px) {
+@media (max-width: 599.98px) {
   .bulkbar {
     left: 16px;
     right: 16px;
@@ -3564,7 +3682,7 @@ bdi {
 :root {
   --bottom-chrome: 0px;
 }
-@media (max-width: 839.98px) {
+@media (max-width: 599.98px) {
   :root {
     --bottom-chrome: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
@@ -4129,7 +4247,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   display: none;
 }
 
-@media (max-width: 839.98px) {
+@media (max-width: 599.98px) {
   #inbox-keys {
     display: none;
   }
