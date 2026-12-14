@@ -1381,6 +1381,18 @@
 /* Paper: the warm palette the app shipped with until 2026-12-07, kept as a choice (Settings, Appearance).
    It changes colour, radius and depth only; the type roles, spacing and motion above are shared. */
 :root[data-palette="paper"]:not([data-theme="dark"]) {
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --bg: #f4f3ef;
   --surface: #fbfaf8;
   --sidebar: #eeede8;
@@ -1414,6 +1426,18 @@
   --r-panel: 10px;
 }
 :root[data-palette="paper"][data-theme="dark"] {
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --bg: #141311;
   --surface: #1b1a17;
   --sidebar: #181714;
@@ -1461,6 +1485,18 @@
   --r-dialog: 6px;
 }
 :root[data-palette="console"]:not([data-theme="dark"]) {
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --bg: #f6f3ec;
   --surface: #fbf9f2;
   --sidebar: #f2eee5;
@@ -1492,6 +1528,18 @@
   --scrim: rgba(18, 16, 14, 0.5);
 }
 :root[data-palette="console"][data-theme="dark"] {
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --bg: #12100e;
   --surface: #1a1814;
   --sidebar: #0e0d0b;
