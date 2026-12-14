@@ -128,7 +128,9 @@ def test_two_keys_mutual_messaging(
     assert inbox[0]["body"] == "hi codex"
 
     # Codex acks AND sends a threaded reply.
-    r = client.post("/api/v1/agents/ack", json={"message_id": first_id}, headers=_auth(codex_token))
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": [first_id]}, headers=_auth(codex_token)
+    )
     assert r.status_code == 200, r.text
 
     r = client.post(
@@ -327,7 +329,7 @@ def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPa
     first = client.post("/api/v1/agents/recv", json={}, headers=_auth(reader.token)).json()
     acked = client.post(
         "/api/v1/agents/ack",
-        json={"message_id": first["messages"][0]["id"]},
+        json={"message_ids": [first["messages"][0]["id"]]},
         headers=_auth(reader.token),
     )
     assert acked.status_code == 200, acked.text
@@ -386,3 +388,41 @@ def test_two_agents_may_use_the_same_send_key(
     assert to_claude.status_code == to_codex.status_code == 201, to_codex.text
     assert to_claude.json()["id"] != to_codex.json()["id"]
     assert _inbox(client, codex_token) == ["same words"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_ack_takes_several_ids_at_once(two_keys_client: tuple[TestClient, str, str]) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    ids = [
+        _send(client, codex_token, claude_prefix, f"m{n}", f"k{n}").json()["id"] for n in range(3)
+    ]
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": ids[:2]}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"acked": ids[:2]}
+    assert _inbox(client, claude_token) == ["m2"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_ack_with_one_id_that_is_not_yours_acks_nothing(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
+    mine = _send(client, codex_token, claude_prefix, "mine", "k1").json()["id"]
+    theirs = _send(client, claude_token, codex_prefix, "theirs", "k2").json()["id"]
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": [mine, theirs]}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 404, r.text
+    assert theirs in r.json()["message"]
+    assert _inbox(client, claude_token) == ["mine"]
+
+
+def test_ack_needs_at_least_one_id(two_keys_client: tuple[TestClient, str, str]) -> None:
+    client, claude_token, codex_token = two_keys_client
+    _register_pair(client, claude_token, codex_token)
+    r = client.post("/api/v1/agents/ack", json={"message_ids": []}, headers=_auth(claude_token))
+    assert r.status_code == 422, r.text

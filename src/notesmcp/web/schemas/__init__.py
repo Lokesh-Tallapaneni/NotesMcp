@@ -43,6 +43,7 @@ from notesmcp.web.schemas.agent_sessions import (
     AgentSessionsResponse,
 )
 from notesmcp.web.schemas.agents import (
+    AgentAckResponse,
     AgentBroadcastResponse,
     AgentContextCountsResponse,
     AgentContextResponse,
@@ -271,6 +272,7 @@ __all__ = [
     "ActivityEventResponse",
     "ActivityFeedEventResponse",
     "ActivityFeedResponse",
+    "AgentAckResponse",
     "AgentBroadcastResponse",
     "AgentChatListResponse",
     "AgentChatMemberResponse",

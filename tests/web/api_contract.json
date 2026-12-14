@@ -1958,16 +1958,10 @@
   "POST /api/v1/agents/ack": {
    "params": [],
    "body": [
-    "message_id*"
+    "message_ids*"
    ],
    "response": [
-    "acked_at",
-    "body",
-    "created_at",
-    "from_prefix",
-    "id",
-    "reply_to",
-    "to_prefix"
+    "acked"
    ]
   },
   "POST /api/v1/agents/broadcast": {
@@ -1984,6 +1978,7 @@
   "POST /api/v1/agents/drain": {
    "params": [],
    "body": [
+    "ack_through",
     "max_messages"
    ],
    "response": [

@@ -141,7 +141,7 @@ async def main() -> None:
         # Codex acks and replies.
         print("[demo] Codex acks the message and sends a reply...")
         ack_result = await _post(
-            client, codex_token, "/api/v1/agents/ack", {"message_id": msg["id"]}
+            client, codex_token, "/api/v1/agents/ack", {"message_ids": [msg["id"]]}
         )
         assert ack_result["acked_at"], ack_result
         reply_result = await _post(

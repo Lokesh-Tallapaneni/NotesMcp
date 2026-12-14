@@ -97,6 +97,10 @@ class AgentRecvResponse(WireModel):
     next_cursor: str | None
 
 
+class AgentAckResponse(WireModel):
+    acked: list[str]
+
+
 class AgentDrainResponse(WireModel):
     messages: list[AgentMessageResponse]
     truncated: bool

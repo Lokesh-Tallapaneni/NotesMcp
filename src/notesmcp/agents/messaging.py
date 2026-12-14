@@ -594,6 +594,26 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     return _message(row)
 
 
+async def ack_many(cache: UnifiedCache, *, prefix: str, message_ids: list[str]) -> list[Message]:
+    """Ack several messages to ``prefix`` at once, in the order given; all or none.
+
+    Up to MAX_LIST_LIMIT ids; one that is not addressed to ``prefix`` raises NotFoundError
+    naming it and acks nothing. Already-acked messages are returned unchanged.
+    """
+    if not prefix:
+        raise ValidationError(field="prefix", reason="prefix must be non-empty")
+    if not message_ids or len(message_ids) > MAX_LIST_LIMIT:
+        raise ValidationError(
+            field="message_ids", reason=f"message_ids takes 1-{MAX_LIST_LIMIT} ids"
+        )
+    rows, missing = await cache.mark_agent_messages_acked(
+        message_ids, to_prefix=prefix, at=_now_iso()
+    )
+    if missing:
+        raise NotFoundError(f"agent message not found: {', '.join(missing[:5])}")
+    return [_message(r) for r in rows]
+
+
 @requires_scope("read")
 async def drain_inbox(
     cache: UnifiedCache,
@@ -732,6 +752,7 @@ __all__ = [
     "Message",
     "SentPost",
     "ack",
+    "ack_many",
     "announce_chat",
     "announce_delivery",
     "check_body",

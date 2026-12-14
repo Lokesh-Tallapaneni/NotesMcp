@@ -39,6 +39,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `/metrics` counts repeating tasks completed without their next copy (`notesmcp_repeat_follow_up_failures`); the completion stands, so before this a lost copy ended the series with only a log line (A-B2 audit).
 
 ### Changed
+- **`ack_messages` takes a list: `message_ids` (1-500 ids), all acked or none.** A push handler that took a batch from `drain_messages` acks it in one call instead of one per message; an id that is not addressed to the caller is `not_found`, names the id and acks nothing. The answer is `{acked: [ids]}`. The single `message_id` field is gone (the app is unpublished, so there is no alias).
 - `notesmcp --doctor` checks a Postgres database through the server's own driver (schema, search index, a rolled-back write), and a write it cannot take points at the host's backups. On Postgres it needs the server stopped, since one process holds the database.
 - On Windows the stdio server refuses a Postgres database before opening it and names the way that works (`notesmcp --web` with `--mcp-bridge`, or WSL).
 - Quick add is named for the kind its screen lists: on Android the empty Notes "Add a note" and the + button on Notes open "New note" with Note chosen (they opened a task), the task empty states open "New task", and the placeholder suits a note. On both surfaces, a dialog opened for one kind then follows the kind chosen in it.

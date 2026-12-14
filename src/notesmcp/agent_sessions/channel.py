@@ -183,7 +183,7 @@ class ChannelServer:
             await self._watcher.call(
                 "POST", "/agents/send", {"to_prefix": to, "body": text, "reply_to": message_id}
             )
-            await self._watcher.call("POST", "/agents/ack", {"message_id": message_id})
+            await self._watcher.call("POST", "/agents/ack", {"message_ids": [message_id]})
         except KeyRefusedError as e:
             return _tool_error(refused_text(e))
         except httpx.HTTPError as e:

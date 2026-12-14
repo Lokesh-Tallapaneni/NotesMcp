@@ -21,7 +21,7 @@ from veloce import APIRouter, Body, Request
 from notesmcp.agents.chat_routing import delivery_status
 from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
-    ack as msg_ack,
+    ack_many as msg_ack_many,
 )
 from notesmcp.agents.messaging import (
     drain_page as msg_drain_page,
@@ -68,6 +68,7 @@ from notesmcp.web.deps import (
     needs_scope,
 )
 from notesmcp.web.schemas import (
+    AgentAckResponse,
     AgentBroadcastResponse,
     AgentDrainResponse,
     AgentListResponse,
@@ -299,19 +300,18 @@ async def receive_messages(
     expose_as_mcp_tool=True,
     summary="Acknowledge messages",
     mcp_description=(
-        "Mark a message addressed to you as handled (another agent's message is not_found). "
-        "Ack every message you process: backpressure blocks a sender with 1000 unacked "
-        "messages to you. A second ack does nothing."
+        "Mark messages to you as handled: message_ids (1-500), all or none; another agent's "
+        "is not_found. Ack all you process: backpressure blocks a sender at 1000 unacked."
     ),
 )
 async def ack_messages(
     request: Request,
-    message_id: Annotated[str, Body(embed=True)],
-) -> AgentMessageResponse:
-    """Mark a message as read."""
+    message_ids: Annotated[list[str], Body(embed=True)],
+) -> AgentAckResponse:
+    """Mark messages as read."""
     cache, _ = get_cache_and_wake(request)
-    msg = await msg_ack(cache, prefix=get_identity(request), message_id=message_id)
-    return AgentMessageResponse(**asdict(msg))
+    msgs = await msg_ack_many(cache, prefix=get_identity(request), message_ids=message_ids)
+    return AgentAckResponse(acked=[m.id for m in msgs])
 
 
 @router.get(

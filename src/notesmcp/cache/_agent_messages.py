@@ -230,6 +230,31 @@ class AgentMessagesMixin(CacheHost):
         return found
 
     @writes
+    async def mark_agent_messages_acked(
+        self, message_ids: list[str], *, to_prefix: str, at: str
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Ack every listed message to ``to_prefix``, or none: returns (rows, ids not found)."""
+        db = self._db
+        marks = ", ".join("?" for _ in message_ids)
+        async with db.query(
+            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages "
+            f"WHERE id IN ({marks}) AND to_prefix = ? AND {_DELIVERABLE}",
+            (*message_ids, to_prefix),
+        ) as cur:
+            found = {str(r["id"]): dict(r) async for r in cur}
+        missing = [m for m in message_ids if m not in found]
+        if missing:
+            return [], missing
+        await db.execute(
+            f"UPDATE agent_messages SET acked_at = ? WHERE id IN ({marks}) AND acked_at IS NULL",
+            (at, *message_ids),
+        )
+        rows = [found[m] for m in dict.fromkeys(message_ids)]
+        for row in rows:
+            row["acked_at"] = row["acked_at"] or at
+        return rows, []
+
+    @writes
     async def mark_inbox_drained(
         self,
         prefix: str,
