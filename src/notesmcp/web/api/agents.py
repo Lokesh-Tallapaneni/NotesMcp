@@ -297,7 +297,8 @@ async def receive_messages(
 
 @router.post(
     "/ack",
-    dependencies=[needs_scope("write")],
+    # Only the caller's own inbox: a read key may empty it, as the service allows.
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Acknowledge messages",
     mcp_description=(
@@ -382,7 +383,8 @@ async def list_messages(
 
 @router.post(
     "/drain",
-    dependencies=[needs_scope("write")],
+    # Only the caller's own inbox: a read key may empty it, as the service allows.
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(

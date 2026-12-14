@@ -53,6 +53,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 - A message the person declined (Don't send) no longer counts against the 1000-unread cap between two agents, so declining enough of them no longer closes the pair for good; declined messages are pruned after 90 days like read ones. Messages waiting for approval still count, so one agent cannot fill the approval queue.
+- A read-only agent key can ack and drain its own inbox (`POST /api/v1/agents/ack`, `/agents/drain`, and the `ack_messages` and `drain_messages` tools), as the messaging service always allowed; the routes asked for a write key, so a read-only agent's unread count climbed until every sender was refused.
 - Android: Settings switches (app lock, reminders, wallpaper colours, black when dark) toggle from anywhere on the row, not only the small switch.
 - Android: a palette refresh that answers after a choice made on the phone no longer puts the old palette back.
 - Android: a note's page says "Note" once, as on the web.

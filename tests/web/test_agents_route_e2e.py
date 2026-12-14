@@ -304,3 +304,33 @@ def test_draining_none_or_fewer_is_refused_and_loses_no_message(
     assert "max_messages" in r.json()["message"]
     r = client.post("/api/v1/agents/drain", json={}, headers=_auth(claude_token))
     assert [m["body"] for m in r.json()["messages"]] == ["keep me"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The service lets a read key empty its own inbox; the routes asked for write, so a read-only
+    # agent's unread count climbed until every sender was refused.
+    svc = asyncio.run(_build_aggregator())
+    reader = asyncio.run(ak.mint(svc.cache, label="reader", scope="read", kind="agent"))
+    sender = asyncio.run(ak.mint(svc.cache, label="sender", scope="write", kind="agent"))
+    monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    for minted, name in ((reader, "Reader"), (sender, "Sender")):
+        asyncio.run(messaging.register(svc.cache, prefix=minted.prefix, display_name=name))
+    client = TestClient(create_app(service=svc))
+    for body in ("one", "two"):
+        sent = client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": reader.prefix, "body": body},
+            headers=_auth(sender.token),
+        )
+        assert sent.status_code == 201, sent.text
+    first = client.post("/api/v1/agents/recv", json={}, headers=_auth(reader.token)).json()
+    acked = client.post(
+        "/api/v1/agents/ack",
+        json={"message_id": first["messages"][0]["id"]},
+        headers=_auth(reader.token),
+    )
+    assert acked.status_code == 200, acked.text
+    drained = client.post("/api/v1/agents/drain", json={}, headers=_auth(reader.token))
+    assert drained.status_code == 200, drained.text
+    assert [m["body"] for m in drained.json()["messages"]] == ["two"]
