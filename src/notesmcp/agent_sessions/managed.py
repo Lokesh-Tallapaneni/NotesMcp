@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
     Runtime,
@@ -58,6 +59,7 @@ _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
 CONTEXT_HEAD: Final = "since you last spoke:"
+_CONTEXT_WRITERS: Final = "the chat, one message per line, each after its writer's name"
 # How far back an answer is traced to the person's request (ask, answer, ask again, ...).
 _ASK_CHAIN_MAX: Final = 5
 CONTEXT_MAX_POSTS: Final = 20
@@ -345,7 +347,7 @@ class ManagedAgent:
         agent = await self._host.cache.get_agent(prefix)
         return str(agent["display_name"]) if agent else prefix
 
-    async def _context(self, batch: Batch) -> str:
+    async def _context(self, batch: Batch, marker: str) -> str:
         """The chat's messages this agent missed since it last spoke, newest kept within caps."""
         chat = batch.chat
         if chat.kind == "direct":
@@ -373,7 +375,9 @@ class ManagedAgent:
         if not lines:
             return ""
         where = chat.name or await self._pair_label(chat)
-        return f"Messages in {where} {CONTEXT_HEAD}\n" + "\n".join(reversed(lines)) + "\n\n"
+        # One body per line (whitespace collapsed), so a body cannot start a line of its own.
+        block = fence("\n".join(reversed(lines)), marker=marker, writer=_CONTEXT_WRITERS)
+        return f"Messages in {where} {CONTEXT_HEAD}\n{block}\n\n"
 
     async def _members(self, chat: StoredChat) -> str:
         """In a group, who else is in it and what runs each, so a name the person uses resolves."""
@@ -399,6 +403,7 @@ class ManagedAgent:
         return f"your chat with {' and '.join(others)}" if others else "this chat"
 
     async def _frame(self, batch: Batch) -> str:
+        marker = new_marker()
         sender = batch.first.from_prefix
         ending = "" if batch.person or batch.for_person else _MAY_END_THREAD
         asked = ""
@@ -413,17 +418,24 @@ class ManagedAgent:
             to = "them"
             asked = (
                 f"{await self._name(sender)} answered what you asked it for {_PERSON_LABEL}, "
-                f"who asked you:\n{batch.for_person.body}\n\n"
+                f"who asked you:\n"
+                f"{fence(batch.for_person.body, marker=marker, writer=_PERSON_LABEL)}\n\n"
             )
         notices = "".join(f"Notice: {n.body}\n\n" for n in batch.notices)
         if len(batch.rows) == 1:
-            body = f"Message from {label}:\n{batch.first.body}"
+            body = f"Message from {label}:\n{fence(batch.first.body, marker=marker, writer=label)}"
         else:
-            parts = [f"({self._local_time(r.created_at)}) {r.body}" for r in batch.rows]
+            parts = [
+                fence(r.body, marker=marker, writer=f"{label} at {self._local_time(r.created_at)}")
+                for r in batch.rows
+            ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
-        context = await self._members(batch.chat) + await self._context(batch)
+        context = await self._members(batch.chat) + await self._context(batch, marker)
         # Without this an agent hunts for a way to send its answer back.
-        return f"{notices}{context}{asked}{body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
+        return (
+            f"{fence_note(marker)}{notices}{context}{asked}{body}\n\n"
+            f"{_ANSWER_GOES_BACK.format(to=to)}{ending}"
+        )
 
     def _local_time(self, stamp: str) -> str:
         moment = datetime.fromisoformat(stamp)
