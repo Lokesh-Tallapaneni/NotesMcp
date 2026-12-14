@@ -41,6 +41,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.folderName
+import app.notesmcp.android.domain.format.folderPaths
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
@@ -68,6 +69,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
+import app.notesmcp.android.ui.designsystem.components.rememberCopyText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -498,6 +500,7 @@ private fun Overlays(
     }
     BottomSheet(visible = overlay == ChatOverlay.More, onDismiss = close) {
         SheetTitle(chat.title)
+        FolderPaths(chat)
         MoreChoices(chat, onEvent, agents, show)
     }
     val save = stringResource(R.string.action_save)
@@ -524,6 +527,33 @@ private fun Overlays(
             close
         ) { onEvent(ChatEvent.EditQueued(overlay.post, it)) }
         else -> Unit
+    }
+}
+
+/** Where the chat's agents work, in full with Copy, as the web's folder button does. */
+@Composable
+private fun FolderPaths(chat: Chat) {
+    val copy = rememberCopyText()
+    val named = chat.kind != ChatKind.DIRECT
+    folderPaths(chat.members).forEach { (name, path) ->
+        val said = stringResource(R.string.code_copied, path)
+        val label = stringResource(R.string.agents_chat_copy_folder, path)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (named) RowDetail(name)
+                AppText(path, style = AppTheme.type.caption)
+            }
+            AppButton(
+                stringResource(R.string.action_copy),
+                { copy(path, said) },
+                Modifier.semantics { contentDescription = label },
+                style = ButtonStyle.QUIET
+            )
+        }
     }
 }
 

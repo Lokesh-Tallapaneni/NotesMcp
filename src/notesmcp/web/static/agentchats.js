@@ -228,6 +228,11 @@
       NM.server.agentChats.read(view.chat.id).then(function () { soon("list", loadList); }, NM.showError);
     }
     document.addEventListener("visibilitychange", markRead);
+    /* The folder's name; a tap copies the whole path, since a phone has no hover to show it. */
+    function folderButton(path, extra) {
+      return '<button type="button" class="' + extra + 'ac-folder" data-ac-copy-path="' + NM.esc(path) + '" title="' + NM.esc(path) +
+        '" aria-label="Copy folder path ' + NM.esc(path) + '">' + NM.esc(folderName(path)) + "</button>";
+    }
     function headHtml() {
       var c = view.chat, agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
       var colours = chipColours(c.members);
@@ -235,10 +240,10 @@
         // The state in words too: a dot's colour alone does not say whether the agent runs.
         return '<span class="ac-member ac-c' + colours[m.prefix] + '">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' +
           '<span class="ac-name">' + NM.esc(m.name) + "</span>" +
-          (m.workdir ? ' <span class="meta ac-folder" title="' + NM.esc(m.workdir) + '">' + NM.esc(folderName(m.workdir)) + "</span>" : "") +
+          (m.workdir ? " " + folderButton(m.workdir, "meta ") : "") +
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
-      var where = c.kind === "direct" && c.members[0].workdir ? ' · <span class="ac-folder" title="' + NM.esc(c.members[0].workdir) + '">' + NM.esc(folderName(c.members[0].workdir)) + "</span>" : "";
+      var where = c.kind === "direct" && c.members[0].workdir ? " · " + folderButton(c.members[0].workdir, "") : "";
       var line = agent ? '<div class="meta"><span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
@@ -700,6 +705,7 @@
         return;
       }
       if (btn.hasAttribute("data-ac-retry")) { loadView(true); return; }
+      if (btn.hasAttribute("data-ac-copy-path")) { var path = btn.getAttribute("data-ac-copy-path"); NM.copyText(path, "Copied: " + path); return; }
       if (!view) return;
       var c = view.chat;
       if (btn.hasAttribute("data-ac-back")) back();

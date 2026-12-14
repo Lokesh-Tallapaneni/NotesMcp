@@ -5269,6 +5269,23 @@ table.schema-grid td:last-child {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A folder name in a chat's header: reads as text, a tap copies the full path. */
+button.ac-folder {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: copy;
+}
+button.ac-folder::after {
+  position: absolute;
+  inset: -6px -4px;
+  content: "";
+}
 .ac-row-folder {
   flex: none;
   max-width: 14ch;

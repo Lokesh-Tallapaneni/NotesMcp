@@ -18,6 +18,13 @@ class FolderNameTest {
     }
 
     @Test
+    fun theDetailsListEachAgentsWholeFolder() {
+        fun member(name: String, workdir: String?) = ChatMember("p", name, null, null, null, workdir)
+        val members = listOf(member("Planner", "C:\\work\\TestC"), member("Far", null), member("Coder", " "))
+        assertEquals(listOf("Planner" to "C:\\work\\TestC"), folderPaths(members))
+    }
+
+    @Test
     fun aChatNamesEachOfItsFoldersOnce() {
         fun member(workdir: String?) = ChatMember("p", "n", null, null, null, workdir)
         val members = listOf(member("C:/w/planner"), member(null), member("D:\\x\\builder"), member("/y/planner"))

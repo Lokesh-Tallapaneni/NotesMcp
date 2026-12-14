@@ -592,3 +592,22 @@ async def test_an_unread_answer_marks_the_row_until_the_chat_is_opened(live: Liv
     assert out["errors"] == []
     assert "Unread" in out["label"]
     assert out["weight"] == "500"
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_tapping_the_folder_copies_its_full_path(live: Live, viewport: Any) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        made = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        folder = chat.locator(".ac-head").get_by_role("button", name=re.compile("^Copy folder"))
+        label = folder.inner_text()
+        folder.click()
+        expect(page.locator(".toast.show", has_text="Copied: " + made["workdir"])).to_be_visible()
+        return {"label": label, "copied": page.evaluate("navigator.clipboard.readText()")}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["label"] == "planner"
+    assert out["copied"].endswith("planner") and len(out["copied"]) > len("planner")
