@@ -18,6 +18,8 @@ import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.local.AppDatabase
 import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
+import app.notesmcp.android.data.reminder.AgentChatNotifier
+import app.notesmcp.android.data.reminder.AgentChatScheduler
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
@@ -230,6 +232,12 @@ class AppContainer(context: Context) {
     /** An item a link or a reminder asked to open; the shell opens it (after unlock) and clears it. */
     val openItem = MutableStateFlow<String?>(null)
 
+    /** A chat with agents its notification asked to open; the shell opens it (after unlock) and clears it. */
+    val openChat = MutableStateFlow<String?>(null)
+
+    val agentChatNotifier: AgentChatNotifier = AgentChatNotifier(context)
+    private val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
+
     /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
     val openScreen = MutableStateFlow<String?>(null)
 
@@ -272,6 +280,13 @@ class AppContainer(context: Context) {
         }
         appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outbox.kick) }
         appScope.launch { sessionRepository.refreshIdentity() }
+        appScope.launch {
+            // Only a key that sees agent chats checks them; signing out or a narrower key stops the check.
+            sessionRepository.account
+                .map { it?.canAdmin == true }
+                .distinctUntilChanged()
+                .collect(agentChatScheduler::apply)
+        }
     }
 
     /** For background work that may start before the key store and database are open. */

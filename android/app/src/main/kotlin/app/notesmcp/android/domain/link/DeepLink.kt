@@ -14,11 +14,15 @@ private val API_KEY = Regex("nmcp_[A-Za-z0-9._-]{1,200}")
 private val ADDRESS = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 
 /**
- * A `notesmcp://` link the app opens (spec deep links): `item/<id>`, or `connect` with an optional `url` and `key` to
- * fill in. Links are untrusted input, so anything that is not exactly one of these is refused (null).
+ * A `notesmcp://` link the app opens (spec deep links): `item/<id>`, `chat/<id>` (a chat with agents, as its
+ * notification carries), or `connect` with an optional `url` and `key` to fill in. Links are untrusted input, so
+ * anything that is not exactly one of these is refused (null).
  */
 sealed interface DeepLink {
     data class Item(val id: String) : DeepLink
+
+    /** Opens one chat with agents, as its notification does. */
+    data class Chat(val id: String) : DeepLink
 
     /** Opens one of the main screens (`go/today`): what the launcher shortcuts and the widget use. */
     data class Go(val screen: String) : DeepLink
@@ -30,6 +34,8 @@ sealed interface DeepLink {
 
     companion object {
         fun itemUri(id: String): String = "$SCHEME://item/$id"
+
+        fun chatUri(id: String): String = "$SCHEME://chat/$id"
 
         fun goUri(screen: String): String = "$SCHEME://go/$screen"
 
@@ -44,6 +50,7 @@ sealed interface DeepLink {
             if (uri == null || !isPlain(uri)) return null
             return when (uri.host) {
                 "item" -> item(uri)
+                "chat" -> plainId(uri)?.let(::Chat)
                 "connect" -> connect(uri)
                 "go" -> go(uri)
                 else -> null
@@ -63,10 +70,10 @@ sealed interface DeepLink {
             uri.port == -1 &&
             uri.rawFragment == null
 
-        private fun item(uri: URI): DeepLink? {
-            val id = uri.rawPath?.removePrefix("/")?.takeIf { uri.rawQuery == null && ITEM_ID.matches(it) }
-            return id?.let(::Item)
-        }
+        private fun item(uri: URI): DeepLink? = plainId(uri)?.let(::Item)
+
+        private fun plainId(uri: URI): String? =
+            uri.rawPath?.removePrefix("/")?.takeIf { uri.rawQuery == null && ITEM_ID.matches(it) }
 
         private fun go(uri: URI): DeepLink? {
             val screen = uri.rawPath?.removePrefix("/")?.takeIf { uri.rawQuery == null && it in SCREENS }

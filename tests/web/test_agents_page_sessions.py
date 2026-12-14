@@ -183,3 +183,30 @@ def test_a_short_wait_or_an_answered_message_says_nothing_more() -> None:
     assert no_answer(["answered", "queued"], 30) == " · no answer for 30 min"
     assert no_answer(["answered"], 30) == ""
     assert no_answer(["failed"], 30) == ""
+
+
+def notice(n: dict[str, Any]) -> str:
+    return str(run_ds(f"NM.agentNotices.text({json.dumps(n)})", extra=("agentnotices.js",)))
+
+
+def test_an_answer_notice_names_the_agent_and_starts_the_answer() -> None:
+    got = notice(
+        {"kind": "answer", "author": "Builder", "text": "## Done\n\nThe **build** passes."}
+    )
+    assert got == "Builder answered: Done"
+
+
+def test_an_approval_notice_says_who_the_message_is_for() -> None:
+    n = {
+        "kind": "approval",
+        "author": "Builder",
+        "to": ["Reviewer", "Critic"],
+        "text": "\n\nplease review",
+    }
+    assert notice(n) == "Builder wants to send to Reviewer, Critic: please review"
+
+
+def test_a_long_first_line_is_cut_to_fit_a_toast() -> None:
+    got = notice({"kind": "answer", "author": "Builder", "text": "word " * 40})
+    assert got.startswith("Builder answered: word word") and got.endswith("…")
+    assert len(got) <= len("Builder answered: ") + 81

@@ -134,6 +134,15 @@ private fun Shell(
         openedText = ""
         container.openItem.value = null
     }
+    val chatToOpen by container.openChat.collectAsStateWithLifecycle()
+    // A chat's notification opens it over Agents, so Back lands on the chat list.
+    LaunchedEffect(chatToOpen) {
+        val id = chatToOpen ?: return@LaunchedEffect
+        destination = Destination.AGENTS
+        stackText = DetailRoute.AgentChat(id).encode()
+        openedText = ""
+        container.openChat.value = null
+    }
     val stack = BackStack.decode(stackText)
     var twoPaneShown by remember { mutableStateOf(false) }
     val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)

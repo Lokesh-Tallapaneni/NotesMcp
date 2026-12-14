@@ -254,6 +254,42 @@ async def _needs_the_person(
     return held == "approval" or bool(await chat_routing.owners_among(cache, list(recipients)))
 
 
+# The start of a post a notice repeats; the page shortens it further to fit one line.
+NOTICE_CHARS: Final = 200
+
+
+async def _notice_for_person(
+    cache: UnifiedCache,
+    *,
+    post_id: str,
+    from_prefix: str,
+    recipients: Sequence[str],
+    held: str | None,
+    body: str,
+) -> dict[str, object] | None:
+    """What a page tells the person about an agent's post: an answer to them or one to approve."""
+    if held == "approval":
+        names = await cache.list_agent_names([from_prefix, *recipients])
+        return {
+            "post": post_id,
+            "kind": "approval",
+            "author": names.get(from_prefix, from_prefix),
+            "to": [names.get(p, p) for p in recipients],
+            "text": body[:NOTICE_CHARS],
+        }
+    if held is not None or await chat_routing.is_owner(cache, from_prefix):
+        return None
+    if not await chat_routing.owners_among(cache, list(recipients)):
+        return None
+    names = await cache.list_agent_names([from_prefix])
+    return {
+        "post": post_id,
+        "kind": "answer",
+        "author": names.get(from_prefix, from_prefix),
+        "text": body[:NOTICE_CHARS],
+    }
+
+
 async def send_post(
     cache: UnifiedCache,
     wake: WakeRegistry,
@@ -339,7 +375,15 @@ async def send_post(
             # As an archived mail thread comes back on a reply: the person would not see it.
             await cache.update_chat(chat.id, archived_at=None)
         change = "post" if held is None else "held"
-        await announce_chat(cache, publish_event, chat_id=chat.id, change=change)
+        notify = await _notice_for_person(
+            cache,
+            post_id=message_ids[0],
+            from_prefix=from_prefix,
+            recipients=recipients,
+            held=held,
+            body=body,
+        )
+        await announce_chat(cache, publish_event, chat_id=chat.id, change=change, notify=notify)
     if held is None:
         for message_id, to_prefix in zip(message_ids, recipients, strict=True):
             await announce_delivery(
@@ -459,13 +503,21 @@ async def announce_chat(
     *,
     chat_id: str,
     change: str,
+    notify: dict[str, object] | None = None,
 ) -> None:
-    """Tell subscribers that ``chat_id`` changed (post, held, status, mode or members)."""
+    """Tell subscribers that ``chat_id`` changed (post, held, status, mode or members).
+
+    ``notify`` is what a page may tell the person about the change: only the person's own
+    sessions hear agent events.
+    """
     if publish_event is None:
         return
+    event: dict[str, object] = {"type": CHAT_EVENT_TYPE, "chat": chat_id, "change": change}
+    if notify is not None:
+        event["notify"] = notify
 
     async def announce() -> None:
-        await publish_event({"type": CHAT_EVENT_TYPE, "chat": chat_id, "change": change})
+        await publish_event(event)
 
     await cache.defer_until_commit(announce)
 

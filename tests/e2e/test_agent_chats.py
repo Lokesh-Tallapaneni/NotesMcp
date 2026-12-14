@@ -634,3 +634,28 @@ async def test_an_answer_after_a_crash_says_it_came_after_a_restart(live: Live) 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["meta"].endswith("· answered after a restart")
+
+
+async def test_an_answer_on_another_page_shows_a_toast_that_opens_the_chat(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "## Done\n\nThe build passes.")
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        chat_id = "direct:" + agent["key_prefix"]
+        page.goto(f"{live.base_url}/today")
+        posted = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{chat_id}/posts",
+            data={"body": "build it"},
+            headers=H,
+        )
+        assert posted.ok, posted.text()
+        toast = page.locator(".toast", has_text="Planner answered: Done")
+        expect(toast).to_be_visible(timeout=15000)
+        toast.get_by_role("button", name="Open").click()
+        page.wait_for_url(re.compile(r"/agents\?chat="))
+        expect(page.locator(".ac-chat .ac-head h2")).to_have_text("Planner")
+        return {"url": page.url, "chat": chat_id}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["url"].endswith("/agents?chat=" + out["chat"].replace(":", "%3A"))

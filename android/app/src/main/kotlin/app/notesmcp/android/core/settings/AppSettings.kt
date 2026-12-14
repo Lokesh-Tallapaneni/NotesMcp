@@ -67,7 +67,7 @@ interface AppSettings : PaletteStore {
 
     fun setRecentProjects(ids: List<String>)
 
-    /** Reminder keys already shown, so a task is announced once per due date. */
+    /** Notification keys already shown, so a task is announced once per due date and a chat once per activity. */
     fun notified(): Set<String>
 
     fun markNotified(keys: Collection<String>)

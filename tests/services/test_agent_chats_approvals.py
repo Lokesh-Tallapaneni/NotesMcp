@@ -346,3 +346,54 @@ async def test_the_chat_list_carries_every_waiting_message_oldest_first(
         (first.id, "Builder", "Reviewer", "Builder and Reviewer", "please review"),
         (later.messages[0].id, "Planner", "Reviewer", "Planner and Reviewer", "a second one"),
     ]
+
+
+async def _chat_events(
+    cache: UnifiedCache, wake: WakeRegistry, from_prefix: str, to: list[str], body: str
+) -> list[dict[str, object]]:
+    seen: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        seen.append(event)
+
+    await messaging.send_post(
+        cache, wake, from_prefix=from_prefix, to_prefixes=to, body=body, publish_event=publish
+    )
+    return [e for e in seen if e["type"] == "agent_chat"]
+
+
+async def test_an_agents_answer_to_the_person_carries_a_notice(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    long = "Done: the build passes.\n\n" + "x" * 400
+    [event] = await _chat_events(cache, wake, "amy", [LOCAL], long)
+    notice = event["notify"]
+    assert isinstance(notice, dict)
+    assert notice["kind"] == "answer"
+    assert notice["author"] == "Builder"
+    assert notice["text"] == long[:200]
+    assert isinstance(notice["post"], str)
+
+
+async def test_a_message_held_for_approval_carries_a_notice_naming_who_it_is_for(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    [event] = await _chat_events(cache, wake, "amy", ["zed"], "please review")
+    assert event["notify"] == {
+        "post": event["notify"]["post"],  # type: ignore[index]
+        "kind": "approval",
+        "author": "Builder",
+        "to": ["Reviewer"],
+        "text": "please review",
+    }
+
+
+async def test_the_persons_own_message_and_auto_messages_between_agents_carry_none(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await cache.ensure_direct_chat("amy", now=NOW)
+    mine = await _chat_events(cache, wake, LOCAL, ["amy"], "hello")
+    [held] = await _chat_events(cache, wake, "amy", ["zed"], "ship?")
+    await agent_chats.set_mode(cache, wake, held["chat"], "auto", send_waiting=True)  # type: ignore[arg-type]
+    between = await _chat_events(cache, wake, "zed", ["amy"], "looks good")
+    assert [e.get("notify") for e in mine + between] == [None, None]

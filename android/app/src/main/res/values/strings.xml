@@ -1006,6 +1006,13 @@
     <string name="today_pinned">Pinned notes</string>
     <string name="today_recent">Recent changes</string>
     <string name="reminder_channel">Task reminders</string>
+    <string name="agents_notice_channel">Agent chats</string>
+    <string name="agents_notice_public">An agent needs you</string>
+    <string name="agents_notice_answer">%1$s: %2$s</string>
+    <plurals name="agents_notice_waiting">
+        <item quantity="one">%d message waits for your approval</item>
+        <item quantity="other">%d messages wait for your approval</item>
+    </plurals>
     <string name="reminder_due_now">Due now</string>
     <string name="reminder_complete">Complete</string>
     <string name="reminder_snooze">Snooze</string>
