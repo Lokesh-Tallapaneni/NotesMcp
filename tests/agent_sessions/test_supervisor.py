@@ -10,6 +10,7 @@ import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1035,3 +1036,80 @@ async def test_each_turn_says_which_chat_its_message_is_in(env: Env) -> None:
     assert 'This message is in the group chat "Launch"' in group
     for text in (direct, pair, group):
         assert "Your other chats are separate" in text
+
+
+def _asks_coder(env: Env, chat_id: str, loop: asyncio.AbstractEventLoop) -> Script:
+    """Planner asks Coder mid-turn for the person, then passes on what comes back."""
+
+    def planner(text: str, n: int) -> str:
+        if n == 1:
+            ask = _post(env, chat_id, "nmcp_planner", "nmcp_coder", "What is in your folder?")
+            asyncio.run_coroutine_threadsafe(ask, loop).result(timeout=10)
+            return "I asked Coder; its answer will follow."
+        return f"passed on {n}"
+
+    return Script(behaviour=planner)
+
+
+def _answers_fresh(env: Env, chat_id: str, loop: asyncio.AbstractEventLoop, *bodies: str) -> Script:
+    """Coder answers with new send_message calls, not by replying."""
+
+    def coder(text: str, n: int) -> str:
+        for body in bodies:
+            fresh = _post(env, chat_id, "nmcp_coder", "nmcp_planner", body)
+            asyncio.run_coroutine_threadsafe(fresh, loop).result(timeout=10)
+        return NO_REPLY
+
+    return Script(behaviour=coder)
+
+
+async def test_an_answer_sent_as_a_new_message_still_goes_back_to_the_person(env: Env) -> None:
+    loop = asyncio.get_running_loop()
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+    agent = await env.add_agent("Planner", _asks_coder(env, chat.id, loop))
+    await env.add_agent("Coder", _answers_fresh(env, chat.id, loop, "app.py and test_app.py"))
+    await _post(env, chat.id, LOOPBACK_PREFIX, "nmcp_planner", "Ask Coder what is in its folder")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 2))
+    framed = env.scripts["Planner"].texts[1]
+    assert "Coder answered what you asked it for the person" in framed
+    assert "Ask Coder what is in its folder" in framed
+    bodies = [m.body for m in await env.inbox(LOOPBACK_PREFIX)]
+    assert "passed on 2" in bodies
+
+
+async def test_only_the_first_new_message_after_a_question_counts_as_its_answer(
+    env: Env,
+) -> None:
+    loop = asyncio.get_running_loop()
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+    agent = await env.add_agent("Planner", _asks_coder(env, chat.id, loop))
+    await env.add_agent(
+        "Coder", _answers_fresh(env, chat.id, loop, "app.py", "also, lunch at noon?")
+    )
+    await _post(env, chat.id, LOOPBACK_PREFIX, "nmcp_planner", "Ask Coder what is in its folder")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 3))
+    answer, aside = env.scripts["Planner"].texts[1:3]
+    assert "Coder answered what you asked it for the person" in answer
+    assert "for the person" not in aside
+
+
+async def test_a_new_message_long_after_the_question_is_not_its_answer(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(managed, "ANSWER_WINDOW", timedelta(0))
+    loop = asyncio.get_running_loop()
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+    agent = await env.add_agent("Planner", _asks_coder(env, chat.id, loop))
+    await env.add_agent("Coder", _answers_fresh(env, chat.id, loop, "app.py"))
+    await _post(env, chat.id, LOOPBACK_PREFIX, "nmcp_planner", "Ask Coder what is in its folder")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 2))
+    assert "for the person" not in env.scripts["Planner"].texts[1]

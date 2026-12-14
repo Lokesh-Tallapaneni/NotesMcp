@@ -128,6 +128,25 @@ class AgentChatPostsMixin(AgentChatsMixin):
         ) as cur:
             return {str(r["from_prefix"]): int(r["last"]) async for r in cur}
 
+    async def get_last_question(
+        self, chat_id: str, *, asker: str, answerer: str, before_seq: int
+    ) -> StoredChatMessage | None:
+        """``asker``'s newest message to ``answerer`` in the chat written before ``before_seq``,
+        unless ``answerer`` has written back to ``asker`` there since."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.chat_id = ? AND m.from_prefix = ? "
+            "AND m.to_prefix = ? AND o.seq < ? AND c.held IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
+            "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
+            "JOIN agent_message_order o2 ON o2.message_id = m2.id "
+            "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = ? AND m2.to_prefix = ? "
+            "AND o2.seq > o.seq AND o2.seq < ?) "
+            "ORDER BY o.seq DESC LIMIT 1",
+            (chat_id, asker, answerer, before_seq, answerer, asker, before_seq),
+        ) as cur:
+            row = await cur.fetchone()
+        return _message(row) if row is not None else None
+
     async def list_held(self, chat_id: str | None) -> list[StoredChatMessage]:
         """Rows waiting for the owner's approval, oldest first (one chat or all)."""
         sql = f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.held = 'approval'"

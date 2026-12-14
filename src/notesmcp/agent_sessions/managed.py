@@ -17,7 +17,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -59,6 +59,8 @@ _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
 CONTEXT_HEAD: Final = "since you last spoke:"
+# A new message (not a reply) from an agent this one asked counts as its answer this long after.
+ANSWER_WINDOW: Final = timedelta(minutes=30)
 _CONTEXT_WRITERS: Final = "the chat, one message per line, each after its writer's name"
 # How far back an answer is traced to the person's request (ask, answer, ask again, ...).
 _ASK_CHAIN_MAX: Final = 5
@@ -325,6 +327,20 @@ class ManagedAgent:
             )
         return None
 
+    async def _open_question(self, row: StoredChatMessage) -> str | None:
+        """The question ``row`` answers when its writer sent a new message instead of a reply.
+
+        Only this agent's latest message to the writer in the chat, asked within
+        ANSWER_WINDOW and not yet answered: a later message from the writer is not an answer.
+        """
+        asked = await self._host.cache.get_last_question(
+            row.chat_id, asker=self._prefix, answerer=row.from_prefix, before_seq=row.seq
+        )
+        if asked is None:
+            return None
+        waited = datetime.fromisoformat(row.created_at) - datetime.fromisoformat(asked.created_at)
+        return asked.id if waited <= ANSWER_WINDOW else None
+
     async def _asked_for_person(self, row: StoredChatMessage) -> StoredChatMessage | None:
         """The person's message ``row`` serves: it answers what this agent asked while on it.
 
@@ -332,7 +348,7 @@ class ManagedAgent:
         or during a turn on an earlier such answer. Derived from stored rows, never stored.
         """
         cache = self._host.cache
-        reply_to = row.reply_to
+        reply_to = row.reply_to or await self._open_question(row)
         for _ in range(_ASK_CHAIN_MAX):
             asked = await cache.get_chat_row(reply_to) if reply_to else None
             if asked is None or asked.from_prefix != self._prefix:
