@@ -118,8 +118,18 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
     is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
+    is CatalogAction.SendHeld -> sentHeld(messageIds.size, to, preview)
+    is CatalogAction.DeclineHeld -> R.string.agents_toast_not_sent to listOf(author, to)
     else -> null
 }
+
+/** "Sent to Reviewer: please review" for one, as in the chat; "Sent 3 waiting messages" for several. */
+private fun sentHeld(count: Int, to: String, preview: String): Pair<Int, List<String>> =
+    if (count == 1) {
+        R.string.agents_toast_sent to listOf(to, preview)
+    } else {
+        R.string.agents_toast_sent_all to listOf(count.toString())
+    }
 
 /** A rename that only changes capitals keeps the tag, and says so, as on the web. */
 private fun renamedTag(name: String, stored: String): Pair<Int, List<String>> =
@@ -150,7 +160,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.RunAgent -> action.doneNamed()
     is CatalogAction.ArchiveChat -> R.string.notice_done_archive
-    is CatalogAction.RestoreChat -> R.string.notice_done_saved
+    is CatalogAction.RestoreChat, is CatalogAction.SendHeld, is CatalogAction.DeclineHeld -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */

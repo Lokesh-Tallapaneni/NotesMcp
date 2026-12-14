@@ -77,7 +77,19 @@ data class ChatList(
     val older: List<Chat>,
     val allowed: Boolean = true,
     /** Archived chats, newest first: shown folded under the others, each with Restore. */
-    val archived: List<Chat> = emptyList()
+    val archived: List<Chat> = emptyList(),
+    /** Agents' messages waiting for you, oldest first, across chats: the Waiting for you queue. */
+    val held: List<HeldMessage> = emptyList()
+)
+
+/** One agent's message to another, held until you send it or not; [to] is the agent it is for. */
+data class HeldMessage(
+    val messageId: String,
+    val chatId: String,
+    val chatTitle: String,
+    val author: String,
+    val to: String,
+    val body: String
 )
 
 data class Recipient(

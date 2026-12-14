@@ -124,6 +124,8 @@ private sealed interface ChatOverlay {
 
     data class EditHeld(val post: ChatPost) : ChatOverlay
 
+    data class Decline(val post: ChatPost) : ChatOverlay
+
     data class EditQueued(val post: ChatPost) : ChatOverlay
 }
 
@@ -312,6 +314,7 @@ private fun Messages(
     val actions = PostActions(
         onEvent = onEvent,
         onEdit = { open(ChatOverlay.EditHeld(it)) },
+        onDecline = { open(ChatOverlay.Decline(it)) },
         onJump = { id ->
             val index = posts.indexOfFirst { it.id == id }
             if (index >= 0) scope.launch { list.animateScrollToItem(earlierRow + index) }
@@ -487,6 +490,11 @@ private fun Overlays(
     }
     val save = stringResource(R.string.action_save)
     when (overlay) {
+        is ChatOverlay.Decline -> DeclineDialog(
+            overlay.post.author,
+            overlay.post.recipients.joinToString(", ") { it.name },
+            close
+        ) { onEvent(ChatEvent.Decline(overlay.post, it)) }
         ChatOverlay.Rename -> TextDialog(
             TextEdit(stringResource(R.string.agents_chat_rename_title, chat.title), chat.title, save),
             close

@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.AgentChatBodyRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatDeclineRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatIdsRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
@@ -99,8 +100,12 @@ class AgentsApi(private val client: ApiClient) {
         strategy = JsonElement.serializer()
     ).map { }
 
-    suspend fun decline(messageId: String): AppResult<Unit> =
-        client.post(Endpoints.agentChatMessageDecline(messageId), strategy = JsonElement.serializer()).map { }
+    /** Don't send a held message; [reason], when given, reaches the agent that wrote it. */
+    suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit> = client.post(
+        Endpoints.agentChatMessageDecline(messageId),
+        encode(AgentChatDeclineRequestDto.serializer(), AgentChatDeclineRequestDto(reason?.takeIf { it.isNotBlank() })),
+        strategy = JsonElement.serializer()
+    ).map { }
 
     suspend fun editQueued(messageId: String, body: String): AppResult<Unit> = client.patch(
         Endpoints.agentChatMessage(messageId),

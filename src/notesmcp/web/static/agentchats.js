@@ -176,7 +176,7 @@
       remember(any());
       root.hidden = !any();
       if (!any()) { listHost.innerHTML = ""; return; }
-      listHost.innerHTML = head + '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
+      listHost.innerHTML = head + queueHtml() + '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
       // The chat a link names wins over the newest one.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
       if (!openId && first && window.matchMedia("(min-width: 720px)").matches) open(first, { replace: true });
@@ -549,9 +549,9 @@
     newDialog.addEventListener("submit", function (e) {
       e.preventDefault();
       var form = e.target, go = form.querySelector("[type=submit]");
-      if (form.id === "ac-edit-form") {
+      if (form.id === "ac-edit-form" || form.id === "ac-decline-form") {
         go.disabled = true;
-        newDialog.nmDone(form.elements.body.value.trim()).then(function () { newDialog.close(); }, function (err) { go.disabled = false; document.getElementById("ac-edit-err").textContent = err.message; });
+        newDialog.nmDone((form.elements.body || form.elements.reason).value.trim()).then(function () { newDialog.close(); }, function (err) { go.disabled = false; document.getElementById("ac-edit-err").textContent = err.message; });
         return;
       }
       var picked = Array.prototype.map.call(form.querySelectorAll("[name=members]:checked"), function (i) { return i.value; });
@@ -574,7 +574,6 @@
     function heldPost(messageId) { return postOf(messageId); }
     function heldTo(p) { return p.recipients.map(function (r) { return r.name; }).join(", "); }
     function sentText(p, body) { return "Sent to " + heldTo(p) + ": " + NM.plainTitle(body).slice(0, 60); }
-    function declinedText(p) { return "Not sent: " + p.author + "'s message to " + heldTo(p); }
     /* Archive leaves the chat, as Gmail does; Undo brings it back where it was. */
     function archive(c) {
       return NM.server.agentChats.update(c.id, { archived: true }).then(function () {
@@ -587,6 +586,40 @@
         if (!quiet) NM.toast("Restored: " + title);
         return loadList().then(function () { return open(id); });
       }).catch(NM.showError);
+    }
+    /* Every message waiting for the person, across chats, so a few agents never mean opening each chat. */
+    function queueHtml() {
+      var held = lists.held || [];
+      if (!held.length) return "";
+      var all = held.length > 1 ? '<button type="button" class="btn quiet" data-ac-send-all>Send all ' + held.length + "</button>" : "";
+      return '<section class="ac-queue" aria-labelledby="h-ac-queue"><div class="ac-queue-head"><h3 class="meta" id="h-ac-queue">Waiting for you (' + held.length + ")</h3>" + all + "</div>" +
+        held.map(function (h) {
+          var id = NM.esc(h.message_id);
+          var group = h.chat_id.indexOf("group:") === 0 ? " · " + NM.esc(h.chat_title) : "";
+          return '<div class="ac-queue-item"><button type="button" class="ac-queue-where meta" data-ac-goto="' + NM.esc(h.chat_id) + '" title="Open ' + NM.esc(h.chat_title) + '">' +
+            NM.esc(h.author) + " → " + NM.esc(h.to) + group + "</button>" +
+            '<p class="ac-queue-body">' + NM.esc(NM.plainTitle(h.body)) + "</p>" +
+            '<span class="hstack"><button type="button" class="btn" data-ac-q-send="' + id + '">Send</button>' +
+            '<button type="button" class="btn quiet" data-ac-q-decline="' + id + '">Don\'t send</button></span></div>';
+        }).join("") + "</section>";
+    }
+    function heldItem(id) { return (lists.held || []).filter(function (h) { return h.message_id === id; })[0]; }
+    function afterHeld() { loadList(); if (view) loadView(); }
+    /* Don't send asks why, as an approval tool does: the reason reaches the agent, so it does not try the same again. */
+    function declineDialog(id, author, to) {
+      newDialog.innerHTML = '<form id="ac-decline-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc("Don't send " + author + "'s message to " + to + "?") + "</h2>" +
+        '<label class="meta" for="ac-decline-reason">Tell ' + NM.esc(author) + " why (optional)</label>" +
+        '<textarea class="field" id="ac-decline-reason" name="reason" rows="3" maxlength="500" aria-label="Reason"></textarea>' +
+        '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
+        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Don\'t send</button></div></form>';
+      newDialog.nmDone = function (reason) {
+        return NM.server.agentChats.decline(id, reason).then(function () {
+          NM.toast("Not sent: " + author + "'s message to " + to);
+          afterHeld();
+        });
+      };
+      newDialog.showModal();
+      newDialog.querySelector("textarea").focus();
     }
     function archivedRow(c) {
       return '<div class="ac-archived-row"><span class="ac-row-title">' + NM.esc(c.title) + '</span><button type="button" class="btn quiet" data-ac-restore="' + NM.esc(c.id) + '" data-title="' + NM.esc(c.title) + '" aria-label="Restore ' + NM.esc(c.title) + '">Restore</button></div>';
@@ -626,6 +659,26 @@
       if (btn.hasAttribute("data-ac-restore")) { btn.disabled = true; restore(btn.getAttribute("data-ac-restore"), btn.getAttribute("data-title")); return; }
       if (btn.hasAttribute("data-ac-new-chat")) { newChat(); return; }
       if (btn.hasAttribute("data-ac-new-agent")) { sessions.newAgent(); return; }
+      if (btn.hasAttribute("data-ac-goto")) { open(btn.getAttribute("data-ac-goto")); return; }
+      if (btn.hasAttribute("data-ac-q-send")) {
+        var qh = heldItem(btn.getAttribute("data-ac-q-send"));
+        btn.disabled = true;
+        NM.server.agentChats.approve([qh.message_id]).then(function () {
+          NM.toast("Sent to " + qh.to + ": " + NM.plainTitle(qh.body).slice(0, 60));
+          afterHeld();
+        }).catch(function (err) { btn.disabled = false; NM.showError(err); });
+        return;
+      }
+      if (btn.hasAttribute("data-ac-q-decline")) { var dh = heldItem(btn.getAttribute("data-ac-q-decline")); declineDialog(dh.message_id, dh.author, dh.to); return; }
+      if (btn.hasAttribute("data-ac-send-all")) {
+        var ids = lists.held.map(function (h) { return h.message_id; });
+        btn.disabled = true;
+        NM.server.agentChats.approve(ids).then(function () {
+          NM.toast("Sent " + ids.length + " waiting messages");
+          afterHeld();
+        }).catch(function (err) { btn.disabled = false; NM.showError(err); });
+        return;
+      }
       if (btn.hasAttribute("data-ac-retry")) { loadView(true); return; }
       if (!view) return;
       var c = view.chat;
@@ -657,7 +710,7 @@
         did(btn, NM.server.agentChats.approve([id]), sentText(p, p.body)).then(loadList);
       } else if (btn.hasAttribute("data-ac-decline")) {
         var did2 = btn.getAttribute("data-ac-decline"), held = heldPost(did2);
-        did(btn, NM.server.agentChats.decline(did2), declinedText(held)).then(loadList);
+        declineDialog(did2, held.author, heldTo(held));
       } else if (btn.hasAttribute("data-ac-edit")) {
         var eid = btn.getAttribute("data-ac-edit"), ep = heldPost(eid);
         editDialog("Edit before sending", ep.body, "Send", function (body) {

@@ -107,6 +107,19 @@ class ChatSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class HeldView:
+    """An agent's message waiting for the person, in the Waiting for you queue."""
+
+    message_id: str
+    chat_id: str
+    chat_title: str
+    author: str
+    to: str
+    body: str
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
 class ChatList:
     """Chats with an agent that is running or seen this week, then the rest (Older chats)."""
 
@@ -114,6 +127,8 @@ class ChatList:
     older: list[ChatSummary]
     # Archived chats, newest activity first: listed apart, restored by hand.
     archived: list[ChatSummary] = field(default_factory=list)
+    # Every agent message waiting for the person, oldest first, across chats.
+    held: list[HeldView] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,7 +286,8 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     for agent in await messaging.list_agents(cache):
         active.setdefault(agent.prefix, agent.display_name)
     active = {p: n for p, n in active.items() if not await agents.is_owner(p)}
-    waiting = _held_counts(await cache.list_held(None))
+    held_rows = await cache.list_held(None)
+    waiting = _held_counts(held_rows)
     recent: list[ChatSummary] = []
     older: list[ChatSummary] = []
     started: set[str] = set()
@@ -286,7 +302,28 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     for prefix, name in active.items():
         if f"{DIRECT_PREFIX}{prefix}" not in started:
             recent.append(_unstarted_direct(prefix, name, agents))
-    return ChatList(recent=recent, older=older, archived=archived)
+    titles = {c.id: c.title for c in [*recent, *older, *archived]}
+    held = await _held_queue(cache, held_rows, titles)
+    return ChatList(recent=recent, older=older, archived=archived, held=held)
+
+
+async def _held_queue(
+    cache: UnifiedCache, rows: Sequence[StoredChatMessage], titles: dict[str, str]
+) -> list[HeldView]:
+    prefixes = list({p for r in rows for p in (r.from_prefix, r.to_prefix)})
+    names = await cache.list_agent_names(prefixes)
+    return [
+        HeldView(
+            message_id=r.id,
+            chat_id=r.chat_id,
+            chat_title=titles.get(r.chat_id, r.chat_id),
+            author=names.get(r.from_prefix, r.from_prefix),
+            to=names.get(r.to_prefix, r.to_prefix),
+            body=r.body,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
 
 
 async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:

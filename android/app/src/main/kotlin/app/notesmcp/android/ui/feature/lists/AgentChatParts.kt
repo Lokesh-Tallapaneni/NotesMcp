@@ -99,6 +99,7 @@ internal fun postTime(at: Instant): String {
 internal class PostActions(
     val onEvent: (ChatEvent) -> Unit,
     val onEdit: (ChatPost) -> Unit,
+    val onDecline: (ChatPost) -> Unit,
     val onJump: (String) -> Unit,
     val quoteOf: (String) -> ChatPost?
 )
@@ -212,7 +213,7 @@ private fun ApprovalCard(post: ChatPost, busy: Boolean, actions: PostActions) {
             AppButton(stringResource(R.string.agents_chat_edit), { actions.onEdit(post) }, enabled = !busy)
             AppButton(
                 stringResource(R.string.agents_chat_dont_send),
-                { actions.onEvent(ChatEvent.Decline(post)) },
+                { actions.onDecline(post) },
                 style = ButtonStyle.QUIET,
                 enabled = !busy
             )

@@ -303,3 +303,46 @@ async def test_a_received_message_reads_as_read(cache: UnifiedCache, wake: WakeR
         row, turn=None, agent_state=None, chat_paused=False, replied=False
     )
     assert status.kind == "read"
+
+
+async def test_a_decline_reason_reaches_the_sending_agent(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.decline(cache, held.id, reason="  don't touch billing  ")
+    [notice] = await messaging.recv(cache, wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer: don't touch billing"
+
+
+async def test_a_blank_reason_is_no_reason(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.decline(cache, held.id, reason="   ")
+    [notice] = await messaging.recv(cache, wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer."
+
+
+async def test_a_too_long_reason_is_refused_and_nothing_changes(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    held = await _held(cache, wake)
+    with pytest.raises(ValidationError) as caught:
+        await agent_chats.decline(cache, held.id, reason="x" * 501)
+    assert caught.value.details()["field"] == "reason"
+    assert await cache.count_held() == 1
+
+
+async def test_the_chat_list_carries_every_waiting_message_oldest_first(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    await messaging.register(cache, prefix="bob", display_name="Planner")
+    first = await _held(cache, wake)
+    later = await messaging.send_post(
+        cache, wake, from_prefix="bob", to_prefixes=["zed"], body="a second one"
+    )
+    found = await agent_chat_views.list_chats(cache)
+    assert [(h.message_id, h.author, h.to, h.chat_title, h.body) for h in found.held] == [
+        (first.id, "Builder", "Reviewer", "Builder and Reviewer", "please review"),
+        (later.messages[0].id, "Planner", "Reviewer", "Planner and Reviewer", "a second one"),
+    ]

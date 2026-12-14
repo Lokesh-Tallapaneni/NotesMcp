@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +29,7 @@ import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
@@ -72,6 +74,7 @@ fun AgentsRoute(
     var showOlder by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var declining by remember { mutableStateOf<HeldMessage?>(null) }
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     LaunchedEffect(chats.changes) {
         // Several changes in a burst read the list once.
@@ -86,7 +89,12 @@ fun AgentsRoute(
         onRetry = chats.chats::refreshNow,
         onToggleOlder = { showOlder = !showOlder },
         onToggleArchived = { showArchived = !showArchived },
-        onRestore = { catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreChat(it.id, it.title))) }
+        onRestore = { catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreChat(it.id, it.title))) },
+        held = HeldActions(
+            onSend = { catalog.onEvent(CatalogEvent.Run(sendHeld(it))) },
+            onDecline = { declining = it },
+            onOpen = chats.onOpen
+        )
     )
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
@@ -94,6 +102,11 @@ fun AgentsRoute(
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    declining?.let { held ->
+        DeclineDialog(held.author, held.to, { declining = null }) { reason ->
+            catalog.onEvent(CatalogEvent.Run(CatalogAction.DeclineHeld(held.messageId, held.author, held.to, reason)))
+        }
     }
     if (creating) {
         val list = (chatState as? ResourceState.Content)?.value
@@ -112,6 +125,12 @@ fun AgentsRoute(
 }
 
 private const val LIVE_SETTLE_MS = 300L
+
+/** Sends [held] at once; a single one is named in the toast the way the chat names it. */
+internal fun sendHeld(held: List<HeldMessage>): CatalogAction.SendHeld {
+    val first = held.first()
+    return CatalogAction.SendHeld(held.map { it.messageId }, first.to, preview(first.body))
+}
 
 internal fun LazyListScope.agentContent(
     overview: AgentsOverview,

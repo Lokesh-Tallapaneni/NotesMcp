@@ -116,7 +116,7 @@ class AgentChatScreenTest {
 
         override suspend fun sendEdited(messageId: String, body: String) = ok("send-edited $messageId $body")
 
-        override suspend fun decline(messageId: String) = ok("decline $messageId")
+        override suspend fun decline(messageId: String, reason: String?) = ok("decline $messageId ($reason)")
 
         override suspend fun editQueued(messageId: String, body: String) = ok("edit $messageId $body")
 
@@ -178,9 +178,9 @@ class AgentChatScreenTest {
         open(view(listOf(heldPost)))
         model.onEvent(ChatEvent.Approve(heldPost))
         model.onEvent(ChatEvent.SendEdited(heldPost, "Ship it after the tests"))
-        model.onEvent(ChatEvent.Decline(heldPost))
+        model.onEvent(ChatEvent.Decline(heldPost, "not the billing code"))
         assertEquals(
-            listOf("approve [m-h1]", "send-edited m-h1 Ship it after the tests", "decline m-h1"),
+            listOf("approve [m-h1]", "send-edited m-h1 Ship it after the tests", "decline m-h1 (not the billing code)"),
             store.calls
         )
         assertEquals(ChatNotice.Kind.NOT_SENT, model.state.value.notice?.kind)

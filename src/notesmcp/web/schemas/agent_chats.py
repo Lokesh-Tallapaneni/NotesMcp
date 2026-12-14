@@ -73,12 +73,25 @@ class AgentChatsResponse(PageFields):
     items: list[AgentChatResponse]
 
 
+class AgentHeldMessageResponse(WireModel):
+    message_id: str
+    chat_id: str
+    chat_title: str
+    author: str
+    # The agent it is for.
+    to: str
+    body: str
+    created_at: str
+
+
 class AgentChatListResponse(WireModel):
     recent: list[AgentChatResponse]
     # Chats whose agents are neither running nor seen in the last 7 days.
     older: list[AgentChatResponse]
     # Archived chats, newest activity first: shown apart, restored by hand.
     archived: list[AgentChatResponse] = Field(default_factory=list)
+    # Agents' messages waiting for the person, oldest first, across chats.
+    held: list[AgentHeldMessageResponse] = Field(default_factory=list)
 
 
 class AgentChatStepResponse(WireModel):

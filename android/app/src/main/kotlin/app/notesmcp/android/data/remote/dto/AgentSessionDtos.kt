@@ -35,8 +35,21 @@ data class AgentChatListDto(
     val older: List<AgentChatDto>,
     /** Archived chats, shown apart and restored by hand. */
     val archived: List<AgentChatDto> = emptyList(),
+    /** Agents' messages waiting for you, oldest first, across chats. */
+    val held: List<AgentHeldMessageDto> = emptyList(),
     /** False only on this phone, for a key that may not read chats: the Agents screen then has no chats section. */
     val allowed: Boolean = true
+)
+
+@Serializable
+data class AgentHeldMessageDto(
+    @SerialName("message_id") val messageId: String,
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("chat_title") val chatTitle: String,
+    val author: String,
+    val to: String,
+    val body: String,
+    @SerialName("created_at") val createdAt: String
 )
 
 @Serializable
@@ -104,6 +117,9 @@ data class AgentChatPostRequestDto(
 
 @Serializable
 data class AgentChatBodyRequestDto(val body: String)
+
+@Serializable
+data class AgentChatDeclineRequestDto(val reason: String? = null)
 
 @Serializable
 data class AgentChatIdsRequestDto(val ids: List<String>)

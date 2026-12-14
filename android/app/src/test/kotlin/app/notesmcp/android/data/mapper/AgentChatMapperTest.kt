@@ -47,6 +47,10 @@ class AgentChatMapperTest {
         assertNull(list.older.single().lastActivityAt)
         // Archived chats come in the same answer, so the screen folds them in without another request.
         assertEquals(listOf("Launch"), list.archived.map { it.title })
+        // The Waiting for you queue comes in the same answer, oldest first.
+        val held = list.held.single()
+        assertEquals(listOf("Builder", "Planner", "delete the old branch?"), listOf(held.author, held.to, held.body))
+        assertEquals("pair:0W2UFm9F:Kp3Lr7Qa", held.chatId)
     }
 
     @Test

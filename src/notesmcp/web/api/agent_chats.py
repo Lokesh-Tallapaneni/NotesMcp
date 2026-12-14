@@ -36,6 +36,7 @@ from notesmcp.web.schemas import (
     AgentChatsResponse,
     AgentChatStepsResponse,
     AgentChatViewResponse,
+    AgentHeldMessageResponse,
     OkResponse,
 )
 
@@ -177,10 +178,17 @@ async def agent_chats_send_edited(
 
 
 @router.post("/messages/{message_id}/decline", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_chats_decline(request: Request, message_id: str) -> OkResponse:
-    """Don't send a waiting message; its agent gets a one-line notice."""
+async def agent_chats_decline(
+    request: Request,
+    message_id: str,
+    reason: Annotated[str | None, Body(None, embed=True)] = None,
+) -> OkResponse:
+    """Don't send a waiting message; its agent gets a one-line notice, with ``reason`` if given."""
+    optional_text(reason, "reason")
     cache, _wake = get_cache_and_wake(request)
-    await service.decline(cache, message_id, publish_event=get_event_publisher(request))
+    await service.decline(
+        cache, message_id, reason=reason, publish_event=get_event_publisher(request)
+    )
     return OkResponse()
 
 
@@ -213,6 +221,7 @@ async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
         recent=[_chat(c) for c in found.recent],
         older=[_chat(c) for c in found.older],
         archived=[_chat(c) for c in found.archived],
+        held=[AgentHeldMessageResponse(**asdict(h)) for h in found.held],
     )
 
 

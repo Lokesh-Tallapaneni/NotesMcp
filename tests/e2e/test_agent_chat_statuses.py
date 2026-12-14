@@ -165,6 +165,7 @@ async def test_approve_card_send_edit_and_dont_send(live: Live) -> None:
         chat.locator(".ac-post", has_text="delete the repo").get_by_role(
             "button", name="Don't send"
         ).click()
+        dialog.get_by_role("button", name="Don't send").click()
         expect(cards).to_have_count(0)
         expect(chat.locator(".ac-declined")).to_have_text("Not sent")
         expect(page.locator(".ac-list .ac-badge")).to_have_count(0)
@@ -230,3 +231,44 @@ async def test_failed_answer_offers_send_again(live: Live) -> None:
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["mine"] == 2
+
+
+async def test_waiting_for_you_queue_sends_declines_with_a_reason_and_sends_all(
+    live: Live,
+) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _pair(page, live, ["please review", "delete the repo", "check the tests", "run the build"])
+        queue = page.get_by_role("region", name="Waiting for you")
+        heading = queue.locator("h3").inner_text()
+        items = queue.locator(".ac-queue-item")
+        expect(items).to_have_count(4)
+        where = items.first.locator(".ac-queue-where").inner_text()
+        items.first.get_by_role("button", name="Send", exact=True).click()
+        expect(items).to_have_count(3)
+        items.filter(has_text="delete the repo").get_by_role("button", name="Don't send").click()
+        dialog = page.locator("#agent-chat-dialog")
+        question = dialog.locator("h2").inner_text()
+        dialog.get_by_role("textbox", name="Reason").fill("don't touch the repo")
+        dialog.get_by_role("button", name="Don't send").click()
+        expect(items).to_have_count(2)
+        queue.get_by_role("button", name="Send all 2").click()
+        expect(queue).to_have_count(0)
+        return {
+            "heading": heading,
+            "where": where,
+            "question": question,
+            "toasts": page.locator(".toast-stack").inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["heading"] == "Waiting for you (4)"
+    assert out["where"] == "Builder → Reviewer"
+    assert out["question"] == "Don't send Builder's message to Reviewer?"
+    assert "Sent to Reviewer: please review" in out["toasts"]
+    assert "Not sent: Builder's message to Reviewer" in out["toasts"]
+    assert "Sent 2 waiting messages" in out["toasts"]
+    to_zed = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="zed")
+    assert [m.body for m in to_zed] == ["please review", "check the tests", "run the build"]
+    [notice] = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer: don't touch the repo"

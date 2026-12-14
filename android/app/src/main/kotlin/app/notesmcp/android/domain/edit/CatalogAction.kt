@@ -66,6 +66,13 @@ sealed interface CatalogAction {
 
     /** Admin only: bring an archived chat back to the list. */
     data class RestoreChat(val chatId: String, val title: String) : CatalogAction
+
+    /** Admin only: send agents' held messages; [to] and [preview] name a single one in the toast. */
+    data class SendHeld(val messageIds: List<String>, val to: String, val preview: String) : CatalogAction
+
+    /** Admin only: don't send a held message, telling its [author] the [reason] if there is one. */
+    data class DeclineHeld(val messageId: String, val author: String, val to: String, val reason: String) :
+        CatalogAction
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */

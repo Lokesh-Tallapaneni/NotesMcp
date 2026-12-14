@@ -54,7 +54,9 @@ class DefaultCatalogEditor(
             action == CatalogAction.EmptyArchive ||
             action is CatalogAction.RunAgent ||
             action is CatalogAction.ArchiveChat ||
-            action is CatalogAction.RestoreChat
+            action is CatalogAction.RestoreChat ||
+            action is CatalogAction.SendHeld ||
+            action is CatalogAction.DeclineHeld
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -107,6 +109,8 @@ class DefaultCatalogEditor(
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
+        is CatalogAction.SendHeld -> api.agents.approve(action.messageIds)
+        is CatalogAction.DeclineHeld -> api.agents.decline(action.messageId, action.reason)
     }
 }
 

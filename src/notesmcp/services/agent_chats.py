@@ -21,6 +21,8 @@ CHAT_MODES: Final = frozenset({"approve", "auto"})
 DIRECT_PREFIX: Final = "direct:"
 MAX_GROUP_NAME: Final = 80
 DECLINED_NOTICE: Final = "The person did not send your message to {name}."
+DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
+DECLINE_REASON_MAX: Final = 500
 PAUSED_REASON: Final = "Paused after replies in a row"
 _AGENT_DOWN: Final = frozenset({"stopped", "failed"})
 _TURN_FAILED: Final = frozenset({"failed", "timed_out"})
@@ -235,9 +237,16 @@ async def edit_and_send(
 
 
 async def decline(
-    cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
+    cache: UnifiedCache,
+    message_id: str,
+    *,
+    reason: str | None = None,
+    publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Keep a waiting message from its recipient and tell the sending agent, without waking it."""
+    """Keep a waiting message from its recipient and tell the sending agent why, without waking."""
+    why = (reason or "").strip()
+    if len(why) > DECLINE_REASON_MAX:
+        raise ValidationError(field="reason", reason=f"at most {DECLINE_REASON_MAX} characters")
     async with cache.transaction():
         row = await _held_row(cache, message_id)
         await cache.set_held([message_id], "declined")
@@ -251,7 +260,9 @@ async def decline(
             message_ids=[notice_id],
             to_prefixes=[row.from_prefix],
             from_prefix=chat_routing.LOOPBACK_PREFIX,
-            body=DECLINED_NOTICE.format(name=name),
+            body=DECLINED_WITH_REASON.format(name=name, reason=why)
+            if why
+            else DECLINED_NOTICE.format(name=name),
             reply_to=row.id,
             mentions=None,
             held=None,

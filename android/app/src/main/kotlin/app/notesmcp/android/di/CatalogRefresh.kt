@@ -15,9 +15,14 @@ internal class CatalogRefresh(
 ) {
     suspend fun after(action: CatalogAction) {
         // The chat list follows the server's live chat events; nothing else depends on a chat.
-        if (action is CatalogAction.ArchiveChat || action is CatalogAction.RestoreChat) return
+        if (action.isChatOnly()) return
         refreshTogether(reads(action))
     }
+
+    private fun CatalogAction.isChatOnly() = this is CatalogAction.ArchiveChat ||
+        this is CatalogAction.RestoreChat ||
+        this is CatalogAction.SendHeld ||
+        this is CatalogAction.DeclineHeld
 
     private fun reads(action: CatalogAction): List<suspend () -> Unit> = buildList {
         when (action) {

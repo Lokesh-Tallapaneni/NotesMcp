@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
@@ -22,8 +23,13 @@ import app.notesmcp.android.domain.model.TurnStep
 import java.time.Instant
 import java.time.OffsetDateTime
 
-fun AgentChatListDto.toChatList() =
-    ChatList(recent.map { it.toChat() }, older.map { it.toChat() }, allowed, archived.map { it.toChat() })
+fun AgentChatListDto.toChatList() = ChatList(
+    recent.map { it.toChat() },
+    older.map { it.toChat() },
+    allowed,
+    archived.map { it.toChat() },
+    held.map { HeldMessage(it.messageId, it.chatId, it.chatTitle, it.author, it.to, it.body) }
+)
 
 fun AgentChatDto.toChat() = Chat(
     id = id,

@@ -60,7 +60,8 @@ internal class ChatListActions(
     val onRetry: () -> Unit,
     val onToggleOlder: () -> Unit,
     val onToggleArchived: () -> Unit = {},
-    val onRestore: (Chat) -> Unit = {}
+    val onRestore: (Chat) -> Unit = {},
+    val held: HeldActions? = null
 )
 
 /** Which folded groups of the chat list are open. */
@@ -75,6 +76,7 @@ internal fun LazyListScope.chatList(state: ResourceState<ChatList>, folds: ChatF
         is ResourceState.Error -> item(key = "chats-error") { ErrorState(state.error, actions.onRetry) }
         is ResourceState.Content -> {
             val list = state.value
+            actions.held?.let { heldQueue(list.held, it) }
             items(list.recent.size, key = { "chat:${list.recent[it].id}" }, contentType = { "chat" }) { index ->
                 ChatRow(list.recent[index]) { actions.onOpen(list.recent[index].id) }
             }

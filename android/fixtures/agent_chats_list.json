@@ -65,5 +65,16 @@
       "preview_author": "Builder",
       "waiting": 0
     }
+  ],
+  "held": [
+    {
+      "message_id": "01JF0HELDMSG00000000000000",
+      "chat_id": "pair:0W2UFm9F:Kp3Lr7Qa",
+      "chat_title": "Builder and Planner",
+      "author": "Builder",
+      "to": "Planner",
+      "body": "delete the old branch?",
+      "created_at": "2026-12-12T18:05:00.000000+00:00"
+    }
   ]
 }

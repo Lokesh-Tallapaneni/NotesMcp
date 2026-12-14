@@ -127,7 +127,7 @@ sealed interface ChatEvent {
 
     data class SendEdited(val post: ChatPost, val body: String) : ChatEvent
 
-    data class Decline(val post: ChatPost) : ChatEvent
+    data class Decline(val post: ChatPost, val reason: String = "") : ChatEvent
 
     data class EditQueued(val post: ChatPost, val body: String) : ChatEvent
 
@@ -219,7 +219,7 @@ class AgentChatViewModel(
             is ChatEvent.SendEdited -> perform(event.post, { store.sendEdited(heldId(event.post), event.body) }) {
                 notice(ChatNotice.Kind.SENT, recipientsOf(event.post), preview(event.body))
             }
-            is ChatEvent.Decline -> perform(event.post, { store.decline(heldId(event.post)) }) {
+            is ChatEvent.Decline -> perform(event.post, { store.decline(heldId(event.post), event.reason) }) {
                 notice(ChatNotice.Kind.NOT_SENT, event.post.author, recipientsOf(event.post))
             }
             is ChatEvent.EditQueued -> editQueued(event.post, event.body)

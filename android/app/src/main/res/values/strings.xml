@@ -572,6 +572,12 @@
     <string name="agents_chat_archive">Archive</string>
     <string name="agents_toast_sent">Sent to %1$s: %2$s</string>
     <string name="agents_toast_not_sent">Not sent: %1$s\'s message to %2$s</string>
+    <string name="agents_toast_sent_all">Sent %1$s waiting messages</string>
+    <string name="agents_queue_title">Waiting for you (%1$d)</string>
+    <string name="agents_queue_send_all">Send all %1$d</string>
+    <string name="agents_queue_where_group">%1$s → %2$s · %3$s</string>
+    <string name="agents_decline_title">Don\'t send %1$s\'s message to %2$s?</string>
+    <string name="agents_decline_reason">Tell %1$s why (optional)</string>
     <string name="agents_toast_removed">Removed from queue: %1$s</string>
     <string name="agents_toast_changed">Changed: %1$s</string>
     <string name="agents_toast_already_started">Already started on: %1$s</string>
