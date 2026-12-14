@@ -14,6 +14,7 @@ from contextlib import AbstractContextManager, asynccontextmanager
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.agents import messaging
 from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
@@ -195,6 +196,9 @@ class AggregatorService:
                 older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
             )
 
+        async def prune_agent_messages(at: datetime) -> int:
+            return await messaging.prune_messages(cache, now=at)
+
         async def deliver_webhooks(at: datetime) -> int:
             return await deliver_due(
                 cache,
@@ -217,6 +221,7 @@ class AggregatorService:
                 purge_idempotency_keys=purge_idempotency_keys,
                 prune_record_failures=prune_record_failures,
                 prune_webhook_attempts=cache.prune_webhook_attempts,
+                prune_agent_messages=prune_agent_messages,
             ),
             deliver_webhooks=deliver_webhooks,
             check_updates=check_updates,

@@ -115,9 +115,8 @@ class AgentMessagesMixin(CacheHost):
         body: str,
         created_at: str,
         max_unacked: int,
-        prune_acked_before: str,
     ) -> bool:
-        """Store a message unless the pair has ``max_unacked`` pending; prune old read or declined.
+        """Store a message unless the pair already has ``max_unacked`` pending.
 
         The cap is checked by the INSERT itself, so concurrent sends cannot all pass it.
         """
@@ -144,12 +143,28 @@ class AgentMessagesMixin(CacheHost):
                 "SELECT ?, COALESCE(MAX(seq), 0) + 1 FROM agent_message_order",
                 (message_id,),
             )
-        await db.execute(
+        return inserted
+
+    @writes
+    async def prune_agent_messages(
+        self, *, now: str, read_before: str, unread_gone_before: str
+    ) -> int:
+        """Delete read or declined messages older than ``read_before``, and unread ones older than
+        ``unread_gone_before`` whose recipient can never read them: its key is revoked or expired
+        at ``now``, or it is a keyless MCP session not seen since then. Returns how many went."""
+        db = self._db
+        read = await db.execute(
             "DELETE FROM agent_messages WHERE created_at < ? "
             f"AND (acked_at IS NOT NULL OR id IN ({_DECLINED}))",
-            (prune_acked_before,),
+            (read_before,),
         )
-        return inserted
+        unread = await db.execute(
+            "DELETE FROM agent_messages WHERE acked_at IS NULL AND created_at < ? AND ("
+            f"to_prefix IN ({_DEAD_KEYS_SQL}) OR (to_prefix LIKE 'mcp-%' AND to_prefix NOT IN "
+            "(SELECT prefix FROM agents WHERE last_seen_at >= ?)))",
+            (unread_gone_before, now, unread_gone_before),
+        )
+        return read + unread
 
     async def list_inbox_messages(
         self,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -254,10 +254,10 @@ async def test_a_message_waiting_for_approval_still_counts_under_the_cap(
 
 
 async def test_old_declined_messages_are_pruned_like_read_ones(
-    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+    cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
     declined = await _held(cache, wake)
     await agent_chats.decline(cache, declined.id)
-    monkeypatch.setattr(messaging, "ACKED_MESSAGE_RETENTION", timedelta(seconds=-1))
-    await messaging.send(cache, wake, from_prefix=LOCAL, to_prefix="amy", body="later")
+    later = datetime.now(UTC) + messaging.ACKED_MESSAGE_RETENTION + timedelta(days=1)
+    assert await messaging.prune_messages(cache, now=later) == 1
     assert await cache.get_chat_message(declined.id) is None

@@ -40,7 +40,6 @@ async def _post(cache: UnifiedCache, chat_id: str, to: list[str], **kw: object) 
         message_ids=ids,
         to_prefixes=to,
         max_unacked=100,
-        prune_acked_before=OLD,
         **fields,  # type: ignore[arg-type]
     )
     assert ok
@@ -86,7 +85,7 @@ async def test_insert_post_over_the_cap_writes_nothing(cache: UnifiedCache) -> N
     ok = await cache.insert_post(
         chat_id=chat.id, post_id="p1", message_ids=["p1", "p2"], to_prefixes=["amy", "zed"],
         from_prefix="__local__", body="x", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=0, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=0,
     )  # fmt: skip
     assert ok is False
     assert await cache.list_chat_posts(chat.id, before=None, limit=10) == []
@@ -97,12 +96,12 @@ async def test_posts_page_newest_last(cache: UnifiedCache) -> None:
     first = await cache.insert_post(
         chat_id=chat.id, post_id="a1", message_ids=["a1"], to_prefixes=["amy"],
         from_prefix="__local__", body="one", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=100,
     )  # fmt: skip
     second = await cache.insert_post(
         chat_id=chat.id, post_id="a2", message_ids=["a2"], to_prefixes=["amy"],
         from_prefix="__local__", body="two", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=100,
     )  # fmt: skip
     assert first and second
     assert [p.post_id for p in await cache.list_chat_posts(chat.id, before=None, limit=10)] == [

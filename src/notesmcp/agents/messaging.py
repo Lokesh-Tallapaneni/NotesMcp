@@ -59,6 +59,9 @@ MAX_WAIT_SECS: Final[int] = 60
 MAX_UNACKED_PER_PAIR: Final[int] = limits.MAX_UNACKED_PER_PAIR
 # Read messages stay this long so an agent can recover context; unread ones are never dropped.
 ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
+# Unread messages to a recipient that can never read them (key revoked or expired, keyless
+# session gone quiet) are kept this long, so a reconnecting agent still finds recent ones.
+UNREAD_TO_GONE_RETENTION: Final[timedelta] = timedelta(days=30)
 # An agent not seen for this long is left out of the roster and broadcasts (each keyless stdio
 # session registers its own prefix, so old ones would otherwise stay forever).
 ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
@@ -291,7 +294,6 @@ async def send_post(
     held = holds.pop()
     message_ids = [new_ulid() for _ in recipients]
     now = _now_iso()
-    prune_before = (datetime.now(UTC) - ACKED_MESSAGE_RETENTION).isoformat()
     if chat is None:
         inserted = await cache.insert_agent_message(
             message_id=message_ids[0],
@@ -301,7 +303,6 @@ async def send_post(
             body=body,
             created_at=now,
             max_unacked=MAX_UNACKED_PER_PAIR,
-            prune_acked_before=prune_before,
         )
     else:
         inserted = await cache.insert_post(
@@ -317,7 +318,6 @@ async def send_post(
             notice=False,
             created_at=now,
             max_unacked=MAX_UNACKED_PER_PAIR,
-            prune_acked_before=prune_before,
         )
     if not inserted:
         for to_prefix in recipients:
@@ -623,6 +623,15 @@ async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
     return await cache.has_unacked_messages(prefix)
 
 
+async def prune_messages(cache: UnifiedCache, *, now: datetime) -> int:
+    """Drop old read or declined messages and old unread ones nobody can read; how many went."""
+    return await cache.prune_agent_messages(
+        now=now.isoformat(),
+        read_before=(now - ACKED_MESSAGE_RETENTION).isoformat(),
+        unread_gone_before=(now - UNREAD_TO_GONE_RETENTION).isoformat(),
+    )
+
+
 async def list_agents(
     cache: UnifiedCache, *, seen_within: timedelta | None = ACTIVE_AGENT_WINDOW
 ) -> list[Agent]:
@@ -690,6 +699,7 @@ __all__ = [
     "MAX_LIST_LIMIT",
     "MAX_UNACKED_PER_PAIR",
     "MAX_WAIT_SECS",
+    "UNREAD_TO_GONE_RETENTION",
     "Agent",
     "EventPublisher",
     "Message",
@@ -703,6 +713,7 @@ __all__ = [
     "has_unacked",
     "list_agents",
     "list_messages",
+    "prune_messages",
     "recent_messages",
     "recv",
     "register",

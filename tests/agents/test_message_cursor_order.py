@@ -39,7 +39,6 @@ async def test_a_later_insert_with_a_lower_id_is_still_delivered(cache: UnifiedC
         body="late",
         created_at=first.created_at,
         max_unacked=100,
-        prune_acked_before="2000-01-01T00:00:00+00:00",
     )
     after = await recv(cache, wake, recipient_prefix="b", after_message_id=first.id)
     assert [m.body for m in after] == ["late"]

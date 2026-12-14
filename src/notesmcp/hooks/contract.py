@@ -153,6 +153,8 @@ class Maintenance:
     prune_record_failures: Callable[[datetime], Awaitable[None]]
     # Webhook deliveries a week after they were sent, and failed ones beyond 100 per webhook.
     prune_webhook_attempts: Callable[[datetime], Awaitable[None]]
+    # Agent messages read or declined 90 days ago, and unread ones 30 days old nobody can read.
+    prune_agent_messages: Callable[[datetime], Awaitable[int]]
 
 
 @dataclass(frozen=True, slots=True)

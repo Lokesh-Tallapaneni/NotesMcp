@@ -258,7 +258,6 @@ async def decline(
             notice=True,
             created_at=now,
             max_unacked=messaging.MAX_UNACKED_PER_PAIR,
-            prune_acked_before=(datetime.now(UTC) - messaging.ACKED_MESSAGE_RETENTION).isoformat(),
         )
         await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 

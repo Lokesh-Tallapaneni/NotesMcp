@@ -35,7 +35,6 @@ class AgentChatPostsMixin(AgentChatsMixin):
         notice: bool,
         created_at: str,
         max_unacked: int,
-        prune_acked_before: str,
     ) -> bool:
         """Write one inbox row per recipient, or nothing when any recipient's backlog is full."""
         if len(message_ids) != len(to_prefixes) or not message_ids:
@@ -52,7 +51,6 @@ class AgentChatPostsMixin(AgentChatsMixin):
                         body=body,
                         created_at=created_at,
                         max_unacked=max_unacked,
-                        prune_acked_before=prune_acked_before,
                     )
                     if not inserted:
                         raise _BacklogFull

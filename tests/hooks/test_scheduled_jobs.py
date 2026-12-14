@@ -46,6 +46,7 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             purge_idempotency_keys=_nothing,
             prune_record_failures=_none,
             prune_webhook_attempts=_none,
+            prune_agent_messages=_nothing,
         ),
         deliver_webhooks=_nothing,
         check_updates=_none,
@@ -70,6 +71,7 @@ def test_the_built_in_maintenance_jobs_are_found() -> None:
         "purge_idempotency_keys",
         "prune_record_failures",
         "deliver_webhooks",
+        "prune_agent_messages",
     }
     assert all(spec.default_enabled for spec in jobs.values())
 
