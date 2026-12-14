@@ -31,7 +31,9 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, str, str]:
 
 def _register(client: TestClient, token: str | None) -> int:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    r = client.post(_ROUTE, json={"display_name": "agent"}, headers=headers)
+    # Each key its own name: two working keys may not share one.
+    name = f"agent {token[5:13]}" if token else "agent"
+    r = client.post(_ROUTE, json={"display_name": name}, headers=headers)
     return r.status_code
 
 

@@ -22,7 +22,9 @@ async def serving(app: Any) -> AsyncIterator[str]:
             app,
             host="127.0.0.1",
             port=0,
-            log_level="warning",
+            # Leave the process's logging alone: a later test in this worker reads uvicorn's logs.
+            log_config=None,
+            log_level=None,
             lifespan="off",
             # An open push channel notices a disconnect only when it next sends; do not wait on it.
             timeout_graceful_shutdown=1,
