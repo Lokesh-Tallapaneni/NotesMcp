@@ -136,9 +136,20 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
     }
 }
 
-/** "You: …", "Planner: …" in a group, the text alone in a direct chat; "No messages yet" for a new direct chat. */
+/**
+ * "You: …", "Planner: …" in a group, the text alone in a direct chat; "No messages yet" for a new direct chat.
+ * What a member waits for stands in for the last message while it lasts, as the web list does.
+ */
 @Composable
 private fun previewText(chat: Chat): String {
+    chat.waitingMember?.let { member ->
+        val waiting = member.waitingFor.orEmpty()
+        return if (chat.kind == ChatKind.DIRECT) {
+            waiting
+        } else {
+            stringResource(R.string.agents_chat_someone_said, member.name, waiting)
+        }
+    }
     val text = chat.preview?.let(::preview) ?: return if (chat.kind == ChatKind.DIRECT) {
         stringResource(R.string.agents_chat_no_messages)
     } else {

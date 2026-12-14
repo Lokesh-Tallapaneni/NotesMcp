@@ -157,6 +157,36 @@ class AgentChatPostsMixin(AgentChatsMixin):
         async with self._db.query(sql + " ORDER BY o.seq", params) as cur:
             return [_message(r) async for r in cur]
 
+    async def list_open_question_recipients(self, asker: str, *, since: str) -> list[str]:
+        """Who ``asker`` asked something since ``since`` (a new message, not a reply, and not
+        held) and has not written back to it in that chat since, first asked first."""
+        async with self._db.query(
+            "SELECT m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "JOIN agent_message_order o ON o.message_id = m.id "
+            "WHERE m.from_prefix = ? AND m.reply_to IS NULL AND c.held IS NULL "
+            "AND c.notice = 0 AND m.created_at >= ? "
+            "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
+            "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
+            "JOIN agent_message_order o2 ON o2.message_id = m2.id "
+            "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
+            "AND m2.to_prefix = m.from_prefix AND o2.seq > o.seq) "
+            "GROUP BY m.to_prefix ORDER BY first",
+            (asker, since),
+        ) as cur:
+            return [str(r["to_prefix"]) async for r in cur]
+
+    async def count_held_from(self, prefix: str) -> int:
+        """Messages from ``prefix`` waiting for the owner's approval."""
+        async with self._db.query(
+            "SELECT COUNT(*) AS n FROM agent_message_chat c "
+            "JOIN agent_messages m ON m.id = c.message_id "
+            "WHERE c.held = 'approval' AND m.from_prefix = ?",
+            (prefix,),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["n"]) if row is not None else 0
+
     async def count_held(self) -> int:
         async with self._db.query(
             "SELECT COUNT(*) AS n FROM agent_message_chat WHERE held = 'approval'"

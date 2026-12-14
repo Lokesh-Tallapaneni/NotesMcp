@@ -52,7 +52,15 @@
     chat.members.forEach(function (m) { var f = folderName(m.workdir); if (f) seen[f] = true; });
     return Object.keys(seen).sort();
   }
+  /* What a member waits for stands in for the last message while it lasts, as "typing…" does. */
+  function waitingLine(chat) {
+    var m = chat.members.filter(function (x) { return x.waiting_for; })[0];
+    if (!m) return "";
+    return chat.kind === "direct" ? m.waiting_for : m.name + ": " + m.waiting_for;
+  }
   function previewText(chat) {
+    var waiting = waitingLine(chat);
+    if (waiting) return waiting;
     if (!chat.preview) return chat.kind === "direct" ? "No messages yet" : "";
     return (chat.preview_author && chat.kind !== "direct" ? chat.preview_author + ": " : chat.preview_author === "You" ? "You: " : "") + NM.plainTitle(chat.preview);
   }

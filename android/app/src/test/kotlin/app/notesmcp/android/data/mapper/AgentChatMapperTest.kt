@@ -35,7 +35,10 @@ class AgentChatMapperTest {
         // Each managed agent's folder, so the list can show which project a chat is about.
         assertEquals("C:/work/launch", pair.members[0].workdir)
         assertNull(pair.members[1].workdir)
-        assertEquals("Running", direct.members[0].stateText)
+        // An idle agent that asked another one says so, and the list shows it in place of the preview.
+        assertEquals("Waiting for Builder", direct.members[0].stateText)
+        assertEquals(direct.members[0], direct.waitingMember)
+        assertNull(pair.waitingMember)
         val removed = list.older.single().members.single()
         assertEquals(AgentState.REMOVED to "Removed", removed.state to removed.stateText)
         assertEquals(ChatMode.AUTO, direct.mode)

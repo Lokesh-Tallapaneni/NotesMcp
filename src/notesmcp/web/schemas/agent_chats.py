@@ -14,6 +14,8 @@ class AgentChatMemberResponse(WireModel):
     state: str | None
     state_text: str | None
     workdir: str | None
+    # What an idle managed agent waits for ("Waiting for Coder"), else null.
+    waiting_for: str | None = None
 
 
 class AgentChatRecipientResponse(WireModel):

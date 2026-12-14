@@ -110,12 +110,22 @@ def test_several_recipients_are_named_per_status_worst_first() -> None:
 
 def test_list_preview_names_who_spoke_in_a_group_and_you_in_a_direct_chat() -> None:
     chats = [
-        {"kind": "group", "preview": "ship it", "preview_author": "Planner"},
-        {"kind": "direct", "preview": "status?", "preview_author": "You"},
-        {"kind": "direct", "preview": None, "preview_author": None},
+        {"kind": "group", "preview": "ship it", "preview_author": "Planner", "members": []},
+        {"kind": "direct", "preview": "status?", "preview_author": "You", "members": []},
+        {"kind": "direct", "preview": None, "preview_author": None, "members": []},
     ]
     got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
     assert got == ["Planner: ship it", "You: status?", "No messages yet"]
+
+
+def test_list_preview_shows_what_an_agent_waits_for_while_it_waits() -> None:
+    planner = {"name": "Planner", "waiting_for": "Waiting for Coder"}
+    chats = [
+        {"kind": "direct", "preview": "on it", "preview_author": None, "members": [planner]},
+        {"kind": "group", "preview": "ship it", "preview_author": "You", "members": [planner]},
+    ]
+    got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
+    assert got == ["Waiting for Coder", "Planner: Waiting for Coder"]
 
 
 def test_waiting_badge_counts_what_needs_you() -> None:

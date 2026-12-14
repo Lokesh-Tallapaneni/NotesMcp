@@ -15,7 +15,7 @@ from notesmcp.services.agent_chats import (
     message_status,
     unstarted_direct_agent,
 )
-from notesmcp.services.agent_sessions import STATE_TEXT
+from notesmcp.services.agent_sessions import STATE_TEXT, waiting_text
 from notesmcp.services.markdown import render_markdown
 
 if TYPE_CHECKING:
@@ -52,6 +52,8 @@ class MemberView:
     state_text: str | None
     # The folder a managed agent works in; None for an agent run elsewhere.
     workdir: str | None
+    # What an idle managed agent waits for ("Waiting for Coder"); also its state_text then.
+    waiting_for: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,18 +130,27 @@ class _Agents:
     """Names, managed rows and owner checks, looked up once per answer."""
 
     def __init__(
-        self, cache: UnifiedCache, managed: Iterable[StoredManagedAgent], dead: set[str]
+        self,
+        cache: UnifiedCache,
+        managed: Iterable[StoredManagedAgent],
+        dead: set[str],
+        waiting: dict[str, str],
     ) -> None:
         self._cache = cache
         self.managed = {m.key_prefix: m for m in managed}
         self._dead = dead
+        self._waiting = waiting
         self._owner: dict[str, bool] = {}
 
     @classmethod
     async def load(cls, cache: UnifiedCache) -> _Agents:
-        return cls(
-            cache, await cache.list_managed_agents(), await messaging.dead_key_prefixes(cache)
-        )
+        managed = await cache.list_managed_agents()
+        waiting = {}
+        for row in managed:
+            text = await waiting_text(cache, row.key_prefix) if row.state == "idle" else None
+            if text is not None:
+                waiting[row.key_prefix] = text
+        return cls(cache, managed, await messaging.dead_key_prefixes(cache), waiting)
 
     async def is_owner(self, prefix: str) -> bool:
         if prefix not in self._owner:
@@ -156,8 +167,10 @@ class _Agents:
             name=row.name if row is not None else name,
             agent_id=row.id if row is not None else None,
             state=state,
-            state_text=STATE_TEXT.get(state) if state is not None else None,
+            state_text=self._waiting.get(prefix)
+            or (STATE_TEXT.get(state) if state is not None else None),
             workdir=row.workdir if row is not None else None,
+            waiting_for=self._waiting.get(prefix),
         )
 
 

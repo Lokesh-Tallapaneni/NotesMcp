@@ -47,7 +47,9 @@ data class ChatMember(
     val state: AgentState?,
     val stateText: String?,
     /** The folder a managed agent works in; null for one run elsewhere. */
-    val workdir: String? = null
+    val workdir: String? = null,
+    /** What an idle managed agent waits for ("Waiting for Coder"); null when it waits for nothing. */
+    val waitingFor: String? = null
 )
 
 data class Chat(
@@ -63,7 +65,10 @@ data class Chat(
     val previewAuthor: String?,
     /** Agents' messages waiting for your approval. */
     val waiting: Int
-)
+) {
+    /** The first member waiting on another agent or on your approval, shown in place of the preview. */
+    val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }
+}
 
 /** The chat list: chats with recent activity, and those whose agents have been gone a week. */
 /** The chats, newest first; [allowed] is false for a key that may not read them (the section is not shown). */

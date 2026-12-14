@@ -38,7 +38,7 @@ fun AgentChatDto.toChat() = Chat(
     paused = paused,
     archived = archived,
     members = members.map {
-        ChatMember(it.prefix, it.name, it.agentId, it.state?.let(::stateOf), it.stateText, it.workdir)
+        ChatMember(it.prefix, it.name, it.agentId, it.state?.let(::stateOf), it.stateText, it.workdir, it.waitingFor)
     },
     lastActivityAt = lastActivityAt?.let(::instantOf),
     preview = preview,

@@ -24,7 +24,7 @@
       "paused": false,
       "archived": false,
       "members": [
-        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Waiting for Builder", "workdir": "C:/work/launch", "waiting_for": "Waiting for Builder"}
       ],
       "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
       "preview": "Done: the plan is in the Notes project.",

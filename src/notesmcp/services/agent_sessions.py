@@ -10,10 +10,16 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.agent_sessions.managed import DEFAULT_PAIR_LIMIT, TOKEN_KEY, token_source
+from notesmcp.agent_sessions.managed import (
+    ANSWER_WINDOW,
+    DEFAULT_PAIR_LIMIT,
+    TOKEN_KEY,
+    token_source,
+)
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES
 from notesmcp.agent_sessions.runtimes import (
     RUNTIME_LABELS,
@@ -21,7 +27,7 @@ from notesmcp.agent_sessions.runtimes import (
     find_runtime_program,
     missing_text,
 )
-from notesmcp.agents import messaging
+from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -31,6 +37,7 @@ if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredManagedAgent
+    from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
@@ -145,13 +152,39 @@ async def _view(
         key_prefix=row.key_prefix,
         enabled=row.enabled,
         state=row.state,
-        state_text=STATE_TEXT.get(row.state, row.state),
+        state_text=await _state_text(agg, row),
         last_error=row.last_error,
         paused=tuple(PausedThread(pair, peer, names[peer]) for pair, peer in paused),
         attach_command=sup.attach_command(row.id) if sup is not None and local else None,
         created_at=row.created_at,
         working_since=await _working_since(agg, row),
     )
+
+
+async def waiting_text(
+    cache: UnifiedCache, prefix: str, *, now: datetime | None = None
+) -> str | None:
+    """What an idle agent waits for: the person's approval of its messages, else the agents it
+    asked something in the last ANSWER_WINDOW that have not written back; None for nothing."""
+    held = await cache.count_held_from(prefix)
+    if held:
+        return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
+    since = (now or datetime.now(UTC)) - ANSWER_WINDOW
+    asked = await cache.list_open_question_recipients(prefix, since=since.isoformat())
+    owners = await chat_routing.owners_among(cache, asked)
+    agents = [p for p in asked if p not in owners]
+    if not agents:
+        return None
+    names = await cache.list_agent_names(agents)
+    named = [names.get(p, p) for p in agents]
+    if len(named) > 2:
+        return f"Waiting for {named[0]} and {len(named) - 1} others"
+    return "Waiting for " + " and ".join(named)
+
+
+async def _state_text(agg: AggregatorService, row: StoredManagedAgent) -> str:
+    waiting = await waiting_text(agg.cache, row.key_prefix) if row.state == "idle" else None
+    return waiting or STATE_TEXT.get(row.state, row.state)
 
 
 async def _working_since(agg: AggregatorService, row: StoredManagedAgent) -> str | None:
@@ -398,4 +431,5 @@ __all__ = [
     "stop_agent",
     "stop_answer",
     "update_agent",
+    "waiting_text",
 ]
