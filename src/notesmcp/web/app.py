@@ -37,6 +37,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
+from notesmcp.security.agent_rate_limit import BroadcastLimiter
 from notesmcp.security.api_key_middleware import (
     build_api_key_gate,
     is_loopback_peer,
@@ -648,6 +649,7 @@ def create_app(
 
     app.state.wake_registry = _WakeRegistry()
     app.state.mcp_sessions = LiveMcpSessions()
+    app.state.broadcast_limiter = BroadcastLimiter()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)

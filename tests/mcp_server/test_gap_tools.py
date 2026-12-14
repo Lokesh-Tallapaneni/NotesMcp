@@ -300,7 +300,7 @@ async def test_agent_whoami_and_broadcast_with_no_peers() -> None:
     me = await mcp_call(server, "get_current_agent")
     assert me["registered"] is True and me["display_name"] == "tester"
     out = await mcp_call(server, "broadcast_message", body="hello everyone")
-    assert out == {"sent_to": [], "skipped": {}}
+    assert out == {"sent_to": [], "held": [], "skipped": {}}
 
 
 async def test_agent_broadcast_rejects_an_empty_body() -> None:

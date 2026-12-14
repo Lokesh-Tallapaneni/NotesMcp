@@ -21,6 +21,8 @@
     return chats && chats.canManage() && !chats.any() ? '<button type="button" class="link" data-new-agent>New agent</button>' : "";
   }
   var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };
+  // Display names from the last paint, for naming the peers a broadcast could not reach.
+  var agentNames = {};
   function paintAgents(r) {
     var d = r[0], k = r[1], now = Date.now(), thread = r[2].items.slice().reverse(), rules = r[3].rules;
     var live = k.live_now;
@@ -37,8 +39,13 @@
       var on = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
       return "<tr><td>" + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (on ? '<span class="s-e66b7f0">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td></tr>";
     }).join("") + "</tbody></table>" : "";
-    var nameOf = function (prefix) { var a = d.items.filter(function (x) { return x.prefix === prefix; })[0]; return a ? a.display_name : prefix; };
-    var talk = '<details class="coordination u-mt-8"><summary class="s-2a4b52b">Agent coordination (advanced)</summary><p class="meta s-0a98ee4">Agents use this to tell each other what they are working on, so two of them do not edit the same item. You rarely need it: a message you send here reaches every agent.</p>' + '<div class="section-head s-84aaa2b"><h2 class="h2">Messages between agents</h2><span class="meta">agents coordinate here so they do not edit the same item</span></div><div class="s-0a98ee4" id="thread">' + (thread.length ? thread.map(function (m) {
+    agentNames = {};
+    d.items.forEach(function (a) { agentNames[a.prefix] = a.display_name; });
+    var nameOf = function (prefix) { return agentNames[prefix] || prefix; };
+    // A redraw keeps the panel as the person left it, so a sent message's result stays in view.
+    var talkOpen = document.querySelector("details.coordination[open]") ? " open" : "";
+    var typing = $("thread-text"), draft = typing ? typing.value : "", typingFocused = typing && document.activeElement === typing;
+    var talk = '<details class="coordination u-mt-8"' + talkOpen + '><summary class="s-2a4b52b">Agent coordination (advanced)</summary><p class="meta s-0a98ee4">Agents use this to tell each other what they are working on, so two of them do not edit the same item. You rarely need it: a message you send here reaches every agent.</p>' + '<div class="section-head s-84aaa2b"><h2 class="h2">Messages between agents</h2><span class="meta">agents coordinate here so they do not edit the same item</span></div><div class="s-0a98ee4" id="thread">' + (thread.length ? thread.map(function (m) {
       var me = m.from_prefix === d.you;
       return '<div class="row s-b168b8b"><span class="who' + (me ? "" : " agent") + '" aria-hidden="true">' + (me ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(me ? "You" : nameOf(m.from_prefix)) + '</b> <span class="meta">to ' + NM.esc(nameOf(m.to_prefix)) + " · " + NM.esc(NM.ago(m.created_at)) + '</span></div><div class="s-a548ea7">' + NM.esc(m.body) + "</div></div></div>";
     }).join("") : '<p class="meta s-2156831">No messages yet.</p>') + '</div><form class="s-b361a18" id="thread-form"><input class="field s-97445a8" id="thread-text" placeholder="Message every agent..." aria-label="Message every agent" autocomplete="off"><button class="btn primary" type="submit">Send</button></form><p id="thread-err" class="due-over s-0a98ee4" role="alert"></p><p class="meta s-e4fb0c1">Agents read this thread through the <span class="mono">receive_messages</span> tool.</p>';
@@ -53,6 +60,9 @@
       ? '<div class="empty">No AI tool is connected yet. <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes show here.' + (newAgentButton() ? " Or let NotesMCP run one: " + newAgentButton() : "") + "</div>"
       : (table ? '<div class="section-head s-84aaa2b"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.items.length + (k.items.length === 1 ? " active key" : " active keys") + (newAgentButton() ? " · " + newAgentButton() : "") + "</span></div>" + table : "") + reg + talk;
     $("agent-rules").innerHTML = rulesCard;
+    // A redraw never drops a message being typed.
+    var input = $("thread-text");
+    if (input) { input.value = draft; if (typingFocused) input.focus(); }
   }
   // This page manages agents, which needs an admin key: say so instead of leaving it loading.
   function agentsFailed(e, retry) {
@@ -79,9 +89,13 @@
     if (!text) { $("thread-err").textContent = "Type a message first."; return; }
     $("thread-err").textContent = "";
     NM.server.agents.broadcast(text).then(function (r) {
-      if (!r.sent_to.length) { $("thread-err").textContent = "No agent has registered yet, so nobody received it."; return; }
+      var missed = Object.keys(r.skipped);
+      if (!r.sent_to.length && !r.held.length && !missed.length) { $("thread-err").textContent = "No agent has registered yet, so nobody received it."; return; }
       input.value = "";
-      return loadAgents();
+      // The reload redraws this panel, so the note about missed peers is set after it.
+      return Promise.resolve(loadAgents()).then(function () {
+        if (missed.length) $("thread-err").textContent = "Not sent to " + missed.map(function (p) { return agentNames[p] || p; }).join(", ") + ": " + r.skipped[missed[0]];
+      });
     }).catch(function (err) { $("thread-err").textContent = err.message; });
   });
 

@@ -7,7 +7,7 @@ from typing import Any
 from veloce import HTTPException, JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import NotesMCPError, RateLimitedError
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
@@ -142,6 +142,14 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
+
+    @app.exception_handler(RateLimitedError)
+    async def _domain_rate_limited(request: Request, exc: RateLimitedError) -> JSONResponse:
+        return JSONResponse(
+            _payload(exc.code, str(exc), exc.details()),
+            status_code=exc.status,
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(TooManyRequests)
     async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:

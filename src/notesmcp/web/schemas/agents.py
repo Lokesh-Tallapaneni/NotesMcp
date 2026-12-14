@@ -53,6 +53,7 @@ class AgentWhoamiResponse(WireModel):
 
 class AgentBroadcastResponse(WireModel):
     sent_to: list[str]
+    held: list[str]
     skipped: dict[str, str]
 
 

@@ -61,6 +61,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.core.errors.HeldByRuleError": lambda: e.HeldByRuleError("no-deletes", "held"),
         "notesmcp.core.errors.NotConfiguredError": lambda: e.NotConfiguredError("notion"),
         "notesmcp.core.errors.NotFoundError": lambda: e.NotFoundError("gone"),
+        "notesmcp.core.errors.RateLimitedError": lambda: e.RateLimitedError(
+            "broadcasts", retry_after=7
+        ),
         "notesmcp.core.errors.TooManySubscribersError": lambda: e.TooManySubscribersError(limit=4),
         "notesmcp.core.errors.RateLimitFloorReached": lambda: e.RateLimitFloorReached(
             source="github", remaining=3, floor=10

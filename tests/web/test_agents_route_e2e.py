@@ -426,3 +426,24 @@ def test_ack_needs_at_least_one_id(two_keys_client: tuple[TestClient, str, str])
     _register_pair(client, claude_token, codex_token)
     r = client.post("/api/v1/agents/ack", json={"message_ids": []}, headers=_auth(claude_token))
     assert r.status_code == 422, r.text
+
+
+def test_broadcast_is_rate_limited_per_sender(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    from notesmcp.security.agent_rate_limit import BROADCAST_BURST
+
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    for n in range(BROADCAST_BURST):
+        r = client.post(
+            "/api/v1/agents/broadcast", json={"body": f"b{n}"}, headers=_auth(codex_token)
+        )
+        assert r.status_code == 200, r.text
+        assert (r.json()["sent_to"], r.json()["held"]) == ([claude_prefix], [])
+    r = client.post(
+        "/api/v1/agents/broadcast", json={"body": "one more"}, headers=_auth(codex_token)
+    )
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "rate_limited"
+    assert int(r.headers["retry-after"]) >= 1

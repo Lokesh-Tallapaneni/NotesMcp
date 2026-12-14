@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.agents import messaging
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotesMCPError
 from notesmcp.security import api_keys as ak
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.pagination import PageFields, clip_limit, paged_window, query_fingerprint
@@ -16,6 +17,8 @@ from notesmcp.services.pagination import PageFields, clip_limit, paged_window, q
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
 
 ACTIVE_WINDOW = timedelta(minutes=5)
 
@@ -84,11 +87,12 @@ async def connected_keys(
     }
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(frozen=True, slots=True)
 class Broadcast:
-    """Who a broadcast reached, and why each skipped peer was skipped."""
+    """Who a broadcast reached now, whose copy waits for the owner, and why any were skipped."""
 
     sent_to: list[str]
+    held: list[str]
     skipped: dict[str, str]
 
 
@@ -100,23 +104,29 @@ async def broadcast(
     body: str,
     publish_event: messaging.EventPublisher | None,
 ) -> Broadcast:
-    """Send ``body`` to every other live agent; a peer whose queue is full is skipped."""
+    """Send ``body`` to every other live agent; one peer's failure never stops the rest."""
     sent: list[str] = []
+    held: list[str] = []
     skipped: dict[str, str] = {}
     for peer in await messaging.list_agents(cache):
         if peer.prefix == from_prefix:
             continue
         try:
-            await messaging.send(
+            post = await messaging.send_post(
                 cache,
                 wake,
                 from_prefix=from_prefix,
-                to_prefix=peer.prefix,
+                to_prefixes=[peer.prefix],
                 body=body,
                 publish_event=publish_event,
             )
-        except ValidationError as exc:
+        except NotesMCPError as exc:
+            # A full queue, or a key revoked since the list was read: report it, keep going.
+            logger.info(
+                "agent_broadcast_skipped",
+                extra={"from_prefix": from_prefix, "to_prefix": peer.prefix, "code": exc.code},
+            )
             skipped[peer.prefix] = str(exc)
         else:
-            sent.append(peer.prefix)
-    return Broadcast(sent_to=sent, skipped=skipped)
+            (held if post.held is not None else sent).append(peer.prefix)
+    return Broadcast(sent_to=sent, held=held, skipped=skipped)

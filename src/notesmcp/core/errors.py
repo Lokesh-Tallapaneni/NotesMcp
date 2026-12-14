@@ -351,6 +351,20 @@ class RateLimitFloorReached(NotesMCPError):
         return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
 
 
+class RateLimitedError(NotesMCPError):
+    """One caller asked for an expensive operation too often; retry after ``retry_after`` s."""
+
+    code: ClassVar[str] = "rate_limited"
+    status: ClassVar[int] = 429
+
+    def __init__(self, what: str, *, retry_after: int) -> None:
+        super().__init__(f"too many {what}; try again in {retry_after} s")
+        self.retry_after = retry_after
+
+    def details(self) -> dict[str, Any]:
+        return {"retry_after": self.retry_after}
+
+
 class TooManySubscribersError(NotesMCPError):
     """The live-event stream is at its subscriber cap; the client should try again later."""
 

@@ -185,7 +185,7 @@ async def test_broadcast_is_held_per_pair_chat_in_approve(
     sent = await agents_service.broadcast(
         cache, wake, from_prefix="zed", body="anyone?", publish_event=None
     )
-    assert sorted(sent.sent_to) == ["amy", "bob"]
+    assert (sent.sent_to, sorted(sent.held)) == ([], ["amy", "bob"])
     assert await cache.count_held() == 2
     assert await messaging.recv(cache, wake, recipient_prefix="amy") == []
 

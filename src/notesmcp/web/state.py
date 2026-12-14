@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
+    from notesmcp.security.agent_rate_limit import BroadcastLimiter
 
 
 def _state(request: Any) -> Any:
@@ -78,6 +79,12 @@ def wake_registry(app: Any) -> WakeRegistry | None:
 def mcp_sessions(app: Any) -> LiveMcpSessions:
     """The MCP session ids this server issued (always set by ``create_app``)."""
     value: LiveMcpSessions = app.state.mcp_sessions
+    return value
+
+
+def broadcast_limiter(app: Any) -> BroadcastLimiter:
+    """Each sender's agent-broadcast budget (always set by ``create_app``)."""
+    value: BroadcastLimiter = app.state.broadcast_limiter
     return value
 
 

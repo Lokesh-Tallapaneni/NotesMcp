@@ -261,6 +261,16 @@
       }
     }
   },
+  "notesmcp.core.errors.RateLimitedError": {
+    "status": 429,
+    "body": {
+      "code": "rate_limited",
+      "message": "too many broadcasts; try again in 7 s",
+      "details": {
+        "retry_after": 7
+      }
+    }
+  },
   "notesmcp.core.errors.TooManySubscribersError": {
     "status": 503,
     "body": {

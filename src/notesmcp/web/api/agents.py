@@ -55,6 +55,7 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_after_cursor,
 )
+from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -221,9 +222,8 @@ async def get_current_agent(request: Request) -> AgentWhoamiResponse:
     expose_as_mcp_tool=True,
     summary="Broadcast message",
     mcp_description=(
-        "Send one message to every other registered agent. Recipients whose unacked queue is "
-        "full are skipped and listed in `skipped` with the reason. idempotency_key stops a "
-        "retry sending twice."
+        "Message every other agent. held: copies awaiting approval; skipped: unreached, with "
+        "why. 3 at once, then 1 per 10 s. idempotency_key stops a retry sending twice."
     ),
     dependencies=[needs_scope("write")],
 )
@@ -240,10 +240,11 @@ async def broadcast_message(
     me = get_identity(request)
 
     async def fan_out() -> AgentBroadcastResponse:
+        app_state.broadcast_limiter(request.app).check(me)
         sent = await service.broadcast(
             cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
         )
-        return AgentBroadcastResponse(sent_to=sent.sent_to, skipped=sent.skipped)
+        return AgentBroadcastResponse(sent_to=sent.sent_to, held=sent.held, skipped=sent.skipped)
 
     return await create_once(
         agg,
