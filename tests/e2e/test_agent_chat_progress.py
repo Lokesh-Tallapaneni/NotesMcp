@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from typing import Any
 
@@ -131,7 +132,7 @@ async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:
         gate.set()
         answer = chat.locator(".ac-agent", has_text="done:1")
         folded = answer.locator("details.ac-steps")
-        expect(folded.locator("summary")).to_have_text("2 steps")
+        expect(folded.locator("summary")).to_have_text(re.compile(r"^Took \d+:\d\d · 2 steps$"))
         closed = not folded.evaluate("d => d.open")
         folded.locator("summary").click()
         expect(folded.locator(".ac-step")).to_have_count(2)
