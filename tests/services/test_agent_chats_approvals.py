@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import ConflictError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.services import agent_chats
 from tests.databases import make_cache
 
@@ -228,3 +229,35 @@ async def test_chat_writes_announce_a_chat_event(cache: UnifiedCache, wake: Wake
         (chat_id, "held"), (chat_id, "held"), (chat_id, "mode"),
         ("direct:amy", "post"), ("direct:amy", "post"),
     ]  # fmt: skip
+
+
+async def test_a_declined_message_frees_its_place_under_the_pair_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A declined row is never delivered or acked, so counting it closed the pair for good.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
+    for _ in range(2):
+        await agent_chats.decline(cache, (await _held(cache, wake)).id)
+    again = await _held(cache, wake)
+    assert again.body == "please review"
+
+
+async def test_a_message_waiting_for_approval_still_counts_under_the_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # It may still be sent, and the cap keeps one agent from filling the person's queue.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
+    for _ in range(2):
+        await _held(cache, wake)
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await _held(cache, wake)
+
+
+async def test_old_declined_messages_are_pruned_like_read_ones(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declined = await _held(cache, wake)
+    await agent_chats.decline(cache, declined.id)
+    monkeypatch.setattr(messaging, "ACKED_MESSAGE_RETENTION", timedelta(seconds=-1))
+    await messaging.send(cache, wake, from_prefix=LOCAL, to_prefix="amy", body="later")
+    assert await cache.get_chat_message(declined.id) is None

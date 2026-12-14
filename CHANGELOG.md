@@ -52,6 +52,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- A message the person declined (Don't send) no longer counts against the 1000-unread cap between two agents, so declining enough of them no longer closes the pair for good; declined messages are pruned after 90 days like read ones. Messages waiting for approval still count, so one agent cannot fill the approval queue.
 - Android: Settings switches (app lock, reminders, wallpaper colours, black when dark) toggle from anywhere on the row, not only the small switch.
 - Android: a palette refresh that answers after a choice made on the phone no longer puts the old palette back.
 - Android: a note's page says "Note" once, as on the web.

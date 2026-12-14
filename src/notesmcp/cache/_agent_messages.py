@@ -23,6 +23,14 @@ _DELIVERABLE = (
     "agent_messages.id NOT IN (SELECT message_id FROM agent_message_chat WHERE held IS NOT NULL)"
 )
 
+# Declined by the person: never delivered or acked, so out of the cap and pruned like read ones.
+_DECLINED = "SELECT message_id FROM agent_message_chat WHERE held = 'declined'"
+# Unread rows of one pair that still count against its cap (waiting for approval counts).
+_PAIR_PENDING = (
+    "SELECT COUNT(*) FROM agent_messages WHERE to_prefix = ? AND from_prefix = ? "
+    f"AND acked_at IS NULL AND id NOT IN ({_DECLINED})"
+)
+
 
 class AgentMessagesMixin(CacheHost):
     """Rows in and out; the rules (caps, waits, wake-ups) stay in ``agents.messaging``."""
@@ -74,12 +82,9 @@ class AgentMessagesMixin(CacheHost):
         async with self._db.query(_DEAD_KEYS_SQL, (now,)) as cur:
             return {str(row[0]) for row in await cur.fetchall()}
 
+
     async def count_unacked_messages(self, *, to_prefix: str, from_prefix: str) -> int:
-        async with self._db.query(
-            "SELECT COUNT(*) FROM agent_messages "
-            "WHERE to_prefix = ? AND from_prefix = ? AND acked_at IS NULL",
-            (to_prefix, from_prefix),
-        ) as cur:
+        async with self._db.query(_PAIR_PENDING, (to_prefix, from_prefix)) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row is not None else 0
 
@@ -96,15 +101,14 @@ class AgentMessagesMixin(CacheHost):
         max_unacked: int,
         prune_acked_before: str,
     ) -> bool:
-        """Store a message unless the pair already has ``max_unacked`` unread; prune old read ones.
+        """Store a message unless the pair has ``max_unacked`` pending; prune old read or declined.
 
         The cap is checked by the INSERT itself, so concurrent sends cannot all pass it.
         """
         db = self._db
         changed = await db.execute(
             "INSERT INTO agent_messages (id, from_prefix, to_prefix, reply_to, body, created_at) "
-            "SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM agent_messages "
-            "WHERE to_prefix = ? AND from_prefix = ? AND acked_at IS NULL) < ?",
+            f"SELECT ?, ?, ?, ?, ?, ? WHERE ({_PAIR_PENDING}) < ?",
             (
                 message_id,
                 from_prefix,
@@ -125,7 +129,8 @@ class AgentMessagesMixin(CacheHost):
                 (message_id,),
             )
         await db.execute(
-            "DELETE FROM agent_messages WHERE acked_at IS NOT NULL AND created_at < ?",
+            "DELETE FROM agent_messages WHERE created_at < ? "
+            f"AND (acked_at IS NOT NULL OR id IN ({_DECLINED}))",
             (prune_acked_before,),
         )
         return inserted
