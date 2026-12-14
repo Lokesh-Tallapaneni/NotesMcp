@@ -64,26 +64,32 @@
     <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span>NotesMCP</a>
     <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
     <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
+    {#- Five everyday views, then your busiest projects, then every other page under More. #}
     <nav aria-label="Primary">
-      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
-      {{ link('/review', 'review', 'Review', 'review') }}
       {{ link('/today', 'today', 'Today', 'today') }}
+      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
       {{ link('/upcoming', 'upcoming', 'Upcoming') }}
       {{ link('/tasks', 'tasks', 'Tasks') }}
       {{ link('/notes', 'notes', 'Notes') }}
-      <div class="nav-group">Workspace</div>
-      {{ link('/projects', 'projects', 'Projects') }}
-      {{ link('/records', 'records', 'Records') }}
-      {{ link('/tree', 'tree', 'Tree') }}
-      {{ link('/map', 'map', 'Map') }}
-      {{ link('/insights', 'insights', 'Insights') }}
-      {{ link('/tags', 'tags', 'Tags') }}
-      <div class="nav-group">System</div>
-      {{ link('/activity', 'activity', 'Activity') }}
-      {{ link('/agents', 'agents', 'Agents', 'agents') }}
-      {{ link('/sources', 'sources', 'Sources') }}
-      {{ link('/archive', 'archive', 'Archive') }}
-      {{ link('/settings', 'settings', 'Settings') }}
+      <section class="side-projects" aria-labelledby="side-projects-h">
+        <a class="nav-group nav-group-link" id="side-projects-h" href="/projects"{% if nav == 'projects' %} aria-current="page"{% endif %}>Projects</a>
+        <div id="side-projects"></div>
+      </section>
+      {%- set more_keys = ('review', 'records', 'tree', 'map', 'insights', 'tags', 'activity', 'agents', 'sources', 'archive', 'settings') %}
+      <details class="nav-more"{% if nav in more_keys %} open{% endif %}>
+        <summary class="nav-link">{{ icon('menu') }}<span>More</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></summary>
+        {{ link('/review', 'review', 'Review', 'review') }}
+        {{ link('/records', 'records', 'Records') }}
+        {{ link('/tree', 'tree', 'Tree') }}
+        {{ link('/map', 'map', 'Map') }}
+        {{ link('/insights', 'insights', 'Insights') }}
+        {{ link('/tags', 'tags', 'Tags') }}
+        {{ link('/activity', 'activity', 'Activity') }}
+        {{ link('/agents', 'agents', 'Agents', 'agents') }}
+        {{ link('/sources', 'sources', 'Sources') }}
+        {{ link('/archive', 'archive', 'Archive') }}
+        {{ link('/settings', 'settings', 'Settings') }}
+      </details>
     </nav>
     {% if update_ready %}<div id="update-chip" class="status-chip update-chip" role="status" data-update-version="{{ update_ready }}"><span data-update-text>Update {{ update_ready }} ready</span><button type="button" class="btn quiet" data-update-install>Install</button></div>{% endif %}
     <section class="side-sources" aria-label="Sources">

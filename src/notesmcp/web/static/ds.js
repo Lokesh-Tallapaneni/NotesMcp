@@ -1123,6 +1123,19 @@
       })
       .join("");
   }
+  /* The busiest projects under the five views, each one click away; the one open is marked. */
+  function renderProjects(list) {
+    var host = document.getElementById("side-projects");
+    if (!host) return;
+    var here = location.pathname;
+    host.innerHTML = list
+      .map(function (p) {
+        var href = "/projects/" + encodeURIComponent(p.id);
+        return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
+          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span>' + NM.esc(p.name) + "</span></a>";
+      })
+      .join("");
+  }
   /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
      (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
      ({ fresh: true }, the sidebar after a change) asks the server again. */
@@ -1148,6 +1161,7 @@
         var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
         NM.sourceNames = connected.map(function (s) { return s.name; });
         renderSources(connected);
+        renderProjects(d.projects || []);
       })
       .catch(function () {
         var s = document.getElementById("side-sources");

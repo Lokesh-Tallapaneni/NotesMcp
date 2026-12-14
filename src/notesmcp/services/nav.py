@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, TypedDict
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.services._shared import project_path
 from notesmcp.services.agent_chat_views import count_waiting
 from notesmcp.services.catalog import source_display
+
+# How many projects the sidebar lists under the five views; Projects opens the rest.
+NAV_PROJECTS: Final = 8
+
+
+class NavProject(TypedDict):
+    id: str
+    # Named by path, parent then child, since sibling names repeat.
+    name: str
 
 
 class NavCounts(TypedDict):
@@ -21,6 +31,7 @@ class NavCounts(TypedDict):
     sources_attention: int
     timezone: str
     timezone_source: str
+    projects: list[NavProject]
 
 
 async def nav_counts(agg: AggregatorService) -> NavCounts:
@@ -59,4 +70,11 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "sources_attention": attention,
         "timezone": day.zone_name,
         "timezone_source": agg.settings.timezone_source,
+        "projects": await _busiest_projects(agg),
     }
+
+
+async def _busiest_projects(agg: AggregatorService) -> list[NavProject]:
+    ids = (await agg.cache.list_project_ids_by_activity())[:NAV_PROJECTS]
+    rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
+    return [{"id": pid, "name": project_path(pid, rows)} for pid in ids]

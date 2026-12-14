@@ -1601,7 +1601,7 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             headers=hdr,
         )
         page.goto(f"{base}/projects")
-        page.get_by_role("link", name="Revamp").click()
+        page.locator("#list").get_by_role("link", name="Revamp").click()
         page.locator("#title", has_text="Revamp").wait_for()
         out["url"] = page.url.endswith(f"/projects/{proj}")
         page.locator("#blocking a", has_text="Contract").wait_for()

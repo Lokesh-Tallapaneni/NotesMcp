@@ -207,3 +207,48 @@ def test_on_a_tab_page_or_search_the_menu_tab_is_not_current(client, path: str) 
 def test_the_current_menu_tab_is_drawn_like_a_current_tab() -> None:
     css = (Path(__file__).parents[2] / "src/notesmcp/web/static/ds.css").read_text(encoding="utf-8")
     assert '.tabbar .tab-menu[aria-current="true"]' in css
+
+
+def _side(html: str) -> str:
+    return html[html.index('<aside class="side"') : html.index("</aside>")]
+
+
+def test_the_sidebar_opens_with_five_views_then_projects_then_more(client) -> None:  # noqa: F811
+    side = _side(client.get("/today").text)
+    top = side[side.index('<nav aria-label="Primary">') : side.index('class="side-projects"')]
+    assert re.findall(r'href="(/[a-z]+)"', top) == [
+        "/today",
+        "/inbox",
+        "/upcoming",
+        "/tasks",
+        "/notes",
+    ]
+    assert side.index('class="side-projects"') < side.index('class="nav-more"')
+    assert 'href="/projects"' in side[side.index('class="side-projects"') :]
+
+
+def test_every_other_page_folds_under_more_which_still_counts_review(client) -> None:  # noqa: F811
+    side = _side(client.get("/today").text)
+    more = side[side.index('<details class="nav-more"') : side.index("</details>")]
+    pages = re.findall(r'href="(/[a-z]+)"', more)
+    assert pages == [
+        "/review",
+        "/records",
+        "/tree",
+        "/map",
+        "/insights",
+        "/tags",
+        "/activity",
+        "/agents",
+        "/sources",
+        "/archive",
+        "/settings",
+    ]
+    summary = more[more.index("<summary") : more.index("</summary>")]
+    assert 'data-count="review"' in summary and 'data-count-label="review"' in summary
+    assert '<details class="nav-more" open' not in side
+
+
+@pytest.mark.parametrize("path", ["/map", "/activity", "/review"])
+def test_more_starts_open_on_a_page_it_holds(client, path: str) -> None:  # noqa: F811
+    assert '<details class="nav-more" open' in _side(client.get(path).text)

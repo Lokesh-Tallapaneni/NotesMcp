@@ -108,6 +108,19 @@ class CatalogMixin(CacheHost):
                 tree[root] = frozenset([str(r[0]) async for r in cur])
         return tree
 
+    async def list_project_ids_by_activity(self) -> list[str]:
+        """Active projects, the one whose items changed last first.
+
+        A project with no items counts from its own last change.
+        """
+        async with self._db.query(
+            "SELECT p.id FROM projects p LEFT JOIN items i ON i.project_id = p.id "
+            "WHERE p.archived = 0 GROUP BY p.id, p.updated_at "
+            "ORDER BY MAX(COALESCE(i.updated_at, p.updated_at)) DESC, p.id",
+            (),
+        ) as cur:
+            return [str(r["id"]) async for r in cur if in_fence(self._fence, r["id"])]
+
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         db = self._db
         sql = "SELECT * FROM projects"

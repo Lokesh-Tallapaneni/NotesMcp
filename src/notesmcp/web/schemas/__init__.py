@@ -132,6 +132,7 @@ from notesmcp.web.schemas.links import (
 from notesmcp.web.schemas.nav import (
     NavAboutResponse,
     NavCountsResponse,
+    NavProjectResponse,
     NavSourceResponse,
     PaletteEntryResponse,
     PaletteResponse,
@@ -380,6 +381,7 @@ __all__ = [
     "NamedRefResponse",
     "NavAboutResponse",
     "NavCountsResponse",
+    "NavProjectResponse",
     "NavSourceResponse",
     "NextDueResponse",
     "OkDetailResponse",

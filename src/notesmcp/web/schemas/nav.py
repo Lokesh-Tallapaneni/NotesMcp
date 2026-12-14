@@ -16,6 +16,12 @@ class NavSourceResponse(WireModel):
     hide_ref: bool
 
 
+class NavProjectResponse(WireModel):
+    id: str
+    # Named by path, parent then child.
+    name: str
+
+
 class NavCountsResponse(WireModel):
     """Sidebar badges and the per-source status list."""
 
@@ -30,6 +36,8 @@ class NavCountsResponse(WireModel):
     sources_attention: int
     timezone: str
     timezone_source: str
+    # Active projects whose items changed last, at most eight, for the sidebar.
+    projects: list[NavProjectResponse]
 
 
 class NavAboutResponse(WireModel):

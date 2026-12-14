@@ -141,6 +141,9 @@
       menu.setAttribute("aria-expanded", open ? "true" : "false");
       syncInert();
       if (open) {
+        // The phone Menu lists every page at once: More is a desktop fold, not another tap here.
+        var more = side.querySelector(".nav-more");
+        if (more) more.open = true;
         var first = side.querySelector("a, button");
         if (first) first.focus();
       } else if (wasOpen && (!document.activeElement || document.activeElement === document.body || side.contains(document.activeElement))) {

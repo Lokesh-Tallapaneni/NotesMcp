@@ -1818,6 +1818,66 @@ body.v3 .nums {
 .nav-link[aria-current="page"] svg {
   color: var(--accent);
 }
+/* Projects: a heading that opens the Projects page, then the busiest projects named by path. */
+.nav-group-link {
+  display: block;
+  text-decoration: none;
+  border-radius: var(--r-ctl);
+}
+.nav-group-link[aria-current="page"] {
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .nav-group-link:hover {
+    color: var(--ink);
+  }
+}
+.nav-project span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-project-dot {
+  width: 6px;
+  height: 6px;
+  margin: 0 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.nav-project[aria-current="page"] .nav-project-dot {
+  background: var(--accent);
+}
+/* Every other page folds under More; it opens by itself on a page it holds. */
+.nav-more {
+  margin-top: 8px;
+}
+.nav-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.nav-more > summary::-webkit-details-marker {
+  display: none;
+}
+.nav-more[open] > summary .count {
+  visibility: hidden;
+}
+/* A chevron says More opens; it turns down while open. The count before it keeps it at the right edge. */
+.nav-more > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 8px;
+  flex: none;
+  border-right: 1.5px solid var(--ink-3);
+  border-bottom: 1.5px solid var(--ink-3);
+  transform: rotate(-45deg);
+  transition: transform var(--t-fast) var(--ease);
+}
+.nav-more[open] > summary::after {
+  transform: rotate(45deg);
+}
 .nav-link .count {
   margin-left: auto;
   color: var(--ink-3);
