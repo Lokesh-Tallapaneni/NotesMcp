@@ -13,6 +13,7 @@ from notesmcp.agents import messaging
 from tests.agent_sessions.fake_runtime import Script
 from tests.e2e.test_agent_chats import (
     WIDE,
+    H,
     Live,
     _agent,
     _browse,
@@ -272,3 +273,27 @@ async def test_waiting_for_you_queue_sends_declines_with_a_reason_and_sends_all(
     assert [m.body for m in to_zed] == ["please review", "check the tests", "run the build"]
     [notice] = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="amy")
     assert notice.body == "The person did not send your message to Reviewer: don't touch the repo"
+
+
+async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.clock.install()
+        made = _agent(page, live, "Planner")
+        stopped = page.request.post(
+            f"{live.base_url}/api/v1/agent-sessions/{made['id']}/stop", headers=H
+        )
+        assert stopped.ok, stopped.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "are you there?")
+        status = chat.locator(".ac-mine .ac-status")
+        expect(status).to_contain_text("Waiting")
+        before = status.inner_text()
+        page.clock.fast_forward("06:00")
+        expect(status).to_contain_text("no answer for 6 min")
+        return {"before": before, "after": status.inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "no answer" not in out["before"]
+    assert out["after"].endswith("· no answer for 6 min")

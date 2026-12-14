@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,8 +52,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.awaitsAnswer
 import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.elapsedText
+import app.notesmcp.android.domain.format.noAnswerFor
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.HeldReason
@@ -77,6 +80,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val BUBBLE_MAX = 560.dp
@@ -228,7 +232,8 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
     val status = post.status ?: return
     var open by rememberSaveable(post.id) { mutableStateOf(false) }
     val several = post.recipients.size > 1 && post.queuedOnPhone == null
-    val line = if (several) statusPhrases(post.recipients) else statusWords(status, post.recipients.singleOrNull())
+    val words = if (several) statusPhrases(post.recipients) else statusWords(status, post.recipients.singleOrNull())
+    val line = words + noAnswerText(post)
     Column(horizontalAlignment = Alignment.End) {
         Row(
             Modifier.heightIn(min = Sizes.touchTarget).clickable(enabled = several) { open = !open },
@@ -268,6 +273,28 @@ private fun MessageStatus.mark(): String = when (this) {
     MessageStatus.NOT_SENT -> "✕"
     MessageStatus.UNKNOWN -> ""
     else -> "◷"
+}
+
+// "no answer for 12 min" grows while the chat is open; the clock runs only while an answer is still due.
+private const val NO_ANSWER_TICK_MS = 30_000L
+
+@Composable
+private fun noAnswerText(post: ChatPost): String {
+    val due = awaitsAnswer(post)
+    val now by produceState(Instant.now(), due) {
+        while (due) {
+            value = Instant.now()
+            delay(NO_ANSWER_TICK_MS)
+        }
+    }
+    val waited = noAnswerFor(post, now) ?: return ""
+    val hours = waited.toHours()
+    val minutes = waited.toMinutesPart()
+    return when {
+        hours == 0L -> stringResource(R.string.agents_chat_no_answer_min, waited.toMinutes())
+        minutes == 0 -> stringResource(R.string.agents_chat_no_answer_h, hours)
+        else -> stringResource(R.string.agents_chat_no_answer_h_min, hours, minutes)
+    }
 }
 
 @Composable

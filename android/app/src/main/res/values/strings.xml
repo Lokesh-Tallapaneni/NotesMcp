@@ -549,6 +549,9 @@
     <string name="agents_chat_dont_send">Don\'t send</string>
     <string name="agents_chat_edit_title">Edit before sending</string>
     <string name="agents_chat_edited">edited by you</string>
+    <string name="agents_chat_no_answer_min">" · no answer for %1$d min"</string>
+    <string name="agents_chat_no_answer_h">" · no answer for %1$d h"</string>
+    <string name="agents_chat_no_answer_h_min">" · no answer for %1$d h %2$d min"</string>
     <string name="agents_chat_after_restart">answered after a restart</string>
     <string name="agents_chat_queued_title">Queued — %1$s reads these after it finishes, together</string>
     <string name="agents_chat_queued_edit_title">Queued message</string>

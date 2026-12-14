@@ -35,6 +35,15 @@
     }).filter(Boolean);
     return cap(parts.join(" · "));
   }
+  // After this long a message nobody has taken says so, beside the reason its status gives.
+  var NO_ANSWER_MS = 5 * 60 * 1000;
+  var UNTAKEN = { sent: true, queued: true, waiting: true };
+  function noAnswer(post, now) {
+    var waited = now - Date.parse(post.created_at);
+    if (!(waited >= NO_ANSWER_MS) || !post.recipients.some(function (r) { return UNTAKEN[r.status]; })) return "";
+    var minutes = Math.floor(waited / 60000), hours = Math.floor(minutes / 60);
+    return " · no answer for " + (hours ? hours + " h" + (minutes % 60 ? " " + (minutes % 60) + " min" : "") : minutes + " min");
+  }
   function worstStatus(recipients) {
     for (var i = 0; i < PHRASE.length; i++) {
       var s = PHRASE[i][0];
@@ -330,8 +339,16 @@
             return '<li data-status="' + NM.esc(r.status) + '">' + NM.esc(r.name) + ": " + NM.esc(statusLine([r])) + "</li>";
           }).join("") + "</ul>"
         : mark + NM.esc(statusLine(p.recipients));
-      return '<div class="meta ac-status" data-status="' + worst + '">' + line + retryHtml(p) + "</div>";
+      return '<div class="meta ac-status" data-status="' + worst + '">' + line + '<span data-ac-no-answer="' + NM.esc(p.id) + '">' + NM.esc(noAnswer(p, Date.now())) + "</span>" + retryHtml(p) + "</div>";
     }
+    /* "no answer for 12 min" grows while the chat is open; only its words change, so an open list stays open. */
+    setInterval(function () {
+      if (!view || document.hidden) return;
+      chatHost.querySelectorAll("[data-ac-no-answer]").forEach(function (el) {
+        var p = postOf(el.getAttribute("data-ac-no-answer")), text = p ? noAnswer(p, Date.now()) : "";
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }, 30000);
     function retryHtml(p) {
       return p.recipients.some(function (r) { return r.status === "failed"; }) ? ' <button type="button" class="btn quiet" data-ac-again="' + NM.esc(p.id) + '">Send again</button>' : "";
     }
@@ -843,5 +860,5 @@
     return { load: load, any: any, canManage: canManage, newAgent: function () { sessions.newAgent(); } };
   }
 
-  NM.agentChats = { switchQuestion: switchQuestion, statusLine: statusLine, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };
+  NM.agentChats = { switchQuestion: switchQuestion, statusLine: statusLine, noAnswer: noAnswer, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };
 })();
