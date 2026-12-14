@@ -34,6 +34,7 @@ from notesmcp.security.scope import requires_scope
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.cache import StoredChat
     from notesmcp.cache.unified import UnifiedCache
 
 # Signature of the event-bus publish callable — matches
@@ -134,6 +135,7 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
             reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
     return _agent(await cache.upsert_agent(prefix, display_name, _now_iso()))
+
 
 
 async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
@@ -250,6 +252,8 @@ async def send_post(
     chat = await chat_routing.chat_for_send(
         cache, sender=from_prefix, recipient=recipients[0], chat_id=chat_id
     )
+    if reply_to is not None:
+        await _check_reply_to(cache, reply_to, sender=from_prefix, chat=chat)
     holds = {
         await chat_routing.hold_for(cache, chat, sender=from_prefix, recipient=r)
         for r in recipients
@@ -353,6 +357,32 @@ def _check_send(
     if reply_to is not None and not reply_to:
         raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
     return body_bytes
+
+
+async def _check_reply_to(
+    cache: UnifiedCache, reply_to: str, *, sender: str, chat: StoredChat | None
+) -> None:
+    """Refuse a reply to a message the sender cannot see: one in another chat, or still held.
+
+    The chat holds the sender, so a message in it is one the sender saw; between people (no
+    chat) the sender must be one of the message's two ends.
+    """
+    if chat is None:
+        ends = await cache.get_agent_message_ends(reply_to)
+        visible = ends is not None and sender in ends
+    else:
+        target = await cache.get_chat_message(reply_to)
+        visible = (
+            target is not None
+            and target.chat_id == chat.id
+            and (
+                target.held is None
+                or target.from_prefix == sender
+                or await chat_routing.is_owner(cache, sender)
+            )
+        )
+    if not visible:
+        raise NotFoundError(f"message not found in this chat: {reply_to}")
 
 
 def check_body(body: str) -> bytes:

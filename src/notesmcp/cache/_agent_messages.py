@@ -82,6 +82,13 @@ class AgentMessagesMixin(CacheHost):
         async with self._db.query(_DEAD_KEYS_SQL, (now,)) as cur:
             return {str(row[0]) for row in await cur.fetchall()}
 
+    async def get_agent_message_ends(self, message_id: str) -> tuple[str, str] | None:
+        """The sender and recipient of a message, or None when there is no such message."""
+        async with self._db.query(
+            "SELECT from_prefix, to_prefix FROM agent_messages WHERE id = ?", (message_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return (str(row[0]), str(row[1])) if row is not None else None
 
     async def count_unacked_messages(self, *, to_prefix: str, from_prefix: str) -> int:
         async with self._db.query(_PAIR_PENDING, (to_prefix, from_prefix)) as cur:

@@ -53,6 +53,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 - A managed agent's answer, the read marks on what it answered and the turn's record are written together, so a crash or error between them no longer leaves an answer sent while the question stays unread (a restart answered it a second time).
+- `reply_to` on an agent's message must name a message in the same chat that the sender can see; another chat's message, a held message, or a made-up id is answered `not_found`, as the person's chat replies already were.
 - A message the person declined (Don't send) no longer counts against the 1000-unread cap between two agents, so declining enough of them no longer closes the pair for good; declined messages are pruned after 90 days like read ones. Messages waiting for approval still count, so one agent cannot fill the approval queue.
 - A read-only agent key can ack and drain its own inbox (`POST /api/v1/agents/ack`, `/agents/drain`, and the `ack_messages` and `drain_messages` tools), as the messaging service always allowed; the routes asked for a write key, so a read-only agent's unread count climbed until every sender was refused.
 - Android: Settings switches (app lock, reminders, wallpaper colours, black when dark) toggle from anywhere on the row, not only the small switch.

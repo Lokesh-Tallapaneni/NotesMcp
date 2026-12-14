@@ -648,3 +648,38 @@ async def test_a_send_rolled_back_never_wakes_the_recipient(
         await send(cache, wake, from_prefix="claude", to_prefix="codex", body="hi")
     assert woken == []
     assert await recv(cache, wake, recipient_prefix="codex", wait_secs=0) == []
+
+
+# reply_to ---------------------------------------------------------------------
+
+
+async def test_reply_to_a_message_that_does_not_exist_is_not_found(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    with pytest.raises(NotFoundError):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="hi", reply_to="nope")
+
+
+async def test_reply_to_a_message_in_another_chat_is_refused(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    # c's private exchange with d must not be quotable by a, who never saw it.
+    for prefix in ("a", "b", "c", "d"):
+        await register(cache, prefix=prefix, display_name=prefix.upper())
+    theirs = await send(cache, wake, from_prefix="c", to_prefix="d", body="private")
+    with pytest.raises(NotFoundError):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="hi", reply_to=theirs.id)
+
+
+async def test_reply_to_a_message_in_the_same_chat_threads_it(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    question = await send(cache, wake, from_prefix="a", to_prefix="b", body="question")
+    answer = await send(
+        cache, wake, from_prefix="b", to_prefix="a", body="answer", reply_to=question.id
+    )
+    assert answer.reply_to == question.id
