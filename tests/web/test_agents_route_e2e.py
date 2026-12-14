@@ -334,3 +334,55 @@ def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPa
     drained = client.post("/api/v1/agents/drain", json={}, headers=_auth(reader.token))
     assert drained.status_code == 200, drained.text
     assert [m["body"] for m in drained.json()["messages"]] == ["two"]
+
+
+def _send(client: TestClient, token: str, to: str, body: str, key: str) -> Any:
+    return client.post(
+        "/api/v1/agents/send",
+        json={"to_prefix": to, "body": body, "idempotency_key": key},
+        headers=_auth(token),
+    )
+
+
+def _inbox(client: TestClient, token: str) -> list[str]:
+    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(token))
+    assert r.status_code == 200, r.text
+    return [m["body"] for m in r.json()["messages"]]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_retried_send_with_its_key_delivers_once(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    first = _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    again = _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    assert first.status_code == again.status_code == 201, again.text
+    assert first.json()["id"] == again.json()["id"]
+    assert _inbox(client, claude_token) == ["ship it"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_send_key_reused_for_another_message_is_409(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    r = _send(client, codex_token, claude_prefix, "hold it", "retry-1")
+    assert r.status_code == 409, r.text
+    assert _inbox(client, claude_token) == ["ship it"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_two_agents_may_use_the_same_send_key(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
+    to_claude = _send(client, codex_token, claude_prefix, "same words", "k")
+    to_codex = _send(client, claude_token, codex_prefix, "same words", "k")
+    assert to_claude.status_code == to_codex.status_code == 201, to_codex.text
+    assert to_claude.json()["id"] != to_codex.json()["id"]
+    assert _inbox(client, codex_token) == ["same words"]
