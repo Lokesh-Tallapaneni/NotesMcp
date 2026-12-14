@@ -44,7 +44,7 @@ async def test_a_failure_after_the_cache_opens_closes_it(
     monkeypatch.setattr(bootstrap, "build_sources", failing_build)
     with pytest.raises(ConfigError, match="could not be built"):
         await bootstrap.build_service(Settings(sqlite_path=tmp_path / "notes.db"))
-    assert len(opened) == 1 and opened[0]._conn is None
+    assert len(opened) == 1 and not opened[0]._db.is_open
 
 
 def test_the_server_exits_on_a_startup_config_error(tmp_path: Path) -> None:

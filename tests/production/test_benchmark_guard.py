@@ -28,6 +28,7 @@ from notesmcp.registry import lookup
 from notesmcp.services.items import item_view
 from notesmcp.services.tasks import tasks_view
 from notesmcp.services.today import today_view
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
 from tests.registry.fake_provider.source import AcmeSource
@@ -70,7 +71,7 @@ async def _seed_local_tasks(cache: UnifiedCache) -> None:
 
 @pytest.fixture
 async def bench(tmp_path: Path) -> AsyncIterator[tuple[AggregatorService, dict[str, float]]]:
-    cache = UnifiedCache(path=str(tmp_path / "bench.db"))
+    cache = make_cache(str(tmp_path / "bench.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()

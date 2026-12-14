@@ -500,7 +500,10 @@ async def test_search_page_groups_filters_and_the_palette_previews(seeded: Seede
     assert len(out["sections"]) == 1  # type: ignore[arg-type]
     assert out["notes_only"] == ["Payment provider comparison"]
     assert "No matches" in str(out["empty"])
-    assert "Top result" in out["groups"] and "Items" in out["groups"]  # type: ignore[operator]
+    # One "Pay..." item is the top result and the other sits under its kind; which one ranks first
+    # is the engine's call (bm25 on SQLite, ts_rank on Postgres).
+    groups = list(out["groups"])  # type: ignore[call-overload]
+    assert "Top result" in groups and ("Items" in groups) != ("Notes" in groups), groups
     assert str(out["first_row"]).startswith(str(out["preview"])) and out["closed"] is False
 
 
@@ -792,7 +795,7 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 14 and out["has_search"] == 1
+    assert out["rows"] == 15 and out["has_search"] == 1
     assert out["has_steps"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True

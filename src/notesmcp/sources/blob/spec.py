@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 from notesmcp.credentials.schema import CredentialField, CredentialSchema, check_public_host
-from notesmcp.registry.spec import Display, ProviderClass, ProviderSpec, SyncPolicy
+from notesmcp.registry.spec import Display, ProviderClass, ProviderSpec, SourceKind, SyncPolicy
 
 
 def load_dropbox() -> type[ProviderClass]:
@@ -71,6 +71,7 @@ DROPBOX_SPEC = ProviderSpec(
     load_source=load_dropbox,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
+    kind=SourceKind.FILE_FEED,
 )
 
 # Both go into the S3 host name, so nothing that could end or redirect it is allowed.
@@ -149,6 +150,7 @@ S3_SPEC = ProviderSpec(
     load_source=load_s3,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
+    kind=SourceKind.FILE_FEED,
 )
 
 GDRIVE_SPEC = ProviderSpec(
@@ -193,6 +195,7 @@ GDRIVE_SPEC = ProviderSpec(
     load_source=load_gdrive,
     sync=SyncPolicy(stale_secs=1800, ratelimit_floor=0),
     family="blob",
+    kind=SourceKind.FILE_FEED,
 )
 SPECS = (DROPBOX_SPEC, S3_SPEC, GDRIVE_SPEC)
 

@@ -15,6 +15,7 @@ from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.sources.blob.source import BlobSource, DropboxSource, GDriveSource, S3Source
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_blob_source import FakeBlobStore, _item_row, _payload
 
@@ -54,7 +55,7 @@ _STORES = [
 
 @pytest.fixture
 async def cache(tmp_path: Any) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

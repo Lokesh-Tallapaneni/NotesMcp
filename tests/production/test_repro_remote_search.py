@@ -12,7 +12,6 @@ from pydantic import SecretStr
 from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
@@ -21,6 +20,7 @@ from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.local.source import LocalSource
 from notesmcp.sources.notion.source import NotionSource
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -39,7 +39,7 @@ def _settings() -> Settings:
 
 
 async def _service(names: list[str]) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = _settings()
@@ -299,7 +299,7 @@ def _todoist_service() -> AggregatorService:
     from notesmcp.sources.todoist.source import TodoistSource
 
     async def build() -> AggregatorService:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         settings = _settings()

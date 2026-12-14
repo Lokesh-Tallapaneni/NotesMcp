@@ -20,6 +20,7 @@ from notesmcp.providers.contract import (
     SyncResult,
     SyncState,
 )
+from tests.databases import make_cache
 
 
 class _GitHub(BaseSource):
@@ -67,7 +68,7 @@ class _GitHub(BaseSource):
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

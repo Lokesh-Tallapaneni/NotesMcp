@@ -7,17 +7,19 @@ import pytest
 from notesmcp.cache._purge import _DEPENDENT_TABLES
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ConflictError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path):  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
     await c.close()
 
 
+@pytest.mark.sqlite_only(reason="makes the purge fail with a SQLite trigger")
 async def test_a_purge_failing_part_way_leaves_the_item_and_its_rows(cache: UnifiedCache) -> None:
     await cache.upsert_item(id="A", source="local", external_id=None, title="a", archived=True)
     await cache.upsert_item(id="B", source="local", external_id=None, title="b", is_task=True)
@@ -79,6 +81,9 @@ async def test_a_purged_item_has_no_plan_up_to_today(cache: UnifiedCache) -> Non
 _KEPT_OR_CASCADED = {("item_changes", "item_id"), ("record_item_links", "item_id")}
 
 
+@pytest.mark.sqlite_only(
+    reason="reads SQLite's catalog; the schema parity test checks Postgres has the same schema"
+)
 async def test_every_table_keyed_by_item_id_is_purged(cache: UnifiedCache) -> None:
     async with cache.connect() as conn:
         async with conn.execute(

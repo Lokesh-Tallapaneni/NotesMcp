@@ -3,6 +3,7 @@ from cryptography.fernet import Fernet
 
 from notesmcp.core.errors import CredentialsLockedError, CredentialsUnreadableError
 from notesmcp.credentials.crypto import decrypt, derive_key, encrypt
+from tests.databases import make_cache
 
 
 def test_encrypt_prepends_version_byte() -> None:
@@ -33,10 +34,9 @@ def test_decrypt_wrong_key_still_locked() -> None:
 
 
 async def test_a_row_in_an_unknown_format_reads_as_not_saved(tmp_path) -> None:
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.credentials.store import CredentialStore
 
-    cache = UnifiedCache(path=str(tmp_path / "c.db"))
+    cache = make_cache(str(tmp_path / "c.db"))
     await cache.open()
     await cache.migrate()
     try:

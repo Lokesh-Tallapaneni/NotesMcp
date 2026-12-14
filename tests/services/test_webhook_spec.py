@@ -13,6 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, WebhookSpec, lookup
 from notesmcp.services import webhooks
+from tests.databases import make_cache
 
 _FAKE = ProviderSpec(
     name="fakehook",
@@ -42,7 +43,7 @@ _FAKE = ProviderSpec(
 async def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[UnifiedCache]:
     monkeypatch.setattr(webhooks, "require_source", lambda agg, source: None)
     with lookup.extended(_FAKE):
-        c = UnifiedCache(path=str(tmp_path / "u.db"))
+        c = make_cache(str(tmp_path / "u.db"))
         await c.open()
         await c.migrate()
         yield c

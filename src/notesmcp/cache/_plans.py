@@ -20,11 +20,11 @@ class PlansMixin(CacheHost):
     @writes
     async def set_plan(self, item_id: str, plan_date: str | None, *, evening: bool = False) -> None:
         """Plan an item for a local day (``YYYY-MM-DD``); ``None`` clears the plan."""
-        conn = self._require_conn()
+        db = self._db
         if plan_date is None:
-            await conn.execute("DELETE FROM item_plans WHERE item_id = ?", (item_id,))
+            await db.execute("DELETE FROM item_plans WHERE item_id = ?", (item_id,))
             return
-        await conn.execute(
+        await db.execute(
             "INSERT INTO item_plans (item_id, plan_date, evening, set_at) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(item_id) DO UPDATE SET plan_date = excluded.plan_date, "
             "evening = excluded.evening, set_at = excluded.set_at",
@@ -35,7 +35,7 @@ class PlansMixin(CacheHost):
         self, item_ids: list[str] | None = None, *, up_to: str | None = None
     ) -> dict[str, dict[str, object]]:
         """Plan per item id; ``up_to`` keeps plans for that day or earlier (they roll over)."""
-        conn = self._require_conn()
+        db = self._db
         if item_ids is not None and not item_ids:
             return {}
         found: dict[str, dict[str, object]] = {}
@@ -52,7 +52,7 @@ class PlansMixin(CacheHost):
             sql = "SELECT item_id, plan_date, evening FROM item_plans"
             if wheres:
                 sql += " WHERE " + " AND ".join(wheres)
-            async with conn.execute(sql, params) as cur:
+            async with db.query(sql, params) as cur:
                 async for r in cur:
                     found[str(r["item_id"])] = {
                         "day": str(r["plan_date"]),

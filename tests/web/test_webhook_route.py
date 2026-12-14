@@ -16,13 +16,13 @@ from veloce import TestClient
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState, WebhookResult
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _FAKE_SCHEMA = CredentialSchema(
@@ -84,7 +84,7 @@ class _FakeSource(BaseSource):
 
 
 async def _build_service_with_fake() -> tuple[AggregatorService, _FakeSource]:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -117,7 +117,7 @@ def test_webhook_unconfigured_source_503() -> None:
     # local is registered as a real LocalSource, but notion isn't in the
     # name list. Build a service with a stub instead.
     async def _build_stub() -> AggregatorService:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()
@@ -142,7 +142,7 @@ def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) 
     from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> tuple[AggregatorService, GitHubSource]:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()
@@ -263,7 +263,7 @@ def test_webhook_missing_secret_returns_503() -> None:
     from notesmcp.sources.github.source import GitHubSource
 
     async def _build_real() -> AggregatorService:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()
@@ -304,7 +304,7 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "")
 
     async def _build_real() -> AggregatorService:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         settings = Settings()

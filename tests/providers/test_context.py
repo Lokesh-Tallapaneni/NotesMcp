@@ -13,13 +13,14 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.providers.context import provider_logger
 from notesmcp.sources.github.source import GitHubSource as Source
+from tests.databases import make_cache
 
 _T = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
 
 
 @pytest.fixture
 async def cache() -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     try:

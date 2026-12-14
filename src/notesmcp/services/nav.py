@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.services.agent_chat_views import count_waiting
 from notesmcp.services.catalog import source_display
 
 
@@ -15,6 +16,7 @@ class NavCounts(TypedDict):
     tasks: int
     notes: int
     today: int
+    agents: int
     sources: list[dict[str, Any]]
     sources_attention: int
     timezone: str
@@ -22,7 +24,7 @@ class NavCounts(TypedDict):
 
 
 async def nav_counts(agg: AggregatorService) -> NavCounts:
-    """Sidebar badges: open tasks, notes, items due today, live agents and source states.
+    """Sidebar badges: open tasks, notes, items due today, agents' messages to approve, sources.
 
     ``timezone`` names the zone whose calendar day "today" means.
     """
@@ -52,6 +54,7 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
+        "agents": await count_waiting(agg.cache),
         "sources": sources,
         "sources_attention": attention,
         "timezone": day.zone_name,

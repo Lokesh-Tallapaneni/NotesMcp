@@ -12,11 +12,12 @@ import pytest
 from notesmcp.cache._project_people import StoredPerson
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
 from notesmcp.core.errors import ConflictError, NotFoundError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     try:
@@ -68,6 +69,9 @@ async def test_purge_removes_mentions_with_item(cache: UnifiedCache) -> None:
     assert await cache.list_items_mentioning("u1") == []
 
 
+@pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 async def test_migration_seeds_local_people_from_assignees(tmp_path: Path) -> None:
     older = tmp_path / "older"
     older.mkdir()
@@ -102,7 +106,7 @@ async def test_migration_seeds_local_people_from_assignees(tmp_path: Path) -> No
             [("a", "Mira"), ("b", "octo")],
         )
 
-    new = UnifiedCache(path=db)
+    new = make_cache(db)
     await new.open()
     try:
         await new.migrate()
@@ -113,6 +117,9 @@ async def test_migration_seeds_local_people_from_assignees(tmp_path: Path) -> No
         await new.close()
 
 
+@pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 async def test_migration_drops_synced_overrides_and_indexes_cached_mentions(tmp_path: Path) -> None:
     older = tmp_path / "older"
     older.mkdir()
@@ -150,7 +157,7 @@ async def test_migration_drops_synced_overrides_and_indexes_cached_mentions(tmp_
             [("a", "Mira"), ("b", "typed name")],
         )
 
-    new = UnifiedCache(path=db)
+    new = make_cache(db)
     await new.open()
     try:
         await new.migrate()

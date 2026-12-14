@@ -16,7 +16,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.providers.contract import HealthCheck
-from notesmcp.registry import Capability, lookup
+from notesmcp.registry import Capability, SourceKind, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
 from notesmcp.services.guards import UnknownSourceError
@@ -114,6 +114,11 @@ def credential_schema_for(name: str, source: object) -> CredentialSchema | None:
     if isinstance(instance_schema, CredentialSchema):
         return instance_schema
     return lookup.get(name).credentials if lookup.is_registered(name) else None
+
+
+def source_kind(name: str) -> SourceKind:
+    """A service you sign in to, or a file NotesMCP reads; an unregistered source is a service."""
+    return lookup.get(name).kind if lookup.is_registered(name) else SourceKind.SERVICE
 
 
 @dataclass(frozen=True, slots=True)

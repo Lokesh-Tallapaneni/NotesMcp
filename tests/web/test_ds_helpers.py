@@ -615,6 +615,7 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
         # Today counts overdue and due-today tasks: the words Android's badge uses.
         ("today", 1, "1 needs action"),
         ("today", 931, "931 need action"),
+        ("agents", 2, "2 to approve"),
         ("notes", 0, ""),
     ],
 )
@@ -1425,9 +1426,23 @@ def test_nav_counts_is_asked_once_while_a_request_is_in_flight() -> None:
         " var a = NM.navCounts(), b = NM.navCounts(); var sameWhileWaiting = a === b, during = calls;"
         " finish({ n: 1 });"
         " return a.then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(function () {"
-        "   NM.navCounts(); return [sameWhileWaiting, during, calls]; }); })()"
+        "   NM.navCounts({ fresh: true }); return [sameWhileWaiting, during, calls]; }); })()"
     )
     assert out == [True, 1, 2]
+
+
+def test_a_page_reader_after_the_answer_reuses_it_and_a_refresh_asks_again() -> None:
+    # A page whose own data arrives after the sidebar's counts must not ask a second time.
+    out = run_ds(
+        "(function () { var calls = 0;"
+        " NM.api = function () { calls += 1; return Promise.resolve({ n: calls }); };"
+        " return NM.navCounts().then(function () { return new Promise(function (r) { setTimeout(r, 0); }); })"
+        " .then(function () { return NM.navCounts(); }).then(function (late) {"
+        "   var afterLate = calls;"
+        "   return NM.navCounts({ fresh: true }).then(function (fresh) {"
+        "     return [late.n, afterLate, fresh.n, calls]; }); }); })()"
+    )
+    assert out == [1, 1, 2, 2]
 
 
 def test_no_page_script_asks_for_nav_counts_by_itself() -> None:

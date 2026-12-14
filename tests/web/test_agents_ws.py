@@ -18,6 +18,8 @@ from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
+pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
+
 
 def _mint_two_keys() -> tuple[Any, str, str, str, str]:
     """Return (svc, claude_token, claude_prefix, codex_token, codex_prefix)."""

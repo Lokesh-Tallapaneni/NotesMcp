@@ -140,9 +140,12 @@
     var o = t.closest("[data-att-open]");
     if (o) { open(parseInt(o.getAttribute("data-att-open"), 10)); return; }
     var ask = t.closest("[data-att-ask]");
-    if (ask) { confirming = ask.getAttribute("data-att-ask"); render(); var go = document.querySelector("[data-att-del]"); if (go) go.focus(); return; }
+    // Focus lands on Keep, so a second Enter never deletes for good.
+    if (ask) { confirming = ask.getAttribute("data-att-ask"); render(); var keep = document.querySelector("[data-att-keep]"); if (keep) keep.focus(); return; }
     if (t.closest("[data-att-keep]")) { confirming = null; render(); return; }
     var d = t.closest("[data-att-del]");
+    // The second click of a double click on Remove lands here, where Remove was: it is not a confirmation.
+    if (d && e.detail > 1) return;
     if (d) {
       var id = d.getAttribute("data-att-del"), gone = list.filter(function (x) { return x.id === id; })[0];
       d.disabled = true;

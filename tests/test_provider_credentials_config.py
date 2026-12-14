@@ -15,12 +15,12 @@ import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.build import build_sources
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
 from notesmcp.services.sources import env_overrides
+from tests.databases import make_cache
 from tests.registry.fake_provider.spec import ACME_SPEC
 from tests.test_config import _clear_notesmcp_env, _config_dir
 
@@ -41,7 +41,7 @@ def clean(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 async def _built(settings: Settings, tmp_path: Path, names: list[str]) -> dict[str, object]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

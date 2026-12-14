@@ -1,0 +1,126 @@
+# ruff: noqa: E501
+"""The Agents page's wording, run in node (agentsessions.js and agentchats.js after ds.js)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from tests.web.test_ds_helpers import pytestmark, run_ds  # noqa: F401
+
+NOW = "Date.parse('2026-12-12T10:00:42Z')"
+
+
+def view(**over: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": "a1",
+        "name": "Planner",
+        "runtime": "claude",
+        "runtime_label": "Claude Code",
+        "permission_mode": "read-only",
+        "state": "idle",
+        "state_text": "Running",
+        "last_error": None,
+        "paused": [],
+        "attach_command": None,
+        "working_since": None,
+    }
+    base.update(over)
+    return base
+
+
+def sessions(expression: str) -> Any:
+    return run_ds(expression, extra=("agentsessions.js", "agentchats.js"))
+
+
+def line(v: dict[str, Any]) -> str:
+    return str(sessions(f"NM.agentSessions.stateLine({json.dumps(v)}, {NOW})"))
+
+
+def test_idle_line_names_runtime_state_and_mode() -> None:
+    assert line(view()) == "Claude Code · Running · Read only"
+
+
+def test_working_line_counts_the_time() -> None:
+    working = view(
+        state="working", state_text="Answering a message", working_since="2026-12-12T10:00:00Z"
+    )
+    assert line(working) == "Claude Code · Answering a message 0:42 · Read only"
+
+
+def test_failed_line_gives_the_reason() -> None:
+    failed = view(
+        runtime_label="Hermes Agent",
+        state="failed",
+        state_text="Stopped after an error",
+        last_error="it stopped responding",
+        permission_mode="edit",
+    )
+    assert (
+        line(failed)
+        == "Hermes Agent · Stopped after an error: it stopped responding · Can edit files"
+    )
+
+
+def test_elapsed_reads_like_a_clock() -> None:
+    assert sessions("[5, 42, 65, 3600 + 63].map(NM.agentSessions.elapsed)") == [
+        "0:05",
+        "0:42",
+        "1:05",
+        "1:01:03",
+    ]
+
+
+def test_main_action_follows_the_state() -> None:
+    states = ["stopped", "starting", "idle", "working", "failed"]
+    got = sessions(
+        "["
+        + ",".join(f"NM.agentSessions.mainAction({json.dumps(view(state=s))})" for s in states)
+        + "]"
+    )
+    assert got == ["start", "stop", "stop", "stop", "restart"]
+
+
+def test_toasts_name_the_action_and_the_agent() -> None:
+    got = sessions(
+        "['start','stop','restart'].map(function (a) { return NM.agentSessions.toastText(a, 'Planner'); })"
+    )
+    assert got == ["Started: Planner", "Stopped: Planner", "Restarted: Planner"]
+
+
+def status(recipients: list[dict[str, Any]]) -> str:
+    return str(sessions(f"NM.agentChats.statusLine({json.dumps(recipients)})"))
+
+
+def to(name: str, state: str, reason: str | None = None) -> dict[str, Any]:
+    return {"message_id": name, "prefix": name, "name": name, "status": state, "reason": reason}
+
+
+def test_one_recipient_status_is_a_word_and_a_failure_gives_the_reason() -> None:
+    assert status([to("Planner", "answered")]) == "Answered"
+    assert status([to("Planner", "failed", "it stopped responding")]) == (
+        "Failed: it stopped responding"
+    )
+
+
+def test_several_recipients_are_named_per_status_worst_first() -> None:
+    got = status([to("Planner", "read"), to("Builder", "queued"), to("Critic", "read")])
+    assert got == "Queued for Builder · read by Planner, Critic"
+
+
+def test_list_preview_names_who_spoke_in_a_group_and_you_in_a_direct_chat() -> None:
+    chats = [
+        {"kind": "group", "preview": "ship it", "preview_author": "Planner"},
+        {"kind": "direct", "preview": "status?", "preview_author": "You"},
+        {"kind": "direct", "preview": None, "preview_author": None},
+    ]
+    got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
+    assert got == ["Planner: ship it", "You: status?", "No messages yet"]
+
+
+def test_waiting_badge_counts_what_needs_you() -> None:
+    assert sessions("[0, 1, 3].map(NM.agentChats.waitingText)") == [
+        "",
+        "1 to approve",
+        "3 to approve",
+    ]

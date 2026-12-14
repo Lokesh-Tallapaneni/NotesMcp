@@ -8,24 +8,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.format.newChatAgents
 import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
+import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatList
+import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
@@ -35,22 +46,69 @@ import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 
-/** Which keys have connected, what each may do, and the rules that hold agent changes for review. */
+/** What the chat list on the Agents screen reads and does. */
+class AgentChatsInput(
+    val chats: ResourceViewModel<ChatList>,
+    /** Chat changes from the live stream; each one reads the list again. */
+    val changes: Flow<Unit>,
+    val createGroup: suspend (String, List<String>, ChatMode) -> AppResult<Chat>,
+    val onOpen: (String) -> Unit
+)
+
+/** The chats with agents, then which keys have connected, what each may do, and the rules that hold changes. */
 @Composable
 fun AgentsRoute(
     viewModel: ResourceViewModel<AgentsOverview>,
     catalog: CatalogActionsViewModel,
+    chats: AgentChatsInput,
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
+    val chatState by chats.chats.state.collectAsStateWithLifecycle()
+    var showOlder by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    WhileVisible(chats.chats) { chats.chats.keepFresh() }
+    LaunchedEffect(chats.changes) {
+        // Several changes in a burst read the list once.
+        chats.changes.conflate().collect {
+            chats.chats.refreshNow()
+            delay(LIVE_SETTLE_MS)
+        }
+    }
+    val actions = ChatListActions(
+        onOpen = chats.onOpen,
+        onNewChat = { creating = true },
+        onRetry = chats.chats::refreshNow,
+        onToggleOlder = { showOlder = !showOlder }
+    )
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
+            chatList(chatState, showOlder, actions)
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
+    if (creating) {
+        val list = (chatState as? ResourceState.Content)?.value
+        val agents = list?.let { newChatAgents(it.recent + it.older) }.orEmpty()
+        NewChatDialog(
+            agents,
+            chats.createGroup,
+            onCreated = {
+                creating = false
+                chats.chats.refreshNow()
+                chats.onOpen(it.id)
+            },
+            onDismiss = { creating = false }
+        )
+    }
 }
+
+private const val LIVE_SETTLE_MS = 300L
 
 internal fun LazyListScope.agentContent(
     overview: AgentsOverview,

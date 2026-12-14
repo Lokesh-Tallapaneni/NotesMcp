@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-WORDING = ROOT / "claudedocs" / "wording"
+WORDING = ROOT / "tests" / "data" / "wording"
 WEB = ROOT / "src" / "notesmcp" / "web"
 TERMS = json.loads((WORDING / "terms.json").read_text(encoding="utf-8"))
 ERRORS = json.loads((WORDING / "errors.json").read_text(encoding="utf-8"))
@@ -31,7 +31,7 @@ def test_no_banned_phrase_is_written_where_people_read(path: Path) -> None:
         if re.search(rf"(?<![\w-]){re.escape(phrase)}(?![\w:-])", text)
         and not (phrase == "Credential store" and path.name == "README.md")
     ]
-    assert found == [], f"{path.name} uses {found}; see claudedocs/glossary.md"
+    assert found == [], f"{path.name} uses {found}; see tests/data/wording/terms.json"
 
 
 def test_the_banned_list_explains_itself_and_has_no_blank_entries() -> None:

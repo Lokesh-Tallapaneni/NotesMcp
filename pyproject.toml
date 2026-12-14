@@ -26,11 +26,13 @@ dependencies = [
     "linkify-it-py>=2.0",
     # Writes config.toml (Setup, access mode) and keeps the user's comments and tables.
     "tomlkit>=0.12",
+    # Talks to a Codex app-server over its WebSocket (agent_sessions); uvicorn[standard] has it too.
+    "websockets>=13",
 ]
 
 [project.optional-dependencies]
 # The legacy Postgres store, used only by `notesmcp --doctor`'s schema check (until WP9).
-postgres = ["psycopg[binary,pool]>=3.2"]
+postgres = ["psycopg[binary]>=3.2"]
 # The packaged desktop app: window, tray icon and self-updates (notesmcp.desktop).
 desktop = ["pywebview>=6.0", "pystray>=0.19", "Pillow>=10.0", "velopack>=0.0.1"]
 # Freezing the desktop app (scripts/release.py build).
@@ -106,4 +108,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "-ra --strict-markers"
-markers = ["e2e: real-browser UI smoke tests (need Playwright + Chromium)"]
+markers = [
+    "e2e: real-browser UI smoke tests (need Playwright + Chromium)",
+    "sqlite_only(reason): behaviour of SQLite itself (bm25 order, the database file); skipped when NOTESMCP_TEST_DATABASE=postgres",
+]

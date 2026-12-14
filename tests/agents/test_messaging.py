@@ -15,6 +15,7 @@ import pytest
 from notesmcp.agents import messaging
 from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
+    CHAT_EVENT_TYPE,
     MAX_BODY_BYTES,
     MAX_WAIT_SECS,
     ack,
@@ -28,11 +29,12 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError, ValidationError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "agents.db"))
+    c = make_cache(str(tmp_path / "agents.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -132,7 +134,7 @@ async def test_recv_from_prefix_filters_by_sender(cache: UnifiedCache, wake: Wak
 async def test_messages_persist_across_restart(tmp_path) -> None:
     db_path = str(tmp_path / "agents.db")
     wake = WakeRegistry()
-    c1 = UnifiedCache(path=db_path)
+    c1 = make_cache(db_path)
     await c1.open()
     await c1.migrate()
     await register(c1, prefix="a", display_name="A")
@@ -140,7 +142,7 @@ async def test_messages_persist_across_restart(tmp_path) -> None:
     sent = await send(c1, wake, from_prefix="a", to_prefix="b", body="persists")
     await c1.close()
 
-    c2 = UnifiedCache(path=db_path)
+    c2 = make_cache(db_path)
     await c2.open()
     await c2.migrate()
     try:
@@ -399,8 +401,12 @@ async def test_send_publishes_agent_message_event(cache: UnifiedCache, wake: Wak
     msg = await send(
         cache, wake, from_prefix="a", to_prefix="b", body="hi", publish_event=_publisher
     )
-    assert len(seen) == 1
-    ev = seen[0]
+    delivered = [e for e in seen if e["type"] == AGENT_MESSAGE_EVENT_TYPE]
+    assert len(delivered) == 1
+    assert [e for e in seen if e["type"] == CHAT_EVENT_TYPE] == [
+        {"type": CHAT_EVENT_TYPE, "chat": "pair:a:b", "change": "post"}
+    ]
+    ev = delivered[0]
     assert ev["type"] == AGENT_MESSAGE_EVENT_TYPE
     assert ev["recipient_prefix"] == "b"
     assert ev["from_prefix"] == "a"
@@ -628,7 +634,7 @@ async def test_a_receiver_waiting_gets_a_message_sent_in_a_transaction_once_it_c
     # Woken before COMMIT, it read nothing and slept until its next poll (about 2 s).
     inbox = await asyncio.wait_for(waiting, timeout=1)
     assert [m.body for m in inbox] == ["hi"]
-    assert [e["type"] for e in events] == [AGENT_MESSAGE_EVENT_TYPE]
+    assert [e["type"] for e in events] == [CHAT_EVENT_TYPE, AGENT_MESSAGE_EVENT_TYPE]
 
 
 async def test_a_send_rolled_back_never_wakes_the_recipient(

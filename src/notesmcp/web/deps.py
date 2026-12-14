@@ -23,7 +23,8 @@ from pydantic import StrictBool
 from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.core.errors import AdapterError, LocalOnlyError, ValidationError
+from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.scope import current_actor, require_person, scope_check
 from notesmcp.web import state as app_state
 
@@ -49,6 +50,21 @@ def needs_person(action: str) -> Any:
 
     def check() -> None:
         require_person(action)
+
+    return Depends(check)
+
+
+def is_local_caller(request: Request) -> bool:
+    """Whether the caller is on this computer (the public listener's callers never are)."""
+    return is_loopback_peer(request.client, request.headers)
+
+
+def needs_local(action: str) -> Any:
+    """Route dependency: refuse a caller on another device; ``action`` completes "You can ..."."""
+
+    def check(request: Request) -> None:
+        if not is_local_caller(request):
+            raise LocalOnlyError(action)
 
     return Depends(check)
 

@@ -16,10 +16,11 @@ from notesmcp.config import Settings
 from notesmcp.core.clock import LocalDay
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import export as export_service
+from tests.databases import make_cache
 
 
 async def _aggregator(tmp_path: Path) -> AggregatorService:
-    cache = UnifiedCache(path=str(tmp_path / "export.db"))
+    cache = make_cache(str(tmp_path / "export.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()

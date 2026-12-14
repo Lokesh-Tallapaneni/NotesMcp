@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """A record type's name reads in words wherever the Records pages show it (remaining work B4)."""
 
 from __future__ import annotations

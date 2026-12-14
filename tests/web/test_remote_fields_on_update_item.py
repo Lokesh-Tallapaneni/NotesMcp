@@ -14,7 +14,6 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, HeldByRuleError
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.services.item_updates import update_item_fields
@@ -25,6 +24,7 @@ from tests.aggregator.test_remote_writes_extended import (
     _seed_remote,
     _Source,
 )
+from tests.databases import make_cache
 
 H = {"X-Requested-With": "NotesMCP"}
 GONE = ["assignee", "status", "label"]
@@ -33,7 +33,7 @@ GONE = ["assignee", "status", "label"]
 class _World:
     def __init__(self, supports: set[str] | None = None) -> None:
         self.gh = _Source("github", supports=supports)
-        self.cache = UnifiedCache(path=":memory:")
+        self.cache = make_cache(":memory:")
         self.svc: AggregatorService
 
     async def open(self) -> None:

@@ -5,16 +5,16 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
+from tests.databases import make_cache
 
 
 @pytest.mark.asyncio
 async def test_agent_context_kicks_stale_sources(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     svc = AggregatorService(

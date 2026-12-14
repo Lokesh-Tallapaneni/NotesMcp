@@ -12,11 +12,11 @@ from pathlib import Path
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_background_sync import _FakeSource, _make_service
+from tests.databases import SQLITE_STATEMENT_COUNT, make_cache
 from tests.web.conftest import _build_aggregator
 
 
@@ -94,7 +94,7 @@ async def test_p1_a_persons_sync_now_still_runs_its_own_sync(tmp_path: Path) -> 
 
 
 async def _service_with_four_sources() -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -115,6 +115,7 @@ async def _count_queries(svc: AggregatorService) -> int:
     return len([s for s in statements if "COUNT(" in s.upper()])
 
 
+@SQLITE_STATEMENT_COUNT
 async def test_p7_the_number_of_count_queries_does_not_grow_with_the_number_of_sources() -> None:
     single, many = await _build_aggregator(), await _service_with_four_sources()
     try:
@@ -157,6 +158,7 @@ async def _item_reads_for_links(link_count: int) -> int:
     return len([s for s in statements if "FROM items" in s])
 
 
+@SQLITE_STATEMENT_COUNT
 async def test_p9_listing_links_reads_the_other_items_in_one_query() -> None:
     assert await _item_reads_for_links(2) == await _item_reads_for_links(12)
 
@@ -172,6 +174,7 @@ async def _item_reads_for_completing(blocker_count: int) -> int:
     return len([s for s in statements if "FROM items" in s])
 
 
+@SQLITE_STATEMENT_COUNT
 async def test_p9_completing_a_task_reads_its_blockers_in_one_query() -> None:
     assert await _item_reads_for_completing(2) == await _item_reads_for_completing(12)
 
@@ -196,6 +199,7 @@ async def test_p2_a_bulk_operation_announces_itself_once() -> None:
     assert len(changed) == 1 and changed[0]["count"] == 100, [e["type"] for e in events][:3]
 
 
+@SQLITE_STATEMENT_COUNT
 async def test_p2_a_bulk_operation_does_not_read_the_whole_tags_table_for_every_item() -> None:
     from notesmcp.core.models import ItemQuery
 

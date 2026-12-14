@@ -28,10 +28,12 @@ from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.registry import lookup
 from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.mcp_server._helpers import make_server, mcp_call
 from tests.providers._context import source_context
 from tests.registry.fake_provider.client import BASE_URL
@@ -108,7 +110,7 @@ async def test_settings_and_env_credentials_resolve_from_the_spec(
     assert view.request_timeout == settings.github_request_timeout
     assert view.cache_path == settings.github_cache_path.with_name("acme_cache.db")
 
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key=None)
@@ -297,15 +299,13 @@ class TestAcmeConformance(SourceConformance):
         return failing_acme_api()
 
 
-def test_the_legacy_storage_backend_setting_names_a_new_provider(
+def test_sources_names_a_new_provider_without_a_hand_kept_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No hand-kept list of backends: the registry line is enough, credentials included.
-    with pytest.raises(ValueError, match="NOTESMCP_ACME_TOKEN"):
-        Settings(_env_file=None, storage_backend="acme")  # type: ignore[call-arg]
-    monkeypatch.setenv("NOTESMCP_ACME_TOKEN", "t")
-    monkeypatch.setenv("NOTESMCP_ACME_USER", _USER)
-    settings = Settings(_env_file=None, storage_backend="acme")  # type: ignore[call-arg]
-    assert bootstrap.resolve_source_names(settings) == ["acme"]
-    with pytest.raises(ValueError, match="acme, azure"):
-        Settings(_env_file=None, storage_backend="nosuch")  # type: ignore[call-arg]
+    monkeypatch.delenv("NOTESMCP_SOURCES", raising=False)
+    settings = Settings(_env_file=None, sources="local,acme")  # type: ignore[call-arg]
+    assert bootstrap.resolve_source_names(settings) == ["local", "acme"]
+    with pytest.raises(ConfigError, match="'acme'"):
+        bootstrap.resolve_source_names(
+            Settings(_env_file=None, sources="nosuch")  # type: ignore[call-arg]
+        )

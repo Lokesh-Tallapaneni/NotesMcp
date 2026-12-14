@@ -33,6 +33,7 @@ from notesmcp.hooks.contract import (
 from notesmcp.hooks.discovery import discover_hooks
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 
 
 class _Upstream(BaseSource):
@@ -75,7 +76,7 @@ class _Upstream(BaseSource):
 
 @pytest_asyncio.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

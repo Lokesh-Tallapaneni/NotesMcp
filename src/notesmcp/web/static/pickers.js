@@ -21,9 +21,21 @@
 
   /* --- popover menus: one placement rule and one keyboard and focus rule ----------------------- */
   /* Keep the menu inside the window: 8 px from every edge, even in a window shorter than the menu. */
-  NM.placeMenu = function (menu, left, top) {
+  /* With an ``anchor``, a menu that would run into the bottom bars opens above it instead of covering it. */
+  NM.placeMenu = function (menu, left, top, anchor) {
+    var bars = Array.prototype.slice.call(document.querySelectorAll(".tabbar, #actions.action-bar"));
+    var floor = bars.reduce(function (y, bar) {
+      var r = bar.getBoundingClientRect();
+      return r.height && getComputedStyle(bar).position === "fixed" ? Math.min(y, r.top) : y;
+    }, window.innerHeight);
+    var h = menu.offsetHeight, side = "bottom";
+    if (anchor && top + h > floor - 8) {
+      var above = anchor.getBoundingClientRect().top - h - 6;
+      if (above >= 8) { top = above; side = "top"; }
+    }
+    menu.setAttribute("data-side", side);
     menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, left)) + "px";
-    menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, top)) + "px";
+    menu.style.top = Math.max(8, Math.min(floor - h - 8, top)) + "px";
   };
   /* Show a filled menu: place it, focus its first button, close on an outside click or Escape and give focus
      back to ``opts.anchor``; the arrow keys move between its buttons unless ``opts.arrows`` is false.
@@ -32,7 +44,7 @@
   NM.popover = function (menu, opts) {
     document.body.appendChild(menu);
     var at = opts.at(menu);
-    NM.placeMenu(menu, at.left, at.top);
+    NM.placeMenu(menu, at.left, at.top, opts.anchor);
     var items = Array.prototype.slice.call(menu.querySelectorAll("button"));
     if (items.length) items[0].focus();
     function stop(restore) {
@@ -135,7 +147,7 @@
       function below() { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; }
       // The calendar re-renders its buttons, so the arrow keys stay with the browser here.
       var stop = NM.popover(box, { anchor: anchor, at: below, arrows: false, onClose: function () { resolve(null); } });
-      function place() { var at = below(); NM.placeMenu(box, at.left, at.top); }
+      function place() { var at = below(); NM.placeMenu(box, at.left, at.top, anchor); }
       function done(v) { stop(true); resolve(v); }
       function calendar() {
         var first = new Date(view.getFullYear(), view.getMonth(), 1);

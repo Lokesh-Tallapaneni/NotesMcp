@@ -29,4 +29,12 @@ class InboxBadgeTest {
         assertEquals(0, badgeCount(Destination.NOTES, counts))
         assertEquals(0, badgeCount(Destination.TASKS, null))
     }
+
+    @Test
+    fun `the Agents entry badges the messages waiting for your approval`() {
+        val counts = NavCounts(inbox = 0, tasks = 4, notes = 2, today = 0, sourcesAttention = 0, agents = 2)
+        assertEquals(2, badgeCount(Destination.AGENTS, counts))
+        assertEquals(2, menuBadge(counts))
+        assertEquals(5, menuBadge(counts.copy(review = 3)))
+    }
 }

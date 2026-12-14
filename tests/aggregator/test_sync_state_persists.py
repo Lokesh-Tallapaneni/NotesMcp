@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest_asyncio
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from tests.aggregator.test_unexpected_sync_error import _Source
+from tests.databases import make_cache
 
 ServiceFor = Callable[[_Source], AggregatorService]
 
@@ -19,7 +19,7 @@ ServiceFor = Callable[[_Source], AggregatorService]
 @pytest_asyncio.fixture
 async def service_for(tmp_path: Path) -> AsyncIterator[ServiceFor]:
     """Build services over one database, as a process and its restart would."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
 

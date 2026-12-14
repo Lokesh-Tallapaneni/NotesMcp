@@ -11,10 +11,10 @@ from collections.abc import Callable
 import pytest
 from pydantic import SecretStr
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, reveal
 from notesmcp.sources.github.source import GitHubSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _TOKEN = "ghp_never_printed_123"
@@ -51,7 +51,7 @@ def test_a_flat_secret_still_configures_its_source(
 
 
 async def test_saved_credentials_reach_the_clients(settings: Settings) -> None:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     try:

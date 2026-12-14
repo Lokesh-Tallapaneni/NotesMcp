@@ -13,13 +13,14 @@ from notesmcp.core.models import ItemQuery
 from notesmcp.providers.contract import SyncState
 from notesmcp.services.pagination import offset_cursor, query_fingerprint
 from tests.aggregator.test_service import _NoopSource
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 @pytest.fixture
 async def cache():
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c
@@ -121,7 +122,7 @@ def test_p25_search_flags_failing_and_stale_sources() -> None:
             )
 
     async def build() -> AggregatorService:
-        c = UnifiedCache(path=":memory:")
+        c = make_cache(":memory:")
         await c.open()
         await c.migrate()
         return AggregatorService(

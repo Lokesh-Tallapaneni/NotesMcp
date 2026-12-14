@@ -45,6 +45,26 @@
       return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span><span class=\"step-label\">" + t + "</span></li>";
     }).join("") + "</ol>";
   }
+  // Services are signed in to and take your changes back; a file feed is only read, each sync.
+  var KINDS = [
+    { kind: "service", heading: "Connected services", hint: "Sign in once; NotesMCP syncs them and sends your changes back." },
+    { kind: "file_feed", heading: "Imported files", hint: "A task file NotesMCP reads on each sync and never writes to." },
+  ];
+
+  function connectRow(x) {
+    var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
+    return '<div class="row connect-row s-60bde02">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
+  }
+
+  // One section per kind that has a source; an empty kind draws nothing.
+  function groupedRows(cards) {
+    return KINDS.map(function (k) {
+      var rows = cards.filter(function (c) { return c.kind === k.kind; });
+      if (!rows.length) return "";
+      return '<section class="section connect-group" data-source-kind="' + k.kind + '"><div class="section-head"><h2 class="h2">' + k.heading + '</h2><span class="meta">' + k.hint + '</span></div><div class="panel u-clip">' + rows.map(connectRow).join("") + "</div></section>";
+    }).join("");
+  }
+
   function fetchConnect() {
     return NM.server.settings.sources();
   }
@@ -63,10 +83,7 @@
     }
     var head = stepper();
     if (stage === "choose") {
-      host.innerHTML = head + (d.locked ? '<div class="panel u-pad-16" id="locked-note" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. Put the master key where NotesMCP can read it (<a class="link" href="/settings?tab=master">where it looks</a>), restart NotesMCP, and come back.</p><ol class="muted s-51c2cdc" aria-label="What comes next"><li>Choose a source</li><li>Sign in to it</li><li>Check the connection</li><li>First sync</li></ol></div>' : '<div class="panel u-clip">' + (cards.map(function (x) {
-        var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
-        return '<div class="row connect-row s-60bde02">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
-      }).join("") || '<div class="empty">No sources are enabled. Set <span class="mono">NOTESMCP_SOURCES</span> and restart.</div>') + "</div>");
+      host.innerHTML = head + (d.locked ? '<div class="panel u-pad-16" id="locked-note" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. Put the master key where NotesMCP can read it (<a class="link" href="/settings?tab=master">where it looks</a>), restart NotesMCP, and come back.</p><ol class="muted s-51c2cdc" aria-label="What comes next"><li>Choose a source</li><li>Sign in to it</li><li>Check the connection</li><li>First sync</li></ol></div>' : (cards.length ? groupedRows(cards) : '<div class="panel u-clip"><div class="empty">No sources are enabled. Set <span class="mono">NOTESMCP_SOURCES</span> and restart.</div></div>'));
       return;
     }
     if (stage === "signin") {

@@ -3,7 +3,11 @@ from __future__ import annotations
 import aiosqlite
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
+
+pytestmark = pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 
 # ---------------------------------------------------------------------------
 # Seed helpers — schemas match the real adapter migrations/0001_initial.sql
@@ -172,7 +176,7 @@ async def test_migration_copies_gh_rows_into_unified_items(tmp_path) -> None:
     and the legacy table is preserved as ``_legacy_gh_items_v1``."""
     db = str(tmp_path / "u.db")
     await _seed_gh_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -194,7 +198,7 @@ async def test_migration_copies_gh_rows_into_unified_items(tmp_path) -> None:
 async def test_migration_copies_td_rows_into_unified_items(tmp_path) -> None:
     db = str(tmp_path / "u.db")
     await _seed_td_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -218,7 +222,7 @@ async def test_migration_copies_td_rows_into_unified_items(tmp_path) -> None:
 async def test_migration_copies_az_rows_into_unified_items(tmp_path) -> None:
     db = str(tmp_path / "u.db")
     await _seed_az_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -242,7 +246,7 @@ async def test_migration_copies_az_rows_into_unified_items(tmp_path) -> None:
 async def test_migration_copies_nt_rows_into_unified_items(tmp_path) -> None:
     db = str(tmp_path / "u.db")
     await _seed_nt_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -266,7 +270,7 @@ async def test_migration_copies_nt_rows_into_unified_items(tmp_path) -> None:
 async def test_migration_copies_blob_rows_into_unified_items(tmp_path) -> None:
     db = str(tmp_path / "u.db")
     await _seed_blob_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -297,7 +301,7 @@ async def test_migration_idempotent(tmp_path) -> None:
     the github source rows on first apply."""
     db = str(tmp_path / "u.db")
     await _seed_gh_table(db)
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     await cache.migrate()  # second run is a no-op
@@ -312,7 +316,7 @@ async def test_migration_idempotent(tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_migration_tolerates_fresh_install(tmp_path) -> None:
     db = str(tmp_path / "u.db")  # no legacy tables seeded
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()
     try:
@@ -337,7 +341,7 @@ async def test_migration_tolerates_unexpected_legacy_schema(tmp_path) -> None:
         await conn.execute("CREATE TABLE gh_items (id TEXT PRIMARY KEY, surprise TEXT)")
         await conn.execute("INSERT INTO gh_items VALUES ('X', 'unexpected')")
         await conn.commit()
-    cache = UnifiedCache(path=db)
+    cache = make_cache(db)
     await cache.open()
     await cache.migrate()  # must not raise
     try:

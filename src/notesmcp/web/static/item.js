@@ -136,7 +136,7 @@
     if (can.archive) acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
     // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
-    $("actions").classList.toggle("bar", !!(completes || reopens));
+    $("actions").classList.toggle("action-bar", !!(completes || reopens));
     applySourceState();
 
     $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';

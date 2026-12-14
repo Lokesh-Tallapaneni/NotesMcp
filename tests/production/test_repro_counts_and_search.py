@@ -14,13 +14,14 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c
@@ -53,7 +54,7 @@ async def test_p13_count_items_does_not_load_rows(cache: UnifiedCache) -> None:
 
 
 async def test_p14_find_assigned_to_me_returns_all(tmp_path) -> None:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     await _seed(c, 150, assigned=True, source="github")

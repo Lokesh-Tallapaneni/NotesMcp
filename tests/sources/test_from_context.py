@@ -12,9 +12,9 @@ import pytest
 
 from notesmcp.aggregator.build import build_provider
 from notesmcp.aggregator.sync import safe_close
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.registry import lookup
+from tests.databases import make_cache
 
 SOURCES_DIR = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "sources"
 
@@ -79,7 +79,7 @@ async def test_the_shared_settings_reach_the_source_and_stay_unchanged(
     family = lookup.family(name)
     shared = Settings(**{f"{family}_request_timeout": 7.5})
     before = shared.model_dump()
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     try:
         cls: Any = lookup.load_source_class(name)
@@ -109,7 +109,7 @@ async def test_the_shared_settings_reach_the_source_and_stay_unchanged(
 async def test_credentials_reach_the_source(
     tmp_path: Path, name: str, attribute: str, key: str
 ) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     try:
         cls: Any = lookup.load_source_class(name)

@@ -6,7 +6,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev
+# The postgres extra lets the same image run on NOTESMCP_DATABASE_URL=postgresql://...
+RUN uv sync --frozen --no-dev --extra postgres
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     NOTESMCP_WEB_HOST=0.0.0.0 \

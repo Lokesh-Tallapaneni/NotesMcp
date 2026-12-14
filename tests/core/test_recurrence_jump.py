@@ -12,6 +12,7 @@ import pytest
 from notesmcp.core import recurrence
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.recurrence import Rule, next_due, parse_rule
+from tests.databases import SQLITE_UPGRADE, make_cache
 
 
 def _stepped(rule: Rule, due: datetime, after: datetime, zone: ZoneInfo) -> datetime:
@@ -86,10 +87,10 @@ def test_weekdays_takes_no_interval() -> None:
         parse_rule("weekdays:5")
 
 
+@SQLITE_UPGRADE
 async def test_a_stored_weekdays_interval_is_rewritten_by_the_migration(tmp_path: Path) -> None:
-    from notesmcp.cache.unified import UnifiedCache
 
-    cache = UnifiedCache(path=str(tmp_path / "c.db"))
+    cache = make_cache(str(tmp_path / "c.db"))
     await cache.open()
     await cache.migrate()
     conn = cache._require_conn()

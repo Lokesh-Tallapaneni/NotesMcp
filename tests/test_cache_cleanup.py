@@ -10,34 +10,37 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from tests.conftest import closing_leftover_caches
+from tests.databases import assert_connections_closed, make_cache
 
 TESTS = Path(__file__).resolve().parent
 
 
 async def _opened(path: str) -> UnifiedCache:
-    cache = UnifiedCache(path=path)
+    cache = make_cache(path)
     await cache.open()
     return cache
 
 
+@pytest.mark.sqlite_only(
+    reason="stops leftover aiosqlite threads; a Postgres test database is dropped with its "
+    "connections"
+)
 @pytest.mark.parametrize("in_memory", [True, False])
 def test_a_cache_left_open_is_closed_with_both_connections(tmp_path: Path, in_memory: bool) -> None:
     path = ":memory:" if in_memory else str(tmp_path / "u.db")
     with pytest.MonkeyPatch.context() as mp, closing_leftover_caches(mp):
         cache = asyncio.run(_opened(path))
-        threads = [c._thread for c in (cache._conn, cache._writer) if c is not None]
-        assert all(t.is_alive() for t in threads)
-    assert cache._conn is None and cache._writer is None
-    for thread in threads:
-        thread.join(timeout=5)
-        assert not thread.is_alive()
+        connections = [c for c in (cache._db._shared, cache._db._writer) if c is not None]
+        assert connections
+    assert not cache._db.is_open
+    assert_connections_closed(connections)
 
 
 def test_a_cache_the_test_closed_is_left_alone(tmp_path: Path) -> None:
     with pytest.MonkeyPatch.context() as mp, closing_leftover_caches(mp):
         cache = asyncio.run(_opened(str(tmp_path / "u.db")))
         asyncio.run(cache.close())
-    assert cache._conn is None
+    assert not cache._db.is_open
 
 
 def test_no_fixture_returns_an_aggregator_it_never_closes() -> None:

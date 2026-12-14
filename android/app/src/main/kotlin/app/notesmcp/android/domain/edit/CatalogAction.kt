@@ -1,8 +1,9 @@
 package app.notesmcp.android.domain.edit
 
+import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskQuery
 
-/** A change to a project, tag, saved view, agent rule or source. Rules and sync need an admin key. */
+/** A change to a project, tag, saved view, agent rule, running agent or source. Rules, agents and sync need admin. */
 sealed interface CatalogAction {
     /** A new project, top-level or under [parentId]. The key lets the server recognise a repeat of the request. */
     data class CreateProject(
@@ -56,6 +57,9 @@ sealed interface CatalogAction {
 
     /** Admin only: sync every connected source now. */
     data object SyncAll : CatalogAction
+
+    /** Admin only: start, stop or restart an agent NotesMCP runs; [name] is for the toast. */
+    data class RunAgent(val id: String, val name: String, val action: AgentMainAction) : CatalogAction
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */

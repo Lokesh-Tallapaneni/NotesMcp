@@ -4,12 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 
 @pytest.mark.asyncio
 async def test_get_item_by_external_hit(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -32,7 +32,7 @@ async def test_get_item_by_external_hit(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_get_item_by_external_miss(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -44,7 +44,7 @@ async def test_get_item_by_external_miss(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_get_item_by_external_wrong_source_isolation(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -78,7 +78,7 @@ async def test_get_item_by_external_wrong_source_isolation(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_get_item_by_external_returns_archived_and_snoozed(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     future = datetime.now(UTC) + timedelta(days=7)
@@ -113,7 +113,7 @@ async def test_get_item_by_external_returns_archived_and_snoozed(tmp_path) -> No
 
 @pytest.mark.asyncio
 async def test_get_project_by_external_hit_and_miss(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -137,7 +137,7 @@ async def test_get_project_by_external_hit_and_miss(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_get_project_by_external_returns_archived(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -155,7 +155,7 @@ async def test_get_project_by_external_returns_archived(tmp_path) -> None:
 
 
 async def test_items_by_external_ids_answers_one_source_in_chunks(tmp_path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

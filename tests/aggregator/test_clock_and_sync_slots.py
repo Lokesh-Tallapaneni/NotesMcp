@@ -14,7 +14,6 @@ from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.hooks.contract import HookContext, HookSpec
@@ -22,6 +21,7 @@ from notesmcp.providers.contract import SyncResult, SyncState
 from notesmcp.services.agent_context import agent_context
 from tests.aggregator.test_agent_context import _NoopSource
 from tests.aggregator.test_sync_rate_limit_floor import _Cache, _Settings
+from tests.databases import make_cache
 
 _T = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
 
@@ -76,7 +76,7 @@ class _SyncedAMinuteAgo(_NoopSource):
 
 
 async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

@@ -58,6 +58,9 @@ sealed interface DetailRoute {
     /** The form that adds a record of a type, or changes [recordId]. */
     data class RecordForm(val projectId: String, val typeName: String, val recordId: String?) : DetailRoute
 
+    /** One chat with agents, opened from the Agents screen. */
+    data class AgentChat(val id: String) : DetailRoute
+
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
@@ -72,6 +75,7 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
+        is AgentChat -> "agentchat:$id"
         is Record -> "record:$id"
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
@@ -85,6 +89,7 @@ sealed interface DetailRoute {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
+            text.startsWith("agentchat:") -> AgentChat(text.removePrefix("agentchat:"))
             text.startsWith("record:") -> Record(text.removePrefix("record:"))
             text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
             text.startsWith("recordform$FIELD") -> recordFormOf(text)

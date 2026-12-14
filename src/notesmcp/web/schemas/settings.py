@@ -31,6 +31,7 @@ class SettingsSourceFieldResponse(WireModel):
 class SettingsSourceCardResponse(WireModel):
     name: str
     title: str
+    kind: Literal["service", "file_feed"]
     fields: list[SettingsSourceFieldResponse]
 
 
@@ -188,6 +189,12 @@ class ReloginResponse(WireModel):
 
     ok: bool
     relogin: bool
+
+
+class DatabaseInfoResponse(WireModel):
+    """The database the server keeps its data in, named without credentials."""
+
+    database: str
 
 
 class MasterKeyInfoResponse(WireModel):

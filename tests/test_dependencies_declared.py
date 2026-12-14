@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADAPTER = ROOT / "src" / "notesmcp" / "adapters" / "postgres"
+POSTGRES_DRIVER = ROOT / "src" / "notesmcp" / "storage" / "postgres"
 # Read only by PyInstaller when someone freezes the app; PyInstaller is not a dependency.
 PYINSTALLER_HOOKS = ROOT / "src" / "notesmcp" / "_pyinstaller"
 # The packaged desktop app; its window, tray and updater come from the "desktop" extra.
@@ -43,13 +44,14 @@ DISTRIBUTION = {
     "tzlocal": "tzlocal",
     "uvicorn": "uvicorn",
     "veloce": "veloceframework",
+    "websockets": "websockets",
 }
 
 
 def _imported_top_levels(root: Path = ROOT / "src" / "notesmcp") -> set[str]:
     found: set[str] = set()
     for path in root.rglob("*.py"):
-        if POSTGRES_ADAPTER in path.parents:
+        if POSTGRES_ADAPTER in path.parents or POSTGRES_DRIVER in path.parents:
             continue  # its driver is the optional "postgres" extra
         if PYINSTALLER_HOOKS in path.parents:
             continue
@@ -104,7 +106,7 @@ def _module_names(node: ast.Import | ast.ImportFrom) -> list[str]:
     return [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
 
 
-def test_the_postgres_driver_is_imported_only_by_the_legacy_adapter() -> None:
+def test_psycopg_is_imported_only_by_the_postgres_packages() -> None:
     importers = sorted(
         str(path.relative_to(ROOT / "src"))
         for path in (ROOT / "src" / "notesmcp").rglob("*.py")
@@ -112,4 +114,8 @@ def test_the_postgres_driver_is_imported_only_by_the_legacy_adapter() -> None:
         if isinstance(node, ast.Import | ast.ImportFrom)
         and any(name.startswith("psycopg") for name in _module_names(node))
     )
-    assert importers and all("adapters" in p and "postgres" in p for p in importers), importers
+    # Nothing else may import it: without the "postgres" extra the server must still start.
+    allowed = (POSTGRES_ADAPTER, POSTGRES_DRIVER)
+    assert importers, "no module imports psycopg"
+    stray = [p for p in importers if not any((ROOT / "src" / p).is_relative_to(a) for a in allowed)]
+    assert not stray, stray

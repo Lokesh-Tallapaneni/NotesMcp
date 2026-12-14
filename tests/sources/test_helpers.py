@@ -8,6 +8,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.providers.kit import resolve_or_mint, sync_tags
+from tests.databases import add_trigger, make_cache
 
 # The source each test item is stored under; the helpers write through that source's store.
 _SOURCE_OF = {"i1": "github", "g": "github", "t": "todoist"}
@@ -15,7 +16,7 @@ _SOURCE_OF = {"i1": "github", "g": "github", "t": "todoist"}
 
 @pytest.fixture
 async def cache(tmp_path: Path):
-    c = UnifiedCache(path=str(tmp_path / "h.db"))
+    c = make_cache(str(tmp_path / "h.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -85,11 +86,14 @@ async def test_a_user_tag_the_provider_then_lists_follows_the_provider(
 async def _count_tag_link_writes(cache: UnifiedCache) -> None:
     async with cache.connect() as conn:
         await conn.execute("CREATE TABLE tag_link_writes (op TEXT NOT NULL)")
-        for op in ("INSERT", "UPDATE", "DELETE"):
-            await conn.execute(
-                f"CREATE TRIGGER count_tag_link_{op.lower()} AFTER {op} ON item_tags "
-                f"BEGIN INSERT INTO tag_link_writes (op) VALUES ('{op}'); END"
-            )
+    for op in ("INSERT", "UPDATE", "DELETE"):
+        await add_trigger(
+            cache,
+            name=f"count_tag_link_{op.lower()}",
+            on=f"AFTER {op}",
+            table="item_tags",
+            run=f"INSERT INTO tag_link_writes (op) VALUES ('{op}')",
+        )
 
 
 async def _tag_link_writes(cache: UnifiedCache) -> list[str]:
@@ -156,7 +160,7 @@ async def test_removing_an_item_upstream_deletes_its_attachment_files(
 ) -> None:
     folder = tmp_path / "attachments"
     folder.mkdir()
-    c = UnifiedCache(path=str(tmp_path / "f.db"), attachments_path=folder)
+    c = make_cache(str(tmp_path / "f.db"), attachments_path=folder)
     await c.open()
     await c.migrate()
     try:

@@ -6,6 +6,7 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.UuidIdGenerator
 import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.outbox.AgentPostQueue
 import app.notesmcp.android.data.outbox.DefaultOutboxRepository
 import app.notesmcp.android.data.outbox.OutboxEnvironment
 import app.notesmcp.android.data.outbox.OutboxProcessor
@@ -43,15 +44,22 @@ class OutboxModule(
         staleAfter = { OutboxWindow.staleAfter(session.account.value?.idempotencyDays) }
     )
 
+    private val environment = OutboxEnvironment(clock, UuidIdGenerator)
+
+    private val canWrite = { session.account.value?.canWrite == true }
+
+    /** Messages to agent chats, queued like every other write. */
+    val agentPosts = AgentPostQueue(database.outboxDao(), environment, ApiClient.defaultJson, canWrite, kick)
+
     val repository: OutboxRepository = DefaultOutboxRepository(
         outbox = database.outboxDao(),
         items = database.itemDao(),
         transactor = object : Transactor {
             override suspend fun <T> run(block: suspend () -> T): T = database.withTransaction { block() }
         },
-        env = OutboxEnvironment(clock, UuidIdGenerator),
+        env = environment,
         api = api,
-        canWrite = { session.account.value?.canWrite == true },
+        canWrite = canWrite,
         kick = kick,
         afterItemFound = afterSend
     )

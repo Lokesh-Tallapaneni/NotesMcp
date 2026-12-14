@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.desktop import terminal_setup
 from notesmcp.security.password import verify_password
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services import connect_phone
+from tests.databases import make_cache
 
 PASSWORD = "a long enough password"
 
@@ -62,7 +62,7 @@ def _run(
 
 
 async def _password_hash(db: Path) -> str | None:
-    cache = UnifiedCache(path=str(db))
+    cache = make_cache(str(db))
     await cache.open()
     try:
         return await AppSettingsStore(cache=cache).password_hash()

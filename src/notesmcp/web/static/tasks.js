@@ -421,10 +421,14 @@
     });
   }
 
-  function act(kind, ids, until) {
+  /* ``button`` is the row's own Complete control, ticked at once; bulk and keyboard actions pass none. */
+  function act(kind, ids, until, button) {
     if (kind === "snooze") return snoozeTasks(ids, until);
+    var untick = button && kind === "done" ? NM.itemActions.tick(button) : function () {};
+    if (!untick) return Promise.resolve();
     var title = titleFor(ids);
     return NM.itemActions.run(kind, ids).then(function (res) {
+      if (!res.ok.length) untick();
       NM.itemActions.report(res, load, { title: title, countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
@@ -495,7 +499,7 @@
       return;
     }
     var a = e.target.closest("[data-act]");
-    if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one); return; }
+    if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one, undefined, a); return; }
     var r = e.target.closest(".task[data-id]");
     if (r) {
       var id = r.getAttribute("data-id");

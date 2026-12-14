@@ -53,7 +53,9 @@ data class NavCountsEntity(
     val sourcesAttention: Int,
     val timezone: String?,
     /** Agent changes waiting for review: what the web badges on Menu. */
-    val review: Int = 0
+    val review: Int = 0,
+    /** Agents' messages waiting for your approval: what the Agents entry badges. */
+    val agents: Int = 0
 )
 
 @Entity(tableName = "sync_state")
@@ -87,7 +89,7 @@ data class ScopedItem(
 data class SnapshotEntity(@PrimaryKey val cacheKey: String, val json: String, val fetchedAt: Long)
 
 /** What an outbox action does. */
-enum class OutboxType { CREATE_ITEM, CREATE_PROJECT, CREATE_TAG, ITEM_ACTION }
+enum class OutboxType { CREATE_ITEM, CREATE_PROJECT, CREATE_TAG, ITEM_ACTION, AGENT_POST }
 
 /** Where an outbox action is. NEEDS_ATTENTION is never retried until the user decides. */
 enum class OutboxState { PENDING, SENDING, DONE, NEEDS_ATTENTION }

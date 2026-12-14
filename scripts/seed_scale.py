@@ -319,7 +319,7 @@ def _search_backfill_sql() -> str:
     """The final backfill INSERT of migration 0013, so the index matches what the app builds."""
     from notesmcp.cache import unified
 
-    text = (Path(unified.__file__).parent / "migrations" / "0013_search_index.sql").read_text()
+    text = (unified._MIGRATIONS_DIR / "0013_search_index.sql").read_text()
     match = re.search(r"\n(INSERT INTO items_search\(rowid.*?FROM items i;)\s*$", text, re.S)
     if match is None:
         raise RuntimeError("could not find the search backfill in migration 0013")

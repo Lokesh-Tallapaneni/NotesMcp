@@ -30,7 +30,7 @@ class RecordHistoryMixin(CacheHost):
             "SELECT version, summary, author, created_at FROM record_type_versions "
             "WHERE type_id = ? ORDER BY version DESC"
         )
-        async with self._require_conn().execute(sql, (type_id,)) as cur:
+        async with self._db.query(sql, (type_id,)) as cur:
             return [dict(row) async for row in cur]
 
     @writes
@@ -38,11 +38,11 @@ class RecordHistoryMixin(CacheHost):
         self, record_id: str, type_id: str, version: int, errors: Sequence[Mapping[str, Any]] | None
     ) -> None:
         """Store what a record breaks, or clear it when it breaks nothing."""
-        conn = self._require_conn()
+        db = self._db
         if not errors:
-            await conn.execute("DELETE FROM record_violations WHERE record_id = ?", (record_id,))
+            await db.execute("DELETE FROM record_violations WHERE record_id = ?", (record_id,))
             return
-        await conn.execute(
+        await db.execute(
             "INSERT INTO record_violations (record_id, type_id, version, errors_json, detected_at) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(record_id) DO UPDATE SET "
             "type_id = excluded.type_id, version = excluded.version, "
@@ -55,10 +55,10 @@ class RecordHistoryMixin(CacheHost):
         self, type_id: str, version: int, by_record: Mapping[str, Sequence[Mapping[str, Any]]]
     ) -> None:
         """Replace every stored violation of a type (after its schema changed)."""
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM record_violations WHERE type_id = ?", (type_id,))
+        db = self._db
+        await db.execute("DELETE FROM record_violations WHERE type_id = ?", (type_id,))
         now = _now()
-        await conn.executemany(
+        await db.executemany(
             "INSERT INTO record_violations (record_id, type_id, version, errors_json, detected_at) "
             "VALUES (?, ?, ?, ?, ?)",
             [
@@ -70,7 +70,7 @@ class RecordHistoryMixin(CacheHost):
     @writes
     async def stamp_validated_version(self, type_id: str, version: int) -> None:
         """Mark a type's records as checked against ``version`` (their edit time is left alone)."""
-        await self._require_conn().execute(
+        await self._db.execute(
             "UPDATE records SET validated_version = ? WHERE type_id = ?", (version, type_id)
         )
 
@@ -103,9 +103,9 @@ class RecordHistoryMixin(CacheHost):
                 "OR json_extract(value, '$.path') LIKE ?)"
             )
             params.extend([path, f"{path}.%", f"{path}[%"])
-        conn = self._require_conn()
+        db = self._db
         join = "FROM record_violations v JOIN records r ON r.id = v.record_id"
-        async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
+        async with db.query(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
         keyset = "" if after is None else " AND (r.created_at, r.id) > (?, ?)"
         sql = (
@@ -113,7 +113,7 @@ class RecordHistoryMixin(CacheHost):
             f"v.detected_at AS detected_at, r.created_at AS sort_value {join} "
             f"WHERE {where}{keyset} ORDER BY r.created_at, r.id LIMIT ?"
         )
-        async with conn.execute(sql, [*params, *(after or ()), limit]) as cur:
+        async with db.query(sql, [*params, *(after or ()), limit]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)
@@ -124,7 +124,7 @@ class RecordHistoryMixin(CacheHost):
     async def get_record_violations(self, record_id: str) -> list[dict[str, Any]]:
         """What one record currently breaks (empty when it breaks nothing)."""
         sql = "SELECT errors_json FROM record_violations WHERE record_id = ?"
-        async with self._require_conn().execute(sql, (record_id,)) as cur:
+        async with self._db.query(sql, (record_id,)) as cur:
             row = await cur.fetchone()
         errors: list[dict[str, Any]] = json.loads(row["errors_json"]) if row else []
         return errors
@@ -137,7 +137,7 @@ class RecordHistoryMixin(CacheHost):
             return {}
         marks = ",".join("?" * len(record_ids))
         sql = f"SELECT record_id, errors_json FROM record_violations WHERE record_id IN ({marks})"
-        async with self._require_conn().execute(sql, tuple(record_ids)) as cur:
+        async with self._db.query(sql, tuple(record_ids)) as cur:
             return {str(row["record_id"]): json.loads(row["errors_json"]) async for row in cur}
 
     async def count_violations(self, project_id: str) -> dict[str, int]:
@@ -148,7 +148,7 @@ class RecordHistoryMixin(CacheHost):
             "SELECT v.type_id AS type_id, COUNT(*) AS n FROM record_violations v "
             "JOIN records r ON r.id = v.record_id WHERE r.project_id = ? GROUP BY v.type_id"
         )
-        async with self._require_conn().execute(sql, (project_id,)) as cur:
+        async with self._db.query(sql, (project_id,)) as cur:
             return {str(row["type_id"]): int(row["n"]) async for row in cur}
 
     @writes
@@ -165,12 +165,12 @@ class RecordHistoryMixin(CacheHost):
     ) -> None:
         """Log a rejected write; the same mistake by the same caller adds to one entry's count."""
         now = _now()
-        await self._require_conn().execute(
+        await self._db.execute(
             "INSERT INTO record_failures (id, project_id, type_name, signature, author, "
             "actor_kind, errors_json, payload_json, first_at, last_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(project_id, type_name, signature, author) DO UPDATE SET "
-            "count = count + 1, last_at = excluded.last_at, "
+            "count = record_failures.count + 1, last_at = excluded.last_at, "
             "payload_json = excluded.payload_json, errors_json = excluded.errors_json",
             (
                 new_ulid(),
@@ -189,12 +189,12 @@ class RecordHistoryMixin(CacheHost):
     @writes
     async def prune_failures(self, project_id: str, older_than: str, keep: int) -> None:
         """Drop entries not seen since ``older_than``, then all but the newest ``keep``."""
-        conn = self._require_conn()
-        await conn.execute(
+        db = self._db
+        await db.execute(
             "DELETE FROM record_failures WHERE project_id = ? AND last_at < ?",
             (project_id, older_than),
         )
-        await conn.execute(
+        await db.execute(
             "DELETE FROM record_failures WHERE project_id = ? AND id NOT IN ("
             "SELECT id FROM record_failures WHERE project_id = ? "
             "ORDER BY last_at DESC, id DESC LIMIT ?)",
@@ -204,9 +204,9 @@ class RecordHistoryMixin(CacheHost):
     @writes
     async def prune_record_failures(self, *, older_than: str, keep: int) -> None:
         """``prune_failures`` for every project: by age, then all but the newest ``keep``."""
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM record_failures WHERE last_at < ?", (older_than,))
-        await conn.execute(
+        db = self._db
+        await db.execute("DELETE FROM record_failures WHERE last_at < ?", (older_than,))
+        await db.execute(
             "DELETE FROM record_failures WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() "
             "OVER (PARTITION BY project_id ORDER BY last_at DESC, id DESC) AS pos "
             "FROM record_failures) WHERE pos > ?)",
@@ -229,8 +229,8 @@ class RecordHistoryMixin(CacheHost):
         if type_name is not None:
             where += " AND lower(type_name) = lower(?)"
             params.append(type_name)
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             f"SELECT COUNT(*) AS n FROM record_failures WHERE {where}", params
         ) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
@@ -239,7 +239,7 @@ class RecordHistoryMixin(CacheHost):
             f"SELECT * FROM record_failures WHERE {where}{keyset} "
             "ORDER BY last_at DESC, id DESC LIMIT ?"
         )
-        async with conn.execute(sql, [*params, *(after or ()), limit]) as cur:
+        async with db.query(sql, [*params, *(after or ()), limit]) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)
@@ -250,10 +250,8 @@ class RecordHistoryMixin(CacheHost):
 
     @writes
     async def delete_failure(self, failure_id: str) -> bool:
-        cursor = await self._require_conn().execute(
-            "DELETE FROM record_failures WHERE id = ?", (failure_id,)
-        )
-        return cursor.rowcount > 0
+        changed = await self._db.execute("DELETE FROM record_failures WHERE id = ?", (failure_id,))
+        return changed > 0
 
     async def list_all_type_versions(self) -> list[dict[str, Any]]:
         """Every saved version of every type with its schema, oldest first (for the export)."""
@@ -261,7 +259,7 @@ class RecordHistoryMixin(CacheHost):
             "SELECT type_id, version, schema_json, summary, author, created_at "
             "FROM record_type_versions ORDER BY type_id, version"
         )
-        async with self._require_conn().execute(sql) as cur:
+        async with self._db.query(sql) as cur:
             rows = []
             async for row in cur:
                 data = dict(row)

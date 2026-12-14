@@ -1253,6 +1253,8 @@
   --type-body: var(--fw-regular) var(--fs-body) / 20px var(--font-ui);
   --type-body-strong: var(--fw-medium) var(--fs-body) / 20px var(--font-ui);
   --type-read: var(--fw-regular) var(--fs-read) / 26px var(--font-ui);
+  /* Field text on touch screens: iOS zooms the page into any field under 16 px. */
+  --type-input: var(--fw-regular) var(--fs-read) / 24px var(--font-ui);
   --type-h2: var(--fw-medium) var(--fs-read) / 24px var(--font-display);
   --type-heading: var(--fw-medium) var(--fs-heading) / 28px var(--font-display);
   --type-title: var(--fw-medium) var(--fs-title) / 36px var(--font-display);
@@ -1291,6 +1293,19 @@
   --positive: #2c7a45;
   --agent: #3d6b73;
   --agent-bg: #e3eff1;
+  /* Agent chip colours: one per agent in a chat (text on its soft background, AA). */
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --on-ink: #ffffff;
   --scrollbar: #c4c4ca;
   --scrollbar-hover: #9d9da5;
@@ -1343,6 +1358,18 @@
   --positive: #5cc28a;
   --agent: #7fb5bd;
   --agent-bg: #1d2d30;
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --on-ink: #141415;
   --scrollbar: #3a3a3f;
   --scrollbar-hover: #55555c;
@@ -1656,11 +1683,15 @@ body.v3 .nums {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
+  /* Clear of a landscape notch, now the page runs edge to edge (viewport-fit=cover). */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 .side {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
@@ -2141,10 +2172,16 @@ kbd {
 .field::placeholder {
   color: var(--ink-3);
 }
+/* A solid ring: the soft halo alone is about 1.2:1 and vanishes in forced colours (WCAG 2.4.13). */
 body.v3 .field:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* The palette's input is the open command bar; it always holds focus, and its caret is the cue. */
+body.v3 #palette-input:focus-visible {
+  outline: none;
 }
 .tabs {
   display: flex;
@@ -2932,13 +2969,13 @@ body:has(.bulkbar:not([hidden])) .toast-stack {
   .bulkbar {
     left: 16px;
     right: 16px;
-    bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 12px);
   }
   body:has(.bulkbar:not([hidden])) .main {
-    padding-bottom: calc(var(--tabbar-h) + 140px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--bottom-chrome) + 140px);
   }
   body:has(.bulkbar:not([hidden])) .toast-stack {
-    bottom: calc(var(--tabbar-h) + 88px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 88px);
   }
   /* Picking rows is not adding: the + steps aside while the bar is up. */
   body:has(.bulkbar:not([hidden])) .fab {
@@ -3385,10 +3422,17 @@ bdi {
 .phone-search {
   display: none;
 }
+/* What the bottom chrome covers: nothing on wider screens; on a phone the tab bar and the home-indicator strip.
+   Its own rule, not the theme block, so the phone value below outranks it whatever the theme. */
+:root {
+  --bottom-chrome: 0px;
+}
 @media (max-width: 860px) {
-  /* Above the tab bar, which is 56px tall plus the home-indicator inset. */
+  :root {
+    --bottom-chrome: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
   .toast {
-    bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
+    bottom: calc(var(--bottom-chrome) + 16px);
   }
   /* With the + button on the right, toasts line up on the left and stop short of it. */
   body.has-fab .toast-stack {
@@ -3402,8 +3446,8 @@ bdi {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
-    height: var(--tabbar-h);
-    padding-bottom: env(safe-area-inset-bottom);
+    height: var(--bottom-chrome);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface);
     border-top: 1px solid var(--line);
   }
@@ -3460,7 +3504,7 @@ bdi {
     justify-content: center;
     position: fixed;
     right: 16px;
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(var(--bottom-chrome) + 16px);
     z-index: 20;
     width: 52px;
     height: 52px;
@@ -3522,7 +3566,7 @@ bdi {
   /* Lists end above the tab bar, and above the + button where there is one, so neither covers a row. */
   .main {
     position: relative;
-    padding: 16px 16px calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom));
+    padding: 16px 16px calc(var(--bottom-chrome) + 24px);
   }
   body.has-fab .main {
     padding-bottom: var(--fab-clearance);
@@ -3869,7 +3913,8 @@ body.v3 input[type="checkbox"][role="switch"] {
   place-content: center start;
   padding: 2px;
   background: var(--line-strong) padding-box;
-  box-shadow: none;
+  /* The fill alone is under 3:1 in most palettes, so the off track draws its edge (WCAG 1.4.11). */
+  box-shadow: inset 0 0 0 1px var(--line-ctl);
 }
 body.v3 input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -3898,6 +3943,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (pointer: coarse) {
   :root {
     --select-h: 44px;
+  }
+  /* !important beats the one-off classes that set a field's font; titles typed in place are larger and keep theirs. */
+  body.v3 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.note-title-in),
+  body.v3 select,
+  body.v3 textarea:not(.title-in) {
+    font: var(--type-input) !important;
   }
   body.v3 .btn,
   body.v3 .field,
@@ -4297,6 +4348,9 @@ dialog.closing::backdrop {
 .menu {
   transform-origin: top left;
   animation: menu-in var(--t-fast) var(--ease-out);
+}
+.menu[data-side="top"] {
+  transform-origin: bottom left;
 }
 @keyframes menu-in {
   from {
@@ -4923,6 +4977,7 @@ table.schema-grid td:last-child {
   gap: 6px;
   min-height: 48px;
   max-height: calc(100vh - 260px);
+  max-height: calc(100dvh - 260px);
   overflow-y: auto;
 }
 .board-card {
@@ -5003,5 +5058,564 @@ table.schema-grid td:last-child {
   }
   .board-cards {
     max-height: none;
+  }
+}
+
+/* Agents page › Running agents (agentsessions.js). */
+.as-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  font: var(--type-glyph);
+  color: var(--ink-3);
+}
+.as-dot:empty::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+}
+.as-idle {
+  color: var(--positive);
+}
+.as-idle::before {
+  background: currentColor;
+}
+.as-working {
+  color: var(--accent);
+}
+.as-working::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  animation: busy-pulse var(--t-loop) var(--ease) infinite;
+}
+.as-starting::before {
+  border-style: dashed;
+}
+.as-failed {
+  color: var(--signal);
+}
+.as-form > label,
+.as-form > fieldset {
+  margin-bottom: 12px;
+}
+.as-field {
+  border: 0;
+  padding: 0;
+}
+.as-field .meta {
+  margin: 4px 0 0;
+}
+/* Agents page › Chats: list and open chat side by side; one at a time below 720 px. */
+.ac {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  height: min(76vh, 780px);
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+.ac-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+.ac-list-head,
+.ac-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ac-list-head .h2 {
+  flex: 1;
+}
+.ac-rows {
+  overflow-y: auto;
+  min-height: 0;
+}
+.ac-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+@media (hover: hover) {
+  .ac-row:hover {
+    background: var(--hover);
+  }
+}
+.ac-row[aria-current] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ac-row-text,
+.ac-row-top,
+.ac-row-bottom {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+.ac-row-text {
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.ac-row-title {
+  font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-row-folder {
+  flex: none;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-row-folder::before {
+  content: "· ";
+}
+.ac-row-when {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.ac-row-preview {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-badge {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font: var(--type-small);
+}
+.ac-older summary {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.as-group,
+.as-elsewhere {
+  color: var(--ink-3);
+}
+.ac-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.ac-head {
+  flex-wrap: wrap;
+}
+.ac-title {
+  flex: 1;
+  min-width: 0;
+}
+.ac-title .h2 {
+  overflow-wrap: anywhere;
+}
+.ac-head-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ac-back {
+  display: none;
+}
+.ac-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font: var(--type-small);
+  color: var(--ink-2);
+}
+.ac-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 0;
+  border-radius: var(--r-ctl);
+  background: var(--ac-c-bg, transparent);
+}
+/* An agent's name as a chip in its colour (ac-c1..6), so a glance at a group tells who is who. */
+.ac-name {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--ac-c-bg, transparent);
+  color: var(--ac-c, inherit);
+  font-weight: var(--fw-medium);
+}
+.ac-member .ac-name {
+  padding: 0;
+  background: none;
+}
+.ac-c1 { --ac-c: var(--agent-1); --ac-c-bg: var(--agent-1-bg); }
+.ac-c2 { --ac-c: var(--agent-2); --ac-c-bg: var(--agent-2-bg); }
+.ac-c3 { --ac-c: var(--agent-3); --ac-c-bg: var(--agent-3-bg); }
+.ac-c4 { --ac-c: var(--agent-4); --ac-c-bg: var(--agent-4-bg); }
+.ac-c5 { --ac-c: var(--agent-5); --ac-c-bg: var(--agent-5-bg); }
+.ac-c6 { --ac-c: var(--agent-6); --ac-c-bg: var(--agent-6-bg); }
+.ac-paused {
+  flex-basis: 100%;
+}
+.ac-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ac-start {
+  margin: auto;
+  text-align: center;
+}
+.ac-older-posts {
+  align-self: center;
+}
+.ac-post {
+  max-width: min(72ch, 85%);
+  padding: 8px 12px;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  transition: box-shadow var(--t-slow) var(--ease);
+}
+.ac-mine {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.ac-agent {
+  align-self: flex-start;
+}
+.ac-between {
+  align-self: stretch;
+  max-width: none;
+  background: var(--agent-bg);
+  border-color: transparent;
+}
+.ac-notice {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: var(--type-small);
+}
+.ac-live {
+  border-style: dashed;
+}
+/* The live answer's header stays at the top of the log while its text grows past it, so Stop this answer stays in reach. */
+.ac-live > .ac-meta {
+  position: sticky;
+  top: -12px; /* the log's top padding: it sticks flush with the visible edge */
+  z-index: 1;
+  margin: -8px -12px 2px;
+  padding: 8px 12px 4px;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+  background: var(--surface);
+}
+.ac-flash {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ac-meta {
+  margin-bottom: 2px;
+}
+.ac-body {
+  white-space: pre-wrap;
+}
+/* A finished post is rendered markdown: its blocks space it, and it keeps the chat's type size. */
+.ac-body.md {
+  white-space: normal;
+  font: inherit;
+}
+.ac-body.md > :first-child {
+  margin-top: 0;
+}
+.ac-body.md > :last-child {
+  margin-bottom: 0;
+}
+.ac-at {
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+.ac-quote {
+  display: block;
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-small);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-approve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+}
+.ac-approve .meta {
+  flex: 1;
+  color: var(--wait);
+}
+.ac-declined {
+  margin-top: 4px;
+  text-decoration: line-through;
+}
+.ac-status {
+  margin-top: 4px;
+  text-align: right;
+}
+.ac-status[data-status="failed"] {
+  color: var(--signal);
+}
+.ac-status[data-status="answered"] span {
+  color: var(--accent);
+}
+.ac-failed {
+  border-color: var(--signal);
+}
+.ac-status-more {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.ac-status-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-status-list [data-status="failed"] {
+  color: var(--signal);
+}
+.ac-stop {
+  min-height: 24px;
+  padding: 0 6px;
+}
+.ac-q-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0;
+}
+.ac-reply-btn {
+  min-height: 24px;
+  padding: 0 6px;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.ac-post:focus-within .ac-reply-btn {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .ac-post:hover .ac-reply-btn {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .ac-reply-btn {
+    opacity: 1;
+  }
+}
+.ac-thinking,
+.ac-steps {
+  margin: 4px 0;
+}
+.ac-thinking summary,
+.ac-steps summary {
+  cursor: pointer;
+}
+.ac-thought {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--ink-2);
+  font: var(--type-small);
+}
+.ac-steps ol {
+  margin: 4px 0 0;
+  padding-left: 0;
+  list-style: none;
+  font: var(--type-small);
+}
+.ac-step {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.ac-step-mark {
+  flex-shrink: 0;
+  width: 1.2em;
+  text-align: center;
+  color: var(--positive);
+}
+.ac-step-running .ac-step-mark {
+  color: var(--accent);
+}
+.ac-step-failed {
+  color: var(--signal);
+}
+.ac-step-failed .ac-step-mark {
+  color: var(--signal);
+}
+.ac-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  animation: ac-caret var(--t-loop) steps(1) infinite;
+}
+@keyframes ac-caret {
+  50% {
+    opacity: 0;
+  }
+}
+.ac-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.ac-queued {
+  margin: 0 16px 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+.ac-queued ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+.ac-queued-row::marker {
+  color: var(--ink-3);
+}
+.ac-queued-row > * {
+  vertical-align: middle;
+}
+.ac-queued-body {
+  overflow-wrap: anywhere;
+  margin-right: 8px;
+}
+.ac-compose {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+.ac-replying {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ac-replying .meta {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-compose-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.ac-box {
+  flex: 1;
+  min-height: 40px;
+  max-height: 200px;
+  resize: none;
+}
+.ac-edit-box {
+  width: 100%;
+  margin: 8px 0;
+}
+.ac-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+@media (max-width: 719px) {
+  .ac {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100dvh - var(--tabbar-h) - 140px);
+  }
+  .ac[data-view="chat"] .ac-list,
+  .ac[data-view="list"] .ac-chat {
+    display: none;
+  }
+  /* The list is as long as its chats; only an open chat fills the screen. */
+  .ac[data-view="list"] {
+    height: auto;
+  }
+  .ac-list {
+    border-right: 0;
+  }
+  .ac-back {
+    display: inline-grid;
+  }
+  .ac-post {
+    max-width: 92%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-row,
+  .ac-post,
+  .ac-reply-btn {
+    transition: none;
+  }
+  .ac-caret,
+  .as-working::before {
+    animation: none;
   }
 }

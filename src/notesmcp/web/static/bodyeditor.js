@@ -70,13 +70,13 @@
     if (!query.trim()) { make([]); return; }
     NM.server.queries.search(query, 8, "off").then(function (d) { make(d.items); }).catch(function () { closePicker(); });
   }
-  function suggestPeople(area, query, people) {
+  function suggestPeople(area, query, people, mentionText) {
     var mine = ++picker.seq, q = query.trim().toLowerCase();
     people().then(function (r) {
       if (mine !== picker.seq) return;
       var opts = r.items.filter(function (p) {
         return NM.canMention(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1);
-      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, insert: NM.mentionToken(p) + " " }; });
+      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, insert: mentionText ? mentionText(p) : NM.mentionToken(p) + " " }; });
       show(area, "mention", opts);
     }).catch(function () { closePicker(); });
   }
@@ -99,7 +99,7 @@
       var t = openTrigger(area);
       if (!t || (t.kind === "mention" && !people)) { if (picker.area === area || !picker.area) closePicker(); return; }
       clearTimeout(picker.timer);
-      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query); else suggestPeople(area, t.query, people); }, 120);
+      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query); else suggestPeople(area, t.query, people, opts.mentionText); }, 120);
     });
     area.addEventListener("keydown", function (e) {
       if (!picker.box || picker.area !== area) return;

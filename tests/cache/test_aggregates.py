@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache._aggregates import _local_strftime
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.storage.sqlite.functions import _local_strftime
+from tests.databases import make_cache
 
 _DAY_START = datetime(2026, 12, 5, tzinfo=UTC)
 
 
 @pytest.fixture
 async def cache(tmp_path: Path):  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "a.db"))
+    c = make_cache(str(tmp_path / "a.db"))
     await c.open()
     await c.migrate()
     yield c

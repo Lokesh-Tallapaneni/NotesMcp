@@ -1,7 +1,7 @@
 """The size limits a person or client can hit, defined once.
 
 Each limit is enforced where its data enters; this module only holds the numbers. They are written
-down in ``claudedocs/operations-safety.md`` and ``tests/test_limits.py`` fails if the two disagree.
+down in ``deploy/operations-safety.md`` and ``tests/test_limits.py`` fails if the two disagree.
 """
 
 from __future__ import annotations

@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import aiosqlite
-
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._record_sql import record_order, where_sql
+from notesmcp.cache._record_sql import record_order, sort_value, where_sql
 from notesmcp.cache._types import chunks, fence_sql, fenced_items_sql, in_fence
 from notesmcp.core.errors import AdapterError, ConflictError
 from notesmcp.core.record_values import FieldRef
@@ -19,6 +16,7 @@ from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.storage.contract import Row
 else:
     CacheHost = object
 
@@ -27,7 +25,7 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _type_row(row: aiosqlite.Row) -> dict[str, Any]:
+def _type_row(row: Row) -> dict[str, Any]:
     data = dict(row)
     data["schema"] = json.loads(data.pop("schema_json"))
     data["summary_fields"] = json.loads(data["summary_fields"])
@@ -36,7 +34,7 @@ def _type_row(row: aiosqlite.Row) -> dict[str, Any]:
     return data
 
 
-def _record_row(row: aiosqlite.Row) -> dict[str, Any]:
+def _record_row(row: Row) -> dict[str, Any]:
     data = dict(row)
     data["data"] = json.loads(data.pop("data_json"))
     data["archived"] = bool(data["archived"])
@@ -46,9 +44,9 @@ def _record_row(row: aiosqlite.Row) -> dict[str, Any]:
 class RecordsMixin(CacheHost):
     """SQL for record types, records, references and record-to-item links."""
 
-    async def _one(self, sql: str, params: Sequence[Any]) -> aiosqlite.Row | None:
+    async def _one(self, sql: str, params: Sequence[Any]) -> Row | None:
         """The first row (a record type or a record), or None when it is outside the fence."""
-        async with self._require_conn().execute(sql, params) as cur:
+        async with self._db.query(sql, params) as cur:
             row = await cur.fetchone()
         return row if row is not None and in_fence(self._fence, row["project_id"]) else None
 
@@ -66,10 +64,10 @@ class RecordsMixin(CacheHost):
         author: str,
     ) -> dict[str, Any]:
         """Store a new type at version 1 and its first history row."""
-        conn = self._require_conn()
+        db = self._db
         type_id, now = new_ulid(), _now()
         try:
-            await conn.execute(
+            await db.execute(
                 "INSERT INTO record_types (id, project_id, name, purpose, schema_json, "
                 "summary_fields, key_fields, mode, version, created_by, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
@@ -87,7 +85,7 @@ class RecordsMixin(CacheHost):
                     now,
                 ),
             )
-        except sqlite3.IntegrityError as e:
+        except ConflictError as e:
             raise ConflictError(f"a record type named {name!r} already exists here") from e
         await self._write_type_version(type_id, 1, schema_json, "Created", author, now)
         created = await self.get_record_type(type_id)
@@ -104,7 +102,7 @@ class RecordsMixin(CacheHost):
     async def list_record_type_projects(self) -> list[str]:
         """Ids of the projects that have at least one active record type."""
         sql = "SELECT DISTINCT project_id FROM record_types WHERE archived = 0"
-        async with self._require_conn().execute(sql) as cur:
+        async with self._db.query(sql) as cur:
             return [
                 str(row["project_id"])
                 async for row in cur
@@ -130,9 +128,7 @@ class RecordsMixin(CacheHost):
         sql = "SELECT * FROM record_types WHERE project_id = ?"
         if not include_archived:
             sql += " AND archived = 0"
-        async with self._require_conn().execute(
-            sql + " ORDER BY created_at, id", (project_id,)
-        ) as cur:
+        async with self._db.query(sql + " ORDER BY created_at, id", (project_id,)) as cur:
             return [_type_row(row) async for row in cur]
 
     @writes
@@ -148,9 +144,9 @@ class RecordsMixin(CacheHost):
         author: str,
     ) -> dict[str, Any]:
         """Replace a type's definition, bump its version and write the history row."""
-        conn = self._require_conn()
+        db = self._db
         now = _now()
-        await conn.execute(
+        await db.execute(
             "UPDATE record_types SET schema_json = ?, summary_fields = ?, key_fields = ?, "
             "mode = ?, version = version + 1, updated_at = ? WHERE id = ?",
             (schema_json, json.dumps(summary_fields), json.dumps(key_fields), mode, now, type_id),
@@ -167,7 +163,7 @@ class RecordsMixin(CacheHost):
 
     @writes
     async def set_record_type_archived(self, type_id: str, archived: bool) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "UPDATE record_types SET archived = ?, updated_at = ? WHERE id = ?",
             (int(archived), _now(), type_id),
         )
@@ -185,7 +181,7 @@ class RecordsMixin(CacheHost):
     ) -> dict[str, Any]:
         record_id, now = new_ulid(), _now()
         try:
-            await self._require_conn().execute(
+            await self._db.execute(
                 "INSERT INTO records (id, type_id, project_id, data_json, key_norm, "
                 "validated_version, created_by, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -201,7 +197,7 @@ class RecordsMixin(CacheHost):
                     now,
                 ),
             )
-        except sqlite3.IntegrityError as e:
+        except ConflictError as e:
             raise ConflictError("a record with this key already exists") from e
         created = await self.get_record(record_id)
         if created is None:
@@ -215,12 +211,12 @@ class RecordsMixin(CacheHost):
         self, record_id: str, *, data_json: str, key_norm: str | None, validated_version: int
     ) -> dict[str, Any]:
         try:
-            await self._require_conn().execute(
+            await self._db.execute(
                 "UPDATE records SET data_json = ?, key_norm = ?, validated_version = ?, "
                 "updated_at = ? WHERE id = ?",
                 (data_json, key_norm, validated_version, _now(), record_id),
             )
-        except sqlite3.IntegrityError as e:
+        except ConflictError as e:
             raise ConflictError("a record with this key already exists") from e
         updated = await self.get_record(record_id)
         if updated is None:
@@ -238,7 +234,7 @@ class RecordsMixin(CacheHost):
         found: list[dict[str, Any]] = []
         for chunk in chunks(list(record_ids)):
             sql = f"SELECT * FROM records WHERE id IN ({','.join('?' * len(chunk))})"
-            async with self._require_conn().execute(sql, chunk) as cur:
+            async with self._db.query(sql, chunk) as cur:
                 found.extend(
                     [_record_row(r) async for r in cur if in_fence(self._fence, r["project_id"])]
                 )
@@ -270,29 +266,38 @@ class RecordsMixin(CacheHost):
         rows after it in this order, so a row archived or re-sorted meanwhile shifts nothing.
         Each row carries its ``sort_value`` (the sort field's value, else ``created_at``).
         """
-        conn = self._require_conn()
+        db = self._db
         where, params = where_sql(type_id, filters, include_archived, search)
         fence, fence_params = fence_sql(self._fence, "project_id")
         if fence:
             where, params = f"{where} AND {fence[0]}", [*params, *fence_params]
-        async with conn.execute(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
+        async with db.query(f"SELECT COUNT(*) AS n FROM records WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
-        value, order, keyset, value_params, keyset_params = record_order(sort, after)
+        order = record_order(sort, after)
         sql = (
-            f"SELECT *, {value} AS sort_value FROM records WHERE {where}{keyset} "
-            f"ORDER BY {order} LIMIT ? OFFSET ?"
+            f"SELECT *, {order.select} FROM records WHERE {where}{order.keyset} "
+            f"ORDER BY {order.order} LIMIT ? OFFSET ?"
         )
-        order_params = value_params * 2 if sort else []
-        bound = [*value_params, *params, *keyset_params, *order_params, limit, offset]
-        async with conn.execute(sql, bound) as cur:
-            return [_record_row(row) async for row in cur], total
+        bound = [
+            *order.select_params,
+            *params,
+            *order.keyset_params,
+            *order.order_params,
+            limit,
+            offset,
+        ]
+        async with db.query(sql, bound) as cur:
+            rows = [_record_row(row) async for row in cur]
+        for row in rows:
+            row["sort_value"] = sort_value(row)
+        return rows, total
 
     @writes
     async def rekey_records(self, type_id: str, keys: Mapping[str, str | None]) -> None:
         """Replace every record key of a type at once (cleared first, so keys can swap)."""
-        conn = self._require_conn()
-        await conn.execute("UPDATE records SET key_norm = NULL WHERE type_id = ?", (type_id,))
-        await conn.executemany(
+        db = self._db
+        await db.execute("UPDATE records SET key_norm = NULL WHERE type_id = ?", (type_id,))
+        await db.executemany(
             "UPDATE records SET key_norm = ? WHERE id = ?",
             [(key, record_id) for record_id, key in keys.items() if key is not None],
         )
@@ -300,21 +305,21 @@ class RecordsMixin(CacheHost):
     @writes
     async def update_record_data(self, data: Mapping[str, str]) -> None:
         """Store record values a type edit completed (new defaults); not an edit by anyone."""
-        await self._require_conn().executemany(
+        await self._db.executemany(
             "UPDATE records SET data_json = ? WHERE id = ?",
             [(data_json, record_id) for record_id, data_json in data.items()],
         )
 
     @writes
     async def set_record_archived(self, record_id: str, archived: bool) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "UPDATE records SET archived = ?, updated_at = ? WHERE id = ?",
             (int(archived), _now(), record_id),
         )
 
     @writes
     async def delete_record(self, record_id: str) -> None:
-        await self._require_conn().execute("DELETE FROM records WHERE id = ?", (record_id,))
+        await self._db.execute("DELETE FROM records WHERE id = ?", (record_id,))
 
     async def count_records(self, project_id: str) -> dict[str, int]:
         """Active records per type id in the project."""
@@ -324,15 +329,16 @@ class RecordsMixin(CacheHost):
             "SELECT type_id, COUNT(*) AS n FROM records "
             "WHERE project_id = ? AND archived = 0 GROUP BY type_id"
         )
-        async with self._require_conn().execute(sql, (project_id,)) as cur:
+        async with self._db.query(sql, (project_id,)) as cur:
             return {str(row["type_id"]): int(row["n"]) async for row in cur}
 
     @writes
     async def replace_record_refs(self, record_id: str, refs: Sequence[tuple[str, str]]) -> None:
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM record_refs WHERE record_id = ?", (record_id,))
-        await conn.executemany(
-            "INSERT OR IGNORE INTO record_refs (record_id, field, target_id) VALUES (?, ?, ?)",
+        db = self._db
+        await db.execute("DELETE FROM record_refs WHERE record_id = ?", (record_id,))
+        await db.executemany(
+            "INSERT INTO record_refs (record_id, field, target_id) VALUES (?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
             [(record_id, field, target) for field, target in refs],
         )
 
@@ -340,7 +346,7 @@ class RecordsMixin(CacheHost):
     async def _write_type_version(
         self, type_id: str, version: int, schema_json: str, summary: str, author: str, now: str
     ) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "INSERT INTO record_type_versions VALUES (?, ?, ?, ?, ?, ?)",
             (type_id, version, schema_json, summary, author, now),
         )
@@ -355,7 +361,7 @@ class RecordsMixin(CacheHost):
         field: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Records pointing at this record, as ``{record_id, field, type_id}``, and the total."""
-        conn = self._require_conn()
+        db = self._db
         where, params = "r.target_id = ?", [record_id]
         if not include_archived:
             where += " AND x.archived = 0"
@@ -370,13 +376,13 @@ class RecordsMixin(CacheHost):
             where += f" AND {fence[0]}"
             params.extend(fence_params)
         join = "FROM record_refs r JOIN records x ON x.id = r.record_id"
-        async with conn.execute(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
+        async with db.query(f"SELECT COUNT(*) AS n {join} WHERE {where}", params) as cur:
             total = int((await cur.fetchone())["n"])  # type: ignore[index]
         sql = (
             "SELECT r.record_id AS record_id, r.field AS field, x.type_id AS type_id "
             f"{join} WHERE {where} ORDER BY x.created_at, x.id LIMIT ?"
         )
-        async with conn.execute(sql, [*params, limit]) as cur:
+        async with db.query(sql, [*params, limit]) as cur:
             return [dict(row) async for row in cur], total
 
     async def count_referrers_by_field(self, record_id: str) -> list[dict[str, Any]]:
@@ -388,20 +394,20 @@ class RecordsMixin(CacheHost):
         )
         fence, fence_params = fence_sql(self._fence, "x.project_id")
         sql = sql.format(fence="".join(f" AND {c}" for c in fence))
-        async with self._require_conn().execute(sql, (record_id, *fence_params)) as cur:
+        async with self._db.query(sql, (record_id, *fence_params)) as cur:
             return [dict(row) async for row in cur]
 
     @writes
     async def link_record_item(self, record_id: str, item_id: str, link_type: str) -> None:
-        await self._require_conn().execute(
-            "INSERT OR IGNORE INTO record_item_links (record_id, item_id, link_type, created_at) "
-            "VALUES (?, ?, ?, ?)",
+        await self._db.execute(
+            "INSERT INTO record_item_links (record_id, item_id, link_type, created_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
             (record_id, item_id, link_type, _now()),
         )
 
     @writes
     async def unlink_record_item(self, record_id: str, item_id: str, link_type: str) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "DELETE FROM record_item_links WHERE record_id = ? AND item_id = ? AND link_type = ?",
             (record_id, item_id, link_type),
         )
@@ -412,15 +418,13 @@ class RecordsMixin(CacheHost):
             "WHERE record_id = ?{fence} ORDER BY created_at, item_id"
         )
         fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with self._require_conn().execute(
-            sql.format(fence=fence), (record_id, *fence_params)
-        ) as cur:
+        async with self._db.query(sql.format(fence=fence), (record_id, *fence_params)) as cur:
             return [dict(row) async for row in cur]
 
     async def list_all_record_types(self) -> list[dict[str, Any]]:
         """Every record type in every project, archived too, oldest first (for the export)."""
         sql = "SELECT * FROM record_types ORDER BY created_at, id"
-        async with self._require_conn().execute(sql) as cur:
+        async with self._db.query(sql) as cur:
             return [_type_row(row) async for row in cur]
 
     async def list_all_records(
@@ -432,7 +436,7 @@ class RecordsMixin(CacheHost):
             sql += " WHERE (created_at, id) > (?, ?)"
             params = list(after)
         sql += " ORDER BY created_at, id LIMIT ?"
-        async with self._require_conn().execute(sql, [*params, limit]) as cur:
+        async with self._db.query(sql, [*params, limit]) as cur:
             return [_record_row(row) async for row in cur]
 
     async def list_all_record_item_links(self) -> list[dict[str, Any]]:
@@ -441,5 +445,5 @@ class RecordsMixin(CacheHost):
             "SELECT record_id, item_id, link_type, created_at FROM record_item_links "
             "ORDER BY created_at, record_id, item_id, link_type"
         )
-        async with self._require_conn().execute(sql) as cur:
+        async with self._db.query(sql) as cur:
             return [dict(row) async for row in cur]

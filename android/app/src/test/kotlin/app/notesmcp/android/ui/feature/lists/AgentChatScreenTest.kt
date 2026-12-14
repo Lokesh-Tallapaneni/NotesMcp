@@ -1,0 +1,293 @@
+package app.notesmcp.android.ui.feature.lists
+
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.repository.AgentChatStore
+import app.notesmcp.android.data.repository.Cached
+import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.domain.model.AgentState
+import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatKind
+import app.notesmcp.android.domain.model.ChatMember
+import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.HeldReason
+import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.MessageStatus
+import app.notesmcp.android.domain.model.Recipient
+import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.TurnProgress
+import app.notesmcp.android.domain.model.TurnStep
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AgentChatScreenTest {
+    private val at = Instant.parse("2026-12-13T10:00:00Z")
+    private val planner = ChatMember("Kp3Lr7Qa", "Planner", "a1", AgentState.WORKING, "Answering a message")
+    private val builder = ChatMember("Bd9Xy2Wq", "Builder", "a2", AgentState.IDLE, "Ready")
+    private val chat = Chat(
+        "group:01JF", ChatKind.GROUP, "Launch", ChatMode.APPROVE, paused = false, archived = false,
+        members = listOf(planner, builder), lastActivityAt = at, preview = null, previewAuthor = null, waiting = 1
+    )
+
+    private fun post(id: String, body: String, mine: Boolean = true, held: HeldReason? = null, status: MessageStatus) =
+        ChatPost(
+            id, chat.id, if (mine) "You" else "Planner", if (mine) "person" else planner.prefix, mine, body, at,
+            replyTo = null, mentions = emptyList(), mentionsAll = false, held = held, editedBy = null, notice = false,
+            recipients = listOf(Recipient("m-$id", builder.prefix, "Builder", status, null)), steps = 0
+        )
+
+    private val queued = post("q1", "Also check the tests", status = MessageStatus.QUEUED)
+    private val heldPost = post(
+        "h1",
+        "Builder, ship it",
+        mine = false,
+        held = HeldReason.APPROVAL,
+        status = MessageStatus.WAITING_FOR_APPROVAL
+    )
+
+    private fun view(
+        posts: List<ChatPost>,
+        queued: List<ChatPost> = emptyList(),
+        progress: List<TurnProgress> = emptyList()
+    ) =
+        ChatView(
+            chat,
+            posts,
+            queued,
+            held = posts.filter {
+                it.held != null
+            }.map { it.id },
+            progress,
+            nextCursor = null
+        )
+
+    private class FakeResource(first: ChatView) : Resource<ChatView> {
+        val saved = MutableStateFlow<Cached<ChatView>?>(Cached(first, Instant.EPOCH))
+        var refreshes = 0
+        var next: ChatView? = null
+
+        override fun observe(): Flow<Cached<ChatView>?> = saved
+
+        override suspend fun refresh(): AppResult<Unit> {
+            refreshes++
+            next?.let { saved.value = Cached(it, Instant.EPOCH) }
+            return AppResult.Success(Unit)
+        }
+    }
+
+    private class FakeStore(val resource: FakeResource) : AgentChatStore {
+        val calls = mutableListOf<String>()
+        val onPhone = MutableStateFlow<List<ChatPost>>(emptyList())
+
+        override fun chatView(chatId: String): Resource<ChatView> = resource
+
+        override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = onPhone
+
+        override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
+            ok("post $body ${replyTo.orEmpty()}")
+
+        override suspend fun steps(postId: String): AppResult<List<TurnStep>> =
+            AppResult.Success(listOf(TurnStep("s1", "Read a.py", StepOutcome.DONE)))
+
+        override suspend fun setMode(chatId: String, mode: ChatMode, sendWaiting: Boolean) = ok(
+            "mode $mode $sendWaiting"
+        )
+
+        override suspend fun resume(chatId: String) = ok("resume")
+
+        override suspend fun rename(chatId: String, name: String) = ok("rename $name")
+
+        override suspend fun archive(chatId: String) = ok("archive")
+
+        override suspend fun approve(messageIds: List<String>) = ok("approve $messageIds")
+
+        override suspend fun sendEdited(messageId: String, body: String) = ok("send-edited $messageId $body")
+
+        override suspend fun decline(messageId: String) = ok("decline $messageId")
+
+        override suspend fun editQueued(messageId: String, body: String) = ok("edit $messageId $body")
+
+        override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
+
+        override suspend fun earlier(chatId: String, before: String) = AppResult.Success(view(emptyList()))
+
+        private fun ok(call: String): AppResult<Unit> {
+            calls += call
+            return AppResult.Success(Unit)
+        }
+
+        private fun view(posts: List<ChatPost>) =
+            ChatView(resource.saved.value!!.value.chat, posts, emptyList(), emptyList(), emptyList(), null)
+    }
+
+    private val live = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 16)
+    private lateinit var resource: FakeResource
+    private lateinit var store: FakeStore
+    private lateinit var model: AgentChatViewModel
+
+    private fun open(first: ChatView) {
+        resource = FakeResource(first)
+        store = FakeStore(resource)
+        model = AgentChatViewModel(store, live, chat.id, now = { at })
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `queued_message_moves_into_chat_on_pickup`() {
+        open(view(emptyList(), queued = listOf(queued)))
+        assertEquals(listOf(queued.id), model.state.value.queued.map { it.id })
+        resource.next =
+            view(listOf(queued.copy(recipients = listOf(queued.recipients[0].copy(status = MessageStatus.READ)))))
+        live.tryEmit(LiveEvent.AgentChat(chat.id, "status"))
+        assertEquals(1, resource.refreshes)
+        assertEquals(emptyList<ChatPost>(), model.state.value.queued)
+        assertEquals(listOf(queued.id), model.state.value.posts.map { it.id })
+    }
+
+    @Test
+    fun `events about other chats are ignored`() {
+        open(view(emptyList()))
+        live.tryEmit(LiveEvent.AgentChat("direct:other", "post"))
+        assertEquals(0, resource.refreshes)
+    }
+
+    @Test
+    fun `approval_card_actions_call_the_api`() {
+        open(view(listOf(heldPost)))
+        model.onEvent(ChatEvent.Approve(heldPost))
+        model.onEvent(ChatEvent.SendEdited(heldPost, "Ship it after the tests"))
+        model.onEvent(ChatEvent.Decline(heldPost))
+        assertEquals(
+            listOf("approve [m-h1]", "send-edited m-h1 Ship it after the tests", "decline m-h1"),
+            store.calls
+        )
+        assertEquals(ChatNotice.Kind.NOT_SENT, model.state.value.notice?.kind)
+        assertEquals(listOf("Planner", "Builder"), model.state.value.notice?.words)
+    }
+
+    @Test
+    fun `progress_text_grows_and_collapses_on_done`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        assertEquals("Hel", model.state.value.answers.getValue("a1").text)
+        live.tryEmit(progress("lo", steps = listOf(TurnStep("s1", "Read a.py", StepOutcome.RUNNING))))
+        live.tryEmit(progress(" there", steps = listOf(TurnStep("s1", "Read a.py", StepOutcome.DONE))))
+        val answer = model.state.value.answers.getValue("a1")
+        assertEquals("Hello there", answer.text)
+        assertEquals(listOf(StepOutcome.DONE), answer.steps.map { it.outcome })
+        live.tryEmit(progress("", done = true))
+        assertTrue(model.state.value.answers.isEmpty())
+        assertEquals(1, resource.refreshes)
+    }
+
+    @Test
+    fun `an event heard twice is added once`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        val lo = progress("lo")
+        live.tryEmit(lo)
+        live.tryEmit(lo)
+        assertEquals("Hello", model.state.value.answers.getValue("a1").text)
+        assertEquals(0, resource.refreshes)
+    }
+
+    @Test
+    fun `an event after a gap waits for the chat, then follows what it brings`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        // Event 2 ("lo") never arrives; the chat read after the gap holds it.
+        resource.next =
+            view(
+                emptyList(),
+                progress = listOf(TurnProgress("a1", "t1", chat.id, "Hello", "", emptyList(), 0, part = 2))
+            )
+        live.tryEmit(progress(" there", part = 3))
+        assertEquals(1, resource.refreshes)
+        assertEquals("Hello there", model.state.value.answers.getValue("a1").text)
+    }
+
+    @Test
+    fun `gap_refetches_the_open_chat`() {
+        open(
+            view(emptyList(), progress = listOf(TurnProgress("a1", "t1", chat.id, "Hel", "", emptyList(), 0, part = 1)))
+        )
+        live.tryEmit(LiveEvent.Gap)
+        assertEquals(1, resource.refreshes)
+    }
+
+    @Test
+    fun `sending clears the box and the reply, and goes through the queue on the phone`() {
+        open(view(listOf(heldPost)))
+        model.onEvent(ChatEvent.ReplyTo(heldPost))
+        model.onEvent(ChatEvent.Typed("Looks good"))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(listOf("post Looks good h1"), store.calls)
+        assertEquals("", model.state.value.draft)
+        assertNull(model.state.value.replyTo)
+    }
+
+    @Test
+    fun `a blank message is not sent`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Typed("   "))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(emptyList<String>(), store.calls)
+    }
+
+    @Test
+    fun `removing a queued message offers Undo, which posts it again`() {
+        open(view(emptyList(), queued = listOf(queued)))
+        model.onEvent(ChatEvent.RemoveQueued(queued))
+        val notice = model.state.value.notice!!
+        assertEquals(ChatNotice.Kind.REMOVED, notice.kind)
+        notice.undo!!.invoke()
+        assertEquals(listOf("remove m-q1", "post Also check the tests "), store.calls)
+    }
+
+    @Test
+    fun `switching to Auto with messages waiting asks first`() {
+        open(view(listOf(heldPost)))
+        model.onEvent(ChatEvent.SetMode(ChatMode.AUTO))
+        assertEquals(1, model.state.value.askSendWaiting)
+        assertEquals(emptyList<String>(), store.calls)
+        model.onEvent(ChatEvent.ConfirmMode(sendWaiting = true))
+        assertEquals(listOf("mode AUTO true"), store.calls)
+        assertNull(model.state.value.askSendWaiting)
+    }
+
+    private var parts = 1
+
+    private fun progress(
+        text: String,
+        steps: List<TurnStep> = emptyList(),
+        done: Boolean = false,
+        part: Int = if (done) parts else ++parts
+    ) = LiveEvent.AgentProgress("a1", "t1", chat.id, text, "", steps, 0, part, done)
+}

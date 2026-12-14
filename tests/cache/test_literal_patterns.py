@@ -10,11 +10,12 @@ import pytest
 from notesmcp.cache._record_sql import _path
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ValidationError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     for n, who in enumerate(["ann_b", "annxb", "100% joe"]):

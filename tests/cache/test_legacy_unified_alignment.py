@@ -13,7 +13,11 @@ from pathlib import Path
 import aiosqlite
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
+
+pytestmark = pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 
 
 async def _seed_legacy_unified_tables(path: str) -> None:
@@ -59,7 +63,7 @@ async def test_migrate_aligns_legacy_items_in_place(tmp_path: Path) -> None:
     db_path = str(tmp_path / "legacy.db")
     await _seed_legacy_unified_tables(db_path)
 
-    cache = UnifiedCache(path=db_path)
+    cache = make_cache(db_path)
     await cache.open()
     try:
         await cache.migrate()  # must not raise
@@ -89,7 +93,7 @@ async def test_migrate_aligns_legacy_items_in_place(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_align_is_idempotent_on_fresh_db(tmp_path: Path) -> None:
     """Fresh DB must still migrate cleanly; alignment is a no-op there."""
-    cache = UnifiedCache(path=str(tmp_path / "fresh.db"))
+    cache = make_cache(str(tmp_path / "fresh.db"))
     await cache.open()
     try:
         await cache.migrate()
@@ -103,14 +107,14 @@ async def test_align_is_idempotent_on_fresh_db(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_align_is_idempotent_on_already_unified_db(tmp_path: Path) -> None:
     """A DB that already has unified columns must not re-add or error."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     try:
         await cache.migrate()
     finally:
         await cache.close()
 
-    cache2 = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache2 = make_cache(str(tmp_path / "u.db"))
     await cache2.open()
     try:
         await cache2.migrate()  # must not raise on second open
@@ -132,7 +136,7 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
 
     db_path = str(tmp_path / "legacy.db")
     await _seed_legacy_unified_tables(db_path)
-    cache = UnifiedCache(path=db_path)
+    cache = make_cache(db_path)
     await cache.open()
     try:
         await cache.migrate()
@@ -158,7 +162,7 @@ async def test_legacy_items_remain_findable_after_alignment(tmp_path: Path) -> N
     """After alignment, legacy items show up through the unified read path."""
     db_path = str(tmp_path / "legacy.db")
     await _seed_legacy_unified_tables(db_path)
-    cache = UnifiedCache(path=db_path)
+    cache = make_cache(db_path)
     await cache.open()
     try:
         await cache.migrate()

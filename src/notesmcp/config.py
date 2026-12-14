@@ -33,16 +33,10 @@ from notesmcp.core.models import LOCAL_SOURCE
 from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.providers.context import ProviderSettings
 from notesmcp.registry import lookup
+from notesmcp.storage.contract import Backend
+from notesmcp.storage.url import DatabaseUrl, parse_database_url
 
 logger = logging.getLogger(__name__)
-
-# storage_backend words that are not providers: both mean items stored by the local source.
-LEGACY_LOCAL_BACKENDS: frozenset[str] = frozenset({"sqlite", "postgres"})
-
-
-def _is_remote_provider(name: str) -> bool:
-    """A registered provider with its own credentials; read from the registry on each call."""
-    return name != LOCAL_SOURCE and lookup.is_registered(name)
 
 
 def _default_sqlite_path() -> Path:
@@ -95,13 +89,6 @@ def reveal(secret: SecretStr | None) -> str:
     return "" if secret is None else secret.get_secret_value()
 
 
-def _credential_value(env_var: str, loaded: Any) -> Any:
-    """A credential set via the environment or any Settings source (``.env``, ``config.toml``)."""
-    if isinstance(loaded, Settings):
-        return loaded.configured_credential(env_var)
-    return os.environ.get(env_var)
-
-
 def _unflattened_credential_vars(fields: Mapping[str, FieldInfo]) -> tuple[str, ...]:
     """Credential variables a registered provider declares without a flat Settings field."""
     return tuple(
@@ -119,23 +106,6 @@ def _read_toml(path: Path) -> dict[str, Any]:
         return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"{path} could not be read as TOML: {e}") from e
-
-
-def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]:
-    """Return env vars required by the backend's source CREDENTIAL_SCHEMA but unset.
-
-    Walks the source registry instead of hand-listing fields so a new required
-    credential in any source schema is enforced at startup automatically.
-    """
-    from notesmcp.sources._catalog import all_sources
-
-    entry = next((e for e in all_sources() if e.name == backend), None)
-    if entry is None:  # pragma: no cover - storage_backend is checked against the registry
-        return []
-    schema = getattr(entry.cls, "CREDENTIAL_SCHEMA", None)
-    if schema is None:  # pragma: no cover - registered sources declare a schema
-        return []
-    return [f.env_var for f in schema.required_fields() if not _credential_value(f.env_var, loaded)]
 
 
 def config_toml_path() -> Path:
@@ -173,6 +143,56 @@ class _ConfigTomlSource(PydanticBaseSettingsSource):
                 reason = e.errors(include_input=False)[0]["msg"]
                 raise ConfigError(f"{path}: {name} is not valid: {reason}") from None
         return data
+
+
+def _retired_advice(name: str, value: object) -> str | None:
+    """What replaces a retired setting, or None when ``name`` is still read."""
+    if name == "postgres_url":
+        return "set NOTESMCP_DATABASE_URL to the same postgresql:// URL"
+    if name in ("postgres_pool_min", "postgres_pool_max"):
+        return "NOTESMCP_DATABASE_POOL_MAX sets the most connections a Postgres database gets"
+    if name != "storage_backend":
+        return None
+    backend = str(value).strip().lower()
+    if backend == "postgres":
+        return "use NOTESMCP_SOURCES=local and NOTESMCP_DATABASE_URL=postgresql://..."
+    if backend in ("sqlite", LOCAL_SOURCE, ""):
+        return f"use NOTESMCP_SOURCES={LOCAL_SOURCE}"
+    return f"use NOTESMCP_SOURCES={LOCAL_SOURCE},{backend}"
+
+
+_RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_backend")
+
+
+class _RetiredSettings(PydanticBaseSettingsSource):
+    """Stops startup on a setting that is no longer read, naming what replaced it.
+
+    Checked in the environment, ``.env`` and ``config.toml``; the value is never echoed.
+    """
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], dotenv: PydanticBaseSettingsSource, path: Path
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv = dotenv
+        self._path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
+        toml = _read_toml(self._path)
+        for name in _RETIRED:
+            variable = f"NOTESMCP_{name.upper()}"
+            for shown, value in (
+                (variable, os.environ.get(variable)),
+                (variable, dotenv_vars.get(variable.lower())),
+                (f"{self._path}: {name}", toml.get(name)),
+            ):
+                if value is not None:
+                    raise ConfigError(f"{shown} is no longer read: {_retired_advice(name, value)}")
+        return {}
 
 
 class _ProviderCredentialSource(PydanticBaseSettingsSource):
@@ -224,6 +244,7 @@ class Settings(BaseSettings):
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         # First wins: arguments, NOTESMCP_* environment, .env, config.toml, then the defaults.
         return (
+            _RetiredSettings(settings_cls, dotenv_settings, config_toml_path()),
             init_settings,
             env_settings,
             dotenv_settings,
@@ -249,8 +270,6 @@ class Settings(BaseSettings):
             return flat
         return self.provider_credentials.get(env_var) or None
 
-    # sqlite, postgres or any registered remote provider (checked against the registry).
-    storage_backend: str = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     # Where uploaded attachments are stored; defaults to a folder beside the database.
     attachments_path: Path | None = None
@@ -260,15 +279,18 @@ class Settings(BaseSettings):
     # Let an outbound webhook reach a LAN or loopback address (a self-hosted n8n); off by default,
     # since a webhook could otherwise be pointed at a service only this computer can reach.
     webhooks_allow_private: bool = False
-    postgres_url: SecretStr | None = None
-    postgres_pool_min: int = 1
-    postgres_pool_max: int = 10
+    # Where the data lives: sqlite:///<file> or postgresql://user:password@host/db. Unset: the
+    # SQLite file at sqlite_path.
+    database_url: SecretStr | None = None
+    # Most connections a Postgres database is opened with (one writer, the rest readers).
+    database_pool_max: int = 5
     display_timezone: str = Field(default_factory=_default_timezone)
     # IANA zone that decides the server's calendar day: today, overdue, due today, week starts,
     # per-day counts and what a plain date such as 2026-11-20 means. Timestamps stay UTC.
     # Unset: this computer's own zone; UTC (with a warning) only when that cannot be found.
     timezone: str = "UTC"
     _timezone_source: Literal["setting", "detected", "fallback"] = PrivateAttr(default="setting")
+    _database: DatabaseUrl = PrivateAttr()
     web_host: str = "127.0.0.1"
     web_port: int = 8765
     # Who can reach this server, as chosen in Setup or Settings, Access: "local" (this computer),
@@ -362,7 +384,7 @@ class Settings(BaseSettings):
     hooks_disabled: str | None = None
 
     # Multi-source aggregator
-    # comma-separated; if None, synthesised from storage_backend
+    # Comma list of the enabled sources; unset: every registered source, unconfigured ones as cards.
     sources: str | None = None
     github_login: str | None = None
     # env: NOTESMCP_GITHUB_OWNERS — comma-separated `owner` or `owner/repo`
@@ -475,16 +497,6 @@ class Settings(BaseSettings):
     # the newest copies are kept and older ones are deleted.
     migration_backups_keep: int = 3
 
-    @field_validator("storage_backend")
-    @classmethod
-    def _known_backend(cls, v: str) -> str:
-        if v in LEGACY_LOCAL_BACKENDS or _is_remote_provider(v):
-            return v
-        known = sorted(
-            LEGACY_LOCAL_BACKENDS | {n for n in lookup.names() if _is_remote_provider(n)}
-        )
-        raise ValueError(f"storage_backend must be one of {', '.join(known)}; got {v!r}")
-
     @field_validator("web_port", "public_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:
@@ -508,6 +520,13 @@ class Settings(BaseSettings):
     def _idempotency_ttl_in_range(cls, v: int) -> int:
         if not 1 <= v <= 365:
             raise ValueError(f"idempotency_ttl_days must be 1..365, got {v}")
+        return v
+
+    @field_validator("database_pool_max")
+    @classmethod
+    def _database_pool_max_in_range(cls, v: int) -> int:
+        if not 1 <= v <= 50:
+            raise ConfigError(f"database_pool_max must be 1..50, got {v}")
         return v
 
     @field_validator("migration_backups_keep")
@@ -569,25 +588,30 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _database_url_names_the_database(self) -> Settings:
+        raw = reveal(self.database_url)
+        if not raw:
+            self._database = DatabaseUrl(backend=Backend.SQLITE, path=self.sqlite_path)
+            return self
+        url = parse_database_url(raw)
+        if url.backend is Backend.SQLITE and url.path is not None:
+            named = "sqlite_path" in self.model_fields_set
+            if named and url.path.resolve() != self.sqlite_path.resolve():
+                raise ConfigError(
+                    f"NOTESMCP_DATABASE_URL names {url.path} but NOTESMCP_SQLITE_PATH names "
+                    f"{self.sqlite_path}; set one of them"
+                )
+            # Backups, attachments and the doctor follow the file in use.
+            self.sqlite_path = url.path
+        self._database = url
+        return self
+
+    def database(self) -> DatabaseUrl:
+        """The database the server opens: NOTESMCP_DATABASE_URL, else the file at sqlite_path."""
+        return self._database
+
+    @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:
         if self.attachments_path is None:
             self.attachments_path = self.sqlite_path.parent / "attachments"
-        return self
-
-    @model_validator(mode="after")
-    def _backend_credentials_present(self) -> Settings:
-        if self.storage_backend == "postgres" and not reveal(self.postgres_url):
-            raise ValueError(
-                "storage_backend=postgres requires NOTESMCP_POSTGRES_URL "
-                "(format: postgresql://user:pass@host:port/dbname or "
-                "postgres://user:pass@host:port/dbname)"
-            )
-        if self.postgres_pool_min > self.postgres_pool_max:
-            raise ValueError("postgres_pool_min must be <= postgres_pool_max")
-        if _is_remote_provider(self.storage_backend):
-            missing = _missing_env_vars_for_backend(self.storage_backend, self)
-            if missing:
-                raise ValueError(
-                    f"storage_backend={self.storage_backend} requires {', '.join(missing)}"
-                )
         return self

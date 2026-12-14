@@ -8,10 +8,10 @@ import pytest
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.mcp_server._helpers import mcp_call
 
 pytestmark = pytest.mark.asyncio
@@ -21,7 +21,7 @@ async def _build_server_with_mixed_sources():
     """An AggregatorService over a UnifiedCache pre-seeded with local + remote rows."""
     from veloce.contrib.mcp.server import MCPServer
 
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     now = datetime.now(UTC)

@@ -4,15 +4,15 @@ import pytest
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def svc(tmp_path):
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()

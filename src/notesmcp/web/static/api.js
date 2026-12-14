@@ -47,6 +47,33 @@
       messages: function (limit) { return get("/agents/messages?limit=" + limit); },
       broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
     },
+    agentChats: {
+      list: function (params) { return withQuery("/agent-chats", params); },
+      create: function (body) { return post("/agent-chats", body); },
+      update: function (id, body) { return send("PATCH", "/agent-chats/" + enc(id), body); },
+      post: function (id, body) { return post("/agent-chats/" + enc(id) + "/posts", body); },
+      approve: function (ids) { return post("/agent-chats/messages/approve", { ids: ids }); },
+      sendEdited: function (id, body) { return post("/agent-chats/messages/" + enc(id) + "/send-edited", { body: body }); },
+      decline: function (id) { return post("/agent-chats/messages/" + enc(id) + "/decline", {}); },
+      editQueued: function (id, body) { return send("PATCH", "/agent-chats/messages/" + enc(id), { body: body }); },
+      removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
+      chats: function () { return ui("/agent-chats/list"); },
+      view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); },
+      steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); }
+    },
+    agentSessions: {
+      list: function () { return get("/agent-sessions"); },
+      get: function (id) { return get("/agent-sessions/" + enc(id)); },
+      create: function (body) { return post("/agent-sessions", body); },
+      update: function (id, body) { return send("PATCH", "/agent-sessions/" + enc(id), body); },
+      remove: function (id) { return send("DELETE", "/agent-sessions/" + enc(id)); },
+      start: function (id) { return post("/agent-sessions/" + enc(id) + "/start", {}); },
+      stop: function (id) { return post("/agent-sessions/" + enc(id) + "/stop", {}); },
+      restart: function (id) { return post("/agent-sessions/" + enc(id) + "/restart", {}); },
+      stopAnswer: function (id) { return post("/agent-sessions/" + enc(id) + "/stop-answer", {}); },
+      resumePair: function (pair) { return post("/agent-sessions/pairs/resume", { pair: pair }); },
+      runtimes: function () { return get("/agent-sessions/runtimes"); }
+    },
     archive: {
       empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },
       remove: function (ids) { return send("DELETE", "/archive/items?" + query({ ids: ids })); }
@@ -166,6 +193,7 @@
     },
     settings: {
       mcp: function () { return get("/settings/mcp"); },
+      database: function () { return get("/settings/database"); },
       sources: function () { return get("/settings/sources"); },
       connectSource: function (name, values, clear) { return post("/settings/sources/" + enc(name), clear && clear.length ? { values: values, clear: clear } : { values: values }); },
       security: function () { return get("/settings/security"); },

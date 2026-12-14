@@ -22,6 +22,8 @@ from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
+pytestmark = pytest.mark.usefixtures("agents_talk_without_approval")
+
 _WS_PATH = "/api/v1/agents/ws"
 _REMOTE_XFF = {"X-Forwarded-For": "127.0.0.1, 203.0.113.9"}
 _RECV_TIMEOUT = 5.0

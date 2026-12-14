@@ -9,20 +9,21 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
     await c.close()
 
 
-async def test_a_constraint_failure_is_a_conflict(cache: UnifiedCache) -> None:
-    with pytest.raises(ConflictError, match="FOREIGN KEY"):
+async def test_a_broken_reference_is_a_validation_error(cache: UnifiedCache) -> None:
+    with pytest.raises(ValidationError, match=r"(?i)foreign key"):
         await cache.add_item_tag(item_id="nope", tag_id="nope")
 
 

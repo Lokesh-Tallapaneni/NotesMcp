@@ -10,9 +10,13 @@ import pytest
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry.spec import (
+    CAPABILITY_VERBS,
+    REMOTE_WRITES,
+    WRITE_CAPABILITIES,
     Capability,
     Display,
     ProviderSpec,
+    SourceKind,
     SyncPolicy,
     WebhookSpec,
 )
@@ -159,3 +163,23 @@ def test_a_capability_must_be_a_capability() -> None:
 def test_a_bad_family_is_refused() -> None:
     with pytest.raises(ConfigError, match="family"):
         _spec(family="Blob Family")
+
+
+def test_a_provider_is_a_connected_service_unless_it_says_otherwise() -> None:
+    assert _spec().kind is SourceKind.SERVICE
+
+
+@pytest.mark.parametrize("capability", sorted(WRITE_CAPABILITIES))
+def test_a_file_feed_that_declares_a_write_is_refused(capability: Capability) -> None:
+    with pytest.raises(ConfigError, match=f"file feed.*{capability.value}"):
+        _spec(kind=SourceKind.FILE_FEED, capabilities=frozenset({capability}))
+
+
+def test_a_file_feed_may_declare_reads() -> None:
+    spec = _spec(kind=SourceKind.FILE_FEED, capabilities=frozenset({Capability.COMMENT_READ}))
+    assert spec.kind is SourceKind.FILE_FEED
+
+
+def test_the_write_capabilities_are_exactly_those_whose_verbs_write() -> None:
+    writes = {c for c, verbs in CAPABILITY_VERBS.items() if set(verbs) & set(REMOTE_WRITES)}
+    assert writes == WRITE_CAPABILITIES

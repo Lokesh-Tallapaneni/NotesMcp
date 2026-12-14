@@ -221,10 +221,11 @@
   }
 
   function complete(id, b) {
+    var untick = NM.itemActions.tick(b);
+    if (!untick) return;
     var title = titleOf(id);
-    b.disabled = true;
     NM.itemActions.run("done", [id], b).then(function (res) {
-      if (!res.ok.length) b.disabled = false;
+      if (!res.ok.length) untick();
       NM.itemActions.report(res, load, { title: title, retry: function () { complete(id, b); } });
       load(); NM.refreshNav();
     });

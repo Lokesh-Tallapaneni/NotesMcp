@@ -1,5 +1,19 @@
 {
  "routes": {
+  "DELETE /api/v1/agent-chats/messages/{message_id}": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/archive": {
    "params": [
     "query:confirm"
@@ -155,6 +169,38 @@
    "body": [],
    "response": []
   },
+  "GET /api/ui/agent-chats/list": {
+   "params": [],
+   "body": [],
+   "response": [
+    "older",
+    "recent"
+   ]
+  },
+  "GET /api/ui/agent-chats/posts/{post_id}/steps": {
+   "params": [
+    "path:post_id*"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
+  "GET /api/ui/agent-chats/{chat_id}/view": {
+   "params": [
+    "path:chat_id*",
+    "query:before"
+   ],
+   "body": [],
+   "response": [
+    "chat",
+    "held",
+    "next_cursor",
+    "posts",
+    "progress",
+    "queued"
+   ]
+  },
   "GET /api/ui/items/{item_id}/view": {
    "params": [
     "path:item_id*"
@@ -218,6 +264,7 @@
    "params": [],
    "body": [],
    "response": [
+    "agents",
     "notes",
     "review",
     "sources",
@@ -350,6 +397,63 @@
     "names",
     "next_cursor",
     "total"
+   ]
+  },
+  "GET /api/v1/agent-chats": {
+   "params": [
+    "query:archived"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/agent-sessions": {
+   "params": [],
+   "body": [],
+   "response": [
+    "can_manage",
+    "items",
+    "limit",
+    "next_cursor",
+    "pair_limit",
+    "running",
+    "runtimes",
+    "total"
+   ]
+  },
+  "GET /api/v1/agent-sessions/runtimes": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
    ]
   },
   "GET /api/v1/agents/connected-keys": {
@@ -952,6 +1056,13 @@
     "clients"
    ]
   },
+  "GET /api/v1/settings/database": {
+   "params": [],
+   "body": [],
+   "response": [
+    "database"
+   ]
+  },
   "GET /api/v1/settings/master-key": {
    "params": [],
    "body": [],
@@ -1348,6 +1459,76 @@
    "body": [],
    "response": []
   },
+  "PATCH /api/v1/agent-chats/messages/{message_id}": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "PATCH /api/v1/agent-chats/{chat_id}": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [
+    "archived",
+    "members",
+    "mode",
+    "name",
+    "paused",
+    "send_waiting"
+   ],
+   "response": [
+    "archived",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "preview",
+    "preview_author",
+    "title",
+    "waiting"
+   ]
+  },
+  "PATCH /api/v1/agent-sessions/{agent_id}": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [
+    "cap_s",
+    "idle_s",
+    "model",
+    "name",
+    "permission_mode",
+    "workdir"
+   ],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
   "PATCH /api/v1/items/{item_id}": {
    "params": [
     "path:item_id*"
@@ -1545,6 +1726,234 @@
     "name"
    ]
   },
+  "POST /api/v1/agent-chats": {
+   "params": [],
+   "body": [
+    "members*",
+    "mode",
+    "name*"
+   ],
+   "response": [
+    "archived",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "preview",
+    "preview_author",
+    "title",
+    "waiting"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/approve": {
+   "params": [],
+   "body": [
+    "ids*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/{message_id}/decline": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/messages/{message_id}/send-edited": {
+   "params": [
+    "path:message_id*"
+   ],
+   "body": [
+    "body*"
+   ],
+   "response": [
+    "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/posts": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [
+    "body*",
+    "idempotency_key",
+    "reply_to"
+   ],
+   "response": [
+    "author",
+    "author_prefix",
+    "body",
+    "chat_id",
+    "created_at",
+    "edited_by",
+    "held",
+    "id",
+    "mentions",
+    "mentions_all",
+    "mine",
+    "notice",
+    "recipients",
+    "reply_to",
+    "steps"
+   ]
+  },
+  "POST /api/v1/agent-sessions": {
+   "params": [],
+   "body": [
+    "model",
+    "name*",
+    "permission_mode",
+    "projects",
+    "runtime*",
+    "workdir*"
+   ],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
+  "POST /api/v1/agent-sessions/pairs/resume": {
+   "params": [],
+   "body": [
+    "pair*"
+   ],
+   "response": [
+    "can_manage",
+    "items",
+    "limit",
+    "next_cursor",
+    "pair_limit",
+    "running",
+    "runtimes",
+    "total"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/restart": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/start": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/stop": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/stop-answer": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "attach_command",
+    "cap_s",
+    "created_at",
+    "enabled",
+    "id",
+    "idle_s",
+    "key_prefix",
+    "last_error",
+    "model",
+    "name",
+    "paused",
+    "permission_mode",
+    "runtime",
+    "runtime_label",
+    "state",
+    "state_text",
+    "workdir",
+    "working_since"
+   ]
+  },
   "POST /api/v1/agents/ack": {
    "params": [],
    "body": [
@@ -1621,6 +2030,7 @@
    "params": [],
    "body": [
     "body*",
+    "chat",
     "idempotency_key",
     "reply_to",
     "to_prefix*"
@@ -1628,10 +2038,12 @@
    "response": [
     "acked_at",
     "body",
+    "chat_id",
     "created_at",
     "from_prefix",
     "id",
     "reply_to",
+    "status",
     "to_prefix"
    ]
   },

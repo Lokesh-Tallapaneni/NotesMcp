@@ -5,8 +5,6 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.ActivityDto
-import app.notesmcp.android.data.remote.dto.AgentKeysDto
-import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentUploadDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
@@ -32,7 +30,6 @@ import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
-import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -201,12 +198,6 @@ class NotesApi(private val client: ApiClient) {
     suspend fun stats(): AppResult<StatsDto> =
         client.get(Endpoints.STATS, mapOf("days" to "14"), StatsDto.serializer())
 
-    suspend fun agentKeys(): AppResult<AgentKeysDto> =
-        client.get(Endpoints.AGENT_CONNECTED_KEYS, strategy = AgentKeysDto.serializer())
-
-    suspend fun agentRules(): AppResult<AgentRulesDto> =
-        client.get(Endpoints.AGENT_RULES, strategy = AgentRulesDto.serializer())
-
     suspend fun search(text: String): AppResult<ItemPageDto> = client.get(
         Endpoints.FIND_ITEMS,
         mapOf("q" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
@@ -342,10 +333,9 @@ class NotesApi(private val client: ApiClient) {
 
     val bulk: BulkApi = BulkApi(client)
 
-    val tagEdits: TagsApi = TagsApi(client, ::tags)
+    val agents: AgentsApi = AgentsApi(client)
 
-    suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
-        postJson(Endpoints.AGENT_RULES, RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))
+    val tagEdits: TagsApi = TagsApi(client, ::tags)
 
     suspend fun syncSource(name: String): AppResult<SyncResultDto> =
         sync(SyncRequestDto(name)).flatMap { answer ->

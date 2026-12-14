@@ -8,13 +8,14 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 MANY = [f"I{n:06d}" for n in range(40_000)]
 
 
 @pytest.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     await c.upsert_item(id="I000001", source="local", external_id=None, title="t", is_task=True)

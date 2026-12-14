@@ -1,0 +1,266 @@
+"""The cache host's open, migrate and list_schema_versions, on a SQLite database."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, ClassVar
+
+import aiosqlite
+import pytest
+
+from notesmcp.cache._host import CacheBase
+from notesmcp.core.errors import AdapterError
+from notesmcp.storage.sqlite.driver import SqliteDatabase
+
+pytestmark = pytest.mark.asyncio
+
+
+def _write_migration(dir_path: Path, version: int, sql: str) -> None:
+    dir_path.mkdir(parents=True, exist_ok=True)
+    (dir_path / f"{version:04d}_test.sql").write_text(sql, encoding="utf-8")
+
+
+def _open(cls: type[CacheBase], path: Path, **driver: Any) -> CacheBase:
+    database = SqliteDatabase(
+        path, label=cls._BACKEND, not_open_message="cache not opened", **driver
+    )
+    return cls(database=database)
+
+
+def _make_subclass(migrations_dir: Path, backend: str = "fakebackend") -> type[CacheBase]:
+    class _TestCache(CacheBase):
+        _BACKEND: ClassVar[str] = backend
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations_dir
+
+    return _TestCache
+
+
+async def test_migrate_empty_dir_creates_schema_version_table(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        assert await cache.list_schema_versions() == []
+    finally:
+        await cache.close()
+
+
+async def test_migrate_idempotent_when_run_twice_applies_each_version_once(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t1 (id INTEGER PRIMARY KEY);")
+    _write_migration(migrations, 2, "CREATE TABLE t2 (id INTEGER PRIMARY KEY);")
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        assert await cache.list_schema_versions() == [1, 2]
+        await cache.migrate()
+        assert await cache.list_schema_versions() == [1, 2]
+    finally:
+        await cache.close()
+
+
+async def test_require_conn_raises_AdapterError_when_closed_with_backend_name(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    cache = _open(_make_subclass(migrations, backend="custombackend"), tmp_path / "db.sqlite")
+    with pytest.raises(AdapterError) as exc:
+        cache._require_conn()
+    assert "custombackend" in str(exc.value)
+    assert "cache not opened" in str(exc.value)
+
+
+async def test_schema_versions_returns_sorted_applied_versions(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 3, "CREATE TABLE t3 (id INTEGER);")
+    _write_migration(migrations, 1, "CREATE TABLE t1 (id INTEGER);")
+    _write_migration(migrations, 2, "CREATE TABLE t2 (id INTEGER);")
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        assert await cache.list_schema_versions() == [1, 2, 3]
+    finally:
+        await cache.close()
+
+
+async def test_subclass_BACKEND_propagates_into_AdapterError_message(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "this is not valid sql;;;")
+    cache = _open(_make_subclass(migrations, backend="my_backend"), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError) as exc:
+            await cache.migrate()
+        assert "my_backend" in str(exc.value)
+        assert "migration 1 failed" in str(exc.value)
+    finally:
+        await cache.close()
+
+
+async def _columns(cache: CacheBase, table: str) -> list[str]:
+    async with cache._require_conn().execute(f"PRAGMA table_info({table})") as cur:
+        return [row[1] async for row in cur]
+
+
+async def test_failure_after_script_before_version_row_leaves_db_as_before(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    _write_migration(
+        migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;\nALTER TABLE t ADD COLUMN b TEXT;"
+    )
+    fail = {"on": True}
+
+    class _CrashingCache(CacheBase):
+        _BACKEND: ClassVar[str] = "crashing"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _run_migration_sql(self, version: int, sql: str) -> None:
+            await super()._run_migration_sql(version, sql)
+            if version == 2 and fail["on"]:
+                raise AdapterError(backend="crashing", message="disk I/O error")
+
+    cache = _open(_CrashingCache, tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError, match="migration 2 failed"):
+            await cache.migrate()
+        assert await cache.list_schema_versions() == [1]
+        assert await _columns(cache, "t") == ["id"]
+        fail["on"] = False
+        await cache.migrate()
+        assert await cache.list_schema_versions() == [1, 2]
+        assert await _columns(cache, "t") == ["id", "a", "b"]
+    finally:
+        await cache.close()
+
+
+async def test_failure_in_the_middle_of_a_multi_statement_script_rolls_it_back(
+    tmp_path: Path,
+) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    _write_migration(
+        migrations,
+        2,
+        "ALTER TABLE t ADD COLUMN a TEXT;\nSELECT fail_once();\nALTER TABLE t ADD COLUMN b TEXT;\n",
+    )
+    calls = {"n": 0}
+
+    def fail_once() -> int:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ValueError("boom")
+        return 0
+
+    class _FailOnceCache(CacheBase):
+        _BACKEND: ClassVar[str] = "failonce"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+    async def register(conn: aiosqlite.Connection) -> None:
+        await conn.create_function("fail_once", 0, fail_once)
+
+    cache = _open(_FailOnceCache, tmp_path / "db.sqlite", on_connect=register)
+    await cache.open()
+    try:
+        with pytest.raises(AdapterError, match="migration 2 failed"):
+            await cache.migrate()
+        assert await cache.list_schema_versions() == [1]
+        assert await _columns(cache, "t") == ["id"]
+        await cache.migrate()
+        assert await cache.list_schema_versions() == [1, 2]
+        assert await _columns(cache, "t") == ["id", "a", "b"]
+    finally:
+        await cache.close()
+
+
+async def test_trigger_bodies_and_explicit_transactions_in_a_script_apply(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(
+        migrations,
+        1,
+        "-- leading comment; with a semicolon\n"
+        "BEGIN;\n"
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER);\n"
+        "CREATE TABLE log (id INTEGER);\n"
+        "CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN\n"
+        "  INSERT INTO log VALUES (new.id);\n"
+        "  UPDATE t SET n = 1 WHERE id = new.id;\n"
+        "END;\n"
+        "COMMIT;\n",
+    )
+    cache = _open(_make_subclass(migrations), tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        conn = cache._require_conn()
+        await conn.execute("INSERT INTO t (id) VALUES (7)")
+        async with conn.execute("SELECT id FROM log") as cur:
+            assert [row[0] async for row in cur] == [7]
+        assert await cache.list_schema_versions() == [1]
+    finally:
+        await cache.close()
+
+
+async def test_run_migration_sql_hook_is_invoked_per_version(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t1 (id INTEGER);")
+    _write_migration(migrations, 2, "-- special marker, base would fail on this without hook")
+    seen: list[tuple[int, str]] = []
+
+    class _HookedCache(CacheBase):
+        _BACKEND: ClassVar[str] = "hooked"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _run_migration_sql(self, version: int, sql: str) -> None:
+            seen.append((version, sql))
+            if version == 2:
+                return
+            await super()._run_migration_sql(version, sql)
+
+    cache = _open(_HookedCache, tmp_path / "db.sqlite")
+    await cache.open()
+    try:
+        await cache.migrate()
+        assert [v for v, _ in seen] == [1, 2]
+        assert await cache.list_schema_versions() == [1, 2]
+    finally:
+        await cache.close()
+
+
+async def test_a_failed_upgrade_names_the_backup_made_before_it(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    _write_migration(migrations, 1, "CREATE TABLE t (id INTEGER PRIMARY KEY);")
+
+    class _UpgradeCache(CacheBase):
+        _BACKEND: ClassVar[str] = "upgrade"
+        _MIGRATIONS_DIR: ClassVar[Path] = migrations
+
+        async def _run_migration_sql(self, version: int, sql: str) -> None:
+            await super()._run_migration_sql(version, sql)
+            if version == 2:
+                raise AdapterError(backend="upgrade", message="no such column: z")
+
+    db = tmp_path / "db.sqlite"
+    cache = _open(_UpgradeCache, db)
+    await cache.open()
+    try:
+        await cache.migrate()
+        _write_migration(migrations, 2, "ALTER TABLE t ADD COLUMN a TEXT;")
+        with pytest.raises(AdapterError) as exc:
+            await cache.migrate()
+        (backup,) = tmp_path.glob("db.sqlite.pre-migrate-v2-*.bak")
+        message = str(exc.value)
+        assert "migration 2 failed: no such column: z" in message
+        assert f"Your data from before the upgrade is in {backup}" in message
+        assert await cache.list_schema_versions() == [1]
+    finally:
+        await cache.close()

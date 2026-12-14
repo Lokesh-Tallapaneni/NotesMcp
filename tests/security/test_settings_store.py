@@ -5,10 +5,11 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ConflictError
 from notesmcp.security.settings_store import AppSettings, AppSettingsStore
+from tests.databases import add_trigger, make_cache
 
 
 async def _open(tmp_path: Path) -> UnifiedCache:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     return cache
@@ -110,11 +111,14 @@ async def test_a_failed_save_keeps_the_previous_allowlist(tmp_path: Path) -> Non
     try:
         store = AppSettingsStore(cache=cache)
         await store.save(AppSettings(allowed_origins=("http://a",), allowed_ips=("10.0.0.0/8",)))
-        async with cache.connect() as conn:
-            await conn.execute(
-                "CREATE TRIGGER fail_ips BEFORE INSERT ON app_settings "
-                "WHEN NEW.key = 'allowed_ips' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
-            )
+        await add_trigger(
+            cache,
+            name="fail_ips",
+            on="BEFORE INSERT",
+            table="app_settings",
+            fail="disk full",
+            condition="NEW.key = 'allowed_ips'",
+        )
         with pytest.raises(ConflictError, match="disk full"):
             await store.save(AppSettings(allowed_origins=("http://b",), allowed_ips=("1.2.3.4",)))
         s = await AppSettingsStore(cache=cache).snapshot()

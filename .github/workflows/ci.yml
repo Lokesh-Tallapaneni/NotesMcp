@@ -39,3 +39,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 bash deploy/smoke.sh
+
+  unit-postgres:
+    # The whole suite again with every cache on Postgres 16 (one database per test, in Docker);
+    # tests of SQLite itself (query plans, the file, its upgrades) are marked sqlite_only.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - name: Run pytest on Postgres
+        env:
+          NOTESMCP_TEST_DATABASE: postgres
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+        run: uv run pytest -n auto --ignore=tests/e2e
+
+  smoke-postgres:
+    # The deployment image on NOTESMCP_DATABASE_URL: the image checks against a Postgres container.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: WITH_POSTGRES=1 bash deploy/smoke.sh

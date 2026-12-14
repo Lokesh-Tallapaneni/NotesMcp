@@ -37,7 +37,7 @@ class ApiKeysMixin(CacheHost):
         projects: Sequence[tuple[str, str]] = (),
         actions_json: str | None = None,
     ) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "INSERT INTO api_keys "
             "(prefix, secret_sha256, label, created_at, scope, expires_at, kind) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -50,7 +50,7 @@ class ApiKeysMixin(CacheHost):
         self, prefix: str, projects: Sequence[tuple[str, str]], actions_json: str | None
     ) -> bool:
         """Replace an active key's project fence and action list; False when there is none."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT 1 FROM api_keys WHERE prefix = ? AND revoked_at IS NULL", (prefix,)
         ) as cur:
             if await cur.fetchone() is None:
@@ -63,16 +63,16 @@ class ApiKeysMixin(CacheHost):
         self, prefix: str, projects: Sequence[tuple[str, str]], actions_json: str | None
     ) -> None:
         """Write a key's limits over whatever it had; no fence and no action list: no row."""
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (prefix,))
-        await conn.execute("DELETE FROM api_key_limits WHERE key_prefix = ?", (prefix,))
+        db = self._db
+        await db.execute("DELETE FROM api_key_projects WHERE key_prefix = ?", (prefix,))
+        await db.execute("DELETE FROM api_key_limits WHERE key_prefix = ?", (prefix,))
         if not projects and actions_json is None:
             return
-        await conn.execute(
+        await db.execute(
             "INSERT INTO api_key_limits (key_prefix, actions, fenced) VALUES (?, ?, ?)",
             (prefix, actions_json, int(bool(projects))),
         )
-        await conn.executemany(
+        await db.executemany(
             "INSERT INTO api_key_projects (key_prefix, project_id, access) VALUES (?, ?, ?)",
             [(prefix, project_id, access) for project_id, access in projects],
         )
@@ -84,7 +84,7 @@ class ApiKeysMixin(CacheHost):
         if not prefixes:
             return {}
         fences: dict[str, list[tuple[str, str]]] = {}
-        async with self._require_conn().execute(
+        async with self._db.query(
             "SELECT key_prefix, project_id, access FROM api_key_projects "
             f"WHERE key_prefix IN ({','.join('?' * len(prefixes))}) ORDER BY project_id",
             list(prefixes),
@@ -95,7 +95,7 @@ class ApiKeysMixin(CacheHost):
 
     async def get_active_api_key(self, prefix: str) -> dict[str, Any] | None:
         """The key with ``prefix``, its secret hash and its limits, unless it was revoked."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             f"SELECT k.secret_sha256, {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
             "WHERE k.prefix = ? AND k.revoked_at IS NULL",
             (prefix,),
@@ -105,13 +105,13 @@ class ApiKeysMixin(CacheHost):
 
     @writes
     async def stamp_api_key_used(self, prefix: str, at: str) -> None:
-        await self._require_conn().execute(
+        await self._db.execute(
             "UPDATE api_keys SET last_used_at = ? WHERE prefix = ?", (at, prefix)
         )
 
     async def list_api_keys(self) -> list[dict[str, Any]]:
         """Every key without its secret hash: active first, newest first."""
-        async with self._require_conn().execute(
+        async with self._db.query(
             f"SELECT {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
             "ORDER BY k.revoked_at IS NULL DESC, k.created_at DESC"
         ) as cur:
@@ -120,14 +120,12 @@ class ApiKeysMixin(CacheHost):
     @writes
     async def mark_api_key_revoked(self, prefix: str, at: str) -> bool:
         """Revoke the active key with ``prefix``; False when there is none."""
-        cur = await self._require_conn().execute(
+        changed = await self._db.execute(
             "UPDATE api_keys SET revoked_at = ? WHERE prefix = ? AND revoked_at IS NULL",
             (at, prefix),
         )
-        return cur.rowcount > 0
+        return changed > 0
 
     async def has_active_api_key(self) -> bool:
-        async with self._require_conn().execute(
-            "SELECT 1 FROM api_keys WHERE revoked_at IS NULL LIMIT 1"
-        ) as cur:
+        async with self._db.query("SELECT 1 FROM api_keys WHERE revoked_at IS NULL LIMIT 1") as cur:
             return await cur.fetchone() is not None

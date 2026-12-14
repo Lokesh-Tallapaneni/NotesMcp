@@ -18,6 +18,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.agents.chat_routing import delivery_status
 from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
     ack as msg_ack,
@@ -44,7 +45,7 @@ from notesmcp.agents.messaging import (
     register as msg_register,
 )
 from notesmcp.agents.messaging import (
-    send as msg_send,
+    send_post as msg_send_post,
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
@@ -79,6 +80,7 @@ from notesmcp.web.schemas import (
     AgentRecvResponse,
     AgentRegisterResponse,
     AgentResponse,
+    AgentSendResponse,
     AgentWhoamiResponse,
     ConnectedKeysResponse,
 )
@@ -139,10 +141,10 @@ async def register_agent(
     expose_as_mcp_tool=True,
     summary="Send message",
     mcp_description=(
-        "Send a message to another registered agent. to_prefix is its prefix from "
-        "`list_agents`; reply_to threads onto a prior message. Body is text up to "
-        "64 KiB; messages persist. An unknown, revoked or expired recipient is not_found. "
-        "idempotency_key stops a retry sending twice."
+        "Send a message to another agent (to_prefix from `list_agents`); reply_to threads it, "
+        "chat picks the chat (default: your current one). Body up to 64 KiB. status: "
+        "delivered, queued, or waiting_for_approval (held until the person approves; don't "
+        "wait for a reply). idempotency_key stops a retry sending twice."
     ),
 )
 async def send_message(
@@ -151,32 +153,39 @@ async def send_message(
     to_prefix: Annotated[str, Body(embed=True)],
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(embed=True)] = None,
+    chat: Annotated[str | None, Body(embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-) -> AgentMessageResponse:
+) -> AgentSendResponse:
     """Send a message to another agent."""
     require_text(to_prefix, "to_prefix")
     require_text(body, "body")
     optional_text(reply_to, "reply_to")
+    optional_text(chat, "chat")
     cache, wake = get_cache_and_wake(request)
 
-    async def send() -> AgentMessageResponse:
-        msg = await msg_send(
+    async def send() -> AgentSendResponse:
+        post = await msg_send_post(
             cache,
             wake,
             from_prefix=get_identity(request),
-            to_prefix=to_prefix,
+            to_prefixes=[to_prefix],
             body=body,
             reply_to=reply_to,
+            chat_id=chat,
             publish_event=get_event_publisher(request),
         )
-        return AgentMessageResponse(**asdict(msg))
+        return AgentSendResponse(
+            **asdict(post.messages[0]),
+            chat_id=post.chat_id,
+            status=await delivery_status(cache, post),
+        )
 
     sent = await create_once(
         agg,
-        AgentMessageResponse,
+        AgentSendResponse,
         kind="agent_message",
         key=request_idempotency_key(request, idempotency_key),
-        fields={"to_prefix": to_prefix, "body": body, "reply_to": reply_to},
+        fields={"to_prefix": to_prefix, "body": body, "reply_to": reply_to, "chat": chat},
         create=send,
         id_of=lambda m: m.id,
     )

@@ -341,6 +341,9 @@ async def _statements_for_jobs(n: int) -> int:
         await svc.cache.close()
 
 
+@pytest.mark.sqlite_only(
+    reason="counts statements through SQLite's own connection; the SQL is the same on Postgres"
+)
 async def test_a_page_reads_its_references_in_one_query() -> None:
     assert await _statements_for_jobs(2) == await _statements_for_jobs(12)
 

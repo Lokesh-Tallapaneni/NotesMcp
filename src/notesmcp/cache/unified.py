@@ -10,23 +10,17 @@ import asyncio
 import copy as _copy
 import logging
 import re
-import sqlite3
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-import aiosqlite
-
-from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._agent_chat_posts import AgentChatPostsMixin
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
-from notesmcp.cache._aggregates import (
-    AggregatesMixin,
-    register_text_functions,
-    register_time_functions,
-)
+from notesmcp.cache._agent_sessions import AgentSessionsMixin
+from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._api_keys import ApiKeysMixin
 from notesmcp.cache._app_settings import AppSettingsMixin
 from notesmcp.cache._assignees import AssigneesMixin
@@ -35,6 +29,7 @@ from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
+from notesmcp.cache._host import CacheBase
 from notesmcp.cache._idempotency import IdempotencyMixin
 from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
@@ -54,8 +49,12 @@ from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
+from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
 from notesmcp.core.mentions import mentioned_ids
+from notesmcp.storage.contract import Backend, Database
+from notesmcp.storage.sqlite.driver import SqliteDatabase
+from notesmcp.storage.url import DatabaseUrl
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +62,8 @@ logger = logging.getLogger(__name__)
 _MENTION_BACKFILL_VERSION = 47
 _FENCED_COPIES_KEPT = 8
 
-_MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+_MIGRATIONS_DIR = Path(__file__).parents[1] / "storage" / "sqlite" / "migrations"
+_POSTGRES_MIGRATIONS_DIR = Path(__file__).parents[1] / "storage" / "postgres" / "migrations"
 _BACKEND = "unified_cache"
 
 # Legacy table names from pre-unified per-backend caches.
@@ -83,7 +83,9 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
+    AgentChatPostsMixin,
     AgentMessagesMixin,
+    AgentSessionsMixin,
     AggregatesMixin,
     ApiKeysMixin,
     AppSettingsMixin,
@@ -111,27 +113,63 @@ class UnifiedCache(
     SearchMixin,
     SnapshotMixin,
     WebhooksMixin,
-    SqliteCacheBase,
+    CacheBase,
 ):
-    """Async SQLite cache shared across all sources."""
+    """The cache every source writes into, on SQLite or Postgres."""
 
     _BACKEND: ClassVar[str] = _BACKEND
     _MIGRATIONS_DIR: ClassVar[Path] = _MIGRATIONS_DIR
+    _POSTGRES_MIGRATIONS_DIR: ClassVar[Path | None] = _POSTGRES_MIGRATIONS_DIR
 
     def __init__(
         self,
         *,
-        path: str,
+        path: str | None = None,
+        database: Database | None = None,
         attachments_path: Path | None = None,
         keep_migration_backups: int = 3,
     ) -> None:
-        super().__init__(path=Path(path), keep_migration_backups=keep_migration_backups)
+        if (path is None) == (database is None):
+            raise ValueError("UnifiedCache takes a path or a database, not both")
+        if database is None:
+            database = SqliteDatabase(
+                Path(str(path)),
+                label=_BACKEND,
+                not_open_message="cache not opened",
+                keep_migration_backups=keep_migration_backups,
+            )
+        super().__init__(database=database)
         self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
         self._source_stores: dict[str, SourceStore] = {}
         # Set on a copy from fenced(): every read it makes keeps to these projects.
         self._fence: Fence | None = None
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
+
+    @classmethod
+    def open_url(
+        cls,
+        url: DatabaseUrl,
+        *,
+        attachments_path: Path | None = None,
+        pool_max: int = 5,
+        keep_migration_backups: int = 3,
+    ) -> UnifiedCache:
+        """The cache on the database ``url`` names (not opened yet, like the constructor)."""
+        if url.backend is Backend.SQLITE and url.path is not None:
+            return cls(
+                path=str(url.path),
+                attachments_path=attachments_path,
+                keep_migration_backups=keep_migration_backups,
+            )
+        if url.dsn is None:
+            raise ConfigError(f"NOTESMCP_DATABASE_URL: no driver for a {url.backend} database")
+        from notesmcp.storage.postgres.driver import PostgresDatabase
+
+        database = PostgresDatabase(
+            url.dsn, label=_BACKEND, not_open_message="cache not opened", pool_max=pool_max
+        )
+        return cls(database=database, attachments_path=attachments_path)
 
     def get_fenced_copy(self, fence: Fence) -> UnifiedCache:
         """This cache narrowed to a fenced key's projects: shares every connection, opens none.
@@ -155,14 +193,14 @@ class UnifiedCache(
         """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
         self._change_listener = listener
 
-    async def _prepare_connection(self, conn: aiosqlite.Connection) -> None:
-        await register_time_functions(conn)
-        await register_text_functions(conn)
-
     async def migrate(self) -> None:
-        await self._align_legacy_unified_columns()
+        # Pre-unified SQLite files only; a Postgres database starts from the baseline.
+        legacy = self._db.backend is Backend.SQLITE
+        if legacy:
+            await self._align_legacy_unified_columns()
         await super().migrate()
-        await self._rename_legacy_tables()
+        if legacy:
+            await self._rename_legacy_tables()
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
         if version == 2:
@@ -174,11 +212,11 @@ class UnifiedCache(
 
     async def _index_cached_mentions(self) -> None:
         """Index who every cached body mentions; later writes keep the index current."""
-        conn = self._require_conn()
-        async with conn.execute("SELECT id, body FROM items WHERE body LIKE '%@%'") as cur:
+        db = self._db
+        async with db.query("SELECT id, body FROM items WHERE body LIKE '%@%'") as cur:
             rows = [(str(r[0]), str(r[1] or "")) async for r in cur]
-        await conn.executemany(
-            "INSERT OR IGNORE INTO item_mentions (item_id, person_id) VALUES (?, ?)",
+        await db.executemany(
+            "INSERT INTO item_mentions (item_id, person_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
             [(item_id, pid) for item_id, body in rows for pid in sorted(mentioned_ids(body))],
         )
 
@@ -192,10 +230,10 @@ class UnifiedCache(
         ``source`` at the top level then aborts startup. Idempotent: a fresh
         DB (table not yet created) or an already-aligned table is a no-op.
         """
-        conn = self._require_conn()
+        db = self._db
         # If items doesn't exist yet, migration 0001 will create it with the
         # correct unified shape.
-        async with conn.execute(
+        async with db.query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='items'"
         ) as cur:
             row = await cur.fetchone()
@@ -203,27 +241,27 @@ class UnifiedCache(
             return
         items_cols = await self._column_names("items")
         if "source" not in items_cols:
-            await conn.execute("ALTER TABLE items ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
+            await db.execute("ALTER TABLE items ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
             logger.info("aligned_legacy_items_added_source")
         if "external_id" not in items_cols:
-            await conn.execute("ALTER TABLE items ADD COLUMN external_id TEXT")
+            await db.execute("ALTER TABLE items ADD COLUMN external_id TEXT")
             # Local-source rows use id as external_id so (source, external_id) is
             # non-null and the unique key fires correctly on re-upsert.
-            await conn.execute("UPDATE items SET external_id = id WHERE external_id IS NULL")
+            await db.execute("UPDATE items SET external_id = id WHERE external_id IS NULL")
         if "external_url" not in items_cols:
-            await conn.execute("ALTER TABLE items ADD COLUMN external_url TEXT")
+            await db.execute("ALTER TABLE items ADD COLUMN external_url TEXT")
         if "assigned_to_me" not in items_cols:
-            await conn.execute(
+            await db.execute(
                 "ALTER TABLE items ADD COLUMN assigned_to_me INTEGER NOT NULL DEFAULT 0"
             )
         if "raw_payload" not in items_cols:
-            await conn.execute("ALTER TABLE items ADD COLUMN raw_payload TEXT")
-        await conn.execute(
+            await db.execute("ALTER TABLE items ADD COLUMN raw_payload TEXT")
+        await db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS items_source_external_uq "
             "ON items(source, external_id)"
         )
         # Projects got the same retrofit treatment.
-        async with conn.execute(
+        async with db.query(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'"
         ) as cur:
             row = await cur.fetchone()
@@ -231,27 +269,25 @@ class UnifiedCache(
             return
         projects_cols = await self._column_names("projects")
         if "source" not in projects_cols:
-            await conn.execute(
-                "ALTER TABLE projects ADD COLUMN source TEXT NOT NULL DEFAULT 'local'"
-            )
+            await db.execute("ALTER TABLE projects ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
             logger.info("aligned_legacy_projects_added_source")
         if "external_id" not in projects_cols:
-            await conn.execute("ALTER TABLE projects ADD COLUMN external_id TEXT")
-            await conn.execute("UPDATE projects SET external_id = id WHERE external_id IS NULL")
-        await conn.execute(
+            await db.execute("ALTER TABLE projects ADD COLUMN external_id TEXT")
+            await db.execute("UPDATE projects SET external_id = id WHERE external_id IS NULL")
+        await db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS projects_source_external_uq "
             "ON projects(source, external_id)"
         )
 
     async def _column_names(self, table: str) -> set[str]:
-        conn = self._require_conn()
-        async with conn.execute(f"PRAGMA table_info({table})") as cur:
+        db = self._db
+        async with db.query(f"PRAGMA table_info({table})") as cur:
             return {str(row["name"]) async for row in cur}
 
     async def _run_migration_0002(self, sql: str) -> None:
         """Run each BLOCK in 0002; skip missing tables or schema-drifted ones per block."""
-        conn = self._require_conn()
-        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+        db = self._db
+        async with db.query("SELECT name FROM sqlite_master WHERE type='table'") as cur:
             present = {row[0] async for row in cur}
         for match in _BLOCK_RE.finditer(sql):
             table_name = match.group(1)
@@ -263,32 +299,40 @@ class UnifiedCache(
             # rest of the migration. Raw rows are preserved by _rename_legacy_tables
             # as _legacy_<name>_v1 — the operator can recover from there.
             try:
-                await conn.execute(block_sql)
+                await db.execute(block_sql)
                 logger.info("migration 0002: copied rows from %s", table_name)
-            except sqlite3.OperationalError:
+            except AdapterError:
                 logger.error(
                     "legacy_migration_block_failed table=%s — data preserved as _legacy_%s_v1",
                     table_name,
                     table_name,
                     exc_info=True,
                 )
-                if not conn.in_transaction:
+                # Some failures end the whole transaction: the later blocks must not run alone.
+                if not db.in_transaction():
                     raise
 
     async def _rename_legacy_tables(self) -> None:
         """Rename legacy per-backend tables to _legacy_<name>_v1 after migration."""
-        conn = self._require_conn()
-        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+        db = self._db
+        async with db.query("SELECT name FROM sqlite_master WHERE type='table'") as cur:
             present = {row[0] async for row in cur}
         for name in _LEGACY_TABLE_NAMES:
             legacy_name = f"_legacy_{name}_v1"
             if name in present and legacy_name not in present:
-                await conn.execute(f'ALTER TABLE "{name}" RENAME TO "{legacy_name}"')
+                await db.execute(f'ALTER TABLE "{name}" RENAME TO "{legacy_name}"')
                 logger.info("renamed legacy table %s -> %s", name, legacy_name)
 
     async def list_tables(self) -> list[str]:
-        conn = self._require_conn()
-        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+        """The schema's own tables (no engine catalog), on either backend."""
+        if self._db.backend is Backend.POSTGRES:
+            sql = (
+                "SELECT table_name AS name FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+            )
+        else:
+            sql = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        async with self._db.query(sql) as cur:
             return [row["name"] async for row in cur]
 
     async def verify_write_path(self) -> str | None:
@@ -299,14 +343,12 @@ class UnifiedCache(
         row, no change-log entry, no search entry.
         """
         probe = "write-probe"
-        async with self.transaction(commit=False) as conn:
+        async with self.transaction(commit=False) as db:
             try:
                 await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
-                await conn.execute(
-                    "UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe)
-                )
-                await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
-            except sqlite3.Error as exc:
+                await db.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
+                await db.execute("DELETE FROM items WHERE id = ?", (probe,))
+            except NotesMCPError as exc:
                 return str(exc)
         return None
 
@@ -314,12 +356,12 @@ class UnifiedCache(
         """Item rows for ``ids`` (any order); unknown ids are skipped."""
         if not ids:
             return []
-        conn = self._require_conn()
+        db = self._db
         rows: list[dict[str, Any]] = []
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
+            async with db.query(
                 f"SELECT *, {ASSIGNEES} FROM items WHERE id IN ({placeholders})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
@@ -349,8 +391,8 @@ class UnifiedCache(
         return store
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
-        async with conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (id,)) as cur:
+        db = self._db
+        async with db.query(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (id,)) as cur:
             async for row in cur:
                 return dict(row) if in_fence(self._fence, row["project_id"]) else None
         return None
@@ -362,8 +404,8 @@ class UnifiedCache(
         index covers all rows. Callers reusing an internal id only need
         identity, not visibility.
         """
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1",
             (source, external_id),
         ) as cur:
@@ -375,12 +417,12 @@ class UnifiedCache(
         self, *, source: str, external_ids: list[str]
     ) -> dict[str, dict[str, Any]]:
         """Rows of ``source`` keyed by external id, one query per 500 ids; unknown ids skipped."""
-        conn = self._require_conn()
+        db = self._db
         found: dict[str, dict[str, Any]] = {}
         for start in range(0, len(external_ids), 500):
             chunk = external_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
-            async with conn.execute(
+            async with db.query(
                 f"SELECT * FROM items WHERE source = ? AND external_id IN ({placeholders})",
                 (source, *chunk),
             ) as cur:
@@ -390,12 +432,12 @@ class UnifiedCache(
 
     async def verify_connection(self) -> None:
         """Raise when the database does not answer a trivial query (readiness)."""
-        async with self._require_conn().execute("SELECT 1") as cur:
+        async with self._db.query("SELECT 1") as cur:
             await cur.fetchone()
 
     @asynccontextmanager
-    async def connect(self) -> AsyncIterator[aiosqlite.Connection]:
-        """Yield the open aiosqlite connection; does not close it on exit."""
+    async def connect(self) -> AsyncIterator[Any]:
+        """The driver's own open connection, for tests that set rows up with raw SQL."""
         yield self._require_conn()
 
 

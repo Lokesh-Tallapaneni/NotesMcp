@@ -100,9 +100,10 @@ fun NavCountsDto.toEntity() = NavCountsEntity(
     today = today,
     sourcesAttention = sourcesAttention,
     timezone = timezone,
-    review = review
+    review = review,
+    agents = agents
 )
 
-fun NavCountsEntity.toDomain() = NavCounts(inbox, tasks, notes, today, sourcesAttention, review)
+fun NavCountsEntity.toDomain() = NavCounts(inbox, tasks, notes, today, sourcesAttention, review, agents)
 
 private const val UNKNOWN_SOURCE = "local"

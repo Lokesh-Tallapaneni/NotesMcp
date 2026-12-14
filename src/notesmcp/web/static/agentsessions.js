@@ -1,0 +1,145 @@
+/* Agents page › the agents NotesMCP runs: their state words and the controls a chat's header uses
+   (New agent, Start, Stop, Restart, Open in terminal, Delete). agentchats.js draws them; the wording
+   helpers are on NM.agentSessions so the node harness can check them. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var MODES = { "read-only": "Read only", edit: "Can edit files", full: "Full access" };
+  var MODE_NOTES = {
+    "read-only": "It reads files and answers; it changes nothing in the folder.",
+    edit: "It may edit files in the working folder, without asking.",
+    full: "It may run any command on this computer, without asking. Use only for a folder you trust it with."
+  };
+  var DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
+  var LABEL = { start: "Start", stop: "Stop", restart: "Restart" };
+
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function elapsed(secs) {
+    var h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
+    return h ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s);
+  }
+  function secondsBetween(fromIso, toMs) { return Math.max(0, Math.round((toMs - Date.parse(fromIso)) / 1000)); }
+  function stateLine(v, now) {
+    var state = v.state_text;
+    if (v.state === "working" && v.working_since) state += " " + elapsed(secondsBetween(v.working_since, now));
+    if (v.state === "failed" && v.last_error) state += ": " + v.last_error;
+    return [v.runtime_label, state, MODES[v.permission_mode] || v.permission_mode].join(" · ");
+  }
+  function mainAction(v) { return v.state === "stopped" ? "start" : v.state === "failed" ? "restart" : "stop"; }
+  function toastText(action, name) { return DONE[action] + ": " + name; }
+
+  /* The agents and what this computer may do with them; ``onChange`` runs after every change. */
+  function controls(dialog, onChange) {
+    var data = null;
+
+    function load() {
+      return NM.server.agentSessions.list().then(function (d) { data = d; return d; });
+    }
+    function byId(id) { return data ? data.items.filter(function (v) { return v.id === id; })[0] : null; }
+    function changed() { return load().then(function () { if (onChange) onChange(); }); }
+
+    function act(btn, action, id, toastPrefix) {
+      var v = byId(id);
+      if (!v) return;
+      if (btn) btn.disabled = true;
+      NM.server.agentSessions[action](v.id).then(function () {
+        NM.toast(toastPrefix ? toastPrefix + v.name : toastText(action, v.name));
+        return changed();
+      }).catch(function (err) { if (btn) btn.disabled = false; NM.showError(err); });
+    }
+    function attach(id) {
+      var v = byId(id);
+      if (v && v.attach_command) NM.copyText(v.attach_command, "Copied: the command that opens " + v.name + " in a terminal");
+    }
+    function confirmDelete(id) {
+      var v = byId(id);
+      if (!v) return;
+      dialog.innerHTML = '<h2 class="h2 u-text-18">Delete ' + NM.esc(v.name) + "?</h2>" +
+        '<p class="meta u-my-8-12">It stops, its key is revoked and its turns are deleted. Messages already sent to it stay unread. This cannot be undone.</p>' +
+        '<p class="due-over" id="as-delete-err" role="alert"></p>' +
+        '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="button" class="btn danger" data-as-delete-go="' + NM.esc(v.id) + '">Delete agent</button></div>';
+      dialog.showModal();
+    }
+    function openForm() {
+      var choices = data.runtimes.map(function (r) {
+        return '<option value="' + NM.esc(r.runtime) + '"' + (r.available ? "" : " disabled") + ">" + NM.esc(r.label + (r.available ? "" : " (not installed)")) + "</option>";
+      }).join("");
+      var missing = data.runtimes.filter(function (r) { return !r.available; }).map(function (r) { return NM.esc(r.reason); }).join("; ");
+      var first = data.runtimes.filter(function (r) { return r.available; })[0];
+      dialog.innerHTML = '<form id="agent-session-form" class="as-form"><h2 class="h2 u-text-18">New agent</h2>' +
+        '<p class="meta">NotesMCP starts it now and with the server, and it answers every message sent to it.</p>' +
+        '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Planner"><span class="meta">You and other agents send messages to this name.</span></label>' +
+        '<label class="s-fae00db"><span>Runtime</span><select class="field" name="runtime">' + choices + "</select>" + (missing ? '<span class="meta">' + missing + ".</span>" : "") + "</label>" +
+        '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="C:\\work\\project"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' +
+        '<fieldset class="as-field"><legend class="s-22f4c29">What it may do</legend><div class="seg" role="group" aria-label="What it may do">' +
+        Object.keys(MODES).map(function (m) { return '<button type="button" data-as-mode="' + m + '" aria-pressed="' + (m === "read-only") + '">' + MODES[m] + "</button>"; }).join("") +
+        '</div><p class="meta" data-as-mode-note>' + MODE_NOTES["read-only"] + "</p></fieldset>" +
+        '<label class="s-fae00db"><span>Projects it can reach</span><select class="field" name="project"><option value="">Every project</option></select></label>' +
+        '<label class="s-fae00db"><span>Model (optional)</span><input class="field" name="model" autocomplete="off" placeholder="The runtime\'s default"></label>' +
+        '<p class="due-over" id="as-form-err" role="alert"></p>' +
+        '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="submit" class="btn primary"' + (first ? "" : " disabled") + ">Create agent</button></div></form>";
+      if (first) dialog.querySelector("[name=runtime]").value = first.runtime;
+      else dialog.querySelector("#as-form-err").textContent = "No runtime is installed on the server's computer.";
+      dialog.showModal();
+      dialog.querySelector("[name=name]").focus();
+      // Projects only when the form opens: the page itself never needs them.
+      NM.server.projects.all().then(function (r) {
+        var select = dialog.querySelector("[name=project]");
+        if (select) select.insertAdjacentHTML("beforeend", NM.projectOptions(r.items.filter(function (p) { return !p.archived; }), ""));
+      }, function () { /* every project stays the choice */ });
+    }
+    function submit(form) {
+      var err = document.getElementById("as-form-err"), save = form.querySelector("[type=submit]");
+      var mode = form.querySelector("[data-as-mode][aria-pressed=true]").getAttribute("data-as-mode");
+      var project = form.elements.project.value, model = form.elements.model.value.trim();
+      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null };
+      save.disabled = true; err.textContent = "";
+      NM.server.agentSessions.create(body).then(function (v) {
+        dialog.close();
+        NM.toast("Created: " + v.name);
+        return changed();
+      }).catch(function (e) { save.disabled = false; err.textContent = e.message; });
+    }
+
+    dialog.addEventListener("click", function (e) {
+      var btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.hasAttribute("data-as-cancel")) { dialog.close(); return; }
+      if (btn.hasAttribute("data-as-mode")) {
+        var mode = btn.getAttribute("data-as-mode");
+        dialog.querySelectorAll("[data-as-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+        dialog.querySelector("[data-as-mode-note]").textContent = MODE_NOTES[mode];
+        return;
+      }
+      if (btn.hasAttribute("data-as-delete-go")) {
+        var v = byId(btn.getAttribute("data-as-delete-go"));
+        btn.disabled = true;
+        NM.server.agentSessions.remove(v.id).then(function () {
+          dialog.close();
+          NM.toast("Deleted: " + v.name);
+          return changed();
+        }).catch(function (err) { btn.disabled = false; document.getElementById("as-delete-err").textContent = err.message; });
+      }
+    });
+    dialog.addEventListener("submit", function (e) {
+      if (e.target.id !== "agent-session-form") return;
+      e.preventDefault();
+      submit(e.target);
+    });
+
+    return {
+      load: load,
+      data: function () { return data; },
+      byId: byId,
+      newAgent: openForm,
+      act: act,
+      attach: attach,
+      confirmDelete: confirmDelete
+    };
+  }
+
+  NM.agentSessions = {
+    elapsed: elapsed, stateLine: stateLine, mainAction: mainAction, toastText: toastText,
+    label: function (action) { return LABEL[action]; }, controls: controls
+  };
+})();

@@ -9,10 +9,10 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ConfigError
 from notesmcp.security import api_keys as ak
 from notesmcp.security.startup import check_bind_safety
+from tests.databases import make_cache
 
 REMOTE = {"X-Forwarded-For": "203.0.113.9"}
 
@@ -75,7 +75,7 @@ def test_p1_xff_is_ignored_unless_the_peer_is_a_configured_proxy(
 
 
 async def test_p1_startup_refuses_public_bind_without_keys() -> None:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     try:
@@ -91,7 +91,7 @@ async def test_p1_startup_refuses_public_bind_without_keys() -> None:
 async def test_p1_startup_check_honours_the_documented_escape_hatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     try:

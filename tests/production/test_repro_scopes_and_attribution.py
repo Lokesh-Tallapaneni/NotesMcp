@@ -9,12 +9,12 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
 from notesmcp.security.scope import Actor, ScopeError, acting_as
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
@@ -26,7 +26,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def svc():
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     service = AggregatorService(
@@ -83,7 +83,8 @@ async def test_p4_keys_minted_before_scopes_existed_keep_full_access(
     async with svc.cache.connect() as conn:
         await conn.execute(
             "INSERT INTO api_keys (prefix, secret_sha256, label, created_at, scope) "
-            "VALUES ('legacy01', x'00', 'legacy', '2026-01-01', 'admin')"
+            "VALUES ('legacy01', ?, 'legacy', '2026-01-01', 'admin')",
+            (b"\x00",),
         )
     (key,) = await ak.list_keys(svc.cache)
     assert key.scope == "admin"

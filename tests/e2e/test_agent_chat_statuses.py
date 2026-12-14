@@ -1,0 +1,228 @@
+# ruff: noqa: F401, F811
+"""Statuses, the queue and approvals on the Agents page, in a browser with fake runtimes."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+import pytest
+
+from notesmcp.agent_sessions.runtime import TurnError
+from notesmcp.agents import messaging
+from tests.agent_sessions.fake_runtime import Script
+from tests.e2e.test_agent_chats import (
+    WIDE,
+    Live,
+    _agent,
+    _browse,
+    _open_chat,
+    _say,
+    live,
+)
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+pytestmark = pytest.mark.e2e
+
+
+def _held_agent(live: Live) -> Script:
+    """Planner's first turn waits until the test lets it go; later turns answer at once."""
+    gate = threading.Event()
+
+    def behaviour(text: str, n: int) -> str:
+        if n == 1:
+            gate.wait(20)
+        return f"re:{n}"
+
+    script = Script(behaviour=behaviour)
+    script.gate = gate  # type: ignore[attr-defined]
+    live.scripts["planner"] = script
+    return script
+
+
+def _busy(page: Any, live: Live) -> Any:
+    """Planner is answering "one"; the chat is open."""
+    _agent(page, live, "Planner")
+    page.goto(f"{live.base_url}/agents")
+    chat = _open_chat(page, "Planner")
+    _say(chat, "one")
+    expect(chat.locator("[data-progress]")).to_be_visible()
+    return chat
+
+
+async def test_message_moves_from_queue_into_chat_when_picked_up(live: Live) -> None:
+    script = _held_agent(live)
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _busy(page, live)
+        placeholder = chat.get_by_role("textbox", name="Message").get_attribute("placeholder")
+        _say(chat, "two")
+        strip = chat.locator(".ac-queued")
+        expect(strip).to_contain_text("two")
+        heading = strip.locator(".meta").first.inner_text()
+        in_log_before = chat.locator(".ac-log .ac-mine", has_text="two").count()
+        script.gate.set()  # type: ignore[attr-defined]
+        expect(strip).to_be_hidden()
+        expect(chat.locator(".ac-log .ac-mine", has_text="two")).to_be_visible()
+        return {"placeholder": placeholder, "heading": heading, "in_log_before": in_log_before}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["placeholder"] == "Enter queues it while Planner works"
+    assert out["heading"] == "Queued — Planner reads these after it finishes, together"
+    assert out["in_log_before"] == 0
+
+
+async def test_queued_messages_are_answered_together(live: Live) -> None:
+    script = _held_agent(live)
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _busy(page, live)
+        _say(chat, "two")
+        _say(chat, "three")
+        expect(chat.locator(".ac-queued-row")).to_have_count(2)
+        script.gate.set()  # type: ignore[attr-defined]
+        expect(chat.locator(".ac-agent", has_text="re:2")).to_be_visible()
+        statuses = chat.locator(".ac-mine .ac-status").all_inner_texts()
+        return {"statuses": statuses}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert script.turn == 2
+    assert "two" in script.texts[1] and "three" in script.texts[1]
+    assert [s.split(" ", 1)[1] for s in out["statuses"]] == ["Answered"] * 3
+
+
+async def test_edit_queued_after_pickup_shows_it_moved(live: Live) -> None:
+    script = _held_agent(live)
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _busy(page, live)
+        _say(chat, "two")
+        row = chat.locator(".ac-queued-row", has_text="two")
+        row.get_by_role("button", name="Edit").click()
+        area = chat.get_by_role("textbox", name="Queued message")
+        area.fill("two, changed")
+        script.gate.set()  # type: ignore[attr-defined]
+        expect(chat.locator(".ac-agent", has_text="re:2")).to_be_visible()
+        if area.is_visible():
+            chat.get_by_role("button", name="Save").click()
+        expect(chat.locator(".ac-queued")).to_be_hidden()
+        return {
+            "toasts": page.locator(".toast-stack").inner_text(),
+            "in_log": chat.locator(".ac-log .ac-mine", has_text="two").all_inner_texts(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert len(out["in_log"]) == 1
+    assert "two, changed" not in out["in_log"][0]
+    assert "Changed:" not in out["toasts"]
+    assert "Already started on: two" in out["toasts"]
+
+
+def _hold(live: Live, body: str) -> None:
+    sent = live.call(
+        messaging.send_post(
+            live.svc.cache, live.wake, from_prefix="amy", to_prefixes=["zed"], body=body
+        )
+    )
+    assert sent.held == "approval"
+
+
+def _pair(page: Any, live: Live, bodies: list[str]) -> Any:
+    for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
+        live.call(messaging.register(live.svc.cache, prefix=prefix, display_name=name))
+    for body in bodies:
+        _hold(live, body)
+    page.goto(f"{live.base_url}/agents")
+    return _open_chat(page, "Builder and Reviewer")
+
+
+async def test_approve_card_send_edit_and_dont_send(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        chat = _pair(page, live, ["please review", "check the tests", "delete the repo"])
+        badge = page.locator(".ac-list .ac-badge").inner_text()
+        cards = chat.locator(".ac-approve")
+        expect(cards).to_have_count(3)
+        first = chat.locator(".ac-post", has_text="please review")
+        between = first.locator(".ac-meta b").inner_text()
+        first.get_by_role("button", name="Send", exact=True).click()
+        expect(cards).to_have_count(2)
+        sent = page.locator(".toast-stack").inner_text()
+        chat.locator(".ac-post", has_text="check the tests").get_by_role(
+            "button", name="Edit"
+        ).click()
+        dialog = page.locator("#agent-chat-dialog")
+        dialog.get_by_role("textbox", name="Message").fill("check the tests and docs")
+        dialog.get_by_role("button", name="Send", exact=True).click()
+        expect(cards).to_have_count(1)
+        chat.locator(".ac-post", has_text="delete the repo").get_by_role(
+            "button", name="Don't send"
+        ).click()
+        expect(cards).to_have_count(0)
+        expect(chat.locator(".ac-declined")).to_have_text("Not sent")
+        expect(page.locator(".ac-list .ac-badge")).to_have_count(0)
+        return {
+            "badge": badge,
+            "between": between,
+            "sent": sent,
+            "toasts": page.locator(".toast-stack").inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["badge"] == "3 to approve"
+    assert out["between"] == "Builder → Reviewer"
+    assert "Sent to Reviewer: please review" in out["sent"]
+    assert "Sent to Reviewer: check the tests and docs" in out["toasts"]
+    assert "Not sent: Builder's message to Reviewer" in out["toasts"]
+    inbox = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="zed")
+    assert [m.body for m in inbox] == ["please review", "check the tests and docs"]
+
+
+async def test_switch_to_auto_asks_about_waiting(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        chat = _pair(page, live, ["one", "two"])
+        expect(chat.locator(".ac-approve")).to_have_count(2)
+        mode = chat.get_by_role("group", name="Messages between agents")
+        mode.get_by_role("button", name="Auto").click()
+        dialog = page.locator("#agent-chat-dialog")
+        question = dialog.locator("h2").inner_text()
+        buttons = dialog.get_by_role("button").all_inner_texts()
+        dialog.get_by_role("button", name="Send them").click()
+        expect(chat.locator(".ac-approve")).to_have_count(0)
+        expect(mode.get_by_role("button", name="Auto")).to_have_attribute("aria-pressed", "true")
+        return {"question": question, "buttons": buttons}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["question"] == "Also send the 2 waiting messages?"
+    assert out["buttons"] == ["Keep them waiting", "Send them"]
+    inbox = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="zed")
+    assert sorted(m.body for m in inbox) == ["one", "two"]
+
+
+async def test_failed_answer_offers_send_again(live: Live) -> None:
+    def behaviour(text: str, n: int) -> str:
+        if n == 1:
+            raise TurnError("refused", "it refused the request")
+        return f"re:{n}"
+
+    live.scripts["planner"] = Script(behaviour=behaviour)
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "do it")
+        failed = chat.locator(".ac-mine.ac-failed", has_text="do it")
+        expect(failed.locator(".ac-status")).to_contain_text("Failed: it refused the request")
+        failed.get_by_role("button", name="Send again").click()
+        expect(chat.locator(".ac-agent", has_text="re:2")).to_be_visible()
+        return {"mine": chat.locator(".ac-mine", has_text="do it").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["mine"] == 2

@@ -30,6 +30,7 @@ from notesmcp.services.pagination import clip_limit, paged_window, query_fingerp
 from notesmcp.services.settings import (
     build_security_settings,
     check_new_password,
+    database_line,
     rotate_master_key,
 )
 from notesmcp.web import state as app_state
@@ -43,6 +44,7 @@ from notesmcp.web.schemas import (
     ConnectClientResponse,
     ConnectClientsResponse,
     ConnectPhoneResponse,
+    DatabaseInfoResponse,
     DisconnectSourceResponse,
     EnvOverrideResponse,
     KeyActionGroupResponse,
@@ -94,7 +96,14 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
                     "state": state,
                 }
             )
-        cards.append({"name": name, "title": schema.title, "fields": fields})
+        cards.append(
+            {
+                "name": name,
+                "title": schema.title,
+                "kind": source_service.source_kind(name).value,
+                "fields": fields,
+            }
+        )
     return SettingsSourcesResponse.model_validate({"locked": locked, "sources": cards})
 
 
@@ -561,6 +570,15 @@ async def settings_password_set(
     )
     await store.set_password_hash(encoded)
     return ReloginResponse(ok=True, relogin=True)
+
+
+# --- database ---------------------------------------------------------------------------------
+
+
+@router.get("/database")
+async def settings_database(svc: Agg) -> DatabaseInfoResponse:
+    """Which database holds the data (read-only: NOTESMCP_DATABASE_URL, set at startup)."""
+    return DatabaseInfoResponse(database=database_line(svc.settings))
 
 
 # --- master key -------------------------------------------------------------------------------

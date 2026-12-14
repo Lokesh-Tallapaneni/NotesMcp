@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Final, cast
 
+from notesmcp.bootstrap import cache_for
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings, config_toml_path
 from notesmcp.core.errors import ValidationError
@@ -136,9 +137,7 @@ async def _first_key(cache: UnifiedCache, ask: Ask, say: Say) -> str | None:
 async def _setup(ask: Ask, secret: Ask, say: Say, *, as_service: bool) -> None:
     settings = Settings()
     master = load_or_generate()
-    cache = UnifiedCache(
-        path=str(settings.sqlite_path), keep_migration_backups=settings.migration_backups_keep
-    )
+    cache = cache_for(settings)
     await cache.open()
     try:
         await cache.migrate()

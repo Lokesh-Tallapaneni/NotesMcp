@@ -12,6 +12,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.sources.notion.source import NotionSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _DB = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
@@ -33,7 +34,7 @@ def _page(parent: dict[str, str]) -> dict[str, object]:
 
 @pytest.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

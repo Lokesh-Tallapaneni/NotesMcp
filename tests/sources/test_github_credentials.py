@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.github.source import GitHubSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -22,7 +22,7 @@ def test_github_schema_fields() -> None:
 
 
 async def test_github_from_context_happy(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -43,7 +43,7 @@ async def test_github_from_context_happy(tmp_path: Path) -> None:
 
 
 async def test_github_from_context_missing_required(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

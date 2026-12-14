@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -88,19 +87,19 @@ ON CONFLICT(source, external_id) DO UPDATE SET
   is_placeholder = 0
 -- An unchanged re-sync writes nothing: a write re-indexes search and moves the graph.
 WHERE items.is_placeholder <> 0
-   OR items.external_url IS NOT excluded.external_url
-   OR items.title IS NOT excluded.title
-   OR items.body IS NOT excluded.body
-   OR items.is_task IS NOT excluded.is_task
-   OR items.done IS NOT excluded.done
-   OR items.done_at IS NOT excluded.done_at
-   OR items.due_at IS NOT excluded.due_at
-   OR items.snoozed_until IS NOT excluded.snoozed_until
-   OR items.project_id IS NOT excluded.project_id
-   OR items.assigned_to_me IS NOT excluded.assigned_to_me
-   OR items.archived IS NOT excluded.archived
-   OR items.updated_at IS NOT excluded.updated_at
-   OR items.raw_payload IS NOT excluded.raw_payload
+   OR items.external_url IS DISTINCT FROM excluded.external_url
+   OR items.title IS DISTINCT FROM excluded.title
+   OR items.body IS DISTINCT FROM excluded.body
+   OR items.is_task IS DISTINCT FROM excluded.is_task
+   OR items.done IS DISTINCT FROM excluded.done
+   OR items.done_at IS DISTINCT FROM excluded.done_at
+   OR items.due_at IS DISTINCT FROM excluded.due_at
+   OR items.snoozed_until IS DISTINCT FROM excluded.snoozed_until
+   OR items.project_id IS DISTINCT FROM excluded.project_id
+   OR items.assigned_to_me IS DISTINCT FROM excluded.assigned_to_me
+   OR items.archived IS DISTINCT FROM excluded.archived
+   OR items.updated_at IS DISTINCT FROM excluded.updated_at
+   OR items.raw_payload IS DISTINCT FROM excluded.raw_payload
 """
 _ITEM_BY_KEY = "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1"
 
@@ -172,8 +171,8 @@ class ItemRowsMixin(CacheHost):
     @writes
     async def stamp_item_updated(self, item_id: str, at: datetime) -> None:
         """Move an item's version (``updated_at``) after a change kept beside its row."""
-        conn = self._require_conn()
-        await conn.execute("UPDATE items SET updated_at = ? WHERE id = ?", (utc_iso(at), item_id))
+        db = self._db
+        await db.execute("UPDATE items SET updated_at = ? WHERE id = ?", (utc_iso(at), item_id))
 
     @writes
     async def upsert_item_tracking(
@@ -226,27 +225,23 @@ class ItemRowsMixin(CacheHost):
             raw_payload,
         )
 
-        def run(conn: sqlite3.Connection) -> ItemUpsert:
-            before = None
-            if external_id is not None:
-                found = conn.execute(_ITEM_BY_KEY, key).fetchone()
-                before = dict(found) if found is not None else None
-            written = conn.execute(_UPSERT_ITEM, values).rowcount > 0
-            stored = conn.execute("SELECT id FROM items WHERE source = ? AND external_id = ?", key)
-            row = stored.fetchone()
-            if row is None:
-                raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
-            item_id = str(row[0])
-            if written and (before is None or before.get("body") != body):
-                index_mentions(conn, item_id, body)
-            after = None
-            if written and before is not None:
-                changed = conn.execute(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
-                found = changed.fetchone()
-                after = dict(found) if found is not None else None
-            return ItemUpsert(item_id=item_id, written=written, before=before, after=after)
-
-        return await self.batch(run)
+        db = self._db
+        before = None
+        if external_id is not None:
+            found = await db.fetch_one(_ITEM_BY_KEY, key)
+            before = dict(found) if found is not None else None
+        written = await db.execute(_UPSERT_ITEM, values) > 0
+        row = await db.fetch_one("SELECT id FROM items WHERE source = ? AND external_id = ?", key)
+        if row is None:
+            raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
+        item_id = str(row[0])
+        if written and (before is None or before.get("body") != body):
+            await index_mentions(db, item_id, body)
+        after = None
+        if written and before is not None:
+            found = await db.fetch_one(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
+            after = dict(found) if found is not None else None
+        return ItemUpsert(item_id=item_id, written=written, before=before, after=after)
 
     async def find_item_rows(
         self,
@@ -292,7 +287,7 @@ class ItemRowsMixin(CacheHost):
         offset: int = 0,
         projection: Projection = "row",
     ) -> list[dict[str, Any]]:
-        conn = self._require_conn()
+        db = self._db
         sql: list[str] = [f"SELECT {_PROJECTIONS[projection]} FROM items"]
         params: list[Any] = []
         wheres: list[str] = ["is_placeholder = 0"]
@@ -405,7 +400,7 @@ class ItemRowsMixin(CacheHost):
             sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
             sql.append("LIMIT ? OFFSET ?")
             params.extend([limit, offset])
-        async with conn.execute(" ".join(sql), params) as cur:
+        async with db.query(" ".join(sql), params) as cur:
             return [dict(row) async for row in cur]
 
     async def find_unlinked_mentions(
@@ -420,16 +415,16 @@ class ItemRowsMixin(CacheHost):
         words = _WORD.findall(wanted)
         if len(wanted) < MIN_MENTION_LENGTH or not words:
             return []
-        phrase = 'body : "' + " ".join(words) + '"'
+        match = self._db.search.phrase(words)
         # Offered only from what the lists show (the shared visibility rule).
-        hidden, hidden_params = visible_items_sql("i.", fence=self._fence)
-        async with self._require_conn().execute(
-            "SELECT i.id, i.title, i.is_task, i.done "
-            "FROM items_search s JOIN items i ON i.rowid = s.rowid "
-            f"WHERE items_search MATCH ? AND {' AND '.join(hidden)} AND i.id != ? "
-            "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
-            "ORDER BY i.updated_at DESC LIMIT ?",
-            (phrase, *hidden_params, item_id, wanted, wanted, limit),
+        hidden, hidden_params = visible_items_sql("items.", fence=self._fence)
+        async with self._db.query(
+            "SELECT items.id, items.title, items.is_task, items.done "
+            f"FROM items {match.joins} "
+            f"WHERE {match.where} AND {' AND '.join(hidden)} AND items.id != ? "
+            "AND instr(lower(items.body), ?) > 0 AND instr(lower(items.body), '[[' || ?) = 0 "
+            "ORDER BY items.updated_at DESC LIMIT ?",
+            (*match.params, *hidden_params, item_id, wanted, wanted, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

@@ -13,6 +13,7 @@ class El {
   setAttribute(k, v) { this.attrs[k] = v; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(name, fn) { this["on_" + name] = fn; }
+  matches() { return false; } // nothing here is ever hovered or focused
 }
 const store = new Map();
 // The shell's <meta name=...> elements, as the server renders them (DS_META: {name: content}).
@@ -21,6 +22,11 @@ const metaFor = (sel) => { const m = /^meta\[name="([^"]+)"\]$/.exec(sel); retur
 const document = { addEventListener: on, querySelector: metaFor, querySelectorAll: () => [],
   getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body"), documentElement: new El("html") };
 Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}"));
+// The shell renders the toast region empty on load, as the first child here.
+const toastRegion = document.body.appendChild(new El("div"));
+toastRegion.className = "toast-stack";
+Object.assign(toastRegion.attrs, { role: "status", "aria-live": "polite" });
+document.querySelector = (sel) => (sel === ".toast-stack" ? toastRegion : metaFor(sel));
 const window = { addEventListener: on, assigned: [],
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
 const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,

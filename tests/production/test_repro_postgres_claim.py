@@ -1,4 +1,4 @@
-"""Reproduction for production-deployment-plan P3: Postgres is claimed but never used at runtime."""
+"""Reproduction for production-deployment-plan P3: a Postgres setting that is not the one in use."""
 
 from __future__ import annotations
 
@@ -11,24 +11,20 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 
 
-async def test_p3_postgres_storage_backend_is_refused_instead_of_silently_using_sqlite(
+def test_p3_the_old_postgres_setting_is_refused_naming_the_one_that_works(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("NOTESMCP_SOURCES", raising=False)
-    settings = Settings(
-        storage_backend="postgres",
-        postgres_url="postgresql://u:p@db.example:5432/notes",
-        sqlite_path=tmp_path / "notes.db",
-    )
-    with pytest.raises(ConfigError, match="SQLite"):
-        await build_service(settings)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
+    monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "notes.db"))
+    with pytest.raises(ConfigError, match="NOTESMCP_DATABASE_URL"):
+        Settings()
     assert not (tmp_path / "notes.db").exists(), "must fail before creating a database"
 
 
 async def test_p3_default_sqlite_configuration_still_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("NOTESMCP_STORAGE_BACKEND", raising=False)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", "test-key")
     service, _ = await build_service(Settings(sqlite_path=tmp_path / "notes.db"))
     await service.cache.close()

@@ -247,6 +247,20 @@ class LocalCallerRequiredError(NotesMCPError):
         return {"action": self.action}
 
 
+class LocalOnlyError(LocalCallerRequiredError):
+    """A person may do this only on the computer the server runs on, never from another device."""
+
+    code: ClassVar[str] = "local_only"
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        NotesMCPError.__init__(
+            self,
+            f"You can {action} only on the computer NotesMCP runs on; "
+            "open the dashboard there to do it.",
+        )
+
+
 class ReleaseVerificationError(NotesMCPError):
     """An update or download did not match the signed release manifest; it is not used."""
 
@@ -394,6 +408,7 @@ __all__ = [
     "CycleError",
     "HeldByRuleError",
     "LocalCallerRequiredError",
+    "LocalOnlyError",
     "NotCommentAuthorError",
     "NotConfiguredError",
     "NotFoundError",

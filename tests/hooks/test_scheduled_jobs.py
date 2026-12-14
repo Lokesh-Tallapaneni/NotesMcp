@@ -13,13 +13,14 @@ from notesmcp.aggregator.scheduled_jobs import LAST_RUN_PREFIX, ScheduledJobs
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.hooks.contract import JobContext, JobSpec, Maintenance, every
 from notesmcp.hooks.discovery import discover_jobs
+from tests.databases import make_cache
 
 NOW = datetime(2026, 6, 1, 12, tzinfo=UTC)
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=tmp_path / "j.db")
+    c = make_cache(tmp_path / "j.db")
     await c.open()
     await c.migrate()
     yield c

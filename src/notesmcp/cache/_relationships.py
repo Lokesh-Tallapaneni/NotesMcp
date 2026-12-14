@@ -30,9 +30,9 @@ class RelationshipsMixin(CacheHost):
 
     async def is_self_or_ancestor(self, *, candidate_id: str, item_id: str) -> bool:
         """Whether ``candidate_id`` is ``item_id`` or one of its parents, in one query."""
-        conn = self._require_conn()
+        db = self._db
         # UNION (not UNION ALL) ends the walk on a cycle already in the data.
-        async with conn.execute(
+        async with db.query(
             "WITH RECURSIVE chain(id) AS ("
             " SELECT ? UNION"
             " SELECT i.parent_item_id FROM items i JOIN chain c ON i.id = c.id"
@@ -51,16 +51,17 @@ class RelationshipsMixin(CacheHost):
             raise CycleError("item cannot block itself")
         if await self.has_dep_cycle(blocker_id=blocker_id, blocked_id=blocked_id):
             raise CycleError(f"dependency {blocker_id}->{blocked_id} would create cycle")
-        conn = self._require_conn()
-        cur = await conn.execute(
-            "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id, origin) VALUES (?, ?, ?)",
+        db = self._db
+        changed = await db.execute(
+            "INSERT INTO dependencies (blocker_id, blocked_id, origin) VALUES (?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
             (blocker_id, blocked_id, origin),
         )
-        return cur.rowcount > 0
+        return changed > 0
 
     async def has_dep_cycle(self, *, blocker_id: str, blocked_id: str) -> bool:
         """True if adding `blocker_id -> blocked_id` would close a cycle."""
-        conn = self._require_conn()
+        db = self._db
         stack: list[str] = [blocked_id]
         seen: set[str] = set()
         while stack:
@@ -70,7 +71,7 @@ class RelationshipsMixin(CacheHost):
             if current in seen:
                 continue
             seen.add(current)
-            async with conn.execute(
+            async with db.query(
                 "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (current,)
             ) as cur:
                 stack.extend([row["blocked_id"] async for row in cur])
@@ -79,26 +80,26 @@ class RelationshipsMixin(CacheHost):
     @writes
     async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> bool:
         """Drop the edge; True if there was one to drop."""
-        conn = self._require_conn()
-        cur = await conn.execute(
+        db = self._db
+        changed = await db.execute(
             "DELETE FROM dependencies WHERE blocker_id = ? AND blocked_id = ?",
             (blocker_id, blocked_id),
         )
-        return cur.rowcount > 0
+        return changed > 0
 
     async def list_blockers(self, *, item_id: str) -> list[str]:
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "blocker_id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT blocker_id FROM dependencies WHERE blocked_id = ?{fence}",
             (item_id, *fence_params),
         ) as cur:
             return [row["blocker_id"] async for row in cur]
 
     async def list_blocked_by(self, *, item_id: str) -> list[str]:
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "blocked_id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT blocked_id FROM dependencies WHERE blocker_id = ?{fence}",
             (item_id, *fence_params),
         ) as cur:
@@ -121,9 +122,9 @@ class RelationshipsMixin(CacheHost):
         """
         if from_item_id == to_item_id:
             raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
-        conn = self._require_conn()
+        db = self._db
         # The update only runs when it changes the origin, so an unchanged link counts no row.
-        cur = await conn.execute(
+        changed = await db.execute(
             "INSERT INTO item_links "
             "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(from_item_id, to_item_id, link_type) "
@@ -131,10 +132,7 @@ class RelationshipsMixin(CacheHost):
             "WHERE excluded.origin = 'user' AND item_links.origin <> 'user'",
             (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
-        try:
-            return (cur.rowcount or 0) > 0
-        finally:
-            await cur.close()
+        return changed > 0
 
     @writes
     async def remove_link(
@@ -145,21 +143,18 @@ class RelationshipsMixin(CacheHost):
         link_type: LinkType,
     ) -> bool:
         """Returns True if a row was deleted, False if no match."""
-        conn = self._require_conn()
-        cur = await conn.execute(
+        db = self._db
+        changed = await db.execute(
             "DELETE FROM item_links WHERE from_item_id = ? AND to_item_id = ? AND link_type = ?",
             (from_item_id, to_item_id, link_type.value),
         )
-        try:
-            return (cur.rowcount or 0) > 0
-        finally:
-            await cur.close()
+        return changed > 0
 
     async def list_links_from(self, item_id: str) -> list[dict[str, str]]:
         """All outgoing links from item_id."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "to_item_id")
-        async with conn.execute(
+        async with db.query(
             "SELECT to_item_id, link_type, created_at "
             f"FROM item_links WHERE from_item_id = ?{fence} "
             "ORDER BY created_at ASC",
@@ -169,9 +164,9 @@ class RelationshipsMixin(CacheHost):
 
     async def list_links_to(self, item_id: str) -> list[dict[str, str]]:
         """All incoming links to item_id."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "from_item_id")
-        async with conn.execute(
+        async with db.query(
             "SELECT from_item_id, link_type, created_at "
             f"FROM item_links WHERE to_item_id = ?{fence} "
             "ORDER BY created_at ASC",
@@ -187,21 +182,19 @@ class RelationshipsMixin(CacheHost):
 
         Callers validate cycles.
         """
-        conn = self._require_conn()
-        cur = await conn.execute(
-            "UPDATE items SET parent_item_id = ? WHERE id = ? AND parent_item_id IS NOT ?",
+        db = self._db
+        changed = await db.execute(
+            "UPDATE items SET parent_item_id = ? "
+            "WHERE id = ? AND parent_item_id IS DISTINCT FROM ?",
             (parent_id, item_id, parent_id),
         )
-        try:
-            return (cur.rowcount or 0) > 0
-        finally:
-            await cur.close()
+        return changed > 0
 
     async def list_child_rows(self, parent_id: str) -> list[dict[str, Any]]:
         """Direct children of ``parent_id``, placeholders included."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "id")
-        async with conn.execute(
+        async with db.query(
             f"SELECT * FROM items WHERE parent_item_id = ?{fence} ORDER BY created_at ASC",
             (parent_id, *fence_params),
         ) as cur:
@@ -221,9 +214,9 @@ class RelationshipsMixin(CacheHost):
         existing = await self.get_item_by_external(source=source, external_id=external_id)
         if existing is not None:
             return str(existing["id"])
-        conn = self._require_conn()
+        db = self._db
         now = datetime.now(UTC).isoformat()
-        await conn.execute(
+        await db.execute(
             "INSERT INTO items (id, source, external_id, external_url, title, body, is_task, "
             "done, assigned_to_me, archived, created_at, updated_at, is_placeholder) "
             "VALUES (?, ?, ?, ?, ?, '', 0, 0, 0, 0, ?, ?, 1)",
@@ -245,14 +238,14 @@ class RelationshipsMixin(CacheHost):
         Edges with a different origin (notably ``user``) are never touched. An edge that would
         close a cycle is skipped and logged rather than failing the sync.
         """
-        async with self.transaction() as conn:
+        async with self.transaction() as db:
             if blocker_ids is not None:
-                await conn.execute(
+                await db.execute(
                     "DELETE FROM dependencies WHERE origin = ? AND blocked_id = ?",
                     (origin, item_id),
                 )
             if blocked_ids is not None:
-                await conn.execute(
+                await db.execute(
                     "DELETE FROM dependencies WHERE origin = ? AND blocker_id = ?",
                     (origin, item_id),
                 )
@@ -283,8 +276,8 @@ class RelationshipsMixin(CacheHost):
         now: datetime,
     ) -> None:
         """Replace the outgoing links of ``from_item_id`` that ``origin`` owns."""
-        async with self.transaction() as conn:
-            await conn.execute(
+        async with self.transaction() as db:
+            await db.execute(
                 "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?",
                 (origin, from_item_id),
             )
@@ -300,21 +293,21 @@ class RelationshipsMixin(CacheHost):
 
     async def list_all_links(self) -> list[dict[str, Any]]:
         """Every cross-link with its type, origin and time (for the export)."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "from_item_id", "to_item_id")
-        async with conn.execute(
+        async with db.query(
             "SELECT from_item_id, to_item_id, link_type, origin, created_at FROM item_links "
-            f"WHERE 1{fence} ORDER BY created_at, from_item_id, to_item_id",
+            f"WHERE TRUE{fence} ORDER BY created_at, from_item_id, to_item_id",
             fence_params,
         ) as cur:
             return [dict(r) async for r in cur]
 
     async def list_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "from_item_id", "to_item_id")
-        async with conn.execute(
-            f"SELECT from_item_id, to_item_id FROM item_links WHERE 1{fence}", fence_params
+        async with db.query(
+            f"SELECT from_item_id, to_item_id FROM item_links WHERE TRUE{fence}", fence_params
         ) as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
 
@@ -324,8 +317,8 @@ class RelationshipsMixin(CacheHost):
         Kept by triggers in the database (see migration 0035), so a write from another connection
         or process moves it too, and unrelated writes (a key's last use, a plan) do not.
         """
-        conn = self._require_conn()
-        async with conn.execute("SELECT n FROM graph_version WHERE id = 1") as cur:
+        db = self._db
+        async with db.query("SELECT n FROM graph_version WHERE id = 1") as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
@@ -333,9 +326,9 @@ class RelationshipsMixin(CacheHost):
         self,
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
         """Every non-archived item row (placeholders included) and every dependency edge."""
-        conn = self._require_conn()
+        db = self._db
         fence, fence_params = fenced_items_sql(self._fence, "id")
-        async with conn.execute(
+        async with db.query(
             "SELECT id, source, external_id, external_url, title, done, due_at, archived, "
             "parent_item_id, is_placeholder, is_task, project_id FROM items "
             f"WHERE archived = 0{fence}",
@@ -343,8 +336,8 @@ class RelationshipsMixin(CacheHost):
         ) as cur:
             items = [dict(row) async for row in cur]
         edge_fence, edge_params = fenced_items_sql(self._fence, "blocker_id", "blocked_id")
-        async with conn.execute(
-            f"SELECT blocker_id, blocked_id FROM dependencies WHERE 1{edge_fence}", edge_params
+        async with db.query(
+            f"SELECT blocker_id, blocked_id FROM dependencies WHERE TRUE{edge_fence}", edge_params
         ) as cur:
             edges = [(str(row["blocker_id"]), str(row["blocked_id"])) async for row in cur]
         return items, edges

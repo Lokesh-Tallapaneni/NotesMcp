@@ -11,13 +11,14 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ValidationError
 from notesmcp.sources.github.source import GitHubSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_github_source import _ISSUE
 
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

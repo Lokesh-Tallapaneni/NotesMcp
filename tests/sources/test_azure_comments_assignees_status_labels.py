@@ -14,6 +14,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.providers.contract import Comment
 from notesmcp.sources.azure.source import AzureSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 _TASK_STATES = {
@@ -26,7 +27,7 @@ _TASK_STATES = {
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -227,7 +228,7 @@ def test_identity_matches_case_insensitive_upn(
     import asyncio
 
     async def _go():
-        c = UnifiedCache(path=str(tmp_path / "id.db"))
+        c = make_cache(str(tmp_path / "id.db"))
         await c.open()
         await c.migrate()
         try:

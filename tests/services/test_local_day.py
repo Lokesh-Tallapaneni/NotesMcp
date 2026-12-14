@@ -14,7 +14,6 @@ import pytest
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
@@ -22,6 +21,7 @@ from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import nav, tasks, today
 from notesmcp.services.agent_context import agent_context
+from tests.databases import make_cache
 
 AFTER_IST_MIDNIGHT = datetime(2026, 11, 13, 20, 0, tzinfo=UTC)
 BEFORE_IST_MIDNIGHT = datetime(2026, 11, 13, 17, 0, tzinfo=UTC)
@@ -36,7 +36,7 @@ class _Clock:
 
 
 async def _aggregator(zone: str, clock: Callable[[], datetime]) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings(timezone=zone)

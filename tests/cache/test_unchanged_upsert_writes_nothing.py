@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 WHEN = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

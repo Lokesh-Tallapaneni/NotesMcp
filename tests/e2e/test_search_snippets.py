@@ -25,7 +25,7 @@ def _snippet(seeded: Seeded) -> str:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/search?q=platform")
+        page.goto(f"{seeded.base_url}/search?q=escalation")
         # The top result and the rows draw the snippet the same way.
         snippet = page.locator(".s-d2de418").first
         expect(snippet).to_be_visible()

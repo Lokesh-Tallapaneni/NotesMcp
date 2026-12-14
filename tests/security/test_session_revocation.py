@@ -8,12 +8,12 @@ from collections.abc import Iterator
 import pytest
 from veloce import TestClient
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.security import api_key_middleware as akmw
 from notesmcp.security import api_keys as ak
 from notesmcp.security.session import COOKIE_NAME, csrf_token, issue, verify
 from notesmcp.security.settings_store import AppSettings, AppSettingsStore
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.web.conftest import _build_aggregator
 
 PASSPHRASE = "test-passphrase-for-session-revocation"
@@ -170,7 +170,7 @@ async def test_n2_signed_out_entries_are_dropped_once_their_cookie_would_have_ex
 
     from notesmcp.security import session
 
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     store = AppSettingsStore(cache=cache)

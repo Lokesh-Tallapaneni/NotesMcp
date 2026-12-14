@@ -5,7 +5,6 @@ Each provider declares itself in its folder's ``spec.py``; this module keeps the
 
 Consumers:
 - ``notesmcp.aggregator.build.build_sources`` — builds the ``sources`` dict.
-- ``notesmcp.config`` — validates the credential fields of ``storage_backend``.
 - ``notesmcp.credentials.trial`` — trial-builds a transient source from submitted credentials.
 """
 

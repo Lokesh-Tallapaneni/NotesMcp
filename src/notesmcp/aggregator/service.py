@@ -18,7 +18,12 @@ from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkItemResult, BulkResult
 from notesmcp.aggregator.caller_cache import caller_cache
-from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus, fenced_event
+from notesmcp.aggregator.events import (
+    AGENT_EVENT_TYPES,
+    MAX_SSE_SUBSCRIBERS,
+    EventBus,
+    fenced_event,
+)
 from notesmcp.aggregator.hook_runner import HookRunner
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.outbound_webhooks import deliver_due
@@ -325,8 +330,16 @@ class AggregatorService:
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
-    async def event_for(self, event: dict[str, Any], fence: Fence | None) -> dict[str, Any] | None:
-        """``event`` as a subscriber with ``fence`` may see it (all of it without one), or None."""
+    async def event_for(
+        self, event: dict[str, Any], fence: Fence | None, *, agent_events: bool
+    ) -> dict[str, Any] | None:
+        """``event`` as a subscriber with ``fence`` may see it (all of it without one), or None.
+
+        ``agent_events`` is whether the subscriber may read agent chats; without it the events
+        carrying agents' messages and answers are dropped.
+        """
+        if not agent_events and event.get("type") in AGENT_EVENT_TYPES:
+            return None
         if fence is None:
             return event
         return await fenced_event(self._cache.get_fenced_copy(fence), event)

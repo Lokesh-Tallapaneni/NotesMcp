@@ -23,7 +23,7 @@ FIRST_TOP = """(sel) => {
 # The first content row of each page, wherever the page draws it.
 ROW = (
     "#main .task[data-id], #main .row, #main tbody tr:not(.group-row), #main .cal-row,"
-    " #main .tree-row, #main .agent-card, #main .note-title, #main h1.note-h"
+    " #main .tree-row, #main .agent-card, #main .ac-row, #main .note-title, #main h1.note-h"
 )
 
 

@@ -16,7 +16,6 @@ import pytest
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
@@ -27,12 +26,13 @@ from notesmcp.core.errors import (
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import MAX_BODY_LEN, ItemQuery
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 NOW = datetime(2026, 5, 17, 12, 0, tzinfo=UTC)
 
 
 async def _aggregator(clock: Callable[[], datetime]) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

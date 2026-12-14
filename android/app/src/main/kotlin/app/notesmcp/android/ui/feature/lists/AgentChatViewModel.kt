@@ -1,0 +1,440 @@
+package app.notesmcp.android.ui.feature.lists
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.repository.AgentChatStore
+import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.TurnProgress
+import app.notesmcp.android.domain.model.TurnStep
+import java.time.Instant
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * An agent's answer while it is written: what the live stream has added so far, and when this screen first saw it.
+ * [part] is the last live event it holds; [waiting] are later ones that came after a gap, kept until the chat is read.
+ */
+data class LiveAnswer(
+    val agentId: String,
+    val turnId: String,
+    val text: String,
+    val thinking: String,
+    val steps: List<TurnStep>,
+    val moreSteps: Int,
+    val since: Instant,
+    val part: Int = 0,
+    val waiting: List<LiveEvent.AgentProgress> = emptyList()
+) {
+    /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
+    fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
+        event.part <= part -> this
+        event.part != part + 1 -> null
+        else -> copy(
+            text = text + event.text,
+            thinking = thinking + event.thinking,
+            steps = mergeSteps(steps, event.steps),
+            moreSteps = event.moreSteps,
+            part = event.part
+        )
+    }
+}
+
+/** A toast the chat shows; the screen words it from [kind] and [words] (names and the start of a message). */
+data class ChatNotice(
+    val id: Long,
+    val kind: Kind,
+    val words: List<String> = emptyList(),
+    val undo: (() -> Unit)? = null,
+    val error: AppError? = null
+) {
+    enum class Kind {
+        SENT,
+        NOT_SENT,
+        REMOVED,
+        CHANGED,
+        ALREADY_STARTED,
+        MODE_AUTO,
+        MODE_APPROVE,
+        RESUMED,
+        RENAMED,
+        ARCHIVED,
+        FAILED
+    }
+}
+
+data class AgentChatState(
+    val view: ChatView? = null,
+    val loadError: AppError? = null,
+    /** Older pages read with Earlier messages; the open chat saves only its newest page. */
+    val earlier: List<ChatPost> = emptyList(),
+    val earlierRead: Boolean = false,
+    val earlierCursor: String? = null,
+    val loadingEarlier: Boolean = false,
+    val onPhone: List<ChatPost> = emptyList(),
+    /** Answers being written, by agent id. */
+    val answers: Map<String, LiveAnswer> = emptyMap(),
+    val draft: String = "",
+    val replyTo: ChatPost? = null,
+    /** The steps an answer took, by post id, once its "n steps" was opened. */
+    val steps: Map<String, List<TurnStep>> = emptyMap(),
+    /** Posts an action is being sent for, so their buttons wait. */
+    val busy: Set<String> = emptySet(),
+    /** Switching to Auto with this many messages waiting asks whether to send them. */
+    val askSendWaiting: Int? = null,
+    val notice: ChatNotice? = null,
+    /** The chat was archived here, so the screen closes. */
+    val closed: Boolean = false
+) {
+    val chat: Chat? get() = view?.chat
+
+    val posts: List<ChatPost> get() = earlier + view?.posts.orEmpty() + onPhone
+
+    val queued: List<ChatPost> get() = view?.queued.orEmpty()
+
+    val hasEarlier: Boolean get() = if (earlierRead) earlierCursor != null else view?.nextCursor != null
+
+    val suggestions: List<MentionSuggestion> get() = chat?.let { mentionSuggestions(it.members, draft) }.orEmpty()
+
+    /** A post of this chat by id, or one of its recipients' message ids (a reply names either). */
+    fun postOf(id: String): ChatPost? =
+        (posts + queued).firstOrNull { post -> post.id == id || post.recipients.any { it.messageId == id } }
+}
+
+sealed interface ChatEvent {
+    data class Typed(val text: String) : ChatEvent
+
+    data class Mention(val name: String) : ChatEvent
+
+    data object Send : ChatEvent
+
+    data class ReplyTo(val post: ChatPost) : ChatEvent
+
+    data object CancelReply : ChatEvent
+
+    data class Approve(val post: ChatPost) : ChatEvent
+
+    data class SendEdited(val post: ChatPost, val body: String) : ChatEvent
+
+    data class Decline(val post: ChatPost) : ChatEvent
+
+    data class EditQueued(val post: ChatPost, val body: String) : ChatEvent
+
+    data class RemoveQueued(val post: ChatPost) : ChatEvent
+
+    data class SendAgain(val post: ChatPost) : ChatEvent
+
+    data class SetMode(val mode: ChatMode) : ChatEvent
+
+    data class ConfirmMode(val sendWaiting: Boolean) : ChatEvent
+
+    data object CancelMode : ChatEvent
+
+    data object Resume : ChatEvent
+
+    data class Rename(val name: String) : ChatEvent
+
+    data object Archive : ChatEvent
+
+    data class LoadSteps(val postId: String) : ChatEvent
+
+    data object LoadEarlier : ChatEvent
+
+    data object Refresh : ChatEvent
+
+    data class NoticeShown(val id: Long) : ChatEvent
+}
+
+/** One open chat: its posts, approvals and queue from the server, messages still on this phone, and live answers. */
+class AgentChatViewModel(
+    private val store: AgentChatStore,
+    live: Flow<LiveEvent>,
+    private val chatId: String,
+    private val now: () -> Instant = Instant::now
+) : ViewModel() {
+    private val resource = store.chatView(chatId)
+    private val mutableState = MutableStateFlow(AgentChatState())
+    val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
+    private var noticeIds = 0L
+
+    /** Asks to read the chat again; asks that arrive while a read is under way become one more read. */
+    private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    init {
+        viewModelScope.launch {
+            reads.collect {
+                val error = resource.refresh().errorOrNull()
+                mutableState.update { it.copy(loadError = error.takeIf { _ -> it.view == null }) }
+            }
+        }
+        viewModelScope.launch {
+            resource.observe().collect { saved -> saved?.let { showView(it.value) } }
+        }
+        viewModelScope.launch {
+            store.queuedOnPhone(chatId).collect { mine -> mutableState.update { it.copy(onPhone = mine) } }
+        }
+        viewModelScope.launch { live.collect(::onLive) }
+    }
+
+    fun onEvent(event: ChatEvent) {
+        when (event) {
+            is ChatEvent.Typed -> mutableState.update { it.copy(draft = event.text) }
+            is ChatEvent.Mention -> mutableState.update { it.copy(draft = completeMention(it.draft, event.name)) }
+            ChatEvent.Send -> send()
+            is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
+            ChatEvent.CancelReply -> mutableState.update { it.copy(replyTo = null) }
+            is ChatEvent.SetMode -> setMode(event.mode)
+            is ChatEvent.ConfirmMode -> confirmMode(event.sendWaiting)
+            ChatEvent.CancelMode -> mutableState.update { it.copy(askSendWaiting = null) }
+            is ChatEvent.LoadSteps -> loadSteps(event.postId)
+            ChatEvent.LoadEarlier -> loadEarlier()
+            ChatEvent.Refresh -> refresh()
+            is ChatEvent.NoticeShown ->
+                mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
+            is ChatEvent.Resume, is ChatEvent.Rename, is ChatEvent.Archive -> actOnChat(event)
+            else -> actOnPost(event)
+        }
+    }
+
+    /** Approve, edit, decline, remove or send again one message. */
+    private fun actOnPost(event: ChatEvent) {
+        val chat = state.value.chat ?: return
+        when (event) {
+            is ChatEvent.Approve -> perform(event.post, { store.approve(listOf(heldId(event.post))) }) {
+                notice(ChatNotice.Kind.SENT, recipientsOf(event.post), preview(event.post.body))
+            }
+            is ChatEvent.SendEdited -> perform(event.post, { store.sendEdited(heldId(event.post), event.body) }) {
+                notice(ChatNotice.Kind.SENT, recipientsOf(event.post), preview(event.body))
+            }
+            is ChatEvent.Decline -> perform(event.post, { store.decline(heldId(event.post)) }) {
+                notice(ChatNotice.Kind.NOT_SENT, event.post.author, recipientsOf(event.post))
+            }
+            is ChatEvent.EditQueued -> editQueued(event.post, event.body)
+            is ChatEvent.RemoveQueued -> perform(event.post, { store.removeQueued(heldId(event.post)) }) {
+                notice(ChatNotice.Kind.REMOVED, preview(event.post.body), undo = { repost(chat, event.post) })
+            }
+            is ChatEvent.SendAgain -> perform(event.post, { store.post(chat, event.post.body, event.post.replyTo) }) { }
+            else -> Unit
+        }
+    }
+
+    /** Resume, rename or archive the chat. */
+    private fun actOnChat(event: ChatEvent) {
+        val chat = state.value.chat ?: return
+        when (event) {
+            ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
+            is ChatEvent.Rename -> perform(null, { store.rename(chat.id, event.name) }) {
+                notice(ChatNotice.Kind.RENAMED, event.name)
+            }
+            ChatEvent.Archive -> perform(null, { store.archive(chat.id) }) {
+                notice(ChatNotice.Kind.ARCHIVED, chat.title)
+                mutableState.update { it.copy(closed = true) }
+            }
+            else -> Unit
+        }
+    }
+
+    /** Sends one call for [post] (null for the chat), keeps its buttons waiting meanwhile and reads the chat again. */
+    private fun perform(post: ChatPost?, call: suspend () -> AppResult<Unit>, done: () -> Unit) {
+        // A second tap while the first is on its way does nothing.
+        if (post != null && post.id in state.value.busy) return
+        post?.let { p -> mutableState.update { it.copy(busy = it.busy + p.id) } }
+        viewModelScope.launch {
+            val result = call()
+            post?.let { p -> mutableState.update { it.copy(busy = it.busy - p.id) } }
+            result.errorOrNull()?.let { fail(it) } ?: done()
+            refresh()
+        }
+    }
+
+    private fun editQueued(post: ChatPost, body: String) {
+        val text = body.trim()
+        if (text.isEmpty() || text == post.body) return
+        viewModelScope.launch {
+            when (val result = store.editQueued(heldId(post), text)) {
+                is AppResult.Success -> notice(ChatNotice.Kind.CHANGED, preview(text))
+                // The agent started on it meanwhile, so it left the queue for the chat.
+                is AppResult.Failure -> if (result.error is AppError.Conflict) {
+                    notice(ChatNotice.Kind.ALREADY_STARTED, preview(text))
+                } else {
+                    fail(result.error)
+                }
+            }
+            refresh()
+        }
+    }
+
+    private fun repost(chat: Chat, post: ChatPost) {
+        viewModelScope.launch { store.post(chat, post.body, post.replyTo).errorOrNull()?.let(::fail) }
+    }
+
+    private fun send() {
+        val current = state.value
+        val chat = current.chat ?: return
+        val body = current.draft.trim()
+        if (body.isEmpty()) return
+        val reply = current.replyTo
+        mutableState.update { it.copy(draft = "", replyTo = null) }
+        viewModelScope.launch {
+            store.post(chat, body, reply?.id).errorOrNull()?.let { error ->
+                // Give the text back unless something new was typed meanwhile.
+                mutableState.update { if (it.draft.isEmpty()) it.copy(draft = body, replyTo = reply) else it }
+                fail(error)
+            }
+        }
+    }
+
+    private fun setMode(mode: ChatMode) {
+        val chat = state.value.chat ?: return
+        if (mode == chat.mode) return
+        if (mode == ChatMode.AUTO && chat.waiting > 0) {
+            mutableState.update { it.copy(askSendWaiting = chat.waiting) }
+        } else {
+            changeMode(chat, mode, sendWaiting = false)
+        }
+    }
+
+    private fun confirmMode(sendWaiting: Boolean) {
+        val chat = state.value.chat ?: return
+        mutableState.update { it.copy(askSendWaiting = null) }
+        changeMode(chat, ChatMode.AUTO, sendWaiting)
+    }
+
+    private fun changeMode(chat: Chat, mode: ChatMode, sendWaiting: Boolean) {
+        val kind = if (mode == ChatMode.AUTO) ChatNotice.Kind.MODE_AUTO else ChatNotice.Kind.MODE_APPROVE
+        perform(null, { store.setMode(chat.id, mode, sendWaiting) }) { notice(kind, chat.title) }
+    }
+
+    private fun loadSteps(postId: String) {
+        if (postId in state.value.steps) return
+        viewModelScope.launch {
+            when (val result = store.steps(postId)) {
+                is AppResult.Success -> mutableState.update { it.copy(steps = it.steps + (postId to result.value)) }
+                is AppResult.Failure -> fail(result.error)
+            }
+        }
+    }
+
+    private fun loadEarlier() {
+        val current = state.value
+        val first = current.posts.firstOrNull() ?: return
+        if (current.loadingEarlier || !current.hasEarlier) return
+        mutableState.update { it.copy(loadingEarlier = true) }
+        viewModelScope.launch {
+            when (val result = store.earlier(chatId, first.id)) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(
+                        earlier = result.value.posts + it.earlier,
+                        earlierRead = true,
+                        earlierCursor = result.value.nextCursor,
+                        loadingEarlier = false
+                    )
+                }
+                is AppResult.Failure -> {
+                    mutableState.update { it.copy(loadingEarlier = false) }
+                    fail(result.error)
+                }
+            }
+        }
+    }
+
+    private fun refresh() {
+        reads.tryEmit(Unit)
+    }
+
+    private fun onLive(event: LiveEvent) {
+        when (event) {
+            is LiveEvent.AgentChat -> if (event.chatId == chatId) refresh()
+            is LiveEvent.AgentProgress -> if (event.chatId == chatId) progress(event)
+            is LiveEvent.AgentSession ->
+                if (state.value.chat?.members?.any { it.agentId == event.id } == true) refresh()
+            LiveEvent.Gap -> {
+                // What was streamed may have gaps of its own; the chat's answer brings back what is still running.
+                mutableState.update { it.copy(answers = emptyMap()) }
+                refresh()
+            }
+        }
+    }
+
+    private fun progress(event: LiveEvent.AgentProgress) {
+        if (event.done) {
+            mutableState.update { it.copy(answers = it.answers - event.agentId) }
+            refresh()
+            return
+        }
+        var missed = false
+        mutableState.update { current ->
+            val before = current.answers[event.agentId]?.takeIf { it.turnId == event.turnId }
+                ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now())
+            val answer = before.plus(event) ?: before.copy(waiting = before.waiting + event).also { missed = true }
+            current.copy(answers = current.answers + (event.agentId to answer))
+        }
+        // Events were lost between this one and the last: the chat's answer so far fills the gap.
+        if (missed) refresh()
+    }
+
+    private fun showView(view: ChatView) {
+        mutableState.update { current ->
+            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId]) }
+            // An answer the stream started since the last read stays; one the chat stopped listing is over.
+            val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
+            val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
+            current.copy(view = view, loadError = null, answers = streamed + seeded)
+        }
+    }
+
+    /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+    private fun seed(progress: TurnProgress, live: LiveAnswer?): LiveAnswer {
+        val same = live?.takeIf { it.turnId == progress.turnId }
+        if (same != null && same.part >= progress.part) return same
+        val read = LiveAnswer(
+            progress.agentId,
+            progress.turnId,
+            progress.text,
+            progress.thinking,
+            progress.steps,
+            progress.moreSteps,
+            same?.since ?: now(),
+            progress.part
+        )
+        return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
+            answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+        }
+    }
+
+    private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) {
+        mutableState.update { it.copy(notice = ChatNotice(++noticeIds, kind, words.toList(), undo)) }
+    }
+
+    private fun fail(error: AppError) {
+        mutableState.update { it.copy(notice = ChatNotice(++noticeIds, ChatNotice.Kind.FAILED, error = error)) }
+    }
+}
+
+/** The message a held or queued post stands for (one recipient each). */
+private fun heldId(post: ChatPost): String = post.recipients.firstOrNull()?.messageId ?: post.id
+
+private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(", ") { it.name }
+
+private const val PREVIEW_CHARS = 60
+
+internal fun preview(body: String): String =
+    body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(PREVIEW_CHARS)
+
+/** Steps replace by id and new ones go last, so a step that finished keeps its place. */
+private fun mergeSteps(before: List<TurnStep>, changed: List<TurnStep>): List<TurnStep> {
+    val byId = changed.associateBy { it.id }
+    return before.map { byId[it.id] ?: it } + changed.filter { step -> before.none { it.id == step.id } }
+}

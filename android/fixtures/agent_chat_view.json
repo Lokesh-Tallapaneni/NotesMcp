@@ -1,0 +1,116 @@
+{
+  "chat": {
+    "id": "group:01JF1GROUP0000000000000001",
+    "kind": "group",
+    "title": "Release",
+    "mode": "approve",
+    "paused": false,
+    "archived": false,
+    "members": [
+      {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "working", "state_text": "Answering a message", "workdir": "C:/work/launch"},
+      {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+    ],
+    "last_activity_at": "2026-12-13T10:05:00.000000+00:00",
+    "preview": "Builder, does the build pass?",
+    "preview_author": "Planner",
+    "waiting": 1
+  },
+  "posts": [
+    {
+      "id": "01JF1POSTMINE0000000000001",
+      "chat_id": "group:01JF1GROUP0000000000000001",
+      "author": "You",
+      "author_prefix": "local",
+      "mine": true,
+      "body": "@Planner draft the release notes, @Builder check the build",
+      "created_at": "2026-12-13T10:00:00.000000+00:00",
+      "reply_to": null,
+      "mentions": ["Kp3Lr7Qa", "0W2UFm9F"],
+      "mentions_all": false,
+      "held": null,
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {"message_id": "01JF1MSG000000000000000001", "prefix": "Kp3Lr7Qa", "name": "Planner", "status": "answered", "reason": null},
+        {"message_id": "01JF1MSG000000000000000002", "prefix": "0W2UFm9F", "name": "Builder", "status": "failed", "reason": "the agent stopped"}
+      ],
+      "steps": 0
+    },
+    {
+      "id": "01JF1POSTANSWER00000000001",
+      "chat_id": "group:01JF1GROUP0000000000000001",
+      "author": "Planner",
+      "author_prefix": "Kp3Lr7Qa",
+      "mine": false,
+      "body": "Draft is in the Release note.",
+      "created_at": "2026-12-13T10:03:00.000000+00:00",
+      "reply_to": "01JF1POSTMINE0000000000001",
+      "mentions": [],
+      "mentions_all": false,
+      "held": null,
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {"message_id": "01JF1MSG000000000000000003", "prefix": "local", "name": "You", "status": "read", "reason": null}
+      ],
+      "steps": 3
+    },
+    {
+      "id": "01JF1POSTHELD000000000001",
+      "chat_id": "group:01JF1GROUP0000000000000001",
+      "author": "Planner",
+      "author_prefix": "Kp3Lr7Qa",
+      "mine": false,
+      "body": "Builder, does the build pass?",
+      "created_at": "2026-12-13T10:05:00.000000+00:00",
+      "reply_to": null,
+      "mentions": ["0W2UFm9F"],
+      "mentions_all": false,
+      "held": "approval",
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {"message_id": "01JF1MSG000000000000000004", "prefix": "0W2UFm9F", "name": "Builder", "status": "waiting_for_approval", "reason": null}
+      ],
+      "steps": 0
+    }
+  ],
+  "queued": [
+    {
+      "id": "01JF1POSTQUEUED0000000001",
+      "chat_id": "group:01JF1GROUP0000000000000001",
+      "author": "You",
+      "author_prefix": "local",
+      "mine": true,
+      "body": "Also add the Android changes",
+      "created_at": "2026-12-13T10:06:00.000000+00:00",
+      "reply_to": null,
+      "mentions": ["Kp3Lr7Qa"],
+      "mentions_all": false,
+      "held": null,
+      "edited_by": null,
+      "notice": false,
+      "recipients": [
+        {"message_id": "01JF1MSG000000000000000005", "prefix": "Kp3Lr7Qa", "name": "Planner", "status": "queued", "reason": null}
+      ],
+      "steps": 0
+    }
+  ],
+  "held": ["01JF1MSG000000000000000004"],
+  "progress": [
+    {
+      "agent_id": "01JF0AGENTPLANNER000000000",
+      "turn_id": "01JF1TURN00000000000000001",
+      "chat_id": "group:01JF1GROUP0000000000000001",
+      "text": "Looking at the changes",
+      "thinking": "Start from the change log",
+      "steps": [
+        {"id": "s1", "label": "Read the change log", "outcome": "done"},
+        {"id": "s2", "label": "Search items", "outcome": "running"}
+      ],
+      "more_steps": 0,
+      "part": 3
+    }
+  ],
+  "next_cursor": null
+}

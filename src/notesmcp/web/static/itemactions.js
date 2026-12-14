@@ -134,6 +134,17 @@
     });
   };
 
+  /* Show a task as done the moment its Complete control is pressed, before the server answers. The control stays
+     enabled (aria-disabled instead of disabled), so keyboard focus is kept, and a second press while it waits is
+     refused. Returns null when it is already waiting, else a function that puts the control back. */
+  actions.tick = function (button) {
+    if (button.getAttribute("aria-disabled") === "true") return null;
+    var before = button.innerHTML;
+    button.setAttribute("aria-disabled", "true");
+    if (button.classList.contains("status-btn")) button.innerHTML = NM.status("done");
+    return function () { button.removeAttribute("aria-disabled"); button.innerHTML = before; };
+  };
+
   /* ". Next one due tomorrow." when completing ``id`` made the next copy of a repeating task. */
   function nextOne(res, id) {
     var due = res.nextDue && res.nextDue[id], day = due ? NM.day(due) : "";

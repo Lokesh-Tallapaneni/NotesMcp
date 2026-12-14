@@ -14,7 +14,6 @@ import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError, ReadOnlyError
 from notesmcp.core.ids import as_item_id
@@ -22,6 +21,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 
@@ -96,7 +96,7 @@ class _LocalSource(BaseSource):
 
 
 async def _build(sources: dict[str, object]):
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     svc = AggregatorService(

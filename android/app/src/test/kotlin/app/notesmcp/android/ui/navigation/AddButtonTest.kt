@@ -51,4 +51,16 @@ class AddButtonTest {
         val none = DetailRoute.MapCluster(null, "No project")
         assertEquals(none, DetailRoute.decode(none.encode()))
     }
+
+    @Test
+    fun `add_button_hidden_on_chat_screens`() {
+        assertFalse(Destination.showsAddButton(Destination.AGENTS, null))
+        assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.AgentChat("group:01JF")))
+    }
+
+    @Test
+    fun `a chat survives being written down`() {
+        val chat = DetailRoute.AgentChat("pair:Kp3Lr7Qa:Bd9Xy2Wq")
+        assertEquals(chat, DetailRoute.decode(chat.encode()))
+    }
 }

@@ -81,5 +81,7 @@ data class NavCounts(
     val today: Int,
     val sourcesAttention: Int,
     /** Agent changes waiting for review, badged on the Menu entry. */
-    val review: Int = 0
+    val review: Int = 0,
+    /** Agents' messages to each other waiting for your approval, badged on Agents. */
+    val agents: Int = 0
 )

@@ -422,7 +422,7 @@
     return can && key in can ? !!can[key] : true;
   };
 
-  /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
+  /* The sentences both apps say for the shared situations (tests/data/wording/errors.json; a test keeps
      this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
   NM.ERROR_TEXT = {
       "server_error": "The server had a problem. Try again in a moment.",
@@ -872,7 +872,7 @@
   NM.diffLine = function (diff, op, names) { return SAID_BY_VERB[op] ? "" : NM.diff(diff, names).map(NM.esc).join(" · "); };
 
   /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
-  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"] };
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["needs action", "need action"], agents: ["to approve", "to approve"] };
   NM.countLabel = function (key, n) {
     if (!(n > 0)) return "";
     var w = COUNT_WORDS[key] || ["", ""];
@@ -943,13 +943,8 @@
     } catch (err) { NM.reportError(err, null); }
   }
   NM.toast = function (msg, undo, label) {
-    if (!toastStack) {
-      toastStack = document.createElement("div");
-      toastStack.className = "toast-stack";
-      toastStack.setAttribute("role", "status");
-      toastStack.setAttribute("aria-live", "polite");
-      document.body.appendChild(toastStack);
-    }
+    // The shell renders the live region empty on load: one added with its first message is often not read out.
+    if (!toastStack) toastStack = document.querySelector(".toast-stack");
     var kids = toastStack.children, newest = kids[kids.length - 1];
     if (newest && newest.nmMsg === msg && newest.nmLabel === (label || "Undo") && !newest.nmLeaving) {
       newest.nmCount += 1;
@@ -979,6 +974,7 @@
       b.textContent = el.nmLabel;
       b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(runUndo); });
       el.appendChild(b);
+      if (el.nmLabel === "Undo") el.nmUndo = b;
     }
     var x = document.createElement("button");
     x.className = "toast-x";
@@ -992,7 +988,13 @@
     while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
     el.classList.add("show");
     reserveToastRoom();
-    function arm() { clearTimeout(timer); timer = setTimeout(remove, undo ? NM.TOAST_TIMING.action : NM.TOAST_TIMING.plain); }
+    // The timer never closes a toast that holds focus, or the pointer where there is one; it looks again a second later.
+    var pointer = window.matchMedia && window.matchMedia("(hover: hover)").matches;
+    function due() {
+      if (el.matches(":focus-within") || (pointer && el.matches(":hover"))) { timer = setTimeout(due, 1000); return; }
+      remove();
+    }
+    function arm() { clearTimeout(timer); timer = setTimeout(due, undo ? NM.TOAST_TIMING.action : NM.TOAST_TIMING.plain); }
     el.nmArm = arm;
     function hold() { clearTimeout(timer); }
     el.onmouseenter = el.onfocusin = el.ontouchstart = hold;
@@ -1000,6 +1002,14 @@
     arm();
   };
 
+  // Z runs the newest toast's Undo while it shows, so the keyboard needs no trip to the corner of the screen.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "z" || e.metaKey || e.ctrlKey || e.altKey || NM.isTyping(e) || !toastStack || document.querySelector("dialog[open]")) return;
+    var kids = toastStack.children;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      if (!kids[i].nmLeaving && kids[i].nmUndo) { e.preventDefault(); kids[i].nmUndo.click(); return; }
+    }
+  });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" || !toastStack || document.querySelector("dialog[open]")) return;
     var kids = toastStack.children;
@@ -1113,23 +1123,25 @@
       })
       .join("");
   }
-  /* The sidebar counts, asked once while a request is already on its way: the sidebar and a page that shows the
-     same numbers (Welcome, an item, Settings) share it. */
-  var countsInFlight = null;
-  NM.navCounts = function () {
-    if (!countsInFlight) {
-      countsInFlight = NM.server.nav.counts();
-      var done = function () { countsInFlight = null; };
-      countsInFlight.then(done, done);
-    }
-    return countsInFlight;
+  /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
+     (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
+     ({ fresh: true }, the sidebar after a change) asks the server again. */
+  var countsInFlight = null, lastCounts = null;
+  NM.navCounts = function (opts) {
+    if (countsInFlight) return countsInFlight;
+    if (lastCounts && !(opts && opts.fresh)) return lastCounts;
+    var asked = NM.server.nav.counts();
+    countsInFlight = asked;
+    asked.then(function () { countsInFlight = null; lastCounts = asked; }, function () { countsInFlight = null; });
+    return asked;
   };
   NM.refreshNav = function () {
-    return NM.navCounts()
+    return NM.navCounts({ fresh: true })
       .then(function (d) {
         setCount("unsorted", d.unsorted);
         setCount("review", d.review);
         setCount("today", d.today);
+        setCount("agents", d.agents);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
         // A provider that was never connected holds nothing; Sources is where it is set up.

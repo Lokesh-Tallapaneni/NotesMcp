@@ -10,11 +10,11 @@ from veloce import TestClient
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.contract import HealthCheck
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf
 
 _GITHUB = {"token": "ghp_x", "login": "me", "owners": "me", "webhook_secret": "s3cret"}
@@ -28,7 +28,7 @@ _ENV_VARS = (
 
 
 async def _service() -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

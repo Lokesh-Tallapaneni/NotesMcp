@@ -15,6 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.services.recurrence import remote_repeat
 from notesmcp.sources.azure.source import AzureSource
 from notesmcp.sources.todoist.source import TodoistSource
+from tests.databases import make_cache
 from tests.providers._context import source_context
 from tests.sources.test_azure_source import _WORK_ITEM, _install_probe_mocks
 from tests.sources.test_todoist_source import _TASK, _sync_response
@@ -22,7 +23,7 @@ from tests.sources.test_todoist_source import _TASK, _sync_response
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

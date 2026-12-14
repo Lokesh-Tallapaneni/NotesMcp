@@ -7,12 +7,12 @@ import pytest
 import respx
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 from tests.providers._context import source_context
 
 
@@ -47,7 +47,7 @@ class _FakeSource(BaseSource):
 
 @pytest.mark.asyncio
 async def test_manual_sync_raises_when_below_floor(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -69,7 +69,7 @@ async def test_manual_sync_raises_when_below_floor(tmp_path) -> None:  # type: i
 
 @pytest.mark.asyncio
 async def test_manual_sync_proceeds_when_at_or_above_floor(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -91,7 +91,7 @@ async def test_github_source_sync_refused_by_floor_makes_no_http(tmp_path) -> No
     """When AggregatorService refuses the sync, the GitHub source does no HTTP."""
     from notesmcp.sources.github.source import GitHubSource
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

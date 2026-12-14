@@ -40,12 +40,12 @@ class PurgeMixin(CacheHost):
         An item that is not archived, not local, or unknown is skipped, never deleted: a synced
         item would come straight back on the next sync, so it has to be removed at the source.
         """
-        conn = self._require_conn()
+        db = self._db
         deleted: list[str] = []
         skipped: list[dict[str, str]] = []
         files: list[str] = []
         for item_id in dict.fromkeys(item_ids):
-            async with conn.execute(
+            async with db.query(
                 "SELECT source, archived FROM items WHERE id = ?", (item_id,)
             ) as cur:
                 row = await cur.fetchone()
@@ -62,31 +62,31 @@ class PurgeMixin(CacheHost):
 
     async def _remove_item(self, item_id: str) -> list[str]:
         """Delete one item and its dependent rows in one transaction; returns its file names."""
-        async with self.transaction() as conn:
-            async with conn.execute(
+        async with self.transaction() as db:
+            async with db.query(
                 "SELECT stored_name FROM attachments WHERE item_id = ? AND stored_name IS NOT NULL",
                 (item_id,),
             ) as cur:
                 files = [str(r["stored_name"]) async for r in cur]
             for table, column in _DEPENDENT_TABLES:
-                await conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
-            await conn.execute(
+                await db.execute(f"DELETE FROM {table} WHERE {column} = ?", (item_id,))
+            await db.execute(
                 "UPDATE items SET parent_item_id = NULL WHERE parent_item_id = ?", (item_id,)
             )
-            await conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+            await db.execute("DELETE FROM items WHERE id = ?", (item_id,))
         return files
 
     async def list_archived_local_ids(
         self, *, archived_before: datetime | None = None
     ) -> list[str]:
         """Ids of archived local items, optionally only those last touched before a cutoff."""
-        conn = self._require_conn()
+        db = self._db
         sql = "SELECT id FROM items WHERE archived = 1 AND source = 'local'"
         params: list[Any] = []
         if archived_before is not None:
             sql += " AND updated_at < ?"
             params.append(archived_before.isoformat())
-        async with conn.execute(sql, params) as cur:
+        async with db.query(sql, params) as cur:
             return [str(r["id"]) async for r in cur]
 
     async def remove_items_missing_upstream(
@@ -100,8 +100,8 @@ class PurgeMixin(CacheHost):
         """
         if source == "local":
             return [], []
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT id, external_id FROM items "
             "WHERE source = ? AND external_id IS NOT NULL AND is_placeholder = 0",
             (source,),
@@ -118,8 +118,8 @@ class PurgeMixin(CacheHost):
         """Drop every cached item of a remote ``source``; returns (ids, file names)."""
         if source == "local":
             return [], []
-        conn = self._require_conn()
-        async with conn.execute("SELECT id FROM items WHERE source = ?", (source,)) as cur:
+        db = self._db
+        async with db.query("SELECT id FROM items WHERE source = ?", (source,)) as cur:
             gone = [str(r["id"]) async for r in cur]
         files: list[str] = []
         for item_id in gone:
@@ -132,10 +132,10 @@ class PurgeMixin(CacheHost):
         """Drop cached items of ``source`` that the source reported deleted; (ids, file names)."""
         if source == "local" or not external_ids:
             return [], []
-        conn = self._require_conn()
+        db = self._db
         gone: list[str] = []
         for external_id in sorted(external_ids):
-            async with conn.execute(
+            async with db.query(
                 "SELECT id FROM items WHERE source = ? AND external_id = ?", (source, external_id)
             ) as cur:
                 row = await cur.fetchone()
@@ -152,8 +152,8 @@ class PurgeMixin(CacheHost):
         A placeholder stands in for an upstream item named by a reference ("fixes #9") that has
         not synced; once nothing references it any more it is noise in the cache.
         """
-        conn = self._require_conn()
-        async with conn.execute(
+        db = self._db
+        async with db.query(
             "SELECT p.id FROM items p WHERE p.source = ? AND p.is_placeholder = 1"
             " AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_item_id = p.id)"
             " AND NOT EXISTS (SELECT 1 FROM dependencies d"

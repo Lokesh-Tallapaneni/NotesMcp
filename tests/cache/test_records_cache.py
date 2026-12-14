@@ -9,13 +9,14 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import ConflictError
+from tests.databases import make_cache
 
 PROJECT = "proj1"
 
 
 @pytest.fixture
 async def cache(tmp_path):
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -50,6 +51,9 @@ async def _record(
     )
 
 
+@pytest.mark.sqlite_only(
+    reason="reads SQLite's catalog; the schema parity test checks Postgres has the same schema"
+)
 async def test_migration_creates_the_record_tables(cache: UnifiedCache) -> None:
     conn = cache._require_conn()
     async with conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'") as cur:

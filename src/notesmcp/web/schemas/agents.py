@@ -78,6 +78,13 @@ class AgentMessageResponse(WireModel):
     acked_at: str | None
 
 
+class AgentSendResponse(AgentMessageResponse):
+    """send_message: the row, the chat it landed in, and delivered, queued or waiting."""
+
+    chat_id: str | None
+    status: str
+
+
 class AgentRegisterResponse(AgentResponse):
     """register_agent returns the caller's Agent plus peer summary + welcome."""
 

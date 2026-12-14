@@ -16,6 +16,7 @@ from notesmcp.credentials.rotation import reconcile_staged_rotation
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import settings as settings_service
 from notesmcp.services.settings import rotate_master_key
+from tests.databases import make_cache
 
 
 @pytest.fixture
@@ -29,7 +30,7 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def _store_with_secret(tmp_path: Path) -> tuple[UnifiedCache, CredentialStore]:
-    cache = UnifiedCache(path=str(tmp_path / "creds.db"))
+    cache = make_cache(str(tmp_path / "creds.db"))
     await cache.open()
     await cache.migrate()
     store = CredentialStore(cache=cache, master_key="old-key")
@@ -45,7 +46,7 @@ async def _rotate(store: CredentialStore) -> None:
 
 async def _readable_after_restart(tmp_path: Path) -> bool:
     """Open the database afresh with whatever key the next start would load."""
-    cache = UnifiedCache(path=str(tmp_path / "creds.db"))
+    cache = make_cache(str(tmp_path / "creds.db"))
     await cache.open()
     try:
         await reconcile_staged_rotation(CredentialStore(cache=cache, master_key=None))

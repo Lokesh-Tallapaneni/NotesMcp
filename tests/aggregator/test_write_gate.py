@@ -19,6 +19,7 @@ from notesmcp.core.ids import ItemId
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, ScopeError, acting_as
 from notesmcp.services import recurrence
+from tests.databases import SQLITE_FILE_READ, make_cache
 
 AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
 READER = Actor(prefix="nmk_read", label="reader", scope="read")
@@ -26,7 +27,7 @@ READER = Actor(prefix="nmk_read", label="reader", scope="read")
 
 @pytest.fixture
 async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:  # type: ignore[no-untyped-def]
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c
@@ -66,7 +67,7 @@ async def test_a_local_only_write_takes_the_local_lock_and_runs_in_a_transaction
     seen: dict[str, Any] = {}
 
     async def apply(row: dict[str, Any]) -> str:
-        seen["in_transaction"] = cache._current_transaction() is not None
+        seen["in_transaction"] = cache._db.in_transaction()
         seen["local_locked"] = agg._locks["local"].locked()
         seen["github_locked"] = agg._locks["github"].locked()
         return str(row["id"])
@@ -82,7 +83,7 @@ async def test_a_write_that_reaches_the_remote_takes_its_source_lock_outside_a_t
     seen: dict[str, Any] = {}
 
     async def apply(_row: dict[str, Any]) -> None:
-        seen["in_transaction"] = cache._current_transaction() is not None
+        seen["in_transaction"] = cache._db.in_transaction()
         seen["github_locked"] = agg._locks["github"].locked()
 
     await agg._writes._gated(item, "set_body", apply, local_only=False)
@@ -196,6 +197,7 @@ async def test_a_reader_key_is_refused_every_settings_write_and_the_refusal_is_l
     assert await cache.get_priorities([item]) == {} and await cache.get_pinned_times() == {}
 
 
+@SQLITE_FILE_READ
 async def test_the_event_for_a_settings_write_comes_after_commit(
     agg: AggregatorService, cache: UnifiedCache, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
@@ -305,7 +307,7 @@ async def test_dependency_and_parent_writes_take_the_local_lock_in_a_transaction
 
     async def spy(**kwargs: Any) -> Any:
         seen["local_locked"] = agg._locks["local"].locked()
-        seen["in_transaction"] = cache._current_transaction() is not None
+        seen["in_transaction"] = cache._db.in_transaction()
         return await real(**kwargs)
 
     monkeypatch.setattr(cache, method, spy)

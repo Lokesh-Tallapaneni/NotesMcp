@@ -28,6 +28,7 @@ from notesmcp.aggregator.events import (
     SUBSCRIBER_RETRY_AFTER_SECS,
 )
 from notesmcp.security.scope import current_actor
+from notesmcp.services.agent_chat_views import sees_agent_chats
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse
@@ -117,6 +118,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
     last_seq = _last_event_id(request)
     actor = current_actor()
     fence = actor.fence if actor is not None else None
+    agent_events = sees_agent_chats()
 
     async def _stream() -> Any:
         # uvicorn drops writes to a closed connection silently, so a yield never fails for a client
@@ -140,7 +142,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
                     last_write = loop.time()
                     if event.get("type") == SHUTDOWN_EVENT:
                         return
-                    shown = await agg.event_for(event, fence)
+                    shown = await agg.event_for(event, fence, agent_events=agent_events)
                     if shown is None:
                         continue
                     event = shown

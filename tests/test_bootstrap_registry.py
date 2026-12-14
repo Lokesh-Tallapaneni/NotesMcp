@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import itertools
 import os
-import typing
 from pathlib import Path
 
 import pytest
@@ -16,32 +15,15 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 
 BOOTSTRAP = Path(bootstrap.__file__)
-BACKENDS: tuple[str, ...] = typing.get_args(Settings.model_fields["storage_backend"].annotation)
 _ALL = ("local", "github", "notion", "azure", "todoist", "dropbox", "s3", "gdrive")
-_BLOB = {"dropbox": "dropbox", "s3": "s3", "gdrive": "gdrive"}
 
 
-def _expected(sources: str | None, backend: str | None) -> list[str] | type[ConfigError]:
-    """The resolution before the registry, copied from bootstrap.py at a3d0cffa."""
-    effective = backend or "sqlite"
-
-    def rewrite(name: str) -> str | None:
-        if name != "blob":
-            return name
-        return _BLOB.get(effective)
-
-    if sources:
-        if backend is not None:
-            return ConfigError
-        out = [rewrite(s.strip()) for s in sources.split(",") if s.strip()]
-        if any(n is None for n in out):
-            return ConfigError
-        return [n for n in out if n is not None]
-    if effective in {"sqlite", "postgres"}:
-        return list(_ALL) if backend is None else ["local"]
-    if effective in _BLOB:
-        return [_BLOB[effective]]
-    return [effective]
+def _expected(sources: str | None) -> list[str] | type[ConfigError]:
+    """Every registered source when unset; the listed ones otherwise ('blob' is not a source)."""
+    if not sources:
+        return list(_ALL)
+    names = [s.strip() for s in sources.split(",") if s.strip()]
+    return ConfigError if "blob" in names else names
 
 
 @pytest.fixture(autouse=True)
@@ -53,33 +35,35 @@ def _clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
 
 
-def _resolve(sources: str | None, backend: str | None) -> list[str] | type[ConfigError]:
-    kwargs: dict[str, typing.Any] = {}
-    if sources is not None:
-        kwargs["sources"] = sources
-    if backend is not None:
-        kwargs["storage_backend"] = backend
-    settings = Settings.model_construct(**kwargs) if backend else Settings(**kwargs)
+def _resolve(sources: str | None) -> list[str] | type[ConfigError]:
+    settings = Settings(sources=sources) if sources is not None else Settings()
     try:
         return resolve_source_names(settings)
     except ConfigError:
         return ConfigError
 
 
-@pytest.mark.parametrize("backend", [None, *BACKENDS])
-def test_every_storage_backend_resolves_as_before(backend: str | None) -> None:
-    assert _resolve(None, backend) == _expected(None, backend)
-
-
 _SOURCE_LISTS = [
-    ",".join(combo) for size in (1, 2) for combo in itertools.permutations([*_ALL, "blob"], size)
-] + [",".join(_ALL), " local , github ,", "blob,local"]
+    None,
+    *(
+        ",".join(combo)
+        for size in (1, 2)
+        for combo in itertools.permutations([*_ALL, "blob"], size)
+    ),
+    ",".join(_ALL),
+    " local , github ,",
+    "blob,local",
+]
 
 
 @pytest.mark.parametrize("sources", _SOURCE_LISTS)
-@pytest.mark.parametrize("backend", [None, "sqlite", "s3"])
-def test_every_sources_list_resolves_as_before(sources: str, backend: str | None) -> None:
-    assert _resolve(sources, backend) == _expected(sources, backend)
+def test_every_sources_list_resolves_from_the_registry(sources: str | None) -> None:
+    assert _resolve(sources) == _expected(sources)
+
+
+def test_blob_in_sources_names_the_stores_to_use_instead() -> None:
+    with pytest.raises(ConfigError, match=r"'blob'.*dropbox, s3, gdrive"):
+        resolve_source_names(Settings(sources="local,blob"))
 
 
 def test_bootstrap_names_no_provider() -> None:

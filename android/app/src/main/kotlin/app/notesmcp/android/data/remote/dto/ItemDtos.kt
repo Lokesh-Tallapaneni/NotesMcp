@@ -135,6 +135,8 @@ data class NavCountsDto(
     @SerialName("sources_attention") val sourcesAttention: Int = 0,
     /** Agent changes waiting for review (older servers send none). */
     val review: Int = 0,
+    /** Agents' messages to each other waiting for your approval. */
+    val agents: Int = 0,
     val timezone: String? = null,
     /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
     @SerialName("timezone_source") val timezoneSource: String? = null

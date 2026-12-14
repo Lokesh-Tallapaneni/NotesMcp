@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.trial import _build_trial_source, trial_health_check
+from tests.databases import make_cache
 
 
 async def test_local_trial_is_healthy_and_aliases_resolve(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "t.db"))
+    cache = make_cache(str(tmp_path / "t.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -28,7 +28,7 @@ async def test_local_trial_is_healthy_and_aliases_resolve(tmp_path: Path) -> Non
 
 
 async def test_unknown_source_is_refused(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "t.db"))
+    cache = make_cache(str(tmp_path / "t.db"))
     await cache.open()
     await cache.migrate()
     try:

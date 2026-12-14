@@ -236,13 +236,14 @@
   var ZONE_ENV = '<span class="mono">NOTESMCP_TIMEZONE</span>';
   var ZONE_SOURCE = { setting: "set with " + ZONE_ENV, detected: "this computer's zone (set " + ZONE_ENV + " to change it)", fallback: "UTC, because this computer's zone could not be found (set " + ZONE_ENV + ")" };
   function fetchData() {
-    return Promise.all([NM.server.sources.syncRules(), NM.navCounts(), NM.server.settings.update()]);
+    return Promise.all([NM.server.sources.syncRules(), NM.navCounts(), NM.server.settings.update(), NM.server.settings.database()]);
   }
   function paintData(both) {
-    var r = both[0], nav = both[1], update = both[2];
+    var r = both[0], nav = both[1], update = both[2], db = both[3];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
     pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, project people, attachment details, agent rules, record types with their version history, records and their links to items, and the comments kept on local items and records. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + (ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
+      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Database</h2><p class="muted s-1169661" id="db-note">Your data is kept in <b>' + NM.esc(db.database) + '</b>. Set with <span class="mono">NOTESMCP_DATABASE_URL</span>; restart to apply.</p></div>' +
       '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>' +
       NM.appUpdate.panels(update);
     NM.appUpdate.wire(pane, update, load);

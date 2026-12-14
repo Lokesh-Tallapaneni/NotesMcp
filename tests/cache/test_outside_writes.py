@@ -17,6 +17,7 @@ import pytest
 
 from notesmcp.agents.messaging import register
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "notesmcp"
 _OWNERS = [
@@ -30,7 +31,7 @@ _WRITE = re.compile(r"\b(INSERT|UPDATE|DELETE FROM|REPLACE INTO)\b")
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    c = make_cache(str(tmp_path / "u.db"))
     await c.open()
     await c.migrate()
     yield c

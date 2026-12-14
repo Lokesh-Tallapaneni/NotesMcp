@@ -13,13 +13,14 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=tmp_path / "fresh.db")
+    c = make_cache(tmp_path / "fresh.db")
     await c.open()
     await c.migrate()
     for i in range(200):

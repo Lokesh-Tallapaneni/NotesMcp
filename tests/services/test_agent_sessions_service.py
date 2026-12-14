@@ -1,0 +1,320 @@
+"""Managed agents through the service: keys, names, folders, delete, turns and events."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from notesmcp.agent_sessions.managed import TOKEN_KEY, token_source
+from notesmcp.agent_sessions.supervisor import Supervisor
+from notesmcp.agents import messaging
+from notesmcp.agents.messaging import LOOPBACK_PREFIX
+from notesmcp.agents.wake_registry import WakeRegistry
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache._agent_sessions import StoredTurn
+from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.security import api_keys as ak
+from notesmcp.services import agent_chats
+from notesmcp.services import agent_sessions as svc
+from tests.agent_sessions.fake_runtime import FakeRuntime, Script
+from tests.databases import make_cache
+
+KNOWN = frozenset({"send_message", "receive_messages", "drain_messages", "ack_messages", "find"})
+
+
+NOW = "2026-12-13T09:00:00+00:00"
+
+
+class Env:
+    def __init__(self, agg: AggregatorService, tmp: Path) -> None:
+        self.agg = agg
+        self.tmp = tmp
+        self.wake = WakeRegistry()
+        self.script = Script()
+        self.sup = Supervisor(
+            agg,
+            wake=self.wake,
+            mcp_url="http://127.0.0.1:8765/mcp",
+            state_root=tmp / "agents",
+            runtimes={"claude": lambda cfg: FakeRuntime(cfg, self.script)},
+        )
+
+    async def create(self, name: str = "Planner", **over: Any) -> svc.AgentView:
+        folder = self.tmp / "work"
+        folder.mkdir(exist_ok=True)
+        values: dict[str, Any] = {
+            "name": name,
+            "runtime": "claude",
+            "workdir": str(folder),
+            "known_actions": KNOWN,
+        }
+        values.update(over)
+        return await svc.create_agent(self.agg, self.sup, **values)
+
+
+@pytest.fixture
+async def env(tmp_path: Path) -> AsyncIterator[Env]:
+    cache = make_cache(str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    agg = AggregatorService(
+        cache=cache,
+        sources={},
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key="agent-sessions-svc-key"),
+    )
+    e = Env(agg, tmp_path)
+    await e.sup.start()
+    yield e
+    await e.sup.stop()
+    await cache.close()
+
+
+async def until(check: Callable[[], Any], timeout: float = 15) -> Any:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        value = check()
+        if asyncio.iscoroutine(value):
+            value = await value
+        if value:
+            return value
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("condition not met in time")
+        await asyncio.sleep(0.05)
+
+
+async def test_create_mints_a_key_without_the_inbox_tools(env: Env) -> None:
+    view = await env.create()
+    key = next(k for k in await ak.list_keys(env.agg.cache) if k.prefix == view.key_prefix)
+    assert (key.kind, key.scope) == ("agent", "write")
+    assert key.actions is not None
+    assert set(key.actions) == {"send_message", "find"}
+    agent = await env.agg.cache.get_agent(view.key_prefix)
+    assert agent["display_name"] == "Planner"
+
+
+async def test_create_keeps_the_key_encrypted_and_starts_it(env: Env) -> None:
+    view = await env.create()
+    token = await env.agg.credential_store.get(token_source(view.id), TOKEN_KEY)
+    assert token is not None and view.key_prefix in token
+    stored = await env.agg.cache.get_credential(token_source(view.id), TOKEN_KEY)
+    assert token.encode() not in stored
+    row = await env.agg.cache.get_managed_agent(view.id)
+    assert token not in repr(row)
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    assert env.script.configs[0].mcp_token == token
+
+
+async def test_a_ready_agent_says_it_is_running(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    ready = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert ready.state_text == "Running"
+
+
+async def test_create_answers_the_view(env: Env) -> None:
+    view = await env.create(model=" opus ", permission_mode="edit")
+    assert (view.runtime_label, view.permission_mode, view.model) == ("Claude Code", "edit", "opus")
+    assert view.state_text in svc.STATE_TEXT.values()
+    assert view.paused == ()
+
+
+@pytest.mark.parametrize(
+    ("over", "field"),
+    [
+        ({"workdir": "relative/folder"}, "workdir"),
+        ({"name": "  "}, "name"),
+        ({"name": "x" * 65}, "name"),
+        ({"runtime": "gpt"}, "runtime"),
+        ({"permission_mode": "root"}, "permission_mode"),
+    ],
+)
+async def test_create_checks_its_input(env: Env, over: dict[str, Any], field: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        await env.create(**over)
+    assert caught.value.field == field
+    assert await ak.list_keys(env.agg.cache) == []
+
+
+async def test_workdir_must_exist(env: Env) -> None:
+    with pytest.raises(ValidationError) as caught:
+        await env.create(workdir=str(env.tmp / "missing"))
+    assert caught.value.field == "workdir"
+    assert "There is no folder" in str(caught.value.reason)
+
+
+async def test_duplicate_name_in_any_case_is_a_conflict(env: Env) -> None:
+    await env.create("Planner")
+    with pytest.raises(ConflictError):
+        await env.create("planner")
+    assert len(await ak.list_keys(env.agg.cache)) == 1
+
+
+async def test_delete_while_working(env: Env) -> None:
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        release.wait(20)
+        return "late"
+
+    env.script.behaviour = stuck
+    view = await env.create()
+    first = await messaging.send(
+        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="a"
+    )
+    await until(lambda: env.sup.state_of(view.id) == "working")
+    runtime = env.sup._workers[view.id][0].runtime
+    await svc.delete_agent(env.agg, env.sup, view.id)
+    release.set()
+    assert runtime is not None and not runtime.alive
+    assert await env.agg.cache.get_managed_agent(view.id) is None
+    assert await env.agg.cache.get_active_api_key(view.key_prefix) is None
+    assert await env.agg.credential_store.get(token_source(view.id), TOKEN_KEY) is None
+    unread = await messaging.recv(env.agg.cache, env.wake, recipient_prefix=view.key_prefix)
+    assert [m.id for m in unread] == [first.id]
+    assert not (env.tmp / "agents" / view.id).exists()
+
+
+async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    changed = await svc.update_agent(env.agg, env.sup, view.id, name="Writer", idle_s=60)
+    assert (changed.name, changed.idle_s) == ("Writer", 60)
+    await until(lambda: len(env.script.configs) == 2)
+    agent = await env.agg.cache.get_agent(view.key_prefix)
+    assert agent["display_name"] == "Writer"
+
+
+async def test_update_checks_the_time_limits(env: Env) -> None:
+    view = await env.create()
+    with pytest.raises(ValidationError) as caught:
+        await svc.update_agent(env.agg, env.sup, view.id, cap_s=5)
+    assert caught.value.field == "cap_s"
+
+
+async def test_without_a_supervisor_start_says_where_agents_run(env: Env) -> None:
+    view = await env.create()
+    with pytest.raises(ConfigError, match="notesmcp --web"):
+        await svc.start_agent(env.agg, None, view.id)
+
+
+async def test_unknown_agent_is_not_found(env: Env) -> None:
+    with pytest.raises(NotFoundError):
+        await svc.stop_agent(env.agg, env.sup, "nope")
+
+
+async def test_paused_threads_show_and_resume(env: Env) -> None:
+    view = await env.create()
+    await messaging.register(env.agg.cache, prefix="nmcp_peer", display_name="Researcher")
+    pair = "|".join(sorted(("nmcp_peer", view.key_prefix)))
+    chat = await env.agg.cache.ensure_pair_chat("nmcp_peer", view.key_prefix, mode="auto", now=NOW)
+    await env.agg.cache.update_chat(chat.id, reply_count=20, paused_at=NOW)
+    shown = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert [(p.pair, p.peer, p.peer_name) for p in shown.paused] == [
+        (pair, "nmcp_peer", "Researcher")
+    ]
+    await svc.resume_pair(env.agg, env.sup, pair)
+    resumed = await env.agg.cache.get_chat(chat.id)
+    assert (resumed.paused_at, resumed.reply_count) == (None, 0)
+    with pytest.raises(NotFoundError):
+        await svc.resume_pair(env.agg, env.sup, pair)
+
+
+async def test_an_answered_message_ends_its_turn_done(env: Env) -> None:
+    view = await env.create()
+    await messaging.send(
+        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="a"
+    )
+    turns = await until(lambda: _ended(env, view.id))
+    assert (turns[0].peer, turns[0].outcome) == (LOOPBACK_PREFIX, "done")
+    assert turns[0].reply_message_id is not None
+
+
+async def test_a_working_agent_says_since_when(env: Env) -> None:
+    release = threading.Event()
+    env.script.behaviour = lambda text, n: "late" if release.wait(20) else ""
+    view = await env.create()
+    assert view.working_since is None
+    await messaging.send(
+        env.agg.cache, env.wake, from_prefix=LOOPBACK_PREFIX, to_prefix=view.key_prefix, body="a"
+    )
+    await until(lambda: env.sup.state_of(view.id) == "working")
+    working = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    turns = await env.agg.cache.list_agent_turns(view.id, after=None, limit=1)
+    release.set()
+    assert working.working_since == turns[0].started_at
+
+
+async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
+    planner = await env.create("Planner")
+    builder = await env.create("Builder")
+    cache = env.agg.cache
+    group = await agent_chats.create_group(
+        cache, name="Team", members=[planner.key_prefix, builder.key_prefix]
+    )
+    held = await messaging.send_post(
+        cache, env.wake, from_prefix=builder.key_prefix, to_prefixes=[planner.key_prefix],
+        body="please review", chat_id=group.id,
+    )  # fmt: skip
+    assert held.held == "approval"
+    await svc.delete_agent(env.agg, env.sup, builder.id)
+    members = [m.prefix for m in await cache.list_chat_members(group.id)]
+    assert members == [planner.key_prefix]
+    assert await cache.count_held() == 0
+    sent = await agent_chats.post_from_owner(
+        cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="status?", reply_to=None,
+    )  # fmt: skip
+    assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
+
+
+async def test_an_untagged_message_skips_an_agent_whose_key_was_revoked(env: Env) -> None:
+    planner = await env.create("Planner")
+    builder = await env.create("Builder")
+    cache = env.agg.cache
+    group = await agent_chats.create_group(
+        cache, name="Team", members=[planner.key_prefix, builder.key_prefix]
+    )
+    await ak.revoke(cache, prefix=builder.key_prefix)
+    sent = await agent_chats.post_from_owner(
+        cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="status?", reply_to=None,
+    )  # fmt: skip
+    assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
+
+
+async def _ended(env: Env, agent_id: str) -> list[StoredTurn] | None:
+    turns = await env.agg.cache.list_agent_turns(agent_id, after=None, limit=10)
+    return turns if turns and turns[0].outcome != "working" else None
+
+
+async def test_runtimes_report_a_missing_program(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        svc, "find_runtime_program", lambda r: None if r == "codex" else f"/bin/{r}"
+    )
+    status = {s.runtime: s for s in svc.runtimes_status()}
+    assert status["codex"].available is False
+    assert status["codex"].reason == "Codex (codex) is not installed on this computer"
+    assert status["claude"].available and status["claude"].reason is None
+    assert status["hermes"].label == "Hermes Agent"
+
+
+async def test_state_changes_reach_the_event_stream(env: Env) -> None:
+    async with env.agg.subscribe_events() as events:
+        view = await env.create()
+        seen: list[dict[str, Any]] = []
+
+        async def idle_seen() -> bool:
+            while not events.empty():
+                seen.append(events.get_nowait())
+            return any(e.get("id") == view.id and e.get("state") == "idle" for e in seen)
+
+        await until(idle_seen)
+    assert any(e.get("type") == "agent_session" and e.get("state") == "starting" for e in seen)

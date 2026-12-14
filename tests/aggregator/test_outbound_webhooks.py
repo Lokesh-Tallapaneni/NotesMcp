@@ -17,7 +17,6 @@ import pytest
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.outbound_webhooks import deliver_due, queue_events, send
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.core.errors import ValidationError
@@ -25,12 +24,13 @@ from notesmcp.core.public_url import NOT_PUBLIC
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import comments
 from notesmcp.services import outbound_webhooks as webhooks
+from tests.databases import make_cache
 
 URL = "http://127.0.0.1:8099/hook"
 
 
 async def _service(**settings: Any) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     chosen = Settings(**{"webhooks_allow_private": True, **settings})

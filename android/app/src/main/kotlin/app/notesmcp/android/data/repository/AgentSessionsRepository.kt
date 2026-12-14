@@ -1,0 +1,137 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.map
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.mapper.toChat
+import app.notesmcp.android.data.mapper.toChatList
+import app.notesmcp.android.data.mapper.toChatView
+import app.notesmcp.android.data.mapper.toStep
+import app.notesmcp.android.data.outbox.AgentPostQueue
+import app.notesmcp.android.data.remote.AgentsApi
+import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatListDto
+import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatViewDto
+import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatList
+import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.TurnStep
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+
+/** What one open chat reads and does; the chat screen's view model depends on this, not on the network. */
+interface AgentChatStore {
+    fun chatView(chatId: String): Resource<ChatView>
+
+    fun queuedOnPhone(chatId: String): Flow<List<ChatPost>>
+
+    suspend fun post(chat: Chat, body: String, replyTo: String? = null): AppResult<Unit>
+
+    suspend fun steps(postId: String): AppResult<List<TurnStep>>
+
+    suspend fun setMode(chatId: String, mode: ChatMode, sendWaiting: Boolean): AppResult<Unit>
+
+    suspend fun resume(chatId: String): AppResult<Unit>
+
+    suspend fun rename(chatId: String, name: String): AppResult<Unit>
+
+    suspend fun archive(chatId: String): AppResult<Unit>
+
+    suspend fun approve(messageIds: List<String>): AppResult<Unit>
+
+    suspend fun sendEdited(messageId: String, body: String): AppResult<Unit>
+
+    suspend fun decline(messageId: String): AppResult<Unit>
+
+    suspend fun editQueued(messageId: String, body: String): AppResult<Unit>
+
+    suspend fun removeQueued(messageId: String): AppResult<Unit>
+
+    /** The page of posts before [before]; not saved, since the open chat keeps only its newest page. */
+    suspend fun earlier(chatId: String, before: String): AppResult<ChatView>
+}
+
+/**
+ * The chats with agents: the list and each open chat are saved like other answers so they draw offline; a message
+ * you write goes through the outbox ([AgentPostQueue]); approvals and queue edits are sent at once.
+ */
+class AgentSessionsRepository(
+    private val api: AgentsApi,
+    private val posts: AgentPostQueue,
+    private val snapshots: SnapshotDao,
+    private val json: Json,
+    private val clock: AppClock,
+    private val work: CoroutineDispatcher
+) : AgentChatStore {
+    fun chatList(): Resource<ChatList> = DispatchedResource(
+        CachedResource(
+            "agent-chats",
+            AgentChatListDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.chats() },
+            toDomain = { it.toChatList() }
+        ),
+        work
+    )
+
+    /** One chat, dropped when the server no longer has it (a group deleted elsewhere). */
+    override fun chatView(chatId: String): Resource<ChatView> = DispatchedResource(
+        CachedResource(
+            "agent-chat-$chatId",
+            AgentChatViewDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.chatView(chatId) },
+            toDomain = { it.toChatView() },
+            forgetWhenGone = true
+        ),
+        work
+    )
+
+    /** Your messages to [chatId] still on this phone; the chat draws them after the server's posts. */
+    override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = posts.observe(chatId)
+
+    override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
+        posts.enqueue(chat.id, chat.title, body, replyTo)
+
+    /** The steps an agent's answer took, read when you open its "n steps". */
+    override suspend fun steps(postId: String): AppResult<List<TurnStep>> =
+        api.steps(postId).map { page -> page.items.map { it.toStep() } }
+
+    override suspend fun setMode(chatId: String, mode: ChatMode, sendWaiting: Boolean): AppResult<Unit> =
+        api.update(chatId, AgentChatUpdateRequestDto(mode = mode.name.lowercase(), sendWaiting = sendWaiting))
+
+    override suspend fun resume(chatId: String): AppResult<Unit> =
+        api.update(chatId, AgentChatUpdateRequestDto(paused = false))
+
+    override suspend fun rename(chatId: String, name: String): AppResult<Unit> =
+        api.update(chatId, AgentChatUpdateRequestDto(name = name))
+
+    override suspend fun archive(chatId: String): AppResult<Unit> =
+        api.update(chatId, AgentChatUpdateRequestDto(archived = true))
+
+    override suspend fun earlier(chatId: String, before: String): AppResult<ChatView> =
+        api.chatView(chatId, before).map { it.toChatView() }
+
+    /** A group chat with [members] (agents' key prefixes); it opens at once, so the answer is the new chat. */
+    suspend fun createGroup(name: String, members: List<String>, mode: ChatMode): AppResult<Chat> =
+        api.create(AgentChatCreateRequestDto(name, members, mode.name.lowercase())).map { it.toChat() }
+
+    override suspend fun approve(messageIds: List<String>): AppResult<Unit> = api.approve(messageIds)
+
+    override suspend fun sendEdited(messageId: String, body: String): AppResult<Unit> = api.sendEdited(messageId, body)
+
+    override suspend fun decline(messageId: String): AppResult<Unit> = api.decline(messageId)
+
+    override suspend fun editQueued(messageId: String, body: String): AppResult<Unit> = api.editQueued(messageId, body)
+
+    override suspend fun removeQueued(messageId: String): AppResult<Unit> = api.removeQueued(messageId)
+}

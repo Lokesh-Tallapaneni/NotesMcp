@@ -77,7 +77,7 @@ def test_the_closed_phone_menu_is_not_in_the_tab_order() -> None:
 def test_the_toast_waits_while_it_is_hovered_or_focused_and_clears_the_tab_bar() -> None:
     assert "onmouseenter" in _text(STATIC / "ds.js")
     css = _text(STATIC / "ds.css")
-    assert re.search(r"\.toast\s*\{\s*bottom:\s*calc\(56px", css)
+    assert re.search(r"\.toast\s*\{\s*bottom:\s*calc\(var\(--bottom-chrome\)", css)
 
 
 def test_settings_tabs_are_complete_aria_tabs() -> None:

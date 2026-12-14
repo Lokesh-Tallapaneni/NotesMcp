@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from tests.databases import make_cache
+
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from veloce import LiveServer  # noqa: E402
@@ -46,7 +48,7 @@ async def first_run(
 
 
 async def _app() -> tuple[Any, UnifiedCache]:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings()

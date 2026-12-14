@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.projects
 
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,5 +61,17 @@ class CatalogNamedNoticeTest {
     @Test
     fun `an archive without a known name keeps the short label`() {
         assertNull(named(CatalogAction.ArchiveProject("p1")))
+    }
+
+    @Test
+    fun `running an agent or resuming a pair names them, in the web's words`() {
+        val start = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.START)
+        assertEquals(R.string.notice_agent_started to listOf("Planner"), named(start))
+        val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP)
+        assertEquals(R.string.notice_agent_stopped to listOf("Planner"), named(stop))
+        val restart = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.RESTART)
+        assertEquals(R.string.notice_agent_restarted to listOf("Planner"), named(restart))
+        val answer = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
+        assertEquals(R.string.notice_answer_stopped to listOf("Planner"), named(answer))
     }
 }

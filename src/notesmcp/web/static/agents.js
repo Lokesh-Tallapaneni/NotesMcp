@@ -10,8 +10,15 @@
   function kpi(label, value, sub) {
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="n nums s-4bdfdaa">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
+  // The chats load with the page, so its Retry and refreshes reload them too.
+  var chats = NM.agentChats.mount($("agent-chats"), { autoload: false, onAgentsChanged: function () { loadAgents(); } });
   function fetchAgents() {
-    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules()]);
+    // The chats load with the rest, so the page draws once.
+    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules(), chats ? chats.load() : null]);
+  }
+  // On this computer an agent can be added here even before any chat exists.
+  function newAgentButton() {
+    return chats && chats.canManage() && !chats.any() ? '<button type="button" class="link" data-new-agent>New agent</button>' : "";
   }
   var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };
   function paintAgents(r) {
@@ -43,8 +50,8 @@
     var none = !k.items.length && !d.items.length;
     $("top").innerHTML = banner + (none ? "" : tiles);
     host.innerHTML = none
-      ? '<div class="empty">No AI tool is connected yet. <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes show here.</div>'
-      : (table ? '<div class="section-head s-84aaa2b"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.items.length + (k.items.length === 1 ? " active key" : " active keys") + "</span></div>" + table : "") + reg + talk;
+      ? '<div class="empty">No AI tool is connected yet. <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes show here.' + (newAgentButton() ? " Or let NotesMCP run one: " + newAgentButton() : "") + "</div>"
+      : (table ? '<div class="section-head s-84aaa2b"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.items.length + (k.items.length === 1 ? " active key" : " active keys") + (newAgentButton() ? " · " + newAgentButton() : "") + "</span></div>" + table : "") + reg + talk;
     $("agent-rules").innerHTML = rulesCard;
   }
   // This page manages agents, which needs an admin key: say so instead of leaving it loading.
@@ -56,6 +63,9 @@
     host.innerHTML = '<div class="empty">This page needs an admin key. Your key can read and write items but cannot manage agents. Use an admin key from <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
   }
 
+  host.addEventListener("click", function (e) {
+    if (e.target.closest("[data-new-agent]")) chats.newAgent();
+  });
   document.addEventListener("change", function (e) {
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;

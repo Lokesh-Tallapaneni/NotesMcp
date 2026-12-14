@@ -40,6 +40,10 @@ data class ItemChangePayload(
     val previousDue: String? = null
 )
 
+/** A message to an agent chat, written on the phone; [chatTitle] names the chat in the queue. */
+@Serializable
+data class AgentPostPayload(val chatId: String, val chatTitle: String, val body: String, val replyTo: String? = null)
+
 const val LOCAL_PREFIX = "local:"
 
 fun isLocalRef(id: String?): Boolean = id != null && id.startsWith(LOCAL_PREFIX)

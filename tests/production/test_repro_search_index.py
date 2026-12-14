@@ -11,13 +11,14 @@ from veloce import TestClient
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.search_query import parse_search_query
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
 @pytest.fixture
 async def cache():
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c

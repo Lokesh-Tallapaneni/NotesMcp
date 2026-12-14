@@ -13,6 +13,7 @@ from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.web.conftest import _build_aggregator
 
 _HEALTH_PATH = "/healthz"
@@ -86,10 +87,9 @@ def test_authenticated_request_state_carries_prefix_through_to_route(
 @pytest.mark.parametrize("path", ["/mcp", "/mcp/some/sub", "/api/v1/sources"])
 async def test_mcp_and_api_paths_are_both_gated(tmp_path, path: str) -> None:  # type: ignore[no-untyped-def]
     """The streamable-HTTP MCP endpoint is gated under the same posture as /api/v1/*."""
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -144,10 +144,9 @@ def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
 async def test_non_loopback_request_with_no_keys_blocks(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """Drive the gate directly with a fake non-loopback request to assert
     the no-keys-and-not-loopback branch returns 401."""
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -180,10 +179,9 @@ async def test_non_loopback_request_with_no_keys_blocks(tmp_path) -> None:  # ty
 @pytest.mark.asyncio
 async def test_non_loopback_with_valid_token_allowed(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """Valid token + non-loopback client must pass through."""
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -224,10 +222,9 @@ async def test_non_loopback_with_valid_token_allowed(tmp_path) -> None:  # type:
 
 @pytest.mark.asyncio
 async def test_non_loopback_with_invalid_token_blocks(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -263,11 +260,10 @@ async def test_unauthenticated_api_env_disables_gate(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
     """NOTESMCP_ALLOW_UNAUTHENTICATED_API=1 lets non-loopback through with no key."""
-    from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
     monkeypatch.setenv("NOTESMCP_ALLOW_UNAUTHENTICATED_API", "1")
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

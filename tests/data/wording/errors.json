@@ -1,0 +1,14 @@
+{
+  "server_error": "The server had a problem. Try again in a moment.",
+  "unauthorized": "The server no longer accepts your key. Open Settings and sign in with a new one.",
+  "forbidden_scope": "This key is not allowed to do that. It needs {scope} access; sign in with a key that has it.",
+  "not_found": "This no longer exists. It may have been deleted somewhere else; refresh to see the latest.",
+  "conflict": "This changed somewhere else. Your edit was not saved; the latest version is shown.",
+  "read_only": "This item belongs to a connected source and can't be changed from here. Change it in that source.",
+  "rate_limited": "Too many requests. Try again in {seconds} s.",
+  "already_reviewed": "This change was already reviewed.",
+  "cycle": "That would make the items wait on each other. Remove one of the waits first.",
+  "offline": "You're offline. This needs a connection.",
+  "view_only_key": "This key can only view. Sign in with a key that can write to change things.",
+  "rate_limited_soon": "Too many requests. Wait a moment and try again."
+}

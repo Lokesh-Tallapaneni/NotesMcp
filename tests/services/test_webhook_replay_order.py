@@ -13,6 +13,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.services import webhooks
+from tests.databases import make_cache
 
 HEADERS = {"x-github-delivery": "guid-1"}
 _CACHE: UnifiedCache | None = None
@@ -35,7 +36,7 @@ def _agg(accepted: bool) -> Any:
 @pytest.fixture(autouse=True)
 async def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[None]:
     global _CACHE
-    _CACHE = UnifiedCache(path=str(tmp_path / "u.db"))
+    _CACHE = make_cache(str(tmp_path / "u.db"))
     await _CACHE.open()
     await _CACHE.migrate()
     monkeypatch.setattr(webhooks, "require_source", lambda agg, source: None)
@@ -121,7 +122,7 @@ async def test_a_replay_is_recognised_after_a_restart(tmp_path: Path) -> None:
     await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b"{}")
     assert _CACHE is not None
     await _CACHE.close()
-    reopened = UnifiedCache(path=str(tmp_path / "u.db"))
+    reopened = make_cache(str(tmp_path / "u.db"))
     await reopened.open()
     agg = _agg(True)
     agg.cache = reopened

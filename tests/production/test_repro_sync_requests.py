@@ -10,11 +10,11 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
 from tests.aggregator.test_service import _NoopSource
+from tests.databases import make_cache
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
@@ -24,7 +24,7 @@ def _client_with_stuck_source() -> tuple[TestClient, _NoopSource]:
     stuck.gate = asyncio.Event()  # never set: the sync never finishes
 
     async def build() -> AggregatorService:
-        cache = UnifiedCache(path=":memory:")
+        cache = make_cache(":memory:")
         await cache.open()
         await cache.migrate()
         return AggregatorService(

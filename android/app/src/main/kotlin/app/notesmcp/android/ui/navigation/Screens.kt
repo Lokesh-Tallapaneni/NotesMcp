@@ -17,6 +17,7 @@ import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.combineResources
 import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.agentChatFactory
 import app.notesmcp.android.di.attachmentFactory
 import app.notesmcp.android.di.batchActionsFactory
 import app.notesmcp.android.di.catalogActionsFactory
@@ -53,6 +54,8 @@ import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
 import app.notesmcp.android.ui.feature.item.ItemRoute
 import app.notesmcp.android.ui.feature.lists.ActivityRoute
+import app.notesmcp.android.ui.feature.lists.AgentChatRoute
+import app.notesmcp.android.ui.feature.lists.AgentChatsInput
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
@@ -102,6 +105,14 @@ internal fun DetailScreen(
 ) {
     val reads = container.readRepository
     when (route) {
+        is DetailRoute.AgentChat -> AgentChatRoute(
+            viewModel = viewModel(
+                key = "agent-chat:$scope:${route.id}",
+                factory = container.agentChatFactory(route.id)
+            ),
+            catalog = catalogModel(container, scope, "catalog-admin"),
+            onBack = onBack
+        )
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
             onBack = onBack
@@ -373,8 +384,14 @@ internal fun TopLevelScreen(
         )
         Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
         Destination.AGENTS -> AgentsRoute(
-            resourceModel("agents", scope, container, reads.agents()),
-            catalog = catalogModel(container, scope, "catalog-admin")
+            resourceModel("agents", scope, container, reads.agents(), AGENTS_INTERVAL_MS),
+            catalog = catalogModel(container, scope, "catalog-admin"),
+            chats = AgentChatsInput(
+                chats = resourceModel("agent-chats", scope, container, container.agentSessions.chatList()),
+                changes = container.live.chatChanges(),
+                createGroup = container.agentSessions::createGroup,
+                onOpen = { onOpen(DetailRoute.AgentChat(it)) }
+            )
         )
         Destination.SOURCES -> SourcesRoute(
             resourceModel("sources", scope, container, reads.sources()),
@@ -401,6 +418,9 @@ private fun <D> resourceModel(
     key = "$name:$scope",
     factory = intervalMs?.let { container.resourceFactory(resource, it) } ?: container.resourceFactory(resource)
 )
+
+/** Keys and rules change rarely; the chats above them follow the live stream. */
+private const val AGENTS_INTERVAL_MS = 60_000L
 
 /** An open item is read again every minute, like Today, so a change made elsewhere shows while it is open. */
 private const val OPEN_ITEM_INTERVAL_MS = 60_000L

@@ -12,6 +12,7 @@ import pytest
 from notesmcp.cache._types import IdempotencyRecord
 from notesmcp.cache.unified import _MIGRATIONS_DIR, UnifiedCache
 from notesmcp.core.errors import ConflictError
+from tests.databases import make_cache
 
 NOW = datetime(2026, 3, 1, tzinfo=UTC)
 TTL = timedelta(days=30)
@@ -19,7 +20,7 @@ TTL = timedelta(days=30)
 
 @pytest.fixture
 async def cache() -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=":memory:")
+    c = make_cache(":memory:")
     await c.open()
     await c.migrate()
     yield c
@@ -115,10 +116,13 @@ async def _database_before_0023(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: Path) -> None:
     path = await _database_before_0023(tmp_path)
 
-    upgraded = UnifiedCache(path=str(path))
+    upgraded = make_cache(str(path))
     await upgraded.open()
     try:
         await upgraded.migrate()
@@ -133,9 +137,12 @@ async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: 
         await upgraded.close()
 
 
+@pytest.mark.sqlite_only(
+    reason="upgrades a database made by an older SQLite schema; Postgres starts at the baseline"
+)
 async def test_upgrade_survives_a_stale_trigger_in_the_schema(tmp_path: Path) -> None:
     path = await _database_before_0023(tmp_path)
-    cache = UnifiedCache(path=str(path))
+    cache = make_cache(str(path))
     await cache.open()
     await cache._require_conn().execute(
         "CREATE TRIGGER stale_ai AFTER INSERT ON items "
@@ -143,7 +150,7 @@ async def test_upgrade_survives_a_stale_trigger_in_the_schema(tmp_path: Path) ->
     )
     await cache.close()
 
-    upgraded = UnifiedCache(path=str(path))
+    upgraded = make_cache(str(path))
     await upgraded.open()
     try:
         await upgraded.migrate()

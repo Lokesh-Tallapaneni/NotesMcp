@@ -153,4 +153,5 @@ private fun ActionKind.label(): Int = when (this) {
     ActionKind.PROJECT -> R.string.queue_kind_project
     ActionKind.TAG -> R.string.queue_kind_tag
     ActionKind.CHANGE -> R.string.queue_kind_change
+    ActionKind.MESSAGE -> R.string.queue_kind_message
 }

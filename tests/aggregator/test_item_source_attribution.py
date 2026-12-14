@@ -17,17 +17,17 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import Item, ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.serialization import serialize_item
+from tests.databases import make_cache
 
 
 @pytest.mark.asyncio
 async def test_item_source_field_round_trips_through_aggregator(tmp_path: Any) -> None:
     """A row written with source='github' surfaces on the Item with source='github'."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -57,7 +57,7 @@ async def test_item_source_field_round_trips_through_aggregator(tmp_path: Any) -
 @pytest.mark.asyncio
 async def test_serialize_item_includes_source(tmp_path: Any) -> None:
     """The on-wire MCP payload carries `source` so Claude can attribute results."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -89,7 +89,7 @@ async def test_serialize_item_includes_source(tmp_path: Any) -> None:
 @pytest.mark.asyncio
 async def test_items_from_different_sources_keep_distinct_source(tmp_path: Any) -> None:
     """A mixed result set preserves per-row source attribution."""
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

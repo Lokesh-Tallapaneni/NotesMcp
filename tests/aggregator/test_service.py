@@ -6,13 +6,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 
 
 class _NoopSource(BaseSource):
@@ -51,7 +51,7 @@ class _NoopSource(BaseSource):
 
 @pytest.fixture
 async def svc(tmp_path) -> AggregatorService:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings()
@@ -116,7 +116,7 @@ async def test_run_sync_reports_unconfigured_source_as_not_configured(tmp_path) 
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.credentials.schema import CredentialSchema
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -142,7 +142,7 @@ async def test_sync_all_reports_unconfigured_sources_without_calling_them(tmp_pa
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.credentials.schema import CredentialSchema
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:
@@ -171,7 +171,7 @@ async def test_list_sources_marks_unconfigured_amber(tmp_path) -> None:
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.credentials.schema import CredentialSchema
 
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     try:

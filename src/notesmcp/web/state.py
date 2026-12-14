@@ -17,6 +17,7 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.settings_store import AppSettingsStore
 
 if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
 
@@ -70,6 +71,12 @@ def access_settings_store(app: Any) -> AppSettingsStore | None:
 def wake_registry(app: Any) -> WakeRegistry | None:
     """The agent long-poll registry, or None before ``create_app`` installs it."""
     value: WakeRegistry | None = app.state.get("wake_registry")
+    return value
+
+
+def agent_supervisor(app: Any) -> Supervisor | None:
+    """The managed-agent supervisor; None outside ``--web`` (stdio never runs agents)."""
+    value: Supervisor | None = app.state.get("agent_supervisor")
     return value
 
 

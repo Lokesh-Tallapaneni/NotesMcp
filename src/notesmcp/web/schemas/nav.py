@@ -24,6 +24,8 @@ class NavCountsResponse(WireModel):
     tasks: int
     notes: int
     today: int
+    # Agents' messages waiting for your approval.
+    agents: int
     sources: list[NavSourceResponse]
     sources_attention: int
     timezone: str

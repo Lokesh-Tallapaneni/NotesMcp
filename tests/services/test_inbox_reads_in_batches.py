@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services.inbox import unreviewed_changes
 from tests.aggregator.test_review_efficiency import _statements
@@ -39,5 +41,8 @@ async def _count(n: int) -> int:
         await agg.cache.close()
 
 
+@pytest.mark.sqlite_only(
+    reason="counts statements through SQLite's own connection; the SQL is the same on Postgres"
+)
 async def test_more_changes_do_not_mean_more_queries() -> None:
     assert await _count(2) == await _count(20)

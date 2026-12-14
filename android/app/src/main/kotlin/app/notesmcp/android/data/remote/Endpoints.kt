@@ -23,6 +23,7 @@ internal object Endpoints {
     const val TASKS_BY_PROJECT = "$API/tasks/by-project"
     const val SAVED_VIEWS = "$API/saved-views"
     const val ACTIVITY_FEED = "$API/activity/feed"
+    const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val LINKS = "$API/links"
@@ -36,6 +37,10 @@ internal object Endpoints {
     const val AGENT_CONNECTED_KEYS = "$API/agents/connected-keys"
     const val AGENT_WHOAMI = "$API/agents/whoami"
     const val AGENT_RULES = "$API/agents/rules"
+    const val AGENT_SESSIONS = "$API/agent-sessions"
+    const val AGENT_CHATS = "$API/agent-chats"
+    const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
+    const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
 
     const val INBOX_CHANGES = "$API/inbox/changes"
     const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
@@ -50,6 +55,28 @@ internal object Endpoints {
     const val RECORDS_BULK = "$API/records/bulk"
     const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
     const val RECORD_SEARCH = "$API/record-search"
+
+    fun agentSessionStart(id: String) = "$AGENT_SESSIONS/$id/start"
+
+    fun agentSessionStop(id: String) = "$AGENT_SESSIONS/$id/stop"
+
+    fun agentSessionRestart(id: String) = "$AGENT_SESSIONS/$id/restart"
+
+    fun agentSessionStopAnswer(id: String) = "$AGENT_SESSIONS/$id/stop-answer"
+
+    fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
+
+    fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
+
+    fun agentChatPosts(chatId: String) = "$AGENT_CHATS/$chatId/posts"
+
+    fun agentChatPostSteps(postId: String) = "$UI/agent-chats/posts/$postId/steps"
+
+    fun agentChatMessage(messageId: String) = "$AGENT_CHATS/messages/$messageId"
+
+    fun agentChatMessageSendEdited(messageId: String) = "$AGENT_CHATS/messages/$messageId/send-edited"
+
+    fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
 
     fun item(id: String) = "$ITEMS/$id"
 

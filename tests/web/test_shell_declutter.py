@@ -11,15 +11,15 @@ from veloce import TestClient
 
 from notesmcp.aggregator.build import build_sources
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
+from tests.databases import make_cache
 from tests.web.conftest import client  # noqa: F401
 
 
 async def _service(names: list[str], **settings_values: object) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     settings = Settings(**settings_values)
@@ -167,11 +167,11 @@ def test_tasks_has_one_add_and_no_peek_until_a_row_is_picked(client) -> None:  #
 
 
 def test_only_the_badges_that_mean_needs_you_exist(client) -> None:  # noqa: F811
-    """Tasks and Notes would count everything; Inbox, Review and Today say what waits for you."""
+    """Tasks and Notes would count everything; Inbox, Review, Today and Agents mean "needs you"."""
     html = client.get("/today").text
     side = html[html.index('<aside class="side"') : html.index("</aside>")]
     keys = set(re.findall(r'data-count="(\w+)"', side))
-    assert keys == {"unsorted", "review", "today"}
+    assert keys == {"unsorted", "review", "today", "agents"}
 
 
 def _menu_button(bar: str) -> str:

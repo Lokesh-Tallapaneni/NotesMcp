@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.providers.base import BaseSource
 from notesmcp.providers.contract import HealthCheck, SyncResult, SyncState
+from tests.databases import make_cache
 
 
 class _FakeSource(BaseSource):
@@ -56,7 +56,7 @@ class _FakeSource(BaseSource):
 
 
 async def _make_service(tmp_path, sources, settings_kwargs=None):  # type: ignore[no-untyped-def]
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     settings = Settings(**(settings_kwargs or {}))

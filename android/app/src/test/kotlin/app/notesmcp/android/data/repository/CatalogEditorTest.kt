@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
@@ -384,5 +385,32 @@ class CatalogEditorTest {
             AppError.Conflict("A project named Payments already exists here"),
             (result as AppResult.Failure).error
         )
+    }
+
+    @Test
+    fun `an agent action posts to its own route`() = runTest {
+        reply(200, "{}")
+        val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
+        val sent = server.takeRequest()
+        assertEquals("POST", sent.method)
+        assertEquals("/api/v1/agent-sessions/a1/stop", sent.path)
+    }
+
+    @Test
+    fun `stopping an answer posts to its own route, not restart`() = runTest {
+        reply(200, "{}")
+        val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
+        assertEquals("/api/v1/agent-sessions/a1/stop-answer", server.takeRequest().path)
+    }
+
+    @Test
+    fun `a key without admin is refused agent actions before any request`() = runTest {
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        val start = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.START)
+        assertEquals(denied, editor.perform(start).errorOrNull())
+        assertEquals(0, server.requestCount)
     }
 }

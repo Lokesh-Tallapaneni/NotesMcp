@@ -9,10 +9,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.credentials.store import CredentialStore
+from tests.databases import make_cache
 
 START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -26,7 +26,7 @@ class _Clock:
 
 
 async def _service(clock: _Clock, settings: Settings) -> AggregatorService:
-    cache = UnifiedCache(path=":memory:")
+    cache = make_cache(":memory:")
     await cache.open()
     await cache.migrate()
     return AggregatorService(

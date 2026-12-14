@@ -19,17 +19,14 @@ internal fun OutboxEntity.toAction(json: Json): OutboxAction {
         OutboxType.CREATE_PROJECT -> ActionKind.PROJECT
         OutboxType.CREATE_TAG -> ActionKind.TAG
         OutboxType.ITEM_ACTION -> ActionKind.CHANGE
+        OutboxType.AGENT_POST -> ActionKind.MESSAGE
     }
     val change = if (kind == ActionKind.CHANGE) {
         json.decodeFromString(ItemChangePayload.serializer(), row.payload)
     } else {
         null
     }
-    val title = when (kind) {
-        ActionKind.CHANGE -> change?.itemTitle.orEmpty()
-        ActionKind.ITEM -> json.decodeFromString(ItemPayload.serializer(), row.payload).title
-        else -> json.decodeFromString(NamePayload.serializer(), row.payload).name
-    }
+    val title = change?.itemTitle ?: titleOf(kind, row.payload, json)
     return OutboxAction(
         id = row.id,
         kind = kind,
@@ -41,4 +38,14 @@ internal fun OutboxEntity.toAction(json: Json): OutboxAction {
         sentBefore = row.firstSentAt != null,
         change = change?.let { QueuedChange(it.itemId, ChangeKind.valueOf(it.kind), it.value) }
     )
+}
+
+/** What the queue calls a create: the item's title, the project or tag name, or "chat: message". */
+private fun titleOf(kind: ActionKind, payload: String, json: Json): String = when (kind) {
+    ActionKind.ITEM -> json.decodeFromString(ItemPayload.serializer(), payload).title
+    ActionKind.MESSAGE -> json.decodeFromString(AgentPostPayload.serializer(), payload).let {
+        "${it.chatTitle}: ${it.body}"
+    }
+    ActionKind.PROJECT, ActionKind.TAG -> json.decodeFromString(NamePayload.serializer(), payload).name
+    ActionKind.CHANGE -> ""
 }

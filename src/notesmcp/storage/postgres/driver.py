@@ -1,0 +1,367 @@
+"""A Postgres server behind the ``Database`` contract (psycopg 3, async).
+
+One writer connection runs every block under the shared write lock and holds a session advisory
+lock, so a second server on the same database is refused instead of interleaving writes. Reads
+borrow a connection (``readers.ReaderPool``) in autocommit READ COMMITTED; one idle long enough
+for the host to have ended it (a scale-to-zero host) is checked and replaced, not handed out.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import AsyncIterator, Iterable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from importlib import resources
+from pathlib import Path
+from typing import Any, ClassVar
+
+import psycopg
+from psycopg.pq import TransactionStatus
+
+from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.storage.base import DriverBase
+from notesmcp.storage.contract import Backend, Cursor, Database, Params, Row
+from notesmcp.storage.portable import to_pyformat
+from notesmcp.storage.postgres.errors import translate
+from notesmcp.storage.postgres.readers import CHECK_AFTER_S, ReaderPool, is_alive
+from notesmcp.storage.postgres.search import PostgresSearch
+
+logger = logging.getLogger(__name__)
+
+# "NOTESMCP" in ASCII: the session lock that marks this database as one server's.
+_SERVER_LOCK = 0x4E4F5445534D4350
+_MIN_SERVER = 160000
+_CONNECT_TIMEOUT_S = 10
+# NotesMCP's own schema: hosts grant their API roles rights on ``public`` (Supabase's anon key).
+SCHEMA = "notesmcp"
+_SESSION = (
+    f"SET search_path = {SCHEMA}",
+    "SET lock_timeout = '5s'",
+    "SET statement_timeout = '30s'",
+    "SET TimeZone = 'UTC'",
+)
+
+
+class PgRow(tuple[Any, ...]):
+    """A row read by position, by column name, or as ``dict(row)``."""
+
+    __slots__ = ()
+    _names: ClassVar[dict[str, int]]
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, str):
+            return super().__getitem__(self._names[key])
+        return super().__getitem__(key)
+
+    def keys(self) -> list[str]:
+        return list(self._names)
+
+
+def _row_factory(cursor: Any) -> Any:
+    names = {c.name: i for i, c in enumerate(cursor.description or ())}
+    row_type = type("PgRow", (PgRow,), {"_names": names})
+    return row_type
+
+
+async def _configure(conn: psycopg.AsyncConnection[Any]) -> None:
+    for statement in _SESSION:
+        await conn.execute(statement)
+
+
+def _statement(sql: str, params: Params) -> tuple[str, Any]:
+    # Without parameters psycopg must not look for placeholders: a literal % stays as written.
+    if not params:
+        return sql, None
+    return to_pyformat(sql), params
+
+
+class _PgCursor:
+    """An open result whose failures arrive as ``core/errors`` types."""
+
+    __slots__ = ("_backend", "_cur")
+
+    def __init__(self, cur: psycopg.AsyncCursor[Any], backend: str) -> None:
+        self._cur = cur
+        self._backend = backend
+
+    async def fetchone(self) -> Row | None:
+        try:
+            row: Row | None = await self._cur.fetchone()
+            return row
+        except psycopg.Error as e:
+            raise translate(e, backend=self._backend) from e
+
+    async def fetchall(self) -> list[Row]:
+        try:
+            return list(await self._cur.fetchall())
+        except psycopg.Error as e:
+            raise translate(e, backend=self._backend) from e
+
+    def __aiter__(self) -> AsyncIterator[Row]:
+        return self._rows()
+
+    async def _rows(self) -> AsyncIterator[Row]:
+        try:
+            async for row in self._cur:
+                yield row
+        except psycopg.Error as e:
+            raise translate(e, backend=self._backend) from e
+
+
+class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
+    """A Postgres database (16 or newer) behind the ``Database`` contract."""
+
+    backend: ClassVar[Backend] = Backend.POSTGRES
+
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        label: str = "postgres",
+        not_open_message: str = "database not opened",
+        pool_max: int = 5,
+    ) -> None:
+        super().__init__(label=label, not_open_message=not_open_message)
+        self._dsn = dsn
+        # The writer and the shared connection are two; the rest read.
+        self._pool_size = max(1, pool_max - 2)
+        self._pool: ReaderPool | None = None
+        self._writer_used = time.monotonic()
+
+    # --- lifecycle ---------------------------------------------------------------------------
+
+    def _reader_count(self) -> int:
+        return 0
+
+    async def open(self) -> None:
+        self._writer = await self._connect()
+        try:
+            await self._check_server(self._writer)
+            await self._take_server_lock(self._writer)
+            await self._create_schema(self._writer)
+            await self._install_functions(self._writer)
+            self._shared = await self._connect()
+            self._pool = ReaderPool(
+                self._connect,
+                size=self._pool_size,
+                wait_s=_CONNECT_TIMEOUT_S,
+                label=self.label,
+                not_open_message=self._not_open_message,
+            )
+        except BaseException:
+            await self.close()
+            raise
+        self._writer_used = time.monotonic()
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
+        await super().close()
+
+    @property
+    def is_open(self) -> bool:
+        return self._writer is not None
+
+    @property
+    def search(self) -> PostgresSearch:
+        return PostgresSearch(self)
+
+    def index_hint(self, index: str) -> str:
+        # Postgres has no per-query index hint; its planner picks from the statistics.
+        return ""
+
+    def _connect_kwargs(self) -> dict[str, Any]:
+        return {
+            "autocommit": True,
+            "connect_timeout": _CONNECT_TIMEOUT_S,
+            "row_factory": _row_factory,
+        }
+
+    async def _connect(self) -> psycopg.AsyncConnection[Any]:
+        try:
+            conn = await psycopg.AsyncConnection.connect(self._dsn, **self._connect_kwargs())
+            await _configure(conn)
+        except psycopg.Error as e:
+            raise translate(e, backend=self.label) from e
+        return conn
+
+    async def _disconnect(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        await conn.close()
+
+    async def _check_server(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        version = conn.info.server_version
+        if version < _MIN_SERVER:
+            raise ConfigError(
+                f"NOTESMCP_DATABASE_URL names a Postgres {version // 10000} server; "
+                "NotesMCP needs Postgres 16 or newer"
+            )
+
+    async def _take_server_lock(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        rows = await self._fetch(conn, "SELECT pg_try_advisory_lock(?)", (_SERVER_LOCK,), one=True)
+        if not rows or not rows[0][0]:
+            raise ConfigError(
+                "another NotesMCP server is using this database (it holds the write lock); "
+                "stop that server, or point this one at its own database"
+            )
+
+    async def _create_schema(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        try:
+            await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+        except psycopg.errors.InsufficientPrivilege as e:
+            raise ConfigError(
+                f"the NOTESMCP_DATABASE_URL user cannot create the schema {SCHEMA!r}; "
+                f"create it once (CREATE SCHEMA {SCHEMA} AUTHORIZATION <user>) or grant CREATE "
+                "on the database"
+            ) from e
+
+    async def _install_functions(self, conn: psycopg.AsyncConnection[Any]) -> None:
+        sql = resources.files(__package__).joinpath("functions.sql").read_text(encoding="utf-8")
+        await self._run(conn, sql, ())
+
+    # --- connections -------------------------------------------------------------------------
+
+    async def _writer_ready(self) -> psycopg.AsyncConnection[Any]:
+        """The writer, replaced (and its server lock taken again) if the server dropped it."""
+        writer = self._writer
+        if writer is None:
+            raise AdapterError(backend=self.label, message=self._not_open_message)
+        idle = time.monotonic() - self._writer_used
+        stale = idle > CHECK_AFTER_S and not await is_alive(writer)
+        if writer.closed or writer.broken or stale:
+            logger.warning("postgres_writer_reconnect", extra={"idle_s": round(idle)})
+            await self._disconnect(writer)
+            writer = await self._connect()
+            self._writer = writer
+            await self._take_server_lock(writer)
+        self._writer_used = time.monotonic()
+        return writer
+
+    def mark_idle_for_test(self) -> None:
+        """Make the next block check its writer, as after a long idle spell."""
+        self._writer_used = 0.0
+
+    def _lends_readers(self) -> bool:
+        return self._pool is not None
+
+    def _lend_reader(self) -> AbstractAsyncContextManager[psycopg.AsyncConnection[Any]]:
+        if self._pool is None:
+            raise AdapterError(backend=self.label, message=self._not_open_message)
+        return self._pool.connection()
+
+    def _conn_in_transaction(self, conn: psycopg.AsyncConnection[Any]) -> bool:
+        return conn.info.transaction_status in (
+            TransactionStatus.INTRANS,
+            TransactionStatus.INERROR,
+        )
+
+    # --- statements --------------------------------------------------------------------------
+
+    async def _run(self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params) -> int:
+        query, args = _statement(sql, params)
+        try:
+            cur = await conn.execute(query, args)
+        except psycopg.Error as e:
+            raise translate(e, backend=self.label) from e
+        return cur.rowcount
+
+    async def _run_many(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, rows: Iterable[Params]
+    ) -> int:
+        try:
+            async with conn.cursor() as cur:
+                await cur.executemany(to_pyformat(sql), list(rows))
+                return cur.rowcount
+        except psycopg.Error as e:
+            raise translate(e, backend=self.label) from e
+
+    @asynccontextmanager
+    async def _query(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
+    ) -> AsyncIterator[Cursor]:
+        query, args = _statement(sql, params)
+        cur = conn.cursor()
+        try:
+            try:
+                await cur.execute(query, args)
+            except psycopg.Error as e:
+                raise translate(e, backend=self.label) from e
+            yield _PgCursor(cur, self.label)
+        finally:
+            await cur.close()
+
+    async def _fetch(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params, *, one: bool
+    ) -> list[Row]:
+        async with self._query(conn, sql, params) as cur:
+            if one:
+                row = await cur.fetchone()
+                return [] if row is None else [row]
+            return await cur.fetchall()
+
+    async def _iterate(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
+    ) -> AsyncIterator[Row]:
+        async with self._query(conn, sql, params) as cur:
+            async for row in cur:
+                yield row
+
+    def _split_script(self, sql: str) -> list[str]:
+        # Postgres runs a whole script in one simple-protocol call.
+        return [sql]
+
+    # --- copies ------------------------------------------------------------------------------
+
+    @asynccontextmanager
+    async def read_snapshot(self) -> AsyncIterator[Database]:
+        """A read-only view frozen at one moment: a REPEATABLE READ transaction on a reader."""
+        async with self._lend_reader() as conn:
+            await self._run(conn, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", ())
+            view = _Pinned(self, conn)
+            try:
+                # Postgres takes the snapshot at the first query, not at BEGIN: take it now.
+                await self._run(conn, "SELECT 1", ())
+                yield view
+            finally:
+                view._shared = None
+                await self._run(conn, "ROLLBACK", ())
+
+    async def backup_to(self, dest: Path) -> None:
+        raise ValidationError(
+            field="backup",
+            reason="a Postgres database is backed up by its host (pg_dump or the provider's "
+            "snapshots); notesmcp --backup copies a SQLite file only",
+        )
+
+    async def backup_before_migrate(self, target_version: int) -> str | None:
+        # The host keeps the copies (snapshots, point-in-time restore); there is no file to copy.
+        logger.info(
+            "postgres_migrate_without_copy",
+            extra={"target_version": target_version, "safety_net": "provider backups or pg_dump"},
+        )
+        return None
+
+
+class _Pinned(PostgresDatabase):
+    """One borrowed connection inside a snapshot transaction; it opens and closes nothing."""
+
+    def __init__(self, source: PostgresDatabase, conn: psycopg.AsyncConnection[Any]) -> None:
+        super().__init__(source._dsn, label=source.label)
+        self._shared = conn
+
+    async def open(self) -> None:
+        raise AdapterError(backend=self.label, message="a snapshot view cannot be reopened")
+
+    async def close(self) -> None:
+        return None
+
+    @property
+    def is_open(self) -> bool:
+        return self._shared is not None
+
+    def _lends_readers(self) -> bool:
+        return False
+
+
+__all__ = ["PgRow", "PostgresDatabase"]

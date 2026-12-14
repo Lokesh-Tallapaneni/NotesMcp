@@ -219,7 +219,9 @@ class ReadRepository(
         "agents",
         AgentsRaw.serializer(),
         {
-            api.agentKeys().flatMap { keys -> api.agentRules().map { rules -> AgentsRaw(keys, rules) } }
+            api.agents.keys().flatMap { keys ->
+                api.agents.rules().map { rules -> AgentsRaw(keys, rules) }
+            }
         }
     ) { overview(it.keys, it.rules) }
 
@@ -281,7 +283,7 @@ class ReadRepository(
 @Serializable
 data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 
-/** The two agent answers saved together. */
+/** The agent answers saved together; [sessions] is null for a key that may not manage running agents. */
 @Serializable
 data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
 

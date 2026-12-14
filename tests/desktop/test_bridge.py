@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
+import subprocess
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,12 @@ def _answers(out: io.StringIO) -> list[dict[str, Any]]:
     return [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
 
 
+# Each xdist worker scans its own 50 ports (servers from the first, a public listener from +25):
+# two workers scanning one range could pick the same free port, and a "nothing is running" test
+# would then find the other worker's server on it.
+_PORT_BASE = 19165 + 50 * int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+
+
 @pytest.fixture
 def server_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Settings]:
     monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "config"))
@@ -47,7 +55,7 @@ def server_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
     (tmp_path / "data").mkdir()
 
     def settings(**extra: Any) -> Settings:
-        port = next_free_port("127.0.0.1", 19165)
+        port = next_free_port("127.0.0.1", _PORT_BASE)
         monkeypatch.setenv("NOTESMCP_WEB_PORT", str(port))
         return Settings(**extra)
 
@@ -86,7 +94,7 @@ async def test_initialize_and_tools_list_round_trip_through_the_bridge(
 async def test_a_remote_without_a_key_is_a_json_rpc_error_and_exit_1(
     server_env: Callable[..., Settings],
 ) -> None:
-    public = next_free_port("127.0.0.1", 19265)
+    public = next_free_port("127.0.0.1", _PORT_BASE + 25)
     settings = server_env(
         access_mode="internet",
         internet_via="tunnel",
@@ -167,13 +175,17 @@ async def test_the_command_relays_a_real_stdio_session_in_utf8(
             "params": {"name": "nonexistent_tool_ünïcode", "arguments": {}},
         }
         lines = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in (INIT, INITIALIZED, call))
-        child = await asyncio.create_subprocess_exec(
-            *bridge_command(),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        # A thread, not an asyncio subprocess: the tests' Windows loop (a selector, for psycopg)
+        # cannot start one, and the server keeps answering on the loop meanwhile.
+        child = await asyncio.to_thread(
+            subprocess.run,
+            bridge_command(),
+            input=lines.encode("utf-8"),
+            capture_output=True,
+            timeout=60,
+            check=False,
         )
-        out, err = await asyncio.wait_for(child.communicate(lines.encode("utf-8")), timeout=60)
+        out, err = child.stdout, child.stderr
         assert child.returncode == 0, err.decode("utf-8", "replace")
         answers = [json.loads(line) for line in out.decode("utf-8").splitlines()]
         assert [a["id"] for a in answers] == [1, 3], "stdout carries only MCP messages"

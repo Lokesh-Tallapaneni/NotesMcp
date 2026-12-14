@@ -10,11 +10,12 @@ import pytest
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.security import api_keys as ak
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    cache = make_cache(str(tmp_path / "u.db"))
     await cache.open()
     await cache.migrate()
     for pid, name in (("p1", "Acme"), ("p2", "Home")):

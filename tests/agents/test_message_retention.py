@@ -11,11 +11,12 @@ import pytest
 from notesmcp.agents.messaging import ACKED_MESSAGE_RETENTION, ack, register, send
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 
 @pytest.fixture
 async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
-    c = UnifiedCache(path=str(tmp_path / "agents.db"))
+    c = make_cache(str(tmp_path / "agents.db"))
     await c.open()
     await c.migrate()
     yield c

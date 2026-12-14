@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from notesmcp.cache.unified import UnifiedCache
+from tests.databases import make_cache
 
 BASELINE_ROWS = 1500
 BURST_ROWS = 1500
@@ -46,7 +47,7 @@ def _p95(values: list[float]) -> float:
 
 
 async def test_reads_stay_responsive_during_a_large_write_burst(tmp_path: Path) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "contention.db"))
+    cache = make_cache(str(tmp_path / "contention.db"))
     await cache.open()
     await cache.migrate()
     try:

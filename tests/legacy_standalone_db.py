@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import ClassVar
 
-from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._host import CacheBase
+from notesmcp.storage.sqlite.driver import SqliteDatabase
 
 
-class StandaloneAppDatabase(SqliteCacheBase):
+class StandaloneAppDatabase(CacheBase):
     """The schema the standalone SQLite adapter wrote, migrated by the same runner it used."""
 
     _BACKEND: ClassVar[str] = "sqlite"
@@ -17,7 +18,7 @@ class StandaloneAppDatabase(SqliteCacheBase):
 
 async def make_standalone_app_database(path: Path) -> None:
     """Create ``path`` with the standalone adapter's schema and its ``_schema_version`` row."""
-    legacy = StandaloneAppDatabase(path=path)
+    legacy = StandaloneAppDatabase(database=SqliteDatabase(path, label="sqlite"))
     await legacy.open()
     await legacy.migrate()
     await legacy.close()

@@ -20,11 +20,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agents import chat_routing
+from notesmcp.agents.chat_routing import LOOPBACK_PREFIX, Mentions
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -41,6 +43,7 @@ EventPublisher = Callable[[dict[str, Any]], Awaitable[None]]
 # Event type emitted on every successful send. WebSocket / SSE subscribers
 # filter on this to build a push channel.
 AGENT_MESSAGE_EVENT_TYPE: Final[str] = "agent_message"
+CHAT_EVENT_TYPE: Final[str] = "agent_chat"
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +64,6 @@ ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
 DISPLAY_NAME_MAX: Final[int] = 64
 DEFAULT_LIST_LIMIT: Final[int] = limits.DEFAULT_MESSAGE_PAGE
 MAX_LIST_LIMIT: Final[int] = limits.MAX_MESSAGE_PAGE
-LOOPBACK_PREFIX: Final[str] = "__local__"
 
 
 @dataclass(slots=True, frozen=True)
@@ -152,6 +154,11 @@ async def is_key_dead(cache: UnifiedCache, prefix: str) -> bool:
     return await cache.has_dead_api_key(prefix, _now_iso())
 
 
+async def dead_key_prefixes(cache: UnifiedCache) -> set[str]:
+    """Every prefix whose API key was revoked or has expired."""
+    return await cache.list_dead_api_key_prefixes(_now_iso())
+
+
 async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
     """Count unacked messages from one sender to one recipient — used for backpressure."""
     return await cache.count_unacked_messages(to_prefix=to_prefix, from_prefix=from_prefix)
@@ -168,6 +175,17 @@ def _pending_limit_exceeded(pending: int, *, from_prefix: str, to_prefix: str) -
     )
 
 
+@dataclass(slots=True, frozen=True)
+class SentPost:
+    """One send: the inbox row each recipient got, the chat they share, and whether it is held."""
+
+    post_id: str
+    chat_id: str | None
+    held: str | None
+    mentions: Mentions
+    messages: tuple[Message, ...]
+
+
 @requires_scope("write")
 async def send(
     cache: UnifiedCache,
@@ -177,44 +195,50 @@ async def send(
     to_prefix: str,
     body: str,
     reply_to: str | None = None,
+    chat_id: str | None = None,
     publish_event: EventPublisher | None = None,
 ) -> Message:
-    """Insert a message and signal the recipient's waiters.
+    """Send ``body`` to one agent (see ``send_post``) and return its inbox row."""
+    sent = await send_post(
+        cache,
+        wake,
+        from_prefix=from_prefix,
+        to_prefixes=[to_prefix],
+        body=body,
+        reply_to=reply_to,
+        chat_id=chat_id,
+        publish_event=publish_event,
+    )
+    return sent.messages[0]
 
-    Recipient must already be registered — silent black-hole sends are a
-    surprising failure mode. Sender does NOT need a prior register call; the
-    first send auto-creates the sender row with ``display_name = prefix`` so
-    later registrations can overwrite it.
+
+@requires_scope("write")
+async def send_post(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    from_prefix: str,
+    to_prefixes: Sequence[str],
+    body: str,
+    reply_to: str | None = None,
+    chat_id: str | None = None,
+    mentions: Mentions = None,
+    publish_event: EventPublisher | None = None,
+) -> SentPost:
+    """Write one message to each recipient in one chat and wake those it is not held from.
+
+    Recipients must already be registered — silent black-hole sends are a surprising failure
+    mode. The sender does NOT need a prior register call; the first send auto-creates its row
+    with ``display_name = prefix`` so a later registration can overwrite it. The chat follows
+    ``chat_routing.chat_for_send``; an agent's message to another agent in an Approve-each chat
+    is held until the owner sends it.
     """
-    if not from_prefix:
-        raise ValidationError(field="from_prefix", reason="sender prefix must be non-empty")
-    if not to_prefix:
-        raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
-    if from_prefix == to_prefix:
-        raise ValidationError(field="to_prefix", reason="cannot send to self")
-    if not body.strip():
-        raise ValidationError(field="body", reason="must not be empty")
-    body_bytes = body.encode("utf-8")
-    if len(body_bytes) > MAX_BODY_BYTES:
-        raise ValidationError(
-            field="body",
-            reason=f"message_too_large: that message is too large (limit {MAX_BODY_BYTES} bytes).",
-        )
-
-    if await is_key_dead(cache, to_prefix):
-        raise NotFoundError(f"agent {to_prefix!r} is gone: its API key was revoked or expired")
-    if not await _agent_exists(cache, to_prefix):
-        raise NotFoundError(
-            f"agent {to_prefix!r} not found: no agent with that prefix has registered, "
-            "so the message cannot be delivered"
-        )
-
-    pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
-    if pending >= MAX_UNACKED_PER_PAIR:
-        raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
-
-    if reply_to is not None and not reply_to:
-        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
+    recipients = list(dict.fromkeys(to_prefixes))
+    body_bytes = _check_send(from_prefix, recipients, body, reply_to)
+    if len(recipients) > 1 and chat_id is None:
+        raise ValidationError(field="chat", reason="a message to several agents needs a chat")
+    for to_prefix in recipients:
+        await _check_recipient(cache, from_prefix=from_prefix, to_prefix=to_prefix)
 
     # Auto-register sender so list_agents shows them and so the FK-like
     # invariant (every message references a known agent) holds.
@@ -223,21 +247,170 @@ async def send(
     else:
         await _touch_last_seen(cache, from_prefix)
 
-    message_id = new_ulid()
-    now = _now_iso()
-    inserted = await cache.insert_agent_message(
-        message_id=message_id,
-        from_prefix=from_prefix,
-        to_prefix=to_prefix,
-        reply_to=reply_to,
-        body=body,
-        created_at=now,
-        max_unacked=MAX_UNACKED_PER_PAIR,
-        prune_acked_before=(datetime.now(UTC) - ACKED_MESSAGE_RETENTION).isoformat(),
+    chat = await chat_routing.chat_for_send(
+        cache, sender=from_prefix, recipient=recipients[0], chat_id=chat_id
     )
+    holds = {
+        await chat_routing.hold_for(cache, chat, sender=from_prefix, recipient=r)
+        for r in recipients
+    }
+    if len(holds) > 1:
+        raise ValidationError(field="to_prefixes", reason="send held and open messages apart")
+    held = holds.pop()
+    message_ids = [new_ulid() for _ in recipients]
+    now = _now_iso()
+    prune_before = (datetime.now(UTC) - ACKED_MESSAGE_RETENTION).isoformat()
+    if chat is None:
+        inserted = await cache.insert_agent_message(
+            message_id=message_ids[0],
+            from_prefix=from_prefix,
+            to_prefix=recipients[0],
+            reply_to=reply_to,
+            body=body,
+            created_at=now,
+            max_unacked=MAX_UNACKED_PER_PAIR,
+            prune_acked_before=prune_before,
+        )
+    else:
+        inserted = await cache.insert_post(
+            chat_id=chat.id,
+            post_id=message_ids[0],
+            message_ids=message_ids,
+            to_prefixes=recipients,
+            from_prefix=from_prefix,
+            body=body,
+            reply_to=reply_to,
+            mentions=mentions,
+            held=held,
+            notice=False,
+            created_at=now,
+            max_unacked=MAX_UNACKED_PER_PAIR,
+            prune_acked_before=prune_before,
+        )
     if not inserted:
-        pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
+        for to_prefix in recipients:
+            await _check_recipient(cache, from_prefix=from_prefix, to_prefix=to_prefix)
+        raise _pending_limit_exceeded(
+            MAX_UNACKED_PER_PAIR, from_prefix=from_prefix, to_prefix=recipients[0]
+        )
+
+    if chat is not None:
+        change = "post" if held is None else "held"
+        await announce_chat(cache, publish_event, chat_id=chat.id, change=change)
+    if held is None:
+        for message_id, to_prefix in zip(message_ids, recipients, strict=True):
+            await announce_delivery(
+                cache,
+                wake,
+                publish_event,
+                message_id=message_id,
+                from_prefix=from_prefix,
+                to_prefix=to_prefix,
+            )
+    logger.info(
+        "agent_message_sent",
+        extra={
+            "message_id": message_ids[0],
+            "from_prefix": from_prefix,
+            "to_prefixes": recipients,
+            "chat_id": chat.id if chat else None,
+            "held": held,
+            "bytes": len(body_bytes),
+            "is_reply": reply_to is not None,
+        },
+    )
+    return SentPost(
+        post_id=message_ids[0],
+        chat_id=chat.id if chat else None,
+        held=held,
+        mentions=mentions,
+        messages=tuple(
+            Message(
+                id=message_id,
+                from_prefix=from_prefix,
+                to_prefix=to_prefix,
+                reply_to=reply_to,
+                body=body,
+                created_at=now,
+                acked_at=None,
+            )
+            for message_id, to_prefix in zip(message_ids, recipients, strict=True)
+        ),
+    )
+
+
+def _check_send(
+    from_prefix: str, recipients: Sequence[str], body: str, reply_to: str | None
+) -> bytes:
+    """Reject a malformed send before touching the database; returns the body's bytes."""
+    if not from_prefix:
+        raise ValidationError(field="from_prefix", reason="sender prefix must be non-empty")
+    if not recipients or not all(recipients):
+        raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
+    if from_prefix in recipients:
+        raise ValidationError(field="to_prefix", reason="cannot send to self")
+    body_bytes = check_body(body)
+    if reply_to is not None and not reply_to:
+        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
+    return body_bytes
+
+
+def check_body(body: str) -> bytes:
+    """Refuse an empty or oversized message body; returns its UTF-8 bytes."""
+    if not body.strip():
+        raise ValidationError(field="body", reason="must not be empty")
+    body_bytes = body.encode("utf-8")
+    if len(body_bytes) > MAX_BODY_BYTES:
+        raise ValidationError(
+            field="body",
+            reason=f"message_too_large: that message is too large (limit {MAX_BODY_BYTES} bytes).",
+        )
+    return body_bytes
+
+
+async def _check_recipient(cache: UnifiedCache, *, from_prefix: str, to_prefix: str) -> None:
+    if await is_key_dead(cache, to_prefix):
+        raise NotFoundError(f"agent {to_prefix!r} is gone: its API key was revoked or expired")
+    # The owner can always be written to, registered or not.
+    if not await _agent_exists(cache, to_prefix) and not await chat_routing.is_owner(
+        cache, to_prefix
+    ):
+        raise NotFoundError(
+            f"agent {to_prefix!r} not found: no agent with that prefix has registered, "
+            "so the message cannot be delivered"
+        )
+    pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
+    if pending >= MAX_UNACKED_PER_PAIR:
         raise _pending_limit_exceeded(pending, from_prefix=from_prefix, to_prefix=to_prefix)
+
+
+async def announce_chat(
+    cache: UnifiedCache,
+    publish_event: EventPublisher | None,
+    *,
+    chat_id: str,
+    change: str,
+) -> None:
+    """Tell subscribers that ``chat_id`` changed (post, held, status, mode or members)."""
+    if publish_event is None:
+        return
+
+    async def announce() -> None:
+        await publish_event({"type": CHAT_EVENT_TYPE, "chat": chat_id, "change": change})
+
+    await cache.defer_until_commit(announce)
+
+
+async def announce_delivery(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    publish_event: EventPublisher | None,
+    *,
+    message_id: str,
+    from_prefix: str,
+    to_prefix: str,
+) -> None:
+    """Wake ``to_prefix`` and tell subscribers, once the row is committed."""
 
     async def announce() -> None:
         # Waiters re-read on wake, so only once the row is committed (a keyed send commits later).
@@ -254,25 +427,6 @@ async def send(
             )
 
     await cache.defer_until_commit(announce)
-    logger.info(
-        "agent_message_sent",
-        extra={
-            "message_id": message_id,
-            "from_prefix": from_prefix,
-            "to_prefix": to_prefix,
-            "bytes": len(body_bytes),
-            "is_reply": reply_to is not None,
-        },
-    )
-    return Message(
-        id=message_id,
-        from_prefix=from_prefix,
-        to_prefix=to_prefix,
-        reply_to=reply_to,
-        body=body,
-        created_at=now,
-        acked_at=None,
-    )
 
 
 async def _select_inbox(
@@ -470,6 +624,7 @@ async def recent_messages(
 __all__ = [
     "ACTIVE_AGENT_WINDOW",
     "AGENT_MESSAGE_EVENT_TYPE",
+    "CHAT_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
     "DISPLAY_NAME_MAX",
     "LOOPBACK_PREFIX",
@@ -480,7 +635,11 @@ __all__ = [
     "Agent",
     "EventPublisher",
     "Message",
+    "SentPost",
     "ack",
+    "announce_chat",
+    "announce_delivery",
+    "check_body",
     "drain_inbox",
     "effective_list_limit",
     "has_unacked",
@@ -490,4 +649,5 @@ __all__ = [
     "recv",
     "register",
     "send",
+    "send_post",
 ]

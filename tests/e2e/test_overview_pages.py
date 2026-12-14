@@ -205,7 +205,8 @@ def _small_shell_items(seeded: Seeded, project_id: str) -> dict[str, Any]:
 
         page.goto(f"{seeded.base_url}/agents")
         tiles = page.locator(".tile-strip")
-        expect(tiles).to_contain_text("Tool set")
+        # The page draws placeholder tiles first; wait for the filled tool set, not the label.
+        expect(tiles).to_contain_text("All tools")
         out["agents_tiles"] = tiles.inner_text()
         browser.close()
     return out

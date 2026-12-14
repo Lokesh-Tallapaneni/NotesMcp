@@ -13,7 +13,7 @@ import org.junit.Test
 
 /**
  * One name per concept and the same sentences as the web app. The two lists are copies of the web repo's
- * claudedocs/wording files (see docs/wording-*.json); each side tests its own copy against what people read.
+ * tests/data/wording files (see docs/wording-*.json); each side tests its own copy against what people read.
  */
 class WordingTest {
     private val docs = File("../docs")

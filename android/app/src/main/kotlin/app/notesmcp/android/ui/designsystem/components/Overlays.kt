@@ -92,9 +92,14 @@ class ToastClearance {
 /** Set once at the root; null where nothing shares it (a list then keeps only its add-button clearance). */
 val LocalToastClearance = compositionLocalOf<ToastClearance?> { null }
 
-/** The bottom padding a list keeps: room for the + button, plus the toast while one shows. */
+/** The bottom padding a list keeps: room for the + button or the status chip where they show, plus any toast. */
 @Composable
-fun listBottomPadding(): Dp = Sizes.fabClearance + (LocalToastClearance.current?.height ?: 0.dp)
+fun listBottomPadding(): Dp = floatingClearance() + (LocalToastClearance.current?.height ?: 0.dp)
+
+/** Room under content for what floats at the bottom of the shell: the + button or the status chip. */
+@Composable
+private fun floatingClearance(): Dp =
+    if (LocalAddButtonShown.current || LocalStatusChipShown.current) Sizes.fabClearance else Spacing.lg
 
 /** [listBottomPadding] as a lazy list's content padding. */
 @Composable
@@ -149,7 +154,7 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     @Suppress("UNUSED_EXPRESSION")
     version
     // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
-    val bottom = if (LocalAddButtonShown.current || LocalStatusChipShown.current) Sizes.fabClearance else Spacing.lg
+    val bottom = floatingClearance()
     val clearance = LocalToastClearance.current
     val density = LocalDensity.current
     DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }

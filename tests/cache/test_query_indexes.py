@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.cache.unified import UnifiedCache
+from tests.databases import SQLITE_QUERY_PLAN, make_cache
+
+pytestmark = SQLITE_QUERY_PLAN
 
 
 @pytest.mark.parametrize(
@@ -25,7 +27,7 @@ from notesmcp.cache.unified import UnifiedCache
     ],
 )
 async def test_query_searches_an_index(tmp_path: Path, sql: str, params: tuple[str]) -> None:
-    cache = UnifiedCache(path=str(tmp_path / "notes.db"))
+    cache = make_cache(str(tmp_path / "notes.db"))
     await cache.open()
     try:
         await cache.migrate()
@@ -41,7 +43,7 @@ async def test_the_activity_log_looks_tags_up_by_key(tmp_path: Path) -> None:
     """Tag events (item_id 'tag:<id>') join tags by primary key, never a scan per row."""
     from notesmcp.cache._changes import LIST_CHANGES_SQL
 
-    cache = UnifiedCache(path=str(tmp_path / "notes.db"))
+    cache = make_cache(str(tmp_path / "notes.db"))
     await cache.open()
     try:
         await cache.migrate()
