@@ -4,6 +4,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatKind
@@ -61,6 +62,17 @@ class AgentChatMapperTest {
         assertEquals(AgentState.LIMITED, builder.state)
         assertEquals(Instant.parse("2026-12-14T14:30:00Z"), builder.resumeAt)
         assertEquals(Instant.parse("2026-12-14T09:00:00Z"), builder.stateSince)
+    }
+
+    @Test
+    fun `a search answer maps each found post`() {
+        val raw = """{"items": [{"chat_id": "direct:Kp3Lr7Qa", "chat_title": "Planner", "archived": true,
+            "post_id": "p1", "author": "You", "created_at": "2026-12-14T09:00:00Z", "snippet": "When is the release?"}]}"""
+        val (hit) = json.decodeFromString(AgentChatSearchDto.serializer(), raw).toHits()
+        assertEquals("direct:Kp3Lr7Qa", hit.chatId)
+        assertEquals(true, hit.archived)
+        assertEquals(Instant.parse("2026-12-14T09:00:00Z"), hit.createdAt)
+        assertEquals("When is the release?", hit.snippet)
     }
 
     @Test

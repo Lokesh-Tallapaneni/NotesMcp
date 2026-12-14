@@ -80,6 +80,17 @@ data class Chat(
 
 /** The chat list: chats with recent activity, and those whose agents have been gone a week. */
 /** The chats, newest first; [allowed] is false for a key that may not read them (the section is not shown). */
+/** A post that contains the searched text: where it is, who wrote it, and the post cut around the match. */
+data class ChatSearchHit(
+    val chatId: String,
+    val chatTitle: String,
+    val archived: Boolean,
+    val postId: String,
+    val author: String,
+    val createdAt: Instant,
+    val snippet: String
+)
+
 data class ChatList(
     val recent: List<Chat>,
     val older: List<Chat>,

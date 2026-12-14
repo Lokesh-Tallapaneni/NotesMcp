@@ -60,7 +60,8 @@
       removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
       chats: function () { return ui("/agent-chats/list"); },
       view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); },
-      steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); }
+      steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); },
+      search: function (q, chatId) { return uiQuery("/agent-chats/search", chatId ? { q: q, chat_id: chatId } : { q: q }); }
     },
     agentSessions: {
       list: function () { return get("/agent-sessions"); },

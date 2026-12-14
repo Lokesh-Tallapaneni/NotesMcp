@@ -17,6 +17,7 @@ from notesmcp.cache._agent_chats import (
     _post,
 )
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import contains_pattern, fold_function
 
 
 class AgentChatPostsMixin(AgentChatsMixin):
@@ -87,6 +88,46 @@ class AgentChatPostsMixin(AgentChatsMixin):
             rows = [_message(r) async for r in cur]
         return _post(rows) if rows else None
 
+    async def search_chat_posts(
+        self, text: str, *, chat_id: str | None, limit: int
+    ) -> list[StoredPost]:
+        """Posts whose text contains ``text`` (any case), newest first; notices are left out.
+
+        A plain scan: retention keeps the chat tables small, and a word inside a sentence needs
+        a substring match, which no index serves.
+        """
+        sql = (
+            "SELECT c.post_id, MIN(o.seq) AS first FROM agent_message_chat c "
+            "JOIN agent_messages m ON m.id = c.message_id "
+            "JOIN agent_message_order o ON o.message_id = c.message_id "
+            f"WHERE c.notice = 0 AND {fold_function(text)}(m.body) LIKE ? ESCAPE '!'"
+        )
+        params: list[object] = [contains_pattern(text)]
+        if chat_id is not None:
+            sql += " AND c.chat_id = ?"
+            params.append(chat_id)
+        params.append(limit)
+        async with self._db.query(
+            sql + " GROUP BY c.post_id ORDER BY first DESC LIMIT ?", params
+        ) as cur:
+            post_ids = [str(r["post_id"]) async for r in cur]
+        posts = await self._posts_by_id(post_ids)
+        return [posts[p] for p in post_ids if p in posts]
+
+    async def _posts_by_id(self, post_ids: Sequence[str]) -> dict[str, StoredPost]:
+        if not post_ids:
+            return {}
+        marks = ", ".join("?" for _ in post_ids)
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.post_id IN ({marks}) ORDER BY o.seq",
+            list(post_ids),
+        ) as cur:
+            rows = [_message(r) async for r in cur]
+        grouped: dict[str, list[StoredChatMessage]] = {}
+        for row in rows:
+            grouped.setdefault(row.post_id, []).append(row)
+        return {post_id: _post(posted) for post_id, posted in grouped.items()}
+
     async def list_chat_posts(
         self, chat_id: str, *, before: str | None, limit: int
     ) -> list[StoredPost]:
@@ -104,18 +145,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
         params.append(limit)
         async with self._db.query(sql + " ORDER BY first DESC LIMIT ?", params) as cur:
             post_ids = [str(r["post_id"]) async for r in cur]
-        if not post_ids:
-            return []
-        marks = ", ".join("?" for _ in post_ids)
-        async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.post_id IN ({marks}) ORDER BY o.seq",
-            post_ids,
-        ) as cur:
-            rows = [_message(r) async for r in cur]
-        grouped: dict[str, list[StoredChatMessage]] = {}
-        for row in rows:
-            grouped.setdefault(row.post_id, []).append(row)
-        return [_post(posted) for posted in grouped.values()]
+        return list((await self._posts_by_id(post_ids)).values())
 
     async def get_last_post_seqs(self, chat_id: str) -> dict[str, int]:
         """Each sender's newest message in the chat as its ``seq`` (held and declined left out)."""

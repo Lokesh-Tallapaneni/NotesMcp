@@ -7,6 +7,7 @@ import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.toChat
 import app.notesmcp.android.data.mapper.toChatList
 import app.notesmcp.android.data.mapper.toChatView
+import app.notesmcp.android.data.mapper.toHits
 import app.notesmcp.android.data.mapper.toStep
 import app.notesmcp.android.data.outbox.AgentPostQueue
 import app.notesmcp.android.data.remote.AgentsApi
@@ -18,6 +19,7 @@ import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.TurnStep
 import kotlinx.coroutines.CoroutineDispatcher
@@ -80,6 +82,9 @@ class AgentSessionsRepository(
         ),
         work
     )
+
+    /** Posts that contain [text], read from the server each time: the phone saves no message text to search. */
+    suspend fun searchChats(text: String): AppResult<List<ChatSearchHit>> = api.search(text).map { it.toHits() }
 
     /** One chat, dropped when the server no longer has it (a group deleted elsewhere). */
     override fun chatView(chatId: String): Resource<ChatView> = DispatchedResource(

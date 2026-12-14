@@ -93,6 +93,20 @@ data class AgentChatStepDto(val id: String, val label: String, val outcome: Stri
 data class AgentChatStepsDto(val items: List<AgentChatStepDto>)
 
 @Serializable
+data class AgentChatSearchHitDto(
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("chat_title") val chatTitle: String,
+    val archived: Boolean = false,
+    @SerialName("post_id") val postId: String,
+    val author: String,
+    @SerialName("created_at") val createdAt: String,
+    val snippet: String
+)
+
+@Serializable
+data class AgentChatSearchDto(val items: List<AgentChatSearchHitDto>)
+
+@Serializable
 data class AgentChatProgressDto(
     @SerialName("agent_id") val agentId: String,
     @SerialName("turn_id") val turnId: String,

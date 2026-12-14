@@ -178,6 +178,13 @@
     }
     function canManage() { return !!(sessions.data() && sessions.data().can_manage); }
     function any() { return !!lists && (lists.recent.length + lists.older.length + lists.archived.length) > 0; }
+    /* The list's frame: head, search box, rows. Built once, so a refresh never drops what is typed. */
+    function listShell() {
+      if (listHost.querySelector("[data-ac-body]")) return;
+      listHost.innerHTML = "<div data-ac-head></div>" +
+        '<div class="ac-search"><input type="search" class="field" data-ac-search aria-label="Search chats" placeholder="Search chats" autocomplete="off">' +
+        '<button type="button" class="ac-search-scope" data-ac-unscope hidden></button></div><div data-ac-body></div>';
+    }
     function paintList() {
       var can = canManage();
       var head = '<div class="ac-list-head"><h2 class="h2" id="h-chats">Chats</h2><span class="hstack">' +
@@ -191,11 +198,89 @@
       remember(any());
       root.hidden = !any();
       if (!any()) { listHost.innerHTML = ""; return; }
-      listHost.innerHTML = head + queueHtml() + '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
+      listShell();
+      listHost.querySelector("[data-ac-head]").innerHTML = head + queueHtml();
+      if (!searching()) listHost.querySelector("[data-ac-body]").innerHTML = '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
       // The chat a link names wins over the newest one.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
       if (!openId && first && window.matchMedia("(min-width: 720px)").matches) open(first, { replace: true });
     }
+
+    /* ---------------- search: across chats, or in one ---------------- */
+    var search = { q: "", chat: null, seq: 0 };
+    function searching() { return search.q.length >= 2; }
+    function runSearch() {
+      var body = listHost.querySelector("[data-ac-body]");
+      if (!body) return;
+      if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
+      var mine = ++search.seq;
+      // The old rows dim in place while the server answers, so the list never jumps.
+      body.setAttribute("aria-busy", "true");
+      NM.server.agentChats.search(search.q, search.chat && search.chat.id).then(function (d) {
+        if (mine !== search.seq || !searching()) return;
+        body.removeAttribute("aria-busy");
+        body.innerHTML = d.items.length
+          ? '<nav class="ac-rows" aria-label="Search results">' + d.items.map(hitHtml).join("") + "</nav>"
+          : '<p class="empty">No messages match “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
+      }, function (err) {
+        if (mine !== search.seq) return;
+        body.removeAttribute("aria-busy");
+        body.innerHTML = '<p class="status-chip" role="status"><span>Search did not run: ' + NM.esc(err.message) + "</span></p>";
+      });
+    }
+    function hitHtml(h) {
+      return '<button type="button" class="ac-row" data-ac-hit="' + NM.esc(h.post_id) + '" data-ac-hit-chat="' + NM.esc(h.chat_id) + '"><span class="ac-row-text">' +
+        '<span class="ac-row-top"><span class="ac-row-title">' + NM.esc(h.chat_title) + "</span>" + (h.archived ? '<span class="meta"> · archived</span>' : "") +
+        '<span class="meta ac-row-when">' + NM.esc(when(h.created_at)) + "</span></span>" +
+        '<span class="ac-row-bottom"><span class="meta ac-hit-text"><b>' + NM.esc(h.author) + ":</b> " + markMatches(h.snippet, search.q) + "</span></span></span></button>";
+    }
+    /* ``text`` escaped, with each case-insensitive match of ``q`` in a <mark>. */
+    function markMatches(text, q) {
+      var lower = text.toLowerCase(), want = q.toLowerCase(), out = "", at = 0, i;
+      while (want && (i = lower.indexOf(want, at)) !== -1) {
+        out += NM.esc(text.slice(at, i)) + "<mark>" + NM.esc(text.slice(i, i + want.length)) + "</mark>";
+        at = i + want.length;
+      }
+      return out + NM.esc(text.slice(at));
+    }
+    function setScope(chat) {
+      search.chat = chat;
+      var chip = listHost.querySelector("[data-ac-unscope]");
+      if (!chip) return;
+      chip.hidden = !chat;
+      chip.innerHTML = chat ? "In " + NM.esc(chat.title) + ' <span aria-hidden="true">×</span>' : "";
+      chip.setAttribute("aria-label", chat ? "Search every chat, not only " + chat.title : "");
+    }
+    function clearSearch() {
+      var box = listHost.querySelector("[data-ac-search]");
+      if (box) box.value = "";
+      search.q = ""; search.seq++;
+      setScope(null);
+      runSearch();
+    }
+    /* Opens a hit's chat at its post, reading earlier pages until the post is there (at most 10). */
+    function reveal(postId, tries) {
+      if (document.getElementById("post-" + postId)) { jump(postId); return; }
+      if (!view || !view.next_cursor || (tries || 0) >= 10) { NM.toast("That message is no longer in the chat"); return; }
+      loadEarlier().then(function () { reveal(postId, (tries || 0) + 1); }, NM.showError);
+    }
+    function loadEarlier() {
+      var id = openId;
+      return NM.server.agentChats.view(id, { before: view.posts[0].id }).then(function (older) {
+        if (id !== openId) return;
+        var log = chatHost.querySelector(".ac-log"), fromEnd = log.scrollHeight - log.scrollTop;
+        view.posts = older.posts.concat(view.posts); view.next_cursor = older.next_cursor;
+        repaint(view); log.scrollTop = log.scrollHeight - fromEnd;
+      });
+    }
+    listHost.addEventListener("input", function (e) {
+      if (!e.target.hasAttribute("data-ac-search")) return;
+      search.q = e.target.value.trim();
+      soon("search", runSearch);
+    });
+    listHost.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && e.target.hasAttribute("data-ac-search") && (e.target.value || search.chat)) { e.preventDefault(); clearSearch(); }
+    });
 
     /* ---------------- one chat ---------------- */
     function open(id, o) {
@@ -720,6 +805,7 @@
       if (agent && agent.state !== "stopped") items.push(["restart", "Restart"]);
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
+      items.push(["search", "Search this chat"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["delete", "Delete agent"]);
@@ -737,6 +823,14 @@
         else if (choice === "attach") sessions.attach(agent.id);
         else if (choice === "delete") sessions.confirmDelete(agent.id);
         else if (choice === "role") editRole(agent);
+        else if (choice === "search") {
+          // On a phone the list holds the search box; the chat stays open behind it.
+          root.setAttribute("data-view", "list");
+          setScope({ id: c.id, title: c.title });
+          var box = listHost.querySelector("[data-ac-search]");
+          box.focus();
+          if (searching()) runSearch();
+        }
         else if (choice === "rename") editDialog("Rename " + c.title, c.title, "Rename", function (name) {
           return NM.server.agentChats.update(c.id, { name: name }).then(function () { NM.toast("Renamed: " + name); loadList(); loadView(); });
         }, { label: "Name", max: 80 });
@@ -748,6 +842,12 @@
       var btn = e.target.closest("button");
       if (!btn) return;
       if (btn.hasAttribute("data-chat")) { open(btn.getAttribute("data-chat")); return; }
+      if (btn.hasAttribute("data-ac-hit")) {
+        var post = btn.getAttribute("data-ac-hit");
+        open(btn.getAttribute("data-ac-hit-chat")).then(function () { reveal(post); });
+        return;
+      }
+      if (btn.hasAttribute("data-ac-unscope")) { setScope(null); runSearch(); listHost.querySelector("[data-ac-search]").focus(); return; }
       if (btn.hasAttribute("data-ac-restore")) { btn.disabled = true; restore(btn.getAttribute("data-ac-restore"), btn.getAttribute("data-title")); return; }
       if (btn.hasAttribute("data-ac-new-chat")) { newChat(); return; }
       if (btn.hasAttribute("data-ac-new-agent")) { sessions.newAgent(); return; }
@@ -783,11 +883,7 @@
       else if (btn.hasAttribute("data-ac-unreply")) { replyTo = null; paintReply(); }
       else if (btn.hasAttribute("data-ac-older")) {
         btn.disabled = true;
-        NM.server.agentChats.view(openId, { before: view.posts[0].id }).then(function (older) {
-          var log = chatHost.querySelector(".ac-log"), fromEnd = log.scrollHeight - log.scrollTop;
-          view.posts = older.posts.concat(view.posts); view.next_cursor = older.next_cursor;
-          repaint(view); log.scrollTop = log.scrollHeight - fromEnd;
-        }).catch(function (err) { btn.disabled = false; NM.showError(err); });
+        loadEarlier().catch(function (err) { btn.disabled = false; NM.showError(err); });
       } else if (btn.hasAttribute("data-ac-mode")) {
         var mode = btn.getAttribute("data-ac-mode");
         if (mode === c.mode) return;

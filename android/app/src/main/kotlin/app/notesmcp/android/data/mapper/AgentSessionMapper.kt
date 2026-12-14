@@ -3,6 +3,7 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
@@ -12,6 +13,7 @@ import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.HeldReason
@@ -30,6 +32,10 @@ fun AgentChatListDto.toChatList() = ChatList(
     archived.map { it.toChat() },
     held.map { HeldMessage(it.messageId, it.chatId, it.chatTitle, it.author, it.to, it.body) }
 )
+
+fun AgentChatSearchDto.toHits() = items.map {
+    ChatSearchHit(it.chatId, it.chatTitle, it.archived, it.postId, it.author, instantOf(it.createdAt), it.snippet)
+}
 
 fun AgentChatDto.toChat() = Chat(
     id = id,

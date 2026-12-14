@@ -489,3 +489,48 @@ def test_a_member_shows_the_role_the_person_gave_it(server: Server) -> None:
     members = server.view("direct:nmcp_test")["chat"]["members"]
     assert [(m["name"], m["role"]) for m in members] == [("Tester", "Writes tests")]
     assert server.view("direct:nmcp_plan")["chat"]["members"][0]["role"] is None
+
+
+def _answer(server: Server, sender: str, body: str) -> None:
+    server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix=sender, to_prefixes=[LOCAL], body=body
+        )
+    )
+
+
+def test_search_finds_posts_across_chats_newest_first(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.agent("nmcp_test", "Tester", managed=True)
+    server.post("direct:nmcp_plan", "When is the RELEASE?")
+    _answer(server, "nmcp_plan", "The release is Friday.\n\nTag it first.")
+    _answer(server, "nmcp_test", "All tests pass; nothing about 50%_ here")
+    r = server.client.get(f"{UI}/search", params={"q": "release"}, headers=H)
+    assert r.status_code == 200, r.text
+    found = r.json()["items"]
+    assert [(f["chat_title"], f["author"], f["snippet"]) for f in found] == [
+        ("Planner", "Planner", "The release is Friday. Tag it first."),
+        ("Planner", "You", "When is the RELEASE?"),
+    ]
+    assert found[0]["chat_id"] == "direct:nmcp_plan" and found[0]["post_id"]
+    odd = server.client.get(f"{UI}/search", params={"q": "50%_"}, headers=H).json()["items"]
+    assert [f["chat_title"] for f in odd] == ["Tester"]
+    assert server.client.get(f"{UI}/search", params={"q": "50%x"}, headers=H).json()["items"] == []
+
+
+def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.agent("nmcp_test", "Tester", managed=True)
+    _answer(server, "nmcp_plan", "word " * 40 + "needle " + "tail " * 40)
+    _answer(server, "nmcp_test", "a needle too")
+    r = server.client.get(
+        f"{UI}/search", params={"q": "needle", "chat_id": "direct:nmcp_plan"}, headers=H
+    )
+    (only,) = r.json()["items"]
+    assert only["snippet"].startswith("…") and only["snippet"].endswith("…")
+    assert "needle" in only["snippet"] and len(only["snippet"]) <= 162
+
+
+def test_search_needs_two_characters(server: Server) -> None:
+    r = server.client.get(f"{UI}/search", params={"q": " a "}, headers=H)
+    assert r.status_code == 422

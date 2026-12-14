@@ -40,6 +40,7 @@ internal object Endpoints {
     const val AGENT_SESSIONS = "$API/agent-sessions"
     const val AGENT_CHATS = "$API/agent-chats"
     const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
+    const val AGENT_CHAT_SEARCH = "$UI/agent-chats/search"
     const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
 
     const val INBOX_CHANGES = "$API/inbox/changes"

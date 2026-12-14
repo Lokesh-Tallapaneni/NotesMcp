@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.dto.AgentChatIdsRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepsDto
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
@@ -77,6 +78,13 @@ class AgentsApi(private val client: ApiClient) {
         Endpoints.agentChatPosts(chatId),
         encode(AgentChatPostRequestDto.serializer(), request),
         strategy = AgentChatPostDto.serializer()
+    )
+
+    /** Posts in every chat that contain [text], newest first. */
+    suspend fun search(text: String): AppResult<AgentChatSearchDto> = client.get(
+        Endpoints.AGENT_CHAT_SEARCH,
+        query = mapOf("q" to text),
+        strategy = AgentChatSearchDto.serializer()
     )
 
     suspend fun steps(postId: String): AppResult<AgentChatStepsDto> =

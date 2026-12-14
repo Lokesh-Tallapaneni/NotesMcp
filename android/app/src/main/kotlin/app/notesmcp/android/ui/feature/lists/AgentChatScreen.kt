@@ -88,7 +88,8 @@ fun AgentChatRoute(
     catalog: CatalogActionsViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onAdded: (AddedItem) -> Unit = {}
+    onAdded: (AddedItem) -> Unit = {},
+    focusPost: String? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.saved) {
@@ -110,7 +111,7 @@ fun AgentChatRoute(
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack)
+        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
         ChatToast(state, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -155,7 +156,8 @@ internal fun AgentChatScreen(
     state: AgentChatState,
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    focusPost: String? = null
 ) {
     var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
@@ -167,7 +169,7 @@ internal fun AgentChatScreen(
             chat == null -> LoadingRows()
             else -> {
                 if (chat.paused) PausedNote(onEvent)
-                Messages(state, chat, onEvent, agents, Modifier.weight(1f)) { overlay = it }
+                Messages(state, chat, onEvent, agents, Modifier.weight(1f), focusPost) { overlay = it }
                 QueuedStrip(state, onEvent) { overlay = ChatOverlay.EditQueued(it) }
                 ChatComposer(state, onEvent)
             }
@@ -335,6 +337,7 @@ private fun Messages(
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
     modifier: Modifier,
+    focusPost: String?,
     open: (ChatOverlay) -> Unit
 ) {
     val list = rememberLazyListState()
@@ -344,6 +347,7 @@ private fun Messages(
     val earlierRow = if (state.hasEarlier) 1 else 0
     val count = earlierRow + posts.size + answers.size
     val follow = rememberFollow(list, posts.size, count, answers.sumOf { it.text.length + it.steps.size })
+    val flashing = focusedPost(focusPost, state, list, follow, onEvent)
     val actions = PostActions(
         onEvent = onEvent,
         onEdit = { open(ChatOverlay.EditHeld(it)) },
@@ -377,7 +381,7 @@ private fun Messages(
                     }
                 }
                 items(posts.size, key = { "post:${posts[it].id}" }, contentType = { "post" }) { index ->
-                    PostBubble(posts[index], chat, state, actions)
+                    FoundTint(posts[index].id == flashing) { PostBubble(posts[index], chat, state, actions) }
                 }
                 items(answers.size, key = { answerKey(answers[it].agentId) }, contentType = { "answer" }) { index ->
                     val answer = answers[index]
@@ -432,7 +436,7 @@ private fun answerAboveTop(list: LazyListState): String? {
 
 /** Whether the list follows the newest message, and how many arrived while it did not. */
 @Stable
-private class ChatFollow {
+internal class ChatFollow {
     var following by mutableStateOf(true)
     var unseen by mutableIntStateOf(0)
 

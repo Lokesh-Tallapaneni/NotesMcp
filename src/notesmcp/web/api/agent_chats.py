@@ -33,6 +33,8 @@ from notesmcp.web.schemas import (
     AgentChatListResponse,
     AgentChatPostResponse,
     AgentChatResponse,
+    AgentChatSearchHitResponse,
+    AgentChatSearchResponse,
     AgentChatsResponse,
     AgentChatStepsResponse,
     AgentChatViewResponse,
@@ -242,6 +244,18 @@ async def agent_chats_view(
     sup = app_state.agent_supervisor(request.app)
     view = await views.chat_view(cache, sup, chat_id, before=before)
     return AgentChatViewResponse.model_validate(asdict(view))
+
+
+@ui_router.get("/search", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_search(
+    request: Request,
+    q: Annotated[str, Query()],
+    chat_id: Annotated[str | None, Query()] = None,
+) -> AgentChatSearchResponse:
+    """Posts that contain ``q`` across every chat, or in ``chat_id`` alone, newest first."""
+    cache, _wake = get_cache_and_wake(request)
+    hits = await views.search_posts(cache, q, chat_id=chat_id)
+    return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
 
 
 @ui_router.get("/posts/{post_id}/steps", dependencies=[needs_scope("admin"), _PERSON])

@@ -115,6 +115,23 @@ class AgentChatStepsResponse(WireModel):
     items: list[AgentChatStepResponse]
 
 
+class AgentChatSearchHitResponse(WireModel):
+    chat_id: str
+    chat_title: str
+    archived: bool
+    post_id: str
+    # "You", the agent's name, or NotesMCP.
+    author: str
+    created_at: str
+    # The post on one line, cut around the first match with an ellipsis.
+    snippet: str
+
+
+class AgentChatSearchResponse(WireModel):
+    # Newest first, at most 30.
+    items: list[AgentChatSearchHitResponse]
+
+
 class AgentChatProgressResponse(WireModel):
     agent_id: str
     turn_id: str

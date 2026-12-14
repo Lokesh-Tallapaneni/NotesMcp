@@ -38,6 +38,7 @@ import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
@@ -64,14 +65,20 @@ internal class ChatListActions(
     val onToggleOlder: () -> Unit,
     val onToggleArchived: () -> Unit = {},
     val onRestore: (Chat) -> Unit = {},
-    val held: HeldActions? = null
+    val held: HeldActions? = null,
+    val onOpenHit: (ChatSearchHit) -> Unit = {}
 )
 
 /** Which folded groups of the chat list are open. */
 internal data class ChatFolds(val older: Boolean = false, val archived: Boolean = false)
 
 /** The chats with agents, first on the Agents screen: recent ones, then the older and the archived ones folded. */
-internal fun LazyListScope.chatList(state: ResourceState<ChatList>, folds: ChatFolds, actions: ChatListActions) {
+internal fun LazyListScope.chatList(
+    state: ResourceState<ChatList>,
+    folds: ChatFolds,
+    actions: ChatListActions,
+    search: ChatSearchState? = null
+) {
     if (state is ResourceState.Content && !state.value.allowed) return
     item(key = "chats-title") { ChatsHeader(actions.onNewChat) }
     when (state) {
@@ -79,23 +86,30 @@ internal fun LazyListScope.chatList(state: ResourceState<ChatList>, folds: ChatF
         is ResourceState.Error -> item(key = "chats-error") { ErrorState(state.error, actions.onRetry) }
         is ResourceState.Content -> {
             val list = state.value
-            actions.held?.let { heldQueue(list.held, it) }
-            items(list.recent.size, key = { "chat:${list.recent[it].id}" }, contentType = { "chat" }) { index ->
-                ChatRow(list.recent[index]) { actions.onOpen(list.recent[index].id) }
-            }
-            if (list.older.isNotEmpty()) {
-                item(key = "chats-older") {
-                    FoldToggle(R.string.agents_chats_older, list.older.size, folds.older, actions.onToggleOlder)
-                }
-            }
-            if (folds.older) {
-                items(list.older.size, key = { "chat:${list.older[it].id}" }, contentType = { "chat" }) { index ->
-                    ChatRow(list.older[index]) { actions.onOpen(list.older[index].id) }
-                }
-            }
-            archivedChats(list.archived, folds.archived, actions)
+            val any = list.recent.isNotEmpty() || list.older.isNotEmpty() || list.archived.isNotEmpty()
+            if (search != null && any) item(key = "chats-search") { ChatSearchField(search) }
+            if (search?.active == true) chatSearchResults(search, actions.onOpenHit) else chatRows(list, folds, actions)
         }
     }
+}
+
+/** The approvals queue, recent chats, then the older and the archived ones folded. */
+private fun LazyListScope.chatRows(list: ChatList, folds: ChatFolds, actions: ChatListActions) {
+    actions.held?.let { heldQueue(list.held, it) }
+    items(list.recent.size, key = { "chat:${list.recent[it].id}" }, contentType = { "chat" }) { index ->
+        ChatRow(list.recent[index]) { actions.onOpen(list.recent[index].id) }
+    }
+    if (list.older.isNotEmpty()) {
+        item(key = "chats-older") {
+            FoldToggle(R.string.agents_chats_older, list.older.size, folds.older, actions.onToggleOlder)
+        }
+    }
+    if (folds.older) {
+        items(list.older.size, key = { "chat:${list.older[it].id}" }, contentType = { "chat" }) { index ->
+            ChatRow(list.older[index]) { actions.onOpen(list.older[index].id) }
+        }
+    }
+    archivedChats(list.archived, folds.archived, actions)
 }
 
 @Composable

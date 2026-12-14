@@ -63,4 +63,10 @@ class AddButtonTest {
         val chat = DetailRoute.AgentChat("pair:Kp3Lr7Qa:Bd9Xy2Wq")
         assertEquals(chat, DetailRoute.decode(chat.encode()))
     }
+
+    @Test
+    fun `a chat opened at a found post keeps the post`() {
+        val chat = DetailRoute.AgentChat("pair:Kp3Lr7Qa:Bd9Xy2Wq", "01JF1MSG000000000000000005")
+        assertEquals(chat, DetailRoute.decode(chat.encode()))
+    }
 }

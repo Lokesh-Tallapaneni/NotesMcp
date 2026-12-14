@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
-from notesmcp.core.errors import NotFoundError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
 from notesmcp.security.scope import current_actor, has_scope, is_agent
 from notesmcp.services.agent_chats import (
@@ -36,6 +36,10 @@ if TYPE_CHECKING:
 POSTS_PAGE: Final = 50
 MAX_CHATS: Final = 500
 PREVIEW_CHARS: Final = 120
+# Search: the shortest text worth a scan, how many posts one search lists, a snippet's length.
+SEARCH_MIN: Final = 2
+SEARCH_LIMIT: Final = 30
+SNIPPET_CHARS: Final = 160
 YOU: Final = "You"
 # An agent whose key was revoked (deleted here, or removed in Settings) or has expired.
 REMOVED: Final = "removed"
@@ -538,6 +542,66 @@ async def count_waiting(cache: UnifiedCache) -> int:
     return await cache.count_held() if sees_agent_chats() else 0
 
 
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    """A post that contains the searched text, with enough to list it and open it."""
+
+    chat_id: str
+    chat_title: str
+    archived: bool
+    post_id: str
+    author: str
+    created_at: str
+    # The post on one line, cut around the first match.
+    snippet: str
+
+
+async def search_posts(
+    cache: UnifiedCache, text: str, *, chat_id: str | None = None
+) -> list[SearchHit]:
+    """Posts in every chat (or in ``chat_id``) that contain ``text``, newest first."""
+    _require_sees_chats()
+    text = " ".join(text.split())
+    if len(text) < SEARCH_MIN:
+        raise ValidationError(field="q", reason=f"Type at least {SEARCH_MIN} characters.")
+    posts = await cache.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT)
+    agents = await _Agents.load(cache)
+    chats: dict[str, tuple[StoredChat, dict[str, str], str]] = {}
+    hits: list[SearchHit] = []
+    for post in posts:
+        if post.chat_id not in chats:
+            chat = await cache.get_chat(post.chat_id)
+            if chat is None:
+                continue
+            names = await member_names(cache, chat.id)
+            members = [agents.member(prefix, name) for prefix, name in names.items()]
+            chats[post.chat_id] = (chat, names, _title(chat, members))
+        chat, names, title = chats[post.chat_id]
+        hits.append(
+            SearchHit(
+                chat_id=chat.id,
+                chat_title=title,
+                archived=chat.archived_at is not None,
+                post_id=post.post_id,
+                author=await _author(agents, post, names),
+                created_at=post.created_at,
+                snippet=_snippet(post.body, text),
+            )
+        )
+    return hits
+
+
+def _snippet(body: str, text: str) -> str:
+    line = " ".join(body.split())
+    if len(line) <= SNIPPET_CHARS:
+        return line
+    at = max(line.lower().find(text.lower()), 0)
+    start = max(0, at - (SNIPPET_CHARS - len(text)) // 2)
+    end = min(len(line), start + SNIPPET_CHARS)
+    start = max(0, end - SNIPPET_CHARS)
+    return ("…" if start else "") + line[start:end].strip() + ("…" if end < len(line) else "")
+
+
 __all__ = [
     "ChatList",
     "ChatSummary",
@@ -545,11 +609,13 @@ __all__ = [
     "MemberView",
     "PostView",
     "RecipientView",
+    "SearchHit",
     "chat_view",
     "count_waiting",
     "get_chat_summary",
     "list_archived",
     "list_chats",
     "read_post",
+    "search_posts",
     "sees_agent_chats",
 ]

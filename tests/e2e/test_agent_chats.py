@@ -781,3 +781,54 @@ async def test_a_role_is_set_from_the_chat_menu_and_shown_in_a_group(live: Live)
     assert out["errors"] == []
     assert out["change"] == 1
     assert out["chip"] == "Writes and runs tests"
+
+
+async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "The release is on Friday")
+    live.scripts["builder"] = Script(behaviour=lambda text, n: "Release notes are drafted")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        for name in ("Planner", "Builder"):
+            chat = _open_chat(page, name)
+            _say(chat, "status?")
+            expect(chat.locator(".ac-agent")).to_have_count(1)
+        search = page.get_by_role("searchbox", name="Search chats")
+        search.fill("release")
+        hits = page.get_by_role("navigation", name="Search results").locator("[data-ac-hit]")
+        expect(hits).to_have_count(2)
+        found = hits.all_inner_texts()
+        marked = hits.first.locator("mark").inner_text()
+        hits.filter(has_text="Planner").click()
+        chat = page.locator(".ac-chat")
+        expect(chat.locator(".ac-head h2")).to_have_text("Planner")
+        flash = chat.locator(".ac-post.ac-flash", has_text="The release is on Friday")
+        expect(flash).to_have_count(1)
+        flashed = flash.count()
+        kept = search.input_value()
+        chat.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Search this chat").click()
+        scope = page.locator(".ac-search-scope").inner_text()
+        search.fill("release")
+        expect(hits).to_have_count(1)
+        search.press("Escape")
+        expect(page.locator(".ac-rows[aria-label='Chats']")).to_be_visible()
+        return {
+            "found": found,
+            "marked": marked,
+            "flashed": flashed,
+            "kept": kept,
+            "scope": scope,
+            "cleared": search.input_value(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "Builder" in out["found"][0] and "Release notes are drafted" in out["found"][0]
+    assert out["marked"].lower() == "release"
+    assert out["flashed"] == 1
+    assert out["kept"] == "release"
+    assert "Planner" in out["scope"]
+    assert out["cleared"] == ""

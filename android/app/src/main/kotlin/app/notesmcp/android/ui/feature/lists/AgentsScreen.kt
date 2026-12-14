@@ -58,7 +58,8 @@ class AgentChatsInput(
     /** Chat changes from the live stream; each one reads the list again. */
     val changes: Flow<Unit>,
     val createGroup: suspend (String, List<String>, ChatMode) -> AppResult<Chat>,
-    val onOpen: (String) -> Unit
+    val onOpen: (String) -> Unit,
+    val search: ChatSearchInput? = null
 )
 
 /** The chats with agents, then which keys have connected, what each may do, and the rules that hold changes. */
@@ -75,6 +76,7 @@ fun AgentsRoute(
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var declining by remember { mutableStateOf<HeldMessage?>(null) }
+    val search = chats.search?.let { rememberChatSearch(it) }
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     LaunchedEffect(chats.changes) {
         // Several changes in a burst read the list once.
@@ -94,11 +96,12 @@ fun AgentsRoute(
             onSend = { catalog.onEvent(CatalogEvent.Run(sendHeld(it))) },
             onDecline = { declining = it },
             onOpen = chats.onOpen
-        )
+        ),
+        onOpenHit = { hit -> chats.search?.onOpen(hit.chatId, hit.postId) }
     )
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
-            chatList(chatState, ChatFolds(showOlder, showArchived), actions)
+            chatList(chatState, ChatFolds(showOlder, showArchived), actions, search)
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
