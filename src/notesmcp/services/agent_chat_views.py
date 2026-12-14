@@ -100,6 +100,8 @@ class PostView:
     steps: int = 0
     # The agent wrote this answer on its second try, after its session was restarted.
     after_restart: bool = False
+    # How long the turn that wrote this answer took, in whole seconds; None for anything else.
+    took_s: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,6 +424,7 @@ class _PostReader:
             recipients=recipients,
             steps=reply.steps if reply is not None else 0,
             after_restart=reply is not None and reply.attempt >= 2,
+            took_s=reply.took_s if reply is not None else None,
         )
 
     async def _recipients(

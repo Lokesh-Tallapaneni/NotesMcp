@@ -56,6 +56,8 @@ class AgentChatPostResponse(WireModel):
     steps: int
     # Written on the agent's second try, after its session was restarted.
     after_restart: bool = False
+    # Whole seconds the turn behind an agent's answer took; null for anything else.
+    took_s: int | None = None
 
 
 class AgentChatResponse(WireModel):

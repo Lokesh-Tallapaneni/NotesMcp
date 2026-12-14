@@ -139,7 +139,11 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
             if (post.afterRestart) RowDetail(stringResource(R.string.agents_chat_after_restart))
-            if (post.steps > 0) StepsFold(post, state, actions.onEvent)
+            if (post.steps > 0) {
+                StepsFold(post, state, actions.onEvent)
+            } else {
+                post.tookS?.let { RowDetail(stringResource(R.string.agents_chat_took, elapsedText(it))) }
+            }
             if (post.held == HeldReason.APPROVAL) ApprovalCard(post, post.id in state.busy, actions)
             if (post.held == HeldReason.DECLINED) RowDetail(stringResource(R.string.chat_status_not_sent))
         }
@@ -337,7 +341,9 @@ private fun statusPhrases(recipients: List<Recipient>): String {
 @Composable
 private fun StepsFold(post: ChatPost, state: AgentChatState, onEvent: (ChatEvent) -> Unit) {
     var open by rememberSaveable(post.id) { mutableStateOf(false) }
-    Fold(pluralStringResource(R.plurals.agents_chat_steps, post.steps, post.steps), open) {
+    val count = pluralStringResource(R.plurals.agents_chat_steps, post.steps, post.steps)
+    val took = post.tookS?.let { stringResource(R.string.agents_chat_took, elapsedText(it)) }
+    Fold(listOfNotNull(took, count).joinToString(" · "), open) {
         open = !open
         if (open) onEvent(ChatEvent.LoadSteps(post.id))
     }

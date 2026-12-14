@@ -5678,6 +5678,13 @@ button.ac-folder::after {
   }
 }
 .ac-thinking,
+/* How long the turn behind an answer took; tabular so times line up down the chat. */
+.ac-took {
+  font-variant-numeric: tabular-nums;
+}
+.ac-took-line {
+  margin: 4px 0 0;
+}
 .ac-steps {
   margin: 4px 0;
 }

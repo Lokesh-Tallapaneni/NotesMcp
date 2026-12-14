@@ -54,7 +54,7 @@
         {"message_id": "01JF1MSG000000000000000003", "prefix": "local", "name": "You", "status": "read", "reason": null}
       ],
       "steps": 3,
-      "after_restart": true
+      "after_restart": true, "took_s": 42
     },
     {
       "id": "01JF1POSTHELD000000000001",

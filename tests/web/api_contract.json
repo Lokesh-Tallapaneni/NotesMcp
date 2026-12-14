@@ -1815,7 +1815,8 @@
     "recipients",
     "rendered_body",
     "reply_to",
-    "steps"
+    "steps",
+    "took_s"
    ]
   },
   "POST /api/v1/agent-chats/{chat_id}/read": {

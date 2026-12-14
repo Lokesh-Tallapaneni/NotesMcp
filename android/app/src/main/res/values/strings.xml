@@ -492,6 +492,7 @@
     <string name="agents_chats">Chats</string>
     <string name="agents_chat_search">Search chats</string>
     <string name="agents_chat_share">Share as Markdown</string>
+    <string name="agents_chat_took">Took %1$s</string>
     <string name="agents_chat_share_failed">The chat could not be exported. Check the connection and try again.</string>
     <string name="agents_chat_search_none">No messages match “%1$s”.</string>
     <string name="a11y_expanded">Expanded</string>

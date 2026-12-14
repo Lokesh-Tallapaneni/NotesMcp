@@ -142,7 +142,9 @@ data class ChatPost(
     /** The queue row of a message this phone has not sent yet; null once the server has it. */
     val queuedOnPhone: Long? = null,
     /** The server refused it, so it waits in the queue for you to retry or discard it. */
-    val stuckOnPhone: Boolean = false
+    val stuckOnPhone: Boolean = false,
+    /** Whole seconds the turn behind an agent's answer took; null for anything else. */
+    val tookS: Long? = null
 ) {
     /** An agent's answer to you: not yours, not a notice, not a message between agents, and on the server. */
     val isAnswer: Boolean get() = !mine && !notice && recipients.isEmpty() && queuedOnPhone == null

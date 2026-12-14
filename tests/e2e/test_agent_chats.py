@@ -853,3 +853,19 @@ async def test_a_chat_downloads_as_markdown_from_its_menu(live: Live) -> None:
     assert out["name"].startswith("chat-planner-") and out["name"].endswith(".md")
     assert out["text"].startswith("# Planner\n")
     assert "Plan the launch" in out["text"]
+
+
+async def test_an_answer_says_how_long_it_took(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "Plan the launch")
+        took = chat.locator(".ac-agent .ac-took")
+        expect(took).to_have_count(1)
+        return {"took": took.inner_text(), "mine": chat.locator(".ac-mine .ac-took").count()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert re.fullmatch(r"Took \d+:\d\d", out["took"]), out["took"]
+    assert out["mine"] == 0

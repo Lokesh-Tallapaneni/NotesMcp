@@ -419,7 +419,9 @@
           '<button type="button" class="btn quiet" data-ac-decline="' + NM.esc(p.recipients[0].message_id) + '">Don\'t send</button></div>';
       } else if (p.held === "declined") card = '<div class="meta ac-declined">Not sent</div>';
       var status = mine && p.recipients.length ? statusHtml(p) : "";
-      var steps = p.steps ? '<details class="ac-steps" data-ac-steps="' + NM.esc(p.id) + '"><summary class="meta">' + stepCount(p.steps) + '</summary><ol class="ac-step-list"><li class="meta">Loading…</li></ol></details>' : "";
+      var took = p.took_s == null ? "" : '<span class="ac-took">Took ' + NM.agentSessions.elapsed(p.took_s) + "</span>";
+      var steps = p.steps ? '<details class="ac-steps" data-ac-steps="' + NM.esc(p.id) + '"><summary class="meta">' + (took ? took + " · " : "") + stepCount(p.steps) + '</summary><ol class="ac-step-list"><li class="meta">Loading…</li></ol></details>'
+        : took ? '<p class="meta ac-took-line">' + took + "</p>" : "";
       var reply = p.notice ? "" : '<button type="button" class="btn quiet ac-act" data-ac-reply="' + NM.esc(p.id) + '" aria-label="Reply to ' + NM.esc(p.author) + '">Reply</button>';
       if (kind === "ac-agent") reply += '<button type="button" class="btn quiet ac-act" data-ac-save="' + NM.esc(p.id) + '" aria-haspopup="menu" aria-label="Save answer from ' + NM.esc(p.author) + '">Save</button>';
       if (mine && worstStatus(p.recipients) === "failed") kind += " ac-failed";

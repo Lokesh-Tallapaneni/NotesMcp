@@ -566,3 +566,34 @@ def test_a_chat_exports_as_markdown_oldest_first(server: Server) -> None:
 def test_exporting_a_chat_that_does_not_exist_is_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/group:01JFNOPE00000000000000000/export", headers=H)
     assert r.status_code == 404
+
+
+def test_an_answer_says_how_long_its_turn_took(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+    answer = server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body="done"
+        )
+    )
+    turn = server.run(
+        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+    )
+    server.run(
+        server.cache.update_agent_turn(
+            turn.id, outcome="done", reply_message_id=answer.messages[0].id
+        )
+    )
+
+    async def times() -> None:
+        async with server.cache.transaction():
+            await server.cache._db.execute(
+                "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
+                ("2026-12-14T10:00:00+00:00", "2026-12-14T10:01:02.600000+00:00", turn.id),
+            )
+
+    server.run(times())
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["took_s"]) for p in posts] == [("go", None), ("done", 63)]
+    exported = server.client.get(f"{UI}/direct:nmcp_plan/export", headers=H).text
+    assert "done\n\n_Took 1:03._" in exported

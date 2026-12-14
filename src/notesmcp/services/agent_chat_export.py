@@ -84,9 +84,20 @@ def _notes(post: StoredPost, reply: ReplyTurn | None) -> list[str]:
         notes += ["_Waiting for approval; not sent yet._", ""]
     elif post.held == "declined":
         notes += ["_Declined; not sent._", ""]
-    if reply is not None and reply.steps:
-        notes += [f"_{reply.steps} step{'s' if reply.steps != 1 else ''}._", ""]
+    if reply is not None:
+        parts = [f"Took {_elapsed(reply.took_s)}"] if reply.took_s is not None else []
+        if reply.steps:
+            parts.append(f"{reply.steps} step{'s' if reply.steps != 1 else ''}")
+        if parts:
+            notes += [f"_{' · '.join(parts)}._", ""]
     return notes
+
+
+def _elapsed(seconds: int) -> str:
+    """As the chat writes it: "0:07", "12:30", "1:02:05"."""
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
 
 
 def _first_line(body: str) -> str:

@@ -83,7 +83,8 @@ data class AgentChatPostDto(
     val notice: Boolean,
     val recipients: List<AgentChatRecipientDto>,
     val steps: Int,
-    @SerialName("after_restart") val afterRestart: Boolean = false
+    @SerialName("after_restart") val afterRestart: Boolean = false,
+    @SerialName("took_s") val tookS: Long? = null
 )
 
 @Serializable
