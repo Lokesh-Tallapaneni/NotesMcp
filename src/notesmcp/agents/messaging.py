@@ -62,6 +62,8 @@ ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
 # Unread messages to a recipient that can never read them (key revoked or expired, keyless
 # session gone quiet) are kept this long, so a reconnecting agent still finds recent ones.
 UNREAD_TO_GONE_RETENTION: Final[timedelta] = timedelta(days=30)
+# How long a drained message stays handed out before a drain gives it out again.
+DRAIN_LEASE: Final[timedelta] = timedelta(minutes=10)
 # An agent not seen for this long is left out of the roster and broadcasts (each keyless stdio
 # session registers its own prefix, so old ones would otherwise stay forever).
 ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
@@ -594,30 +596,52 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
 
 @requires_scope("read")
 async def drain_inbox(
-    cache: UnifiedCache, *, prefix: str, max_messages: int | None = None
+    cache: UnifiedCache,
+    *,
+    prefix: str,
+    max_messages: int | None = None,
+    ack_through: str | None = None,
 ) -> list[Message]:
-    """Fetch unacked messages addressed to ``prefix`` AND ack them atomically.
+    """Lease and return the oldest unread messages to ``prefix``; see ``drain_page``."""
+    return (
+        await drain_page(cache, prefix=prefix, max_messages=max_messages, ack_through=ack_through)
+    )[0]
 
-    Purpose: one-call drain for push-notification handlers (Claude Monitor,
-    Codex bridge) — avoids the drain-then-ack loop callers would otherwise
-    write themselves. Different from ``recv(wait_secs=0)`` in two ways:
-    it returns ONLY unacked rows (not a cursor-scan of everything), and it
-    marks them acked as part of the same transaction so a re-drain returns
-    an empty list. The ack is what frees the sender's per-pair backpressure
-    budget, so push handlers should call this instead of ``recv``.
 
-    ``max_messages`` caps how many rows are acked+returned in one call. When set,
-    the oldest unacked messages ship first (id ASC); the remainder stay
-    unacked so a follow-up call can drain them without losing delivery.
+@requires_scope("read")
+async def drain_page(
+    cache: UnifiedCache,
+    *,
+    prefix: str,
+    max_messages: int | None = None,
+    ack_through: str | None = None,
+) -> tuple[list[Message], bool]:
+    """Ack what the last drain returned, then lease the next messages; also whether more wait.
+
+    One call for push handlers (Claude Monitor, Codex bridge): calling again acks what the
+    previous call returned, so a handler that crashes before calling again gets those messages
+    back once their lease (``DRAIN_LEASE``) runs out. ``ack_through`` names the last message the
+    caller handled: messages up to it are acked and later ones handed out again at once (a
+    response that never arrived). Acking frees the sender's per-pair budget.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
     if max_messages is not None and max_messages < 1:
         raise ValidationError(field="max_messages", reason="max_messages must be >= 1")
-    now = _now_iso()
+    if ack_through is not None:
+        ends = await cache.get_agent_message_ends(ack_through)
+        if ends is None or ends[1] != prefix:
+            raise NotFoundError(f"message not found in your inbox: {ack_through}")
+    now = datetime.now(UTC)
     await _touch_last_seen(cache, prefix)
-    rows = await cache.mark_inbox_drained(prefix, at=now, limit=max_messages)
-    return [_message(r, acked_at=now) for r in rows]
+    rows, more = await cache.mark_inbox_drained(
+        prefix,
+        now=now.isoformat(),
+        lease_until=(now + DRAIN_LEASE).isoformat(),
+        limit=max_messages if max_messages is not None else MAX_LIST_LIMIT,
+        ack_through=ack_through,
+    )
+    return [_message(r) for r in rows], more
 
 
 async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
@@ -696,6 +720,7 @@ __all__ = [
     "CHAT_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
     "DISPLAY_NAME_MAX",
+    "DRAIN_LEASE",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
     "MAX_LIST_LIMIT",
@@ -711,6 +736,7 @@ __all__ = [
     "announce_delivery",
     "check_body",
     "drain_inbox",
+    "drain_page",
     "effective_list_limit",
     "has_unacked",
     "list_agents",

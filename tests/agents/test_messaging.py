@@ -423,10 +423,8 @@ async def test_send_without_publisher_is_silent(cache: UnifiedCache, wake: WakeR
 
 
 @pytest.mark.asyncio
-async def test_drain_inbox_returns_and_acks_atomically(
-    cache: UnifiedCache, wake: WakeRegistry
-) -> None:
-    """drain returns every unacked message AND acks them; second call = []."""
+async def test_drain_inbox_leases_what_it_returns(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    """drain returns every unread message and holds it; a second call does not repeat it."""
     await register(cache, prefix="a", display_name="A")
     await register(cache, prefix="b", display_name="B")
     m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="one")
@@ -434,10 +432,10 @@ async def test_drain_inbox_returns_and_acks_atomically(
 
     drained = await drain_inbox(cache, prefix="b")
     assert [m.id for m in drained] == [m1.id, m2.id]
-    # Second drain immediately after is empty — proves ack side-effect fired.
+    # Second drain immediately after is empty: the first one's messages are leased, then acked.
     assert await drain_inbox(cache, prefix="b") == []
-    # Every drained message has acked_at populated (drain acks atomically).
-    assert all(m.acked_at is not None for m in drained)
+    # Returned under lease, not yet acked: the next drain acks them.
+    assert all(m.acked_at is None for m in drained)
 
 
 @pytest.mark.asyncio

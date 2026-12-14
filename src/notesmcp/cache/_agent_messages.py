@@ -223,30 +223,59 @@ class AgentMessagesMixin(CacheHost):
 
     @writes
     async def mark_inbox_drained(
-        self, prefix: str, *, at: str, limit: int | None
-    ) -> list[dict[str, Any]]:
-        """Ack and return the unread messages to ``prefix`` (the oldest ``limit``), by id.
+        self,
+        prefix: str,
+        *,
+        now: str,
+        lease_until: str,
+        limit: int,
+        ack_through: str | None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Ack what the last drain handed out, then lease and return the oldest ``limit`` unread
+        messages to ``prefix`` that no live lease holds; also whether more are waiting.
 
-        UPDATE ... RETURNING is one statement, so a send landing meanwhile is neither returned
-        nor acked unseen; with a limit, only the rows returned are acked.
+        Without ``ack_through`` every message still under lease is acked: the caller came back,
+        so it got them. With it, leased messages up to that id are acked and later ones are
+        released, to be handed out again now. A lease that ran out is released, so a client
+        that never came back gets its messages again.
         """
-        if limit is None:
-            stmt = (
-                "UPDATE agent_messages SET acked_at = ? WHERE to_prefix = ? AND acked_at IS NULL "
-                f"AND {_DELIVERABLE} RETURNING {_MESSAGE_COLUMNS}"
+        db = self._db
+        mine = "message_id IN (SELECT id FROM agent_messages WHERE to_prefix = ?)"
+        handled = (
+            "id IN (SELECT message_id FROM agent_message_leases WHERE leased_until > ?)",
+            (now,),
+        )
+        if ack_through is not None:
+            handled = (
+                "id IN (SELECT message_id FROM agent_message_leases) AND id <= ?",
+                (ack_through,),
             )
-            params: tuple[Any, ...] = (at, prefix)
-        else:
-            stmt = (
-                "UPDATE agent_messages SET acked_at = ? WHERE id IN ("
-                "SELECT id FROM agent_messages WHERE to_prefix = ? AND acked_at IS NULL "
-                f"AND {_DELIVERABLE} ORDER BY id ASC LIMIT ?) RETURNING {_MESSAGE_COLUMNS}"
-            )
-            params = (at, prefix, limit)
-        async with self._db.query(stmt, params) as cur:
+        await db.execute(
+            "UPDATE agent_messages SET acked_at = ? WHERE to_prefix = ? AND acked_at IS NULL "
+            f"AND {handled[0]}",
+            (now, prefix, *handled[1]),
+        )
+        await db.execute(
+            f"DELETE FROM agent_message_leases WHERE {mine} AND (leased_until <= ? OR "
+            "message_id IN (SELECT id FROM agent_messages WHERE acked_at IS NOT NULL) OR ? = 1)",
+            (prefix, now, 1 if ack_through is not None else 0),
+        )
+        free = (
+            "to_prefix = ? AND acked_at IS NULL "
+            f"AND {_DELIVERABLE} AND id NOT IN (SELECT message_id FROM agent_message_leases)"
+        )
+        async with self._db.query(
+            f"SELECT {_MESSAGE_COLUMNS} FROM agent_messages WHERE {free} ORDER BY id ASC LIMIT ?",
+            (prefix, limit + 1),
+        ) as cur:
             rows = [dict(r) async for r in cur]
-        # ORDER BY on RETURNING is not portable.
-        return sorted(rows, key=lambda r: str(r["id"]))
+        more = len(rows) > limit
+        rows = rows[:limit]
+        await db.executemany(
+            "INSERT INTO agent_message_leases (message_id, leased_until) VALUES (?, ?)",
+            [(str(r["id"]), lease_until) for r in rows],
+        )
+        return rows, more
 
     async def has_unacked_messages(self, prefix: str) -> bool:
         async with self._db.query(

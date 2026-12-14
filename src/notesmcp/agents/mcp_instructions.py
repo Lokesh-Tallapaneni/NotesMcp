@@ -57,9 +57,9 @@ INSTRUCTIONS: Final[str] = (
     "Authorization header (Bearer); put it in the URL (?token=) only when your client cannot "
     "set headers, since URLs land in proxy logs. Without a key, send your MCP session's "
     "Mcp-Session-Id header instead, so the channel reads your inbox. On each "
-    "notification, call `drain_messages()`: it returns your unacked messages up to its "
-    "limit and acks only those, so call it again while it reports more waiting, then reply "
-    "via `send_message` if warranted."
+    "notification, call `drain_messages()`: it returns your unread messages up to its limit "
+    "and your next call acks them (if you never call again they come back after 10 minutes), "
+    "so call it again while it reports more waiting, then reply via `send_message` if warranted."
 )
 
 

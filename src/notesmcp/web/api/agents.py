@@ -24,10 +24,7 @@ from notesmcp.agents.messaging import (
     ack as msg_ack,
 )
 from notesmcp.agents.messaging import (
-    drain_inbox as msg_drain_inbox,
-)
-from notesmcp.agents.messaging import (
-    has_unacked as msg_has_unacked,
+    drain_page as msg_drain_page,
 )
 from notesmcp.agents.messaging import (
     list_agents as msg_list_agents,
@@ -388,24 +385,24 @@ async def list_messages(
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(
-        "Fetch and ack your unacked messages in one atomic call (max_messages 1 to 500), "
-        "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
-        "Not idempotent: each message is returned once, by the call that acks it. "
-        "truncated=true means more remain: call again."
+        "Unread messages (max_messages 1-500) for a /api/v1/agents/ws push handler. The next "
+        "drain acks them, else back in 10 min. ack_through=<last id handled> acks to "
+        "it, resends the rest. truncated=true: more remain."
     ),
 )
 async def drain_messages(
     request: Request,
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
+    ack_through: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentDrainResponse:
-    """Fetch + ack unacked messages for the caller (bounded per call)."""
+    """Lease the caller's next unread messages, acking what its last drain returned."""
     cache, _ = get_cache_and_wake(request)
     prefix = get_identity(request)
-    # Above 500 is read as 500; under 1 is refused, as a drain acks what it returns.
+    # Above 500 is read as 500; under 1 is refused.
     cap = min(max_messages, 500)
-    # Ack only what is returned; anything left stays unacked for the next call.
-    msgs = await msg_drain_inbox(cache, prefix=prefix, max_messages=cap)
-    truncated = len(msgs) == cap and await msg_has_unacked(cache, prefix=prefix)
+    msgs, truncated = await msg_drain_page(
+        cache, prefix=prefix, max_messages=cap, ack_through=ack_through
+    )
     return AgentDrainResponse(
         messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
         truncated=truncated,
