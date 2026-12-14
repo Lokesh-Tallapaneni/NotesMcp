@@ -250,7 +250,7 @@ private fun membersLine(chat: Chat): String {
         one == null -> chat.members.joinToString(" · ") { it.name }
         one.agentId == null -> one.stateText ?: stringResource(R.string.agents_chat_outside)
         else ->
-            listOf(memberState(one).orEmpty(), folderName(one.workdir))
+            listOf(one.role.orEmpty(), memberState(one).orEmpty(), folderName(one.workdir))
                 .filter { it.isNotEmpty() }
                 .joinToString(" · ")
     }
@@ -283,6 +283,15 @@ private fun MemberChips(chat: Chat) {
             ) {
                 AgentStateMark(member.state ?: AgentState.UNKNOWN)
                 AppText(member.name, style = AppTheme.type.captionLabel, color = text, maxLines = 1)
+                member.role?.let {
+                    AppText(
+                        it,
+                        Modifier.widthIn(max = Sizes.tableCellMax),
+                        style = AppTheme.type.caption,
+                        color = AppTheme.colors.ink2,
+                        maxLines = 1
+                    )
+                }
                 folderName(member.workdir).takeIf { it.isNotEmpty() }?.let {
                     AppText(it, style = AppTheme.type.caption, color = AppTheme.colors.ink3, maxLines = 1)
                 }

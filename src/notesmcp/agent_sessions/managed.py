@@ -430,20 +430,31 @@ class ManagedAgent:
         if chat.kind != "group":
             return ""
         cache = self._host.cache
-        runtimes = {a.key_prefix: a.runtime for a in await cache.list_managed_agents()}
+        agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
         members = [m.prefix for m in await cache.list_chat_members(chat.id)]
         owners = await chat_routing.owners_among(cache, members)
         peers = [p for p in members if p != self._prefix and p not in owners]
         named = await self._names(peers)
         names: list[str] = []
         for prefix in peers:
-            name, runtime = named[prefix], runtimes.get(prefix)
-            names.append(f"{name} ({RUNTIME_LABELS.get(runtime, runtime)})" if runtime else name)
+            agent = agents.get(prefix)
+            if agent is None:
+                names.append(named[prefix])
+                continue
+            about = RUNTIME_LABELS.get(agent.runtime, agent.runtime)
+            about += f"; role: {agent.role}" if agent.role else ""
+            names.append(f"{named[prefix]} ({about})")
         others = ", ".join(names) if names else "no other agents"
         return (
             f'Members of "{chat.name}" besides you: {others}. '
             f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
         )
+
+    async def _role_line(self) -> str:
+        """The role the person gave this agent, read on every turn so a change needs no restart."""
+        row = await self._host.cache.get_managed_agent(self.agent_id)
+        role = row.role if row is not None else None
+        return f"Your role here: {role.rstrip('.')}.\n\n" if role else ""
 
     async def _pair_label(self, chat: StoredChat) -> str:
         members = await self._host.cache.list_chat_members(chat.id)
@@ -492,6 +503,7 @@ class ManagedAgent:
             rows = [r.body for r in batch.rows]
             context += await mentioned_items(self._host.cache, rows, marker=marker)
         where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
+        where += await self._role_line()
         # Without this an agent hunts for a way to send its answer back.
         return (
             f"{fence_note(marker)}{where}{notices}{context}{asked}{body}\n\n"

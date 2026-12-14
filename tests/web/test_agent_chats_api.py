@@ -480,3 +480,12 @@ def test_a_named_note_in_a_message_links_to_it(server: Server) -> None:
     assert f'<a class="wikilink" href="/item/{note["id"]}">release plan</a>' in html
     assert "[[Nope]]" in html
     assert "data-create-title" not in html
+
+
+def test_a_member_shows_the_role_the_person_gave_it(server: Server) -> None:
+    agent_id = server.agent("nmcp_test", "Tester", managed=True)
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.run(server.cache.update_managed_agent(agent_id, settings={"role": "Writes tests"}))
+    members = server.view("direct:nmcp_test")["chat"]["members"]
+    assert [(m["name"], m["role"]) for m in members] == [("Tester", "Writes tests")]
+    assert server.view("direct:nmcp_plan")["chat"]["members"][0]["role"] is None

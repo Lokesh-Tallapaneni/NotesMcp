@@ -452,14 +452,21 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
         folder.mkdir()
         dialog.get_by_label("Name").fill("Planner")
         dialog.get_by_label("Working folder").fill(str(folder))
+        dialog.get_by_label("Role (optional)").fill("Plans the work")
         dialog.get_by_role("button", name="Create agent").click()
         expect(page.locator(".ac-list [data-chat]", has_text="Planner")).to_be_visible()
-        return {"hidden": hidden, "toast": page.locator(".toast-stack").inner_text()}
+        chat = _open_chat(page, "Planner")
+        return {
+            "hidden": hidden,
+            "toast": page.locator(".toast-stack").inner_text(),
+            "role": chat.locator(".ac-head .ac-role").inner_text(),
+        }
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["hidden"] is True
     assert "Created: Planner" in out["toast"]
+    assert out["role"] == "Plans the work"
 
 
 async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> None:
@@ -740,3 +747,37 @@ async def test_naming_a_note_sends_its_text_and_links_it(live: Live) -> None:
     assert not any("Create note" in o for o in out["options"])
     assert out["picked"] == "Follow [[Release plan]]"
     assert out["href"] == f"/item/{out['note']}"
+
+
+async def test_a_role_is_set_from_the_chat_menu_and_shown_in_a_group(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Builder")
+        chat.get_by_role("button", name="More actions for Builder").click()
+        page.get_by_role("menuitem", name="Set role").click()
+        dialog = page.locator("#agent-chat-dialog")
+        box = dialog.get_by_role("textbox", name="Role")
+        box.fill("Writes and runs tests")
+        dialog.get_by_role("button", name="Save role").click()
+        toast = page.locator(".toast", has_text="Role saved: Builder")
+        expect(toast).to_be_visible()
+        expect(chat.locator(".ac-head .ac-role")).to_have_text("Writes and runs tests")
+        chat.get_by_role("button", name="More actions for Builder").click()
+        change = page.get_by_role("menuitem", name="Change role").count()
+        page.keyboard.press("Escape")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.reload()
+        group = _open_chat(page, "Launch")
+        chip = group.locator(".ac-member", has_text="Builder")
+        return {"change": change, "chip": chip.locator(".ac-role").inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["change"] == 1
+    assert out["chip"] == "Writes and runs tests"

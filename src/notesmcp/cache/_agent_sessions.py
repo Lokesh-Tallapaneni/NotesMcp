@@ -47,6 +47,12 @@ class StoredManagedAgent:
     state_since: str | None = None
     resume_at: str | None = None
 
+    @property
+    def role(self) -> str | None:
+        """What the person said this agent does ("Writes and runs tests"); None when unset."""
+        role = self.settings.get("role")
+        return role if isinstance(role, str) and role else None
+
 
 @dataclass(frozen=True, slots=True)
 class ReplyTurn:

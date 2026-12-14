@@ -5426,6 +5426,16 @@ button.ac-folder::after {
   padding: 0;
   background: none;
 }
+/* An agent's role beside its name: one line, cut with an ellipsis; the title holds all of it. */
+.ac-role {
+  display: inline-block;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--ink-2);
+}
 .ac-c1 { --ac-c: var(--agent-1); --ac-c-bg: var(--agent-1-bg); }
 .ac-c2 { --ac-c: var(--agent-2); --ac-c-bg: var(--agent-2-bg); }
 .ac-c3 { --ac-c: var(--agent-3); --ac-c-bg: var(--agent-3-bg); }

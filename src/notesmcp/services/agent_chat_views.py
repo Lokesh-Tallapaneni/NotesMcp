@@ -59,6 +59,8 @@ class MemberView:
     # When it entered its state (a slow start counts from it); when a usage limit ends.
     state_since: str | None = None
     resume_at: str | None = None
+    # What the person said a managed agent does ("Writes and runs tests").
+    role: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +201,7 @@ class _Agents:
             waiting_for=self._waiting.get(prefix),
             state_since=row.state_since if row is not None else None,
             resume_at=row.resume_at if row is not None and state == "limited" else None,
+            role=row.role if row is not None else None,
         )
 
 

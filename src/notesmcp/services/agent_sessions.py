@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
 MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
+# A role is one line the agent reads on every turn ("Writes and runs tests").
+ROLE_MAX: Final = 120
 STATE_TEXT: Final[dict[str, str]] = {
     "stopped": "Stopped",
     "starting": "Starting",
@@ -72,6 +74,7 @@ class AgentView:
     workdir: str
     permission_mode: str
     model: str | None
+    role: str | None
     idle_s: int | None
     cap_s: int | None
     key_prefix: str
@@ -152,6 +155,7 @@ async def _view(
         workdir=row.workdir,
         permission_mode=row.permission_mode,
         model=model if isinstance(model, str) else None,
+        role=row.role,
         idle_s=_int_setting(row.settings, "idle_s"),
         cap_s=_int_setting(row.settings, "cap_s"),
         key_prefix=row.key_prefix,
@@ -220,6 +224,15 @@ async def get_agent(
     return await _view(agg, await _row(agg, agent_id), sup, local=local)
 
 
+def _checked_role(role: str) -> str:
+    role = role.strip()
+    if "\n" in role or "\r" in role:
+        raise ValidationError(field="role", reason="Keep the role to one line.")
+    if len(role) > ROLE_MAX:
+        raise ValidationError(field="role", reason=f"Keep the role to {ROLE_MAX} characters.")
+    return role
+
+
 def _checked_name(name: str) -> str:
     name = name.strip()
     if not name:
@@ -275,6 +288,7 @@ async def create_agent(
     permission_mode: str = "read-only",
     projects: Sequence[str] = (),
     model: str | None = None,
+    role: str | None = None,
     known_actions: frozenset[str],
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents)."""
@@ -283,6 +297,7 @@ async def create_agent(
         raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
     folder = _checked_workdir(workdir)
     mode = _checked_mode(permission_mode)
+    role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
     minted = await ak.mint(
@@ -296,6 +311,8 @@ async def create_agent(
     )
     agent_id = new_ulid()
     settings: dict[str, Any] = {"model": model.strip()} if model and model.strip() else {}
+    if role:
+        settings["role"] = role
     try:
         await messaging.register(cache, prefix=minted.prefix, display_name=name)
         await agg.credential_store.set(token_source(agent_id), TOKEN_KEY, minted.token)
@@ -328,10 +345,14 @@ async def update_agent(
     workdir: str | None = None,
     permission_mode: str | None = None,
     model: str | None = None,
+    role: str | None = None,
     idle_s: int | None = None,
     cap_s: int | None = None,
 ) -> AgentView:
-    """Change an agent's settings; a running agent restarts (resuming its session) to use them."""
+    """Change an agent's settings; a running agent restarts (resuming its session) to use them.
+
+    The role alone needs no restart: every turn reads it afresh.
+    """
     row = await _row(agg, agent_id)
     fields: dict[str, Any] = {}
     if name is not None:
@@ -346,6 +367,10 @@ async def update_agent(
         settings.pop("model", None)
         if model.strip():
             settings["model"] = model.strip()
+    if role is not None:
+        settings.pop("role", None)
+        if checked := _checked_role(role):
+            settings["role"] = checked
     for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
         if _checked_seconds(value, key, top) is not None:
             settings[key] = value
@@ -355,9 +380,17 @@ async def update_agent(
         await agg.cache.update_managed_agent(agent_id, **fields)
     if "name" in fields:
         await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
-    if fields and sup is not None and row.enabled:
+    if _needs_restart(row, fields) and sup is not None and row.enabled:
         await sup.restart_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=True)
+
+
+def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
+    """A change the running process has to start again for: anything but the role."""
+    if set(fields) - {"settings"}:
+        return True
+    roleless = {k: v for k, v in fields.get("settings", row.settings).items() if k != "role"}
+    return roleless != {k: v for k, v in row.settings.items() if k != "role"}
 
 
 async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:

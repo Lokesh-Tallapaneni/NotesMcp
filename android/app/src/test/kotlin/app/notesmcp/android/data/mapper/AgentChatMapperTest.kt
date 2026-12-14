@@ -67,6 +67,7 @@ class AgentChatMapperTest {
     fun `the recorded chat maps posts, queue, approvals and progress`() {
         val chat = view()
         assertEquals(ChatKind.GROUP, chat.chat.kind)
+        assertEquals(listOf("Plans the work", null), chat.chat.members.map { it.role })
         val (mine, answer, held) = chat.posts
         assertEquals(3, answer.steps)
         assertEquals(true, answer.afterRestart)

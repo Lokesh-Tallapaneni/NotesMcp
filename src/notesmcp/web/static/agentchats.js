@@ -115,6 +115,10 @@
     });
     return html.split("@all").join('<span class="ac-at">@all</span>');
   }
+  /* The job the person gave an agent; long ones are cut by CSS and read in full from the title. */
+  function roleHtml(role) {
+    return role ? ' <span class="ac-role" title="' + NM.esc(role) + '">' + NM.esc(role) + "</span>" : "";
+  }
   function stepHtml(s) {
     return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + '"><span class="ac-step-mark" aria-hidden="true">' + (STEP_MARK[s.outcome] || "·") + "</span>" +
       NM.esc(s.label) + '<span class="sr-only"> (' + (STEP_WORD[s.outcome] || NM.esc(s.outcome)) + ")</span></li>";
@@ -248,12 +252,13 @@
       var dots = c.kind === "direct" ? "" : '<span class="ac-members">' + c.members.map(function (m) {
         // The state in words too: a dot's colour alone does not say whether the agent runs.
         return '<span class="ac-member ac-c' + colours[m.prefix] + '">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' +
-          '<span class="ac-name">' + NM.esc(m.name) + "</span>" +
+          '<span class="ac-name">' + NM.esc(m.name) + "</span>" + roleHtml(m.role) +
           (m.workdir ? " " + folderButton(m.workdir, "meta ") : "") +
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var where = c.kind === "direct" && c.members[0].workdir ? " · " + folderButton(c.members[0].workdir, "") : "";
-      var line = agent ? '<div class="meta"><span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
+      var role = c.kind === "direct" && c.members[0].role ? roleHtml(c.members[0].role) + " · " : "";
+      var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
         '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';
@@ -565,14 +570,26 @@
       newDialog.showModal();
       newDialog.querySelector("[name=name]").focus();
     }
-    function editDialog(title, text, label, done) {
-      newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc(title) + "</h2>" +
-        '<textarea class="field ac-edit-box" name="body" rows="6" aria-label="Message">' + NM.esc(text) + "</textarea>" +
+    /* field: { label, max, note } makes it one line (a role, a name) instead of a message box. */
+    function editDialog(title, text, label, done, field) {
+      var box = field
+        ? '<input class="field" name="body" aria-label="' + NM.esc(field.label) + '" maxlength="' + field.max + '" autocomplete="off" value="' + NM.esc(text) + '">' +
+          (field.note ? '<p class="meta">' + NM.esc(field.note) + "</p>" : "")
+        : '<textarea class="field ac-edit-box" name="body" rows="6" aria-label="Message">' + NM.esc(text) + "</textarea>";
+      newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc(title) + "</h2>" + box +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
         '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">' + NM.esc(label) + "</button></div></form>";
       newDialog.nmDone = done;
       newDialog.showModal();
-      newDialog.querySelector("textarea").focus();
+      newDialog.querySelector("[name=body]").focus();
+    }
+    function editRole(agent) {
+      editDialog("Role for " + agent.name, agent.role || "", "Save role", function (role) {
+        return NM.server.agentSessions.update(agent.id, { role: role }).then(function () {
+          NM.toast((role ? "Role saved: " : "Role removed: ") + agent.name);
+          return sessions.load();
+        }).then(function () { loadList(); loadView(); });
+      }, { label: "Role", max: 120, note: "Sent with every message, so it knows its job. Takes effect from its next answer." });
     }
     function askSendWaiting(c, switchTo) {
       var n = c.waiting;
@@ -702,6 +719,7 @@
       var agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
       if (agent && agent.state !== "stopped") items.push(["restart", "Restart"]);
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
+      if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["delete", "Delete agent"]);
@@ -718,9 +736,10 @@
         if (choice === "restart") sessions.act(null, "restart", agent.id);
         else if (choice === "attach") sessions.attach(agent.id);
         else if (choice === "delete") sessions.confirmDelete(agent.id);
+        else if (choice === "role") editRole(agent);
         else if (choice === "rename") editDialog("Rename " + c.title, c.title, "Rename", function (name) {
           return NM.server.agentChats.update(c.id, { name: name }).then(function () { NM.toast("Renamed: " + name); loadList(); loadView(); });
-        });
+        }, { label: "Name", max: 80 });
         else if (choice === "archive") archive(c);
         else restore(c.id, c.title);
       });

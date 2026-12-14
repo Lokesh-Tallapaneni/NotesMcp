@@ -21,6 +21,8 @@ class AgentChatMemberResponse(WireModel):
     # When it entered its state; when a usage limit lets it answer again (state limited).
     state_since: str | None = None
     resume_at: str | None = None
+    # What the person said a managed agent does ("Writes and runs tests"), else null.
+    role: str | None = None
 
 
 class AgentChatRecipientResponse(WireModel):

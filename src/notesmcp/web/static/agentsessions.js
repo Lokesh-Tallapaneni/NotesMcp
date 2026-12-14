@@ -76,6 +76,7 @@
       dialog.innerHTML = '<form id="agent-session-form" class="as-form"><h2 class="h2 u-text-18">New agent</h2>' +
         '<p class="meta">NotesMCP starts it now and with the server, and it answers every message sent to it.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Planner"><span class="meta">You and other agents send messages to this name.</span></label>' +
+        '<label class="s-fae00db"><span>Role (optional)</span><input class="field" name="role" maxlength="120" autocomplete="off" placeholder="Writes and runs tests"><span class="meta">Sent with every message, so it knows its job in a group.</span></label>' +
         '<label class="s-fae00db"><span>Runtime</span><select class="field" name="runtime">' + choices + "</select>" + (missing ? '<span class="meta">' + missing + ".</span>" : "") + "</label>" +
         '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="C:\\work\\project"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">What it may do</legend><div class="seg" role="group" aria-label="What it may do">' +
@@ -98,8 +99,8 @@
     function submit(form) {
       var err = document.getElementById("as-form-err"), save = form.querySelector("[type=submit]");
       var mode = form.querySelector("[data-as-mode][aria-pressed=true]").getAttribute("data-as-mode");
-      var project = form.elements.project.value, model = form.elements.model.value.trim();
-      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null };
+      var project = form.elements.project.value, model = form.elements.model.value.trim(), role = form.elements.role.value.trim();
+      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null, role: role || null };
       save.disabled = true; err.textContent = "";
       NM.server.agentSessions.create(body).then(function (v) {
         dialog.close();

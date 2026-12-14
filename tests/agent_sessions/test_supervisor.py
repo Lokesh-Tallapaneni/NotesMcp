@@ -1238,3 +1238,19 @@ async def test_a_long_note_is_cut_and_says_so(env: Env, monkeypatch: pytest.Monk
     assert "Task “Log”" in shared
     assert "x" * 41 not in shared
     assert mentioned.MENTIONED_CUT in shared
+
+
+async def test_every_turn_says_the_agents_role_and_a_group_names_the_others(env: Env) -> None:
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder"], mode="auto", now=NOW
+    )
+    planner = await env.add_agent("Planner")
+    coder = await env.add_agent("Coder", Script(behaviour=lambda text, n: NO_REPLY))
+    await env.cache.update_managed_agent(planner, settings={"role": "Plans the work"})
+    await env.cache.update_managed_agent(coder, settings={"role": "Writes and runs tests"})
+    await _post(env, chat.id, LOOPBACK_PREFIX, "nmcp_planner", "what next?")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    framed = env.scripts["Planner"].texts[0]
+    assert "Your role here: Plans the work." in framed
+    assert "Coder (fake; role: Writes and runs tests)" in framed

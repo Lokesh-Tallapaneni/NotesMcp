@@ -53,7 +53,9 @@ data class ChatMember(
     /** When it entered [state]: a slow start counts from here. */
     val stateSince: Instant? = null,
     /** When a usage limit lets it answer again; null unless [AgentState.LIMITED] with a known reset. */
-    val resumeAt: Instant? = null
+    val resumeAt: Instant? = null,
+    /** What the person said it does ("Writes and runs tests"); set on the server's computer. */
+    val role: String? = null
 )
 
 data class Chat(

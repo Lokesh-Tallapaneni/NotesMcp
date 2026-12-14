@@ -150,6 +150,8 @@ async def test_create_answers_the_view(env: Env) -> None:
         ({"name": "x" * 65}, "name"),
         ({"runtime": "gpt"}, "runtime"),
         ({"permission_mode": "root"}, "permission_mode"),
+        ({"role": "two\nlines"}, "role"),
+        ({"role": "x" * 121}, "role"),
     ],
 )
 async def test_create_checks_its_input(env: Env, over: dict[str, Any], field: str) -> None:
@@ -334,3 +336,15 @@ async def test_state_changes_reach_the_event_stream(env: Env) -> None:
 
         await until(idle_seen)
     assert any(e.get("type") == "agent_session" and e.get("state") == "starting" for e in seen)
+
+
+async def test_a_role_is_kept_and_changing_it_does_not_restart_the_agent(env: Env) -> None:
+    view = await env.create(role="  Writes and runs tests ")
+    assert view.role == "Writes and runs tests"
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    changed = await svc.update_agent(env.agg, env.sup, view.id, role="Reviews changes")
+    assert changed.role == "Reviews changes"
+    await asyncio.sleep(0.3)
+    assert len(env.script.configs) == 1
+    cleared = await svc.update_agent(env.agg, env.sup, view.id, role="")
+    assert cleared.role is None

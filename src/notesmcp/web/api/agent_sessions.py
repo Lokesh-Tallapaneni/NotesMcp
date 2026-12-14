@@ -85,12 +85,14 @@ async def agent_sessions_create(
     permission_mode: Annotated[str, Body("read-only", embed=True)] = "read-only",
     projects: Annotated[list[str] | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
+    role: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
     """Add an agent with its own key, and start it."""
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")
     optional_text(model, "model")
+    optional_text(role, "role")
     view = await service.create_agent(
         agg,
         app_state.agent_supervisor(request.app),
@@ -100,6 +102,7 @@ async def agent_sessions_create(
         permission_mode=permission_mode,
         projects=projects or (),
         model=model,
+        role=role,
         known_actions=all_action_names(request.app),
     )
     _agents_changed(request)
@@ -125,17 +128,20 @@ async def agent_sessions_update(
     workdir: Annotated[str | None, Body(None, embed=True)] = None,
     permission_mode: Annotated[str | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
+    role: Annotated[str | None, Body(None, embed=True)] = None,
     idle_s: Annotated[int | None, Body(None, embed=True)] = None,
     cap_s: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
-    """Change the name, folder, mode, model or time limits; a running agent restarts to use them.
+    """Change the name, folder, mode, model, role or time limits.
 
-    An empty ``model`` goes back to the runtime's own default.
+    A running agent restarts to use them, except for the role, which every turn reads afresh. An
+    empty ``model`` goes back to the runtime's own default; an empty ``role`` removes it.
     """
     for value, field in (
         (name, "name"),
         (workdir, "workdir"),
         (permission_mode, "permission_mode"),
+        (role, "role"),
     ):
         optional_text(value, field)
     view = await service.update_agent(
@@ -146,6 +152,7 @@ async def agent_sessions_update(
         workdir=workdir,
         permission_mode=permission_mode,
         model=model,
+        role=role,
         idle_s=idle_s,
         cap_s=cap_s,
     )

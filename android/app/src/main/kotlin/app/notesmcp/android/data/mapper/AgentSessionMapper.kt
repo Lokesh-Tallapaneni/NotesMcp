@@ -54,7 +54,8 @@ fun AgentChatDto.toChat() = Chat(
             it.workdir,
             it.waitingFor,
             it.stateSince?.let(::instantOf),
-            it.resumeAt?.let(::instantOf)
+            it.resumeAt?.let(::instantOf),
+            it.role
         )
     },
     lastActivityAt = lastActivityAt?.let(::instantOf),

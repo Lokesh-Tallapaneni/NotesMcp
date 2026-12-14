@@ -23,6 +23,8 @@ class AgentSessionResponse(WireModel):
     # read-only, edit or full.
     permission_mode: str
     model: str | None
+    # What the person said it does ("Writes and runs tests"); sent with every turn.
+    role: str | None
     # Seconds; null means the server default (120 s without output, 15 minutes a turn).
     idle_s: int | None
     cap_s: int | None
