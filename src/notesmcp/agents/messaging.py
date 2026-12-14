@@ -550,7 +550,7 @@ async def recv(
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + wait_secs
-    async with wake.waiting(recipient_prefix) as event:
+    async with wake.waiting(recipient_prefix) as wakeup:
         while (remaining := deadline - loop.time()) > 0:
             # Re-read under the registered waiter so a send between select and wait is not lost.
             rows = await _select_inbox(
@@ -566,7 +566,9 @@ async def recv(
                 return []
             # A wake may come from a sender the filter skips, so every wake loops to look again.
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(event.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS))
+                await asyncio.wait_for(
+                    wakeup.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS)
+                )
     return []
 
 

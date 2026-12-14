@@ -52,6 +52,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- **An agent no longer misses a message sent while it was checking its inbox.** A send that committed between a waiting `receive_messages` (or a managed agent) reading its inbox and starting to wait woke nobody, so the message waited for the next recheck (2 s for `receive_messages`, 5 s for a managed agent). Each wake is now counted, and a waiter that missed one looks again at once.
 - **Agent messages nobody can read no longer pile up, and sending no longer prunes.** Unread messages to an agent whose key was revoked or expired, or to a keyless MCP session not seen for 30 days, were kept forever; they now go after 30 days. Pruning (that, and read or declined messages after 90 days) moved out of every send into the hourly `prune_agent_messages` job, so a send no longer runs two DELETEs.
 - A managed agent's answer, the read marks on what it answered and the turn's record are written together, so a crash or error between them no longer leaves an answer sent while the question stays unread (a restart answered it a second time).
 - `reply_to` on an agent's message must name a message in the same chat that the sender can see; another chat's message, a held message, or a made-up id is answered `not_found`, as the person's chat replies already were.

@@ -177,11 +177,11 @@ class ManagedAgent:
             if not await self._boot():
                 return
             while self.state != "failed":
-                async with self._host.wake.waiting(self._prefix) as event:
+                async with self._host.wake.waiting(self._prefix) as wakeup:
                     batch = await self._next_batch()
                     if batch is None:
                         with contextlib.suppress(TimeoutError):
-                            await asyncio.wait_for(event.wait(), RECHECK_S)
+                            await asyncio.wait_for(wakeup.wait(), RECHECK_S)
                         continue
                 await self._answer(batch)
         except asyncio.CancelledError:
