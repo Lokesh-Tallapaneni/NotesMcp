@@ -55,6 +55,15 @@ class AgentChatMapperTest {
     }
 
     @Test
+    fun `an agent at its usage limit carries when it started and when it ends`() {
+        val list = json.decodeFromString(AgentChatListDto.serializer(), Fixtures.load("agent_chats_list")).toChatList()
+        val builder = list.archived.single().members.single()
+        assertEquals(AgentState.LIMITED, builder.state)
+        assertEquals(Instant.parse("2026-12-14T14:30:00Z"), builder.resumeAt)
+        assertEquals(Instant.parse("2026-12-14T09:00:00Z"), builder.stateSince)
+    }
+
+    @Test
     fun `the recorded chat maps posts, queue, approvals and progress`() {
         val chat = view()
         assertEquals(ChatKind.GROUP, chat.chat.kind)

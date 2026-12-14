@@ -28,6 +28,7 @@ from notesmcp.agent_sessions.runtime import (
     RuntimeConfig,
     TurnError,
     TurnResult,
+    limited_error,
 )
 from notesmcp.agent_sessions.runtimes import RUNTIME_LABELS
 from notesmcp.agents import chat_routing, messaging
@@ -51,6 +52,12 @@ DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
 RECHECK_S: Final = 5.0
+# A usage limit that names no reset time is tried again after this; a named one waits at most
+# a day, so a wrong reset time cannot park the agent for good.
+LIMIT_RECHECK_S: Final = 30 * 60.0
+LIMIT_WAIT_MAX_S: Final = 24 * 3600.0
+# A reset time already past is stale (a refused request does not refresh it): try in a minute.
+LIMIT_STALE_WAIT_S: Final = 60.0
 INTERRUPTED: Final = "the server stopped during this turn"
 STOPPED_MID_TURN: Final = "the agent was stopped during this turn"
 RESTARTED_MID_TURN: Final = "the agent was restarted during this turn"
@@ -154,6 +161,9 @@ class ManagedAgent:
         self._session_ref = row.session_ref
         self._crashes: collections.deque[float] = collections.deque()
         self._progress: TurnProgress | None = None
+        # How long to wait out a usage limit, and whether the sender was told about this one.
+        self._limit_wait_s: float | None = None
+        self._limit_told = False
         self.state = "stopped"
 
     @property
@@ -190,6 +200,7 @@ class ManagedAgent:
                             await asyncio.wait_for(wakeup.wait(), RECHECK_S)
                         continue
                 await self._answer(batch)
+                await self._wait_out_limit()
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -204,9 +215,16 @@ class ManagedAgent:
             await asyncio.to_thread(runtime.stop)
 
     async def _set_state(
-        self, state: str, *, error: str | None = None, turn: str | None = None
+        self,
+        state: str,
+        *,
+        error: str | None = None,
+        turn: str | None = None,
+        resume_at: datetime | None = None,
     ) -> None:
         fields: dict[str, Any] = {"state": state}
+        if resume_at is not None:
+            fields["resume_at"] = resume_at.isoformat()
         if state == "failed":
             fields["last_error"] = error
         elif state == "idle":
@@ -552,6 +570,7 @@ class ManagedAgent:
 
     async def _turn_done(self, turn: StoredTurn, batch: Batch, result: TurnResult) -> None:
         cache = self._host.cache
+        self._limit_told = False
         await self._save_session_ref(result.session_ref)
         last = batch.last
         reply = None
@@ -574,6 +593,11 @@ class ManagedAgent:
         await self._set_state("idle")
 
     async def _turn_failed(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+        if error.kind == "refused":
+            error = limited_error(error.message) or error
+        if error.kind == "limited":
+            await self._limited(turn, batch, error)
+            return
         final = error.kind == "refused" or turn.attempt >= 2
         outcome = "timed_out" if error.kind in ("idle", "cap") and not final else "failed"
         await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
@@ -598,6 +622,41 @@ class ManagedAgent:
             await self._fail(f"it stopped unexpectedly {CRASH_LIMIT} times in 5 minutes")
             return
         await self._boot()
+
+    async def _limited(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+        """The account is out of quota: the turn never ran, so it is forgotten and its messages
+        stay unread for after the reset; the sender hears once, and no crash is counted."""
+        logger.warning(
+            "agent_usage_limit",
+            extra={"agent_id": self.agent_id, "resume_at": error.resume_at, "error": error.message},
+        )
+        await self._host.cache.delete_agent_turn(turn.id)
+        resume_at = error.resume_at
+        wait = LIMIT_RECHECK_S
+        if resume_at is not None:
+            wait = (resume_at - datetime.now(UTC)).total_seconds()
+            if wait <= 0:
+                resume_at, wait = None, LIMIT_STALE_WAIT_S
+            elif wait > LIMIT_WAIT_MAX_S:
+                resume_at, wait = None, LIMIT_WAIT_MAX_S
+        self._limit_wait_s = wait
+        if not self._limit_told:
+            self._limit_told = True
+            when = (
+                f"will answer at {self._local_time(resume_at.isoformat())}"
+                if resume_at is not None
+                else f"will try again in {_minutes(wait)}"
+            )
+            body = f"{self._row.name} hit its usage limit and {when}."
+            await self._send([batch.last.from_prefix], body, batch, reply_to=None)
+        await self._set_state("limited", resume_at=resume_at)
+
+    async def _wait_out_limit(self) -> None:
+        wait, self._limit_wait_s = self._limit_wait_s, None
+        if wait is None:
+            return
+        await asyncio.sleep(wait)
+        await self._set_state("idle")
 
     async def _ack(self, rows: tuple[StoredChatMessage, ...]) -> None:
         for row in rows:
@@ -675,6 +734,11 @@ class ManagedAgent:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _minutes(seconds: float) -> str:
+    n = max(1, round(seconds / 60))
+    return "1 minute" if n == 1 else f"{n} minutes"
 
 
 def _cut_to(text: str, size: int) -> str:

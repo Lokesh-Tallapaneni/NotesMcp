@@ -54,6 +54,9 @@ class MemberView:
     workdir: str | None
     # What an idle managed agent waits for ("Waiting for Coder"); also its state_text then.
     waiting_for: str | None = None
+    # When it entered its state (a slow start counts from it); when a usage limit ends.
+    state_since: str | None = None
+    resume_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +193,8 @@ class _Agents:
             or (STATE_TEXT.get(state) if state is not None else None),
             workdir=row.workdir if row is not None else None,
             waiting_for=self._waiting.get(prefix),
+            state_since=row.state_since if row is not None else None,
+            resume_at=row.resume_at if row is not None and state == "limited" else None,
         )
 
 

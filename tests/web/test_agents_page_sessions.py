@@ -139,3 +139,24 @@ def test_waiting_badge_counts_what_needs_you() -> None:
         "1 to approve",
         "3 to approve",
     ]
+
+
+def test_starting_line_counts_the_time() -> None:
+    starting = view(state="starting", state_text="Starting", state_since="2026-12-12T10:00:30Z")
+    assert line(starting) == "Claude Code · Starting 0:12 · Read only"
+
+
+def test_a_slow_start_says_so() -> None:
+    slow = view(state="starting", state_text="Starting", state_since="2026-12-12T09:59:50Z")
+    assert line(slow) == "Claude Code · Starting 0:52, longer than usual · Read only"
+
+
+def test_a_usage_limit_says_when_it_ends() -> None:
+    limited = view(state="limited", state_text="Usage limit", resume_at="2026-12-14T14:30:00Z")
+    at = sessions("NM.clockIn(new Date('2026-12-14T14:30:00Z'))")
+    assert line(limited) == f"Claude Code · Usage limit until {at} · Read only"
+
+
+def test_a_usage_limit_without_a_reset_time_says_only_that() -> None:
+    limited = view(state="limited", state_text="Usage limit", resume_at=None)
+    assert line(limited) == "Claude Code · Usage limit · Read only"

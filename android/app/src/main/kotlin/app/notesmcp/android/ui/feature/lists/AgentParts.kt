@@ -18,15 +18,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.elapsedText
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
+import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 private const val TICK_MS = 1_000L
@@ -100,6 +105,7 @@ internal fun AgentStateMark(state: AgentState, modifier: Modifier = Modifier) {
                 drawLine(colors.signal, a, b, stroke)
                 drawLine(colors.signal, Offset(a.x, b.y), Offset(b.x, a.y), stroke)
             }
+            AgentState.LIMITED -> drawCircle(colors.signal, radius, style = Stroke(stroke, pathEffect = dashed(radius)))
             AgentState.STOPPED, AgentState.REMOVED, AgentState.UNKNOWN -> drawCircle(
                 colors.ink3,
                 radius,
@@ -113,7 +119,31 @@ internal fun AgentStateMark(state: AgentState, modifier: Modifier = Modifier) {
 internal fun mainActionFor(state: AgentState?): AgentMainAction = when (state) {
     AgentState.STOPPED, AgentState.REMOVED, AgentState.UNKNOWN, null -> AgentMainAction.START
     AgentState.FAILED -> AgentMainAction.RESTART
-    AgentState.STARTING, AgentState.IDLE, AgentState.WORKING -> AgentMainAction.STOP
+    AgentState.STARTING, AgentState.IDLE, AgentState.WORKING, AgentState.LIMITED -> AgentMainAction.STOP
+}
+
+// A start usually takes seconds; past this the words say it is slow, as on the web.
+private const val SLOW_START_S = 30L
+private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/** A member's state in words as on the web: how long a start has taken, and until when a usage limit lasts. */
+@Composable
+internal fun memberState(member: ChatMember): String? {
+    val text = member.stateText ?: return null
+    val since = member.stateSince.takeIf { member.state == AgentState.STARTING }
+    val resume = member.resumeAt.takeIf { member.state == AgentState.LIMITED }
+    return when {
+        since != null -> {
+            val seconds = secondsSince(since) ?: 0
+            val time = elapsedText(seconds)
+            if (seconds >= SLOW_START_S) stringResource(R.string.agents_state_slow, text, time) else "$text $time"
+        }
+        resume != null -> {
+            val at = CLOCK.format(resume.atZone(ZoneId.systemDefault()))
+            stringResource(R.string.agents_state_until, text, at)
+        }
+        else -> text
+    }
 }
 
 internal fun AgentMainAction.label(): Int = when (this) {

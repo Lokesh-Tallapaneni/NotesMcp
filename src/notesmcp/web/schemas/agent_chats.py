@@ -18,6 +18,9 @@ class AgentChatMemberResponse(WireModel):
     workdir: str | None
     # What an idle managed agent waits for ("Waiting for Coder"), else null.
     waiting_for: str | None = None
+    # When it entered its state; when a usage limit lets it answer again (state limited).
+    state_since: str | None = None
+    resume_at: str | None = None
 
 
 class AgentChatRecipientResponse(WireModel):

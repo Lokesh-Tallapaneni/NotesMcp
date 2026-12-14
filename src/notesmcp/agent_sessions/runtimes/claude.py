@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
@@ -23,6 +25,7 @@ from notesmcp.agent_sessions.runtime import (
     StepOutcome,
     TurnError,
     TurnResult,
+    limited_error,
     step_label,
 )
 
@@ -116,6 +119,7 @@ class ClaudeRuntime:
         deadline = time.monotonic() + cap_s
         sent_to: set[str] = set()
         steps = _Steps(on_progress)
+        limit: _Limit | None = None
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -134,7 +138,9 @@ class ClaudeRuntime:
             if isinstance(event.get("session_id"), str):
                 self._session_ref = event["session_id"]
             kind = event.get("type")
-            if kind == "stream_event":
+            if kind == "rate_limit_event":
+                limit = _Limit.read(event.get("rate_limit_info"))
+            elif kind == "stream_event":
                 steps.delta(event.get("event") or {})
             elif kind == "assistant":
                 sent_to.update(_send_targets(event))
@@ -143,7 +149,7 @@ class ClaudeRuntime:
                 steps.ended(_blocks(event, "tool_result"))
             elif kind == "result":
                 if event.get("is_error"):
-                    raise TurnError("refused", str(event.get("result") or event.get("subtype")))
+                    raise _turn_error(str(event.get("result") or event.get("subtype")), limit)
                 return TurnResult(
                     text=str(event.get("result") or ""),
                     session_ref=self._session_ref,
@@ -154,6 +160,29 @@ class ClaudeRuntime:
         self._child.close_stdin()
         self._child.wait_exit(_GRACE_S)
         self._child.kill_tree()
+
+
+@dataclass(frozen=True, slots=True)
+class _Limit:
+    """The account's rate-limit state from this turn's last ``rate_limit_event``."""
+
+    rejected: bool
+    resets_at: datetime | None
+
+    @classmethod
+    def read(cls, info: object) -> _Limit | None:
+        if not isinstance(info, dict):
+            return None
+        resets = info.get("resetsAt")
+        at = datetime.fromtimestamp(resets, UTC) if isinstance(resets, int | float) else None
+        return cls(rejected=info.get("status") == "rejected", resets_at=at)
+
+
+def _turn_error(message: str, limit: _Limit | None) -> TurnError:
+    """An error result: ``limited`` while the account's limit refuses requests, else refused."""
+    if limit is not None and limit.rejected:
+        return TurnError("limited", message, resume_at=limit.resets_at)
+    return limited_error(message) or TurnError("refused", message)
 
 
 def _event(line: str) -> dict[str, Any] | None:

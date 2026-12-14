@@ -119,6 +119,22 @@ async def test_a_ready_agent_says_it_is_running(env: Env) -> None:
     assert ready.state_text == "Running"
 
 
+async def test_the_view_says_since_when_and_until_when_a_limit_lasts(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    running = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert running.state_since is not None and running.resume_at is None
+    await env.agg.cache.update_managed_agent(
+        view.id, state="limited", resume_at="2026-12-14T14:30:00+00:00"
+    )
+    limited = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert (limited.state, limited.state_text) == ("limited", "Usage limit")
+    assert limited.resume_at == "2026-12-14T14:30:00+00:00"
+    assert limited.state_since is not None and limited.state_since >= running.state_since
+    await env.agg.cache.update_managed_agent(view.id, state="idle")
+    assert (await svc.get_agent(env.agg, env.sup, view.id, local=True)).resume_at is None
+
+
 async def test_create_answers_the_view(env: Env) -> None:
     view = await env.create(model=" opus ", permission_mode="edit")
     assert (view.runtime_label, view.permission_mode, view.model) == ("Claude Code", "edit", "opus")

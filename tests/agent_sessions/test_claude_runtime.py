@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,28 @@ def test_result_is_error_raises_refused(tmp_path: Path) -> None:
         assert rt.run_turn("after", idle_s=10, cap_s=30).text == "2:after"
     finally:
         rt.stop()
+
+
+def test_a_usage_limit_is_its_own_error_with_the_reset_time(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        with pytest.raises(TurnError) as limited:
+            rt.run_turn("LIMIT", idle_s=10, cap_s=30)
+        with pytest.raises(TurnError) as old:
+            rt.run_turn("OLD_LIMIT", idle_s=10, cap_s=30)
+        with pytest.raises(TurnError) as refused:
+            rt.run_turn("ERROR", idle_s=10, cap_s=30)
+    finally:
+        rt.stop()
+    assert limited.value.kind == "limited"
+    assert limited.value.resume_at == datetime.fromtimestamp(1900000000, UTC)
+    assert (old.value.kind, old.value.resume_at) == (
+        "limited",
+        datetime.fromtimestamp(1900003600, UTC),
+    )
+    # A limit seen on an earlier turn does not turn a later, different error into one.
+    assert (refused.value.kind, refused.value.resume_at) == ("refused", None)
 
 
 def test_crash_raises_crashed(tmp_path: Path) -> None:

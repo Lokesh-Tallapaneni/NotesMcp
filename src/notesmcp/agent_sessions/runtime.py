@@ -6,8 +6,10 @@ the supervisor's limits end it; the supervisor calls it through ``asyncio.to_thr
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol
 
@@ -15,7 +17,7 @@ PERMISSION_MODES: Final[tuple[str, ...]] = ("read-only", "edit", "full")
 # The name the runtimes give this server among their MCP servers.
 MCP_SERVER_NAME: Final[str] = "notesmcp"
 
-TurnErrorKind = Literal["idle", "cap", "crashed", "refused"]
+TurnErrorKind = Literal["idle", "cap", "crashed", "refused", "limited"]
 ProgressKind = Literal["text", "thinking", "step"]
 StepOutcome = Literal["running", "done", "failed"]
 
@@ -89,12 +91,34 @@ def step_label(tool: str, args: Mapping[str, Any]) -> str:
 
 
 class TurnError(Exception):
-    """A turn that did not finish: silent too long, over the cap, crashed or refused."""
+    """A turn that did not finish: silent too long, over the cap, crashed, refused, or refused
+    because the account hit its usage limit (``limited``, with ``resume_at`` when it is known)."""
 
-    def __init__(self, kind: TurnErrorKind, message: str) -> None:
+    def __init__(
+        self, kind: TurnErrorKind, message: str, *, resume_at: datetime | None = None
+    ) -> None:
         self.kind: TurnErrorKind = kind
         self.message = message
+        self.resume_at = resume_at
         super().__init__(f"{kind}: {message}")
+
+
+# How each CLI words a usage limit when it gives nothing structured; Claude Code's older form
+# ends in "|<epoch seconds>" of the reset.
+_LIMIT_WORDS: Final = re.compile(
+    r"usage limit|hit your (?:usage )?limit|limit reached|out of (?:usage|credits)", re.IGNORECASE
+)
+_RESET_EPOCH: Final = re.compile(r"\|(\d{10})\b")
+
+
+def limited_error(message: str, resume_at: datetime | None = None) -> TurnError | None:
+    """A ``limited`` error for ``message`` when it words a usage limit, else None."""
+    if not _LIMIT_WORDS.search(message):
+        return None
+    epoch = _RESET_EPOCH.search(message)
+    if resume_at is None and epoch is not None:
+        resume_at = datetime.fromtimestamp(int(epoch.group(1)), UTC)
+    return TurnError("limited", _RESET_EPOCH.sub("", message).strip(), resume_at=resume_at)
 
 
 class Runtime(Protocol):
@@ -128,5 +152,6 @@ __all__ = [
     "TurnError",
     "TurnErrorKind",
     "TurnResult",
+    "limited_error",
     "step_label",
 ]

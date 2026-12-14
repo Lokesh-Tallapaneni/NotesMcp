@@ -41,6 +41,10 @@ class AgentSessionResponse(WireModel):
     created_at: str
     # When the message it is answering arrived at the agent; null unless working.
     working_since: str | None
+    # When it entered its state: a slow start counts from here.
+    state_since: str | None = None
+    # When a usage limit lets it answer again (state limited); null when the reset is not known.
+    resume_at: str | None = None
 
 
 class AgentRuntimeResponse(WireModel):

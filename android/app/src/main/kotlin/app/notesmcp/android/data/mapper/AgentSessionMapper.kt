@@ -45,7 +45,17 @@ fun AgentChatDto.toChat() = Chat(
     paused = paused,
     archived = archived,
     members = members.map {
-        ChatMember(it.prefix, it.name, it.agentId, it.state?.let(::stateOf), it.stateText, it.workdir, it.waitingFor)
+        ChatMember(
+            it.prefix,
+            it.name,
+            it.agentId,
+            it.state?.let(::stateOf),
+            it.stateText,
+            it.workdir,
+            it.waitingFor,
+            it.stateSince?.let(::instantOf),
+            it.resumeAt?.let(::instantOf)
+        )
     },
     lastActivityAt = lastActivityAt?.let(::instantOf),
     preview = preview,
@@ -127,6 +137,7 @@ private fun stateOf(value: String) = when (value) {
     "starting" -> AgentState.STARTING
     "idle" -> AgentState.IDLE
     "working" -> AgentState.WORKING
+    "limited" -> AgentState.LIMITED
     "stopped" -> AgentState.STOPPED
     "failed" -> AgentState.FAILED
     "removed" -> AgentState.REMOVED

@@ -12,6 +12,8 @@
   };
   var DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
   var LABEL = { start: "Start", stop: "Stop agent", restart: "Restart" };
+  // A start usually takes a few seconds; past this the line says it is slow, before the runtime's own timeout ends it with a reason.
+  var SLOW_START_S = 30;
 
   function two(n) { return (n < 10 ? "0" : "") + n; }
   function elapsed(secs) {
@@ -22,6 +24,11 @@
   function stateLine(v, now) {
     var state = v.state_text;
     if (v.state === "working" && v.working_since) state += " " + elapsed(secondsBetween(v.working_since, now));
+    if (v.state === "starting" && v.state_since) {
+      var secs = secondsBetween(v.state_since, now);
+      state += " " + elapsed(secs) + (secs >= SLOW_START_S ? ", longer than usual" : "");
+    }
+    if (v.state === "limited" && v.resume_at) state += " until " + NM.clockIn(new Date(v.resume_at));
     if (v.state === "failed" && v.last_error) state += ": " + v.last_error;
     return [v.runtime_label, state, MODES[v.permission_mode] || v.permission_mode].join(" · ");
   }

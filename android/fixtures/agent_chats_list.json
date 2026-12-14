@@ -61,7 +61,9 @@
       "paused": false,
       "archived": true,
       "members": [
-        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "limited", "state_text": "Usage limit",
+         "state_since": "2026-12-14T09:00:00+00:00", "resume_at": "2026-12-14T14:30:00+00:00",
+         "workdir": "C:/work/launch"}
       ],
       "last_activity_at": "2026-12-12T18:00:00.000000+00:00",
       "preview": "Shipped.",

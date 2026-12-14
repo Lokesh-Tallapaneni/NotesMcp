@@ -10,7 +10,7 @@ import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -294,6 +294,91 @@ async def test_refused_turn_notifies_at_once(env: Env) -> None:
     notices = await until(lambda: env.inbox(LOOPBACK_PREFIX))
     assert notices[0].body == "Planner could not answer: model refused."
     assert [t.outcome for t in await _turns(env, agent)] == ["failed"]
+
+
+async def _answer(env: Env) -> str | None:
+    """The agent's answer in the person's inbox, past any notices."""
+    found = [m.body for m in await env.inbox(LOOPBACK_PREFIX) if m.body.startswith("re:")]
+    return found[0] if found else None
+
+
+def _limited_until(turns: int, in_s: float | None) -> Behaviour:
+    """The first ``turns`` turns hit the usage limit, reset ``in_s`` later (None: not said)."""
+
+    def behaviour(text: str, n: int) -> str:
+        if n <= turns:
+            at = None if in_s is None else datetime.now(UTC) + timedelta(seconds=in_s)
+            raise TurnError("limited", "You've hit your limit", resume_at=at)
+        return f"re:{text}"
+
+    return behaviour
+
+
+async def test_a_usage_limit_waits_for_the_reset_then_answers(env: Env) -> None:
+    agent = await env.add_agent("Planner", Script(behaviour=_limited_until(1, 1.5)))
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: sup.state_of(agent) == "limited")
+    row = await env.cache.get_managed_agent(agent)
+    assert row.resume_at is not None
+    at = datetime.fromisoformat(row.resume_at).astimezone(env.agg.local_day.zone)
+    notice = (await until(lambda: env.inbox(LOOPBACK_PREFIX)))[0].body
+    assert notice == f"Planner hit its usage limit and will answer at {at:%H:%M}."
+    answer = await until(lambda: _answer(env))
+    assert "hello" in answer
+    # The refused turn is not kept: the message keeps its retry and is answered once.
+    assert [(t.attempt, t.outcome) for t in await _turns(env, agent)] == [(1, "done")]
+    assert (await env.cache.get_managed_agent(agent)).resume_at is None
+
+
+async def test_a_usage_limit_is_not_a_crash_and_is_told_once(env: Env) -> None:
+    script = Script(behaviour=_limited_until(4, 0.2))
+    agent = await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: _done(env, agent, 1))
+    bodies = [m.body for m in await env.inbox(LOOPBACK_PREFIX)]
+    assert len([b for b in bodies if "usage limit" in b]) == 1
+    assert sup.state_of(agent) != "failed"
+    assert len(script.configs) == 1
+
+
+async def test_a_refusal_worded_as_a_usage_limit_waits_instead_of_failing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(managed, "LIMIT_RECHECK_S", 1.0)
+
+    def refuse_once(text: str, n: int) -> str:
+        if n == 1:
+            raise TurnError("refused", "Usage limit reached for today")
+        return f"re:{text}"
+
+    agent = await env.add_agent("Planner", Script(behaviour=refuse_once))
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    notice = (await until(lambda: env.inbox(LOOPBACK_PREFIX)))[0].body
+    assert notice == "Planner hit its usage limit and will try again in 1 minute."
+    assert await until(lambda: _answer(env))
+    assert [t.outcome for t in await _turns(env, agent)] == ["done"]
+
+
+async def test_a_reset_time_already_past_waits_a_minute_instead_of_spinning(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(managed, "LIMIT_STALE_WAIT_S", 30.0)
+    script = Script(behaviour=_limited_until(99, -60))
+    agent = await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    notice = (await until(lambda: env.inbox(LOOPBACK_PREFIX)))[0].body
+    assert notice == "Planner hit its usage limit and will try again in 1 minute."
+    await asyncio.sleep(0.5)
+    assert script.turn == 1
+    assert sup.state_of(agent) == "limited"
 
 
 async def test_three_crashes_in_five_minutes_fail_agent(env: Env) -> None:

@@ -155,6 +155,21 @@ def test_a_member_carries_its_folder_so_chats_can_be_told_apart(server: Server) 
     assert server.view("direct:nmcp_far")["chat"]["members"][0]["workdir"] is None
 
 
+def test_a_member_at_its_usage_limit_says_until_when(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    at = "2026-12-14T14:30:00+00:00"
+    server.run(server.cache.update_managed_agent(agent_id, state="limited", resume_at=at))
+    member = server.view("direct:nmcp_plan")["chat"]["members"][0]
+    assert (member["state"], member["state_text"], member["resume_at"]) == (
+        "limited",
+        "Usage limit",
+        at,
+    )
+    assert member["state_since"] is not None
+    server.run(server.cache.update_managed_agent(agent_id, state="idle"))
+    assert server.view("direct:nmcp_plan")["chat"]["members"][0]["resume_at"] is None
+
+
 def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     server.post("direct:nmcp_plan", "go")

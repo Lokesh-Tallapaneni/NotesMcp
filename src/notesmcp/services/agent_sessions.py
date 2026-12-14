@@ -51,6 +51,7 @@ STATE_TEXT: Final[dict[str, str]] = {
     "idle": "Running",
     "working": "Answering a message",
     "failed": "Stopped after an error",
+    "limited": "Usage limit",
 }
 _NOT_RUNNING: Final = "managed agents run only in the web server (notesmcp --web)"
 
@@ -84,6 +85,10 @@ class AgentView:
     created_at: str
     # When the turn it is answering began; None unless it is working.
     working_since: str | None
+    # When it entered its state (a client counts a slow start from it).
+    state_since: str | None = None
+    # When a usage limit lets it answer again; None unless limited with a known reset.
+    resume_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +163,8 @@ async def _view(
         attach_command=sup.attach_command(row.id) if sup is not None and local else None,
         created_at=row.created_at,
         working_since=await _working_since(agg, row),
+        state_since=row.state_since,
+        resume_at=row.resume_at if row.state == "limited" else None,
     )
 
 

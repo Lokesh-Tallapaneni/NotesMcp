@@ -4,7 +4,7 @@ import java.time.Instant
 
 /** What a managed agent is doing; [UNKNOWN] is a state this app does not know yet (the row still shows its words). */
 /** [REMOVED]: the agent was deleted or its key revoked; its chats stay readable but it gets no messages. */
-enum class AgentState { STARTING, IDLE, WORKING, STOPPED, FAILED, REMOVED, UNKNOWN }
+enum class AgentState { STARTING, IDLE, WORKING, LIMITED, STOPPED, FAILED, REMOVED, UNKNOWN }
 
 /** The one button an agent offers, chosen by its state as on the web. */
 /** What the person can do to a running agent; [STOP_ANSWER] ends the answer it is writing without trying it again. */
@@ -49,7 +49,11 @@ data class ChatMember(
     /** The folder a managed agent works in; null for one run elsewhere. */
     val workdir: String? = null,
     /** What an idle managed agent waits for ("Waiting for Coder"); null when it waits for nothing. */
-    val waitingFor: String? = null
+    val waitingFor: String? = null,
+    /** When it entered [state]: a slow start counts from here. */
+    val stateSince: Instant? = null,
+    /** When a usage limit lets it answer again; null unless [AgentState.LIMITED] with a known reset. */
+    val resumeAt: Instant? = null
 )
 
 data class Chat(

@@ -19,8 +19,13 @@ else:
 
 _AGENT_FIELDS = frozenset(
     {"name", "workdir", "permission_mode", "settings", "session_ref", "enabled", "state",
-     "last_error"}
+     "last_error", "resume_at"}
 )  # fmt: skip
+# Every read of an agent carries its status row.
+_SELECT_AGENT = (
+    "SELECT a.*, s.state_since, s.resume_at FROM managed_agents a "
+    "LEFT JOIN managed_agent_status s ON s.agent_id = a.id"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +43,9 @@ class StoredManagedAgent:
     last_error: str | None
     created_at: str
     updated_at: str
+    # When it entered ``state``; when a usage limit lets it answer again (state "limited").
+    state_since: str | None = None
+    resume_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +81,8 @@ def _agent(row: Any) -> StoredManagedAgent:
         last_error=row["last_error"],
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
+        state_since=row["state_since"],
+        resume_at=row["resume_at"],
     )
 
 
@@ -84,7 +94,7 @@ class AgentSessionsMixin(CacheHost):
     """Rows for ``agent_sessions``; running the agents lives in ``agent_sessions.supervisor``."""
 
     async def list_managed_agents(self) -> list[StoredManagedAgent]:
-        async with self._db.query("SELECT * FROM managed_agents ORDER BY created_at, id") as cur:
+        async with self._db.query(f"{_SELECT_AGENT} ORDER BY a.created_at, a.id") as cur:
             return [_agent(r) async for r in cur]
 
     async def has_managed_agents(self) -> bool:
@@ -92,13 +102,13 @@ class AgentSessionsMixin(CacheHost):
             return await cur.fetchone() is not None
 
     async def get_managed_agent(self, agent_id: str) -> StoredManagedAgent | None:
-        async with self._db.query("SELECT * FROM managed_agents WHERE id = ?", (agent_id,)) as cur:
+        async with self._db.query(f"{_SELECT_AGENT} WHERE a.id = ?", (agent_id,)) as cur:
             row = await cur.fetchone()
         return _agent(row) if row is not None else None
 
     async def get_managed_agent_by_name(self, name: str) -> StoredManagedAgent | None:
         async with self._db.query(
-            "SELECT * FROM managed_agents WHERE lower(name) = lower(?)", (name,)
+            f"{_SELECT_AGENT} WHERE lower(a.name) = lower(?)", (name,)
         ) as cur:
             row = await cur.fetchone()
         return _agent(row) if row is not None else None
@@ -147,24 +157,42 @@ class AgentSessionsMixin(CacheHost):
                     f"an agent named {fields['name']!r} already exists",
                     details={"name": fields["name"]},
                 )
+        at = _now()
+        status: dict[str, Any] = {}
+        if "state" in fields or "resume_at" in fields:
+            # A state change restarts the clock; a resume time lasts only for its state.
+            status = {
+                "state_since": at if "state" in fields else current.state_since or at,
+                "resume_at": fields.pop("resume_at", None),
+            }
+            await self._db.execute(
+                "INSERT INTO managed_agent_status (agent_id, state_since, resume_at) "
+                "VALUES (?, ?, ?) ON CONFLICT (agent_id) DO UPDATE SET "
+                "state_since = excluded.state_since, resume_at = excluded.resume_at",
+                (agent_id, status["state_since"], status["resume_at"]),
+            )
         values = {
             k: json.dumps(v) if k == "settings" else int(v) if k == "enabled" else v
             for k, v in fields.items()
         }
-        at = _now()
         values["updated_at"] = at
         assignments = ", ".join(f"{k} = ?" for k in values)
         await self._db.execute(
             f"UPDATE managed_agents SET {assignments} WHERE id = ?",
             (*values.values(), agent_id),
         )
-        return replace(current, **fields, updated_at=at)
+        return replace(current, **fields, **status, updated_at=at)
 
     @writes
     async def delete_managed_agent(self, agent_id: str) -> bool:
         await self._db.execute("DELETE FROM agent_turns WHERE agent_id = ?", (agent_id,))
         changed = await self._db.execute("DELETE FROM managed_agents WHERE id = ?", (agent_id,))
         return changed > 0
+
+    @writes
+    async def delete_agent_turn(self, turn_id: str) -> None:
+        """Forget a turn that never ran (refused by a usage limit); its message links go with it."""
+        await self._db.execute("DELETE FROM agent_turns WHERE id = ?", (turn_id,))
 
     @writes
     async def add_agent_turn(

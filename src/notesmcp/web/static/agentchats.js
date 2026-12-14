@@ -426,7 +426,8 @@
       tick();
     }
     function tick() {
-      var any = Object.keys(progress).length > 0;
+      var agent = view && view.chat.kind === "direct" ? sessions.byId(view.chat.members[0].agent_id) : null;
+      var any = Object.keys(progress).length > 0 || !!(agent && agent.state === "starting");
       if (any && !ticker) ticker = setInterval(function () {
         chatHost.querySelectorAll("[data-progress]").forEach(function (el) {
           var p = progress[el.getAttribute("data-progress")], span = el.querySelector("[data-ac-elapsed]");
@@ -819,7 +820,7 @@
       soon("list", loadList);
       if (ev && ev.chat === openId) soon("view", loadView);
     });
-    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) chatHost.querySelector(".ac-head").innerHTML = headHtml(); }); soon("list", loadList); });
+    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { chatHost.querySelector(".ac-head").innerHTML = headHtml(); tick(); } }); soon("list", loadList); });
     NM.onLive("agent_progress", onProgress);
     // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
     NM.live.background.push(function () { soon("list", loadList); if (openId) soon("view", loadView); });

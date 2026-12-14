@@ -83,6 +83,17 @@ def main() -> None:
                 {"type": "result", "subtype": "error", "is_error": True, "result": "model refused"}
             )
             continue
+        if text == "LIMIT":
+            # Today's CLI: a rejected rate-limit window, then an error result in words.
+            info = {"status": "rejected", "resetsAt": 1900000000, "rateLimitType": "five_hour"}
+            emit({"type": "rate_limit_event", "rate_limit_info": info})
+            emit({"type": "result", "subtype": "success", "is_error": True,
+                  "result": "You've hit your limit \u00b7 resets 5pm (UTC)"})  # fmt: skip
+            continue
+        if text == "OLD_LIMIT":
+            emit({"type": "result", "subtype": "success", "is_error": True,
+                  "result": "Claude AI usage limit reached|1900003600"})  # fmt: skip
+            continue
         if text == "SPAWN":
             child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
             emit({"type": "result", "subtype": "success", "is_error": False,
