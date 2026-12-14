@@ -48,6 +48,7 @@ import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.Guarded
@@ -86,9 +87,15 @@ fun AgentChatRoute(
     viewModel: AgentChatViewModel,
     catalog: CatalogActionsViewModel,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAdded: (AddedItem) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.saved) {
+        val saved = state.saved ?: return@LaunchedEffect
+        onAdded(saved)
+        viewModel.onEvent(ChatEvent.SavedShown)
+    }
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     // Read again whenever the screen comes back; the live stream keeps it current while it is shown.
     WhileVisible(viewModel) {
@@ -138,6 +145,9 @@ private sealed interface ChatOverlay {
     data class Decline(val post: ChatPost) : ChatOverlay
 
     data class EditQueued(val post: ChatPost) : ChatOverlay
+
+    /** What a long press on a post offers: Reply, and for an agent's answer, keeping it as a note or task. */
+    data class PostMenu(val post: ChatPost) : ChatOverlay
 }
 
 @Composable
@@ -329,6 +339,7 @@ private fun Messages(
         onEvent = onEvent,
         onEdit = { open(ChatOverlay.EditHeld(it)) },
         onDecline = { open(ChatOverlay.Decline(it)) },
+        onMore = { open(ChatOverlay.PostMenu(it)) },
         onJump = { id ->
             val index = posts.indexOfFirst { it.id == id }
             if (index >= 0) scope.launch { list.animateScrollToItem(earlierRow + index) }
@@ -503,6 +514,10 @@ private fun Overlays(
         FolderPaths(chat)
         MoreChoices(chat, onEvent, agents, show)
     }
+    val menuPost = (overlay as? ChatOverlay.PostMenu)?.post
+    BottomSheet(visible = menuPost != null, onDismiss = close) {
+        if (menuPost != null) PostMenuChoices(menuPost, onEvent, close)
+    }
     val save = stringResource(R.string.action_save)
     when (overlay) {
         is ChatOverlay.Decline -> DeclineDialog(
@@ -573,6 +588,25 @@ private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentA
     ChoiceButton(stringResource(R.string.agents_chat_archive)) {
         close()
         if (agents.archive(chat)) onEvent(ChatEvent.Archived)
+    }
+}
+
+@Composable
+private fun PostMenuChoices(post: ChatPost, onEvent: (ChatEvent) -> Unit, close: () -> Unit) {
+    SheetTitle(post.author)
+    ChoiceButton(stringResource(R.string.agents_chat_reply)) {
+        close()
+        onEvent(ChatEvent.ReplyTo(post))
+    }
+    if (post.isAnswer) {
+        ChoiceButton(stringResource(R.string.agents_chat_save_note)) {
+            close()
+            onEvent(ChatEvent.Save(post, asTask = false))
+        }
+        ChoiceButton(stringResource(R.string.agents_chat_save_task)) {
+            close()
+            onEvent(ChatEvent.Save(post, asTask = true))
+        }
     }
 }
 

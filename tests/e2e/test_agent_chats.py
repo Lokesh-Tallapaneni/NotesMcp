@@ -659,3 +659,42 @@ async def test_an_answer_on_another_page_shows_a_toast_that_opens_the_chat(live:
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["url"].endswith("/agents?chat=" + out["chat"].replace(":", "%3A"))
+
+
+@pytest.mark.parametrize("kind", ["note", "task"])
+async def test_an_answer_can_be_saved_as_a_note_or_a_task(live: Live, kind: str) -> None:
+    answer = "## Release steps\n\n1. Tag it\n2. Push the tag"
+    live.scripts["planner"] = Script(behaviour=lambda text, n: answer)
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "how do we release?")
+        bubble = chat.locator(".ac-agent", has_text="Push the tag")
+        expect(bubble).to_be_visible()
+        bubble.hover()
+        bubble.get_by_role("button", name="Save answer from Planner").click()
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/v1/items") and r.request.method == "POST"
+        ) as created:
+            page.get_by_role("menuitem", name=f"As a {kind}").click()
+        made = created.value.json()
+        where = "Notes" if kind == "note" else "Inbox"
+        toast = page.locator(".toast", has_text=f"Added to {where}: Release steps")
+        expect(toast).to_be_visible()
+        toast.get_by_role("button", name="Undo").click()
+        page.wait_for_function(
+            "id => fetch('/api/v1/items/' + id, {headers: {'X-Requested-With': 'NotesMCP'}})"
+            ".then(r => r.json()).then(i => i.archived)",
+            arg=made["id"],
+        )
+        return {"item": made}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    item = out["item"]
+    assert (item["title"], item["is_task"]) == ("Release steps", kind == "task")
+    assert item["body"].startswith(answer)
+    footer = "*Saved from a chat with Planner on " + item["created_at"][:10] + ".*"
+    assert item["body"].endswith(footer)

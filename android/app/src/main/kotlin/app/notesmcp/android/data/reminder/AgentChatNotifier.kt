@@ -12,14 +12,14 @@ import androidx.core.app.NotificationManagerCompat
 import app.notesmcp.android.MainActivity
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.link.DeepLink
-import app.notesmcp.android.domain.reminder.ChatNotice
+import app.notesmcp.android.domain.reminder.ChatAlert
 
 private const val CHANNEL_ID = "agent_chats"
 
 /** Says when an agent answered you or its messages wait for your approval; one notification per chat. */
 class AgentChatNotifier(private val context: Context) {
     /** Returns false when notifications are switched off, so the notices are kept for later. */
-    fun show(notices: List<ChatNotice>): Boolean {
+    fun show(notices: List<ChatAlert>): Boolean {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
         ensureChannel()
@@ -46,7 +46,7 @@ class AgentChatNotifier(private val context: Context) {
 }
 
 /** On a secure lock screen what an agent wrote is hidden: the public version names only the kind of notice. */
-internal fun chatNotification(context: Context, notice: ChatNotice, open: PendingIntent): Notification {
+internal fun chatNotification(context: Context, notice: ChatAlert, open: PendingIntent): Notification {
     val text = noticeText(context, notice)
     val public = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_agents)
@@ -65,7 +65,7 @@ internal fun chatNotification(context: Context, notice: ChatNotice, open: Pendin
         .build()
 }
 
-internal fun noticeText(context: Context, notice: ChatNotice): String = when {
+internal fun noticeText(context: Context, notice: ChatAlert): String = when {
     notice.waiting > 0 ->
         context.resources.getQuantityString(R.plurals.agents_notice_waiting, notice.waiting, notice.waiting)
     notice.author != null && notice.preview != null ->

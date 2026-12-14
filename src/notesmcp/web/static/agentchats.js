@@ -326,7 +326,8 @@
       } else if (p.held === "declined") card = '<div class="meta ac-declined">Not sent</div>';
       var status = mine && p.recipients.length ? statusHtml(p) : "";
       var steps = p.steps ? '<details class="ac-steps" data-ac-steps="' + NM.esc(p.id) + '"><summary class="meta">' + stepCount(p.steps) + '</summary><ol class="ac-step-list"><li class="meta">Loading…</li></ol></details>' : "";
-      var reply = p.notice ? "" : '<button type="button" class="btn quiet ac-reply-btn" data-ac-reply="' + NM.esc(p.id) + '" aria-label="Reply to ' + NM.esc(p.author) + '">Reply</button>';
+      var reply = p.notice ? "" : '<button type="button" class="btn quiet ac-act" data-ac-reply="' + NM.esc(p.id) + '" aria-label="Reply to ' + NM.esc(p.author) + '">Reply</button>';
+      if (kind === "ac-agent") reply += '<button type="button" class="btn quiet ac-act" data-ac-save="' + NM.esc(p.id) + '" aria-haspopup="menu" aria-label="Save answer from ' + NM.esc(p.author) + '">Save</button>';
       if (mine && worstStatus(p.recipients) === "failed") kind += " ac-failed";
       return '<article class="ac-post ' + kind + '" id="post-' + NM.esc(p.id) + '" data-post="' + NM.esc(p.id) + '">' + head + quote +
         '<div class="ac-body md">' + bodyHtml(p.rendered_body, members()) + "</div>" + steps + card + status + reply + "</article>";
@@ -667,6 +668,31 @@
     function archivedRow(c) {
       return '<div class="ac-archived-row"><span class="ac-row-title">' + NM.esc(c.title) + '</span><button type="button" class="btn quiet" data-ac-restore="' + NM.esc(c.id) + '" data-title="' + NM.esc(c.title) + '" aria-label="Restore ' + NM.esc(c.title) + '">Restore</button></div>';
     }
+    /* An answer kept as a note or a task, so it can be found and tracked outside the chat. */
+    var SAVED_TITLE_CHARS = 120;
+    function saveMenu(anchor, p) {
+      var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
+      menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Save answer from " + p.author);
+      menu.innerHTML = [["note", "As a note"], ["task", "As a task"]].map(function (a) {
+        return '<button type="button" role="menuitem" class="menu-item" data-ac-pick="' + a[0] + '"><span>' + a[1] + "</span></button>";
+      }).join("");
+      var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: box.left, top: box.bottom + 4 }; } });
+      menu.addEventListener("click", function (e) {
+        var pick = e.target.closest("[data-ac-pick]");
+        if (!pick) return;
+        stop(true);
+        var item = {
+          title: NM.agentNotices.firstLine(p.body, SAVED_TITLE_CHARS) || "Answer from " + p.author,
+          body: p.body + "\n\n---\n*Saved from a chat with " + p.author + " on " + p.created_at.slice(0, 10) + ".*",
+          is_task: pick.getAttribute("data-ac-pick") === "task",
+          idempotency_key: NM.uniqueKey(),
+        };
+        NM.server.items.create(item).then(function (it) {
+          NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]); });
+          NM.refreshNav();
+        }).catch(function (err) { NM.reportError(err); });
+      });
+    }
     function chatMenu(anchor) {
       var c = view.chat, items = [];
       var agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
@@ -729,6 +755,7 @@
       if (btn.hasAttribute("data-ac-back")) back();
       else if (btn.hasAttribute("data-ac-pill")) { var log = chatHost.querySelector(".ac-log"); log.scrollTop = log.scrollHeight; unseen = 0; paintPill(); }
       else if (btn.hasAttribute("data-ac-jump")) jump(btn.getAttribute("data-ac-jump"));
+      else if (btn.hasAttribute("data-ac-save")) saveMenu(btn, postOf(btn.getAttribute("data-ac-save")));
       else if (btn.hasAttribute("data-ac-reply")) { replyTo = btn.getAttribute("data-ac-reply"); paintReply(); chatHost.querySelector(".ac-box").focus(); }
       else if (btn.hasAttribute("data-ac-unreply")) { replyTo = null; paintReply(); }
       else if (btn.hasAttribute("data-ac-older")) {

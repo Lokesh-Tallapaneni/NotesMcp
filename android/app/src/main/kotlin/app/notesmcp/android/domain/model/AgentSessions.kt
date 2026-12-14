@@ -131,6 +131,9 @@ data class ChatPost(
     /** The server refused it, so it waits in the queue for you to retry or discard it. */
     val stuckOnPhone: Boolean = false
 ) {
+    /** An agent's answer to you: not yours, not a notice, not a message between agents, and on the server. */
+    val isAnswer: Boolean get() = !mine && !notice && recipients.isEmpty() && queuedOnPhone == null
+
     /** The status that most needs you across recipients; Sending while on this phone, Failed if stuck there. */
     val status: MessageStatus?
         get() = when {

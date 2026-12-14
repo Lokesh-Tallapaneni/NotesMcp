@@ -44,6 +44,7 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ListStepper
@@ -101,7 +102,8 @@ internal fun DetailScreen(
     scope: String,
     route: DetailRoute,
     onBack: () -> Unit,
-    onOpen: (DetailRoute) -> Unit
+    onOpen: (DetailRoute) -> Unit,
+    onAdded: (AddedItem) -> Unit = {}
 ) {
     val reads = container.readRepository
     when (route) {
@@ -111,7 +113,8 @@ internal fun DetailScreen(
                 factory = container.agentChatFactory(route.id)
             ),
             catalog = catalogModel(container, scope, "catalog-admin"),
-            onBack = onBack
+            onBack = onBack,
+            onAdded = onAdded
         )
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),

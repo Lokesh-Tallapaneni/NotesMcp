@@ -1,13 +1,7 @@
 package app.notesmcp.android.ui.feature.quickadd
 
 import androidx.lifecycle.SavedStateHandle
-import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.data.outbox.OutboxRepository
-import app.notesmcp.android.data.outbox.Withdrawal
-import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.outbox.CheckOutcome
-import app.notesmcp.android.domain.outbox.NewItem
-import app.notesmcp.android.domain.outbox.OutboxAction
+import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.ui.feature.item.ClockContext
@@ -16,7 +10,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -34,39 +27,6 @@ import org.junit.Test
 class QuickAddViewModelTest {
     private companion object {
         val NOON_UTC = ClockContext(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC)
-    }
-
-    private class NoOutbox : OutboxRepository {
-        var created: NewItem? = null
-
-        override val actions: Flow<List<OutboxAction>> = flowOf(emptyList())
-        override val openCount: Flow<Int> = flowOf(0)
-
-        override suspend fun createItem(item: NewItem): AppResult<String> {
-            created = item
-            return AppResult.Success("local:1")
-        }
-
-        override suspend fun createProject(name: String): AppResult<String> = error("not used")
-
-        override suspend fun createTag(name: String): AppResult<Unit> = error("not used")
-
-        override suspend fun queueChange(itemId: String, action: ItemAction): AppResult<Unit> = error("not used")
-
-        override suspend fun renamePending(localRef: String, title: String): AppResult<Unit> = error("not used")
-
-        override suspend fun withdrawCreate(localRef: String): AppResult<Withdrawal> =
-            AppResult.Success(Withdrawal.Dropped)
-
-        override suspend fun discard(id: Long) = Unit
-
-        override suspend fun retry(id: Long) = Unit
-
-        override suspend fun sendAnyway(id: Long) = Unit
-
-        override suspend fun createWithoutProject(id: Long) = Unit
-
-        override suspend fun check(id: Long): AppResult<CheckOutcome> = error("not used")
     }
 
     private val saved = SavedStateHandle()

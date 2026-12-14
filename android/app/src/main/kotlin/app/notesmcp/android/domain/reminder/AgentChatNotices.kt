@@ -6,7 +6,7 @@ import java.time.Duration
 import java.time.Instant
 
 /** A chat to tell the person about: an agent answered them, or messages wait for their approval. */
-data class ChatNotice(
+data class ChatAlert(
     val key: String,
     val chatId: String,
     val title: String,
@@ -21,15 +21,15 @@ object AgentChatNotices {
     /** Only what happened since about the last check counts, so a first check does not announce old chats. */
     val WINDOW: Duration = Duration.ofMinutes(30)
 
-    fun plan(chats: ChatList, now: Instant, alreadyShown: Set<String>): List<ChatNotice> = (chats.recent + chats.older)
+    fun plan(chats: ChatList, now: Instant, alreadyShown: Set<String>): List<ChatAlert> = (chats.recent + chats.older)
         .filter { !it.archived && (it.waiting > 0 || it.unread) }
         .mapNotNull { chat -> chat.lastActivityAt?.takeIf { it >= now.minus(WINDOW) }?.let { chat to it } }
         .map { (chat, at) -> notice(chat, at) }
         .filter { it.key !in alreadyShown }
 
-    private fun notice(chat: Chat, at: Instant): ChatNotice {
+    private fun notice(chat: Chat, at: Instant): ChatAlert {
         val kind = if (chat.waiting > 0) "held" else "answer"
         val key = "chat:${chat.id}:$kind@$at"
-        return ChatNotice(key, chat.id, chat.title, chat.waiting, chat.previewAuthor, chat.preview)
+        return ChatAlert(key, chat.id, chat.title, chat.waiting, chat.previewAuthor, chat.preview)
     }
 }

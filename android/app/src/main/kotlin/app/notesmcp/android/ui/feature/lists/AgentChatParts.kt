@@ -104,6 +104,8 @@ internal class PostActions(
     val onEvent: (ChatEvent) -> Unit,
     val onEdit: (ChatPost) -> Unit,
     val onDecline: (ChatPost) -> Unit,
+    /** A long press: Reply, and for an answer, Save as a note or task. */
+    val onMore: (ChatPost) -> Unit,
     val onJump: (String) -> Unit,
     val quoteOf: (String) -> ChatPost?
 )
@@ -116,6 +118,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
         return
     }
     val replyLabel = stringResource(R.string.agents_chat_reply_to, post.author)
+    val saveLabels = stringResource(R.string.agents_chat_save_note) to stringResource(R.string.agents_chat_save_task)
     val reply = { actions.onEvent(ChatEvent.ReplyTo(post)) }
     Column(
         Modifier.fillMaxWidth().swipeToReply(enabled = post.queuedOnPhone == null, onReply = reply),
@@ -125,15 +128,8 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             Modifier.widthIn(max = BUBBLE_MAX)
                 .background(if (post.mine) AppTheme.colors.accentSoft else AppTheme.colors.surface, Radii.panel)
                 .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
-                .longPressToReply(reply)
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(replyLabel) {
-                            reply()
-                            true
-                        }
-                    )
-                }
+                .longPressFor { actions.onMore(post) }
+                .semantics { customActions = postActions(post, replyLabel, reply, saveLabels, actions.onEvent) }
                 .padding(horizontal = Spacing.md, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
@@ -616,12 +612,38 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
 
 /** Touch and hold a message to reply to it. */
 @Composable
-private fun Modifier.longPressToReply(onReply: () -> Unit): Modifier {
+private fun Modifier.longPressFor(onLongPress: () -> Unit): Modifier {
     val haptics = LocalHapticFeedback.current
-    return pointerInput(onReply) {
+    return pointerInput(onLongPress) {
         detectTapGestures(onLongPress = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onReply()
+            onLongPress()
         })
     }
+}
+
+/** The long-press choices as screen-reader actions, so they need no gesture. */
+private fun postActions(
+    post: ChatPost,
+    replyLabel: String,
+    reply: () -> Unit,
+    saveLabels: Pair<String, String>,
+    onEvent: (ChatEvent) -> Unit
+): List<CustomAccessibilityAction> {
+    val replyAction = CustomAccessibilityAction(replyLabel) {
+        reply()
+        true
+    }
+    if (!post.isAnswer) return listOf(replyAction)
+    return listOf(
+        replyAction,
+        CustomAccessibilityAction(saveLabels.first) {
+            onEvent(ChatEvent.Save(post, asTask = false))
+            true
+        },
+        CustomAccessibilityAction(saveLabels.second) {
+            onEvent(ChatEvent.Save(post, asTask = true))
+            true
+        }
+    )
 }

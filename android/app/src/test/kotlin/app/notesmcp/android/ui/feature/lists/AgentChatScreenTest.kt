@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.lists
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.data.repository.AgentChatStore
 import app.notesmcp.android.data.repository.Cached
 import app.notesmcp.android.data.repository.Resource
@@ -18,6 +19,7 @@ import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.quickadd.AddedPlace
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -154,6 +156,23 @@ class AgentChatScreenTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `an_answer_saved_as_a_task_goes_to_the_shell_toast_once`() {
+        val answer = post("p9", "## Release steps\n\n1. Tag it", mine = false, status = MessageStatus.ANSWERED)
+        resource = FakeResource(view(listOf(answer)))
+        store = FakeStore(resource)
+        val outbox = NoOutbox()
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, saver = AnswerSaver(outbox) { true })
+        model.onEvent(ChatEvent.Save(answer, asTask = true))
+        val saved = model.state.value.saved
+        assertEquals("Release steps", saved?.title)
+        assertEquals(AddedPlace.Inbox, saved?.place)
+        assertEquals(true, outbox.created?.isTask)
+        assertTrue(outbox.created!!.body.startsWith("## Release steps"))
+        model.onEvent(ChatEvent.SavedShown)
+        assertNull(model.state.value.saved)
     }
 
     @Test

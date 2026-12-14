@@ -5598,22 +5598,22 @@ button.ac-folder::after {
   gap: 6px;
   margin: 4px 0;
 }
-.ac-reply-btn {
+.ac-act {
   min-height: 24px;
   padding: 0 6px;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.ac-post:focus-within .ac-reply-btn {
+.ac-post:focus-within .ac-act {
   opacity: 1;
 }
 @media (hover: hover) {
-  .ac-post:hover .ac-reply-btn {
+  .ac-post:hover .ac-act {
     opacity: 1;
   }
 }
 @media (hover: none) {
-  .ac-reply-btn {
+  .ac-act {
     opacity: 1;
   }
 }
@@ -5771,7 +5771,7 @@ button.ac-folder::after {
 @media (prefers-reduced-motion: reduce) {
   .ac-row,
   .ac-post,
-  .ac-reply-btn,
+  .ac-act,
   .md-copy {
     transition: none;
   }

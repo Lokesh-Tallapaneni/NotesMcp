@@ -276,7 +276,14 @@ private fun Shell(
                             },
                             detail = {
                                 item?.let {
-                                    DetailScreen(container, scope, it, onBack = { stackText = "" }, onOpen = ::open)
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        it,
+                                        onBack = { stackText = "" },
+                                        onOpen = ::open,
+                                        onAdded = { item -> added = item }
+                                    )
                                 }
                             }
                         )
@@ -298,7 +305,14 @@ private fun Shell(
                                 val key = "detail:${shown.depth}:${detail.encode()}"
                                 detailKeys[key] = shown.depth
                                 saveable.SaveableStateProvider(key) {
-                                    DetailScreen(container, scope, detail, onBack = ::back, onOpen = ::open)
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        detail,
+                                        onBack = ::back,
+                                        onOpen = ::open,
+                                        onAdded = { item -> added = item }
+                                    )
                                 }
                             } else {
                                 TopLevelHost(destination, reduced, saveable) { top ->

@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.quickadd.AddedItem
 import java.time.Instant
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -98,7 +99,9 @@ data class AgentChatState(
     val askSendWaiting: Int? = null,
     val notice: ChatNotice? = null,
     /** The chat was archived, so the screen closes. */
-    val closed: Boolean = false
+    val closed: Boolean = false,
+    /** An answer just kept as a note or task; the shell's "Added to Notes" toast takes it, with Undo. */
+    val saved: AddedItem? = null
 ) {
     val chat: Chat? get() = view?.chat
 
@@ -125,6 +128,11 @@ sealed interface ChatEvent {
     data class ReplyTo(val post: ChatPost) : ChatEvent
 
     data object CancelReply : ChatEvent
+
+    /** Keep an agent's answer as a note, or as a task in the Inbox. */
+    data class Save(val post: ChatPost, val asTask: Boolean) : ChatEvent
+
+    data object SavedShown : ChatEvent
 
     data class Approve(val post: ChatPost) : ChatEvent
 
@@ -168,7 +176,8 @@ class AgentChatViewModel(
     private val store: AgentChatStore,
     live: Flow<LiveEvent>,
     private val chatId: String,
-    private val now: () -> Instant = Instant::now
+    private val now: () -> Instant = Instant::now,
+    private val saver: AnswerSaver? = null
 ) : ViewModel() {
     private val resource = store.chatView(chatId)
     private val mutableState = MutableStateFlow(AgentChatState())
@@ -202,6 +211,8 @@ class AgentChatViewModel(
             is ChatEvent.Mention -> mutableState.update { it.copy(draft = completeMention(it.draft, event.name)) }
             ChatEvent.Send -> send()
             is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
+            is ChatEvent.Save -> save(event.post, event.asTask)
+            ChatEvent.SavedShown -> mutableState.update { it.copy(saved = null) }
             ChatEvent.CancelReply -> mutableState.update { it.copy(replyTo = null) }
             is ChatEvent.SetMode -> setMode(event.mode)
             is ChatEvent.ConfirmMode -> confirmMode(event.sendWaiting)
@@ -396,7 +407,7 @@ class AgentChatViewModel(
 
     private fun showView(view: ChatView) {
         mutableState.update { current ->
-            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId]) }
+            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId], now()) }
             // An answer the stream started since the last read stays; one the chat stopped listing is over.
             val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
             val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
@@ -415,23 +426,13 @@ class AgentChatViewModel(
         }
     }
 
-    /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
-    private fun seed(progress: TurnProgress, live: LiveAnswer?): LiveAnswer {
-        val same = live?.takeIf { it.turnId == progress.turnId }
-        if (same != null && same.part >= progress.part) return same
-        val read = LiveAnswer(
-            progress.agentId,
-            progress.turnId,
-            progress.text,
-            progress.thinking,
-            progress.steps,
-            progress.moreSteps,
-            same?.since ?: now(),
-            progress.part,
-            stableLines = progress.stableLines
-        )
-        return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
-            answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+    private fun save(post: ChatPost, asTask: Boolean) {
+        val saver = saver ?: return
+        viewModelScope.launch {
+            when (val result = saver.save(post, asTask)) {
+                is AppResult.Success -> mutableState.update { it.copy(saved = result.value) }
+                is AppResult.Failure -> fail(result.error)
+            }
         }
     }
 
@@ -450,6 +451,26 @@ private fun heldId(post: ChatPost): String = post.recipients.firstOrNull()?.mess
 private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(", ") { it.name }
 
 private const val PREVIEW_CHARS = 60
+
+/** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): LiveAnswer {
+    val same = live?.takeIf { it.turnId == progress.turnId }
+    if (same != null && same.part >= progress.part) return same
+    val read = LiveAnswer(
+        progress.agentId,
+        progress.turnId,
+        progress.text,
+        progress.thinking,
+        progress.steps,
+        progress.moreSteps,
+        same?.since ?: now,
+        progress.part,
+        stableLines = progress.stableLines
+    )
+    return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
+        answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+    }
+}
 
 internal fun preview(body: String): String =
     body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(PREVIEW_CHARS)

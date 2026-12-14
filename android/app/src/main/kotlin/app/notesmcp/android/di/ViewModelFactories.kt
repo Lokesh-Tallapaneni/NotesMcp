@@ -15,6 +15,7 @@ import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.lists.AgentChatViewModel
+import app.notesmcp.android.ui.feature.lists.AnswerSaver
 import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
@@ -132,7 +133,14 @@ fun AppContainer.recordBatchFactory(projectId: String, typeName: String): ViewMo
 
 /** One open chat with agents, kept current by the live stream. */
 fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = viewModelFactory {
-    initializer { AgentChatViewModel(agentSessions, live.events, chatId) }
+    initializer {
+        AgentChatViewModel(
+            agentSessions,
+            live.events,
+            chatId,
+            saver = AnswerSaver(outbox.repository) { connectivity.state.value == ConnectionState.ONLINE }
+        )
+    }
 }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {

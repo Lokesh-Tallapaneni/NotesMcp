@@ -540,6 +540,8 @@
     <string name="agents_chat_send_again">Send again</string>
     <string name="agents_chat_reply">Reply</string>
     <string name="agents_chat_reply_to">Reply to %1$s</string>
+    <string name="agents_chat_save_note">Save as a note</string>
+    <string name="agents_chat_save_task">Save as a task</string>
     <string name="agents_chat_replying">Replying to %1$s: %2$s</string>
     <string name="agents_chat_reply_cancel">Cancel the reply</string>
     <string name="agents_chat_reply_earlier">Replying to an earlier message</string>
