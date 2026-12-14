@@ -15,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
+import app.notesmcp.android.domain.format.chatExportName
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
@@ -22,6 +23,8 @@ import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.TurnStep
+import java.io.File
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -83,6 +86,12 @@ class AgentSessionsRepository(
         work
     )
 
+    /** The chat as a Markdown file in [folder], named as the server names it, to share from the phone. */
+    suspend fun exportChat(chat: Chat, folder: File): AppResult<File> {
+        val file = File(folder, chatExportName(chat.title, clock.now().atZone(ZoneId.systemDefault()).toLocalDate()))
+        return api.export(chat.id, file, EXPORT_MAX_BYTES).map { file }
+    }
+
     /** Posts that contain [text], read from the server each time: the phone saves no message text to search. */
     suspend fun searchChats(text: String): AppResult<List<ChatSearchHit>> = api.search(text).map { it.toHits() }
 
@@ -139,3 +148,5 @@ class AgentSessionsRepository(
 
     override suspend fun removeQueued(messageId: String): AppResult<Unit> = api.removeQueued(messageId)
 }
+
+private const val EXPORT_MAX_BYTES = 20L * 1024 * 1024

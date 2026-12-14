@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import Annotated
+from urllib.parse import quote
 
-from veloce import APIRouter, Body, Query, Request
+from veloce import APIRouter, Body, Query, Request, Response
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
+from notesmcp.services import agent_chat_export as chat_export
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
 from notesmcp.services.agent_chat_views import ChatSummary
@@ -256,6 +258,23 @@ async def agent_chats_search(
     cache, _wake = get_cache_and_wake(request)
     hits = await views.search_posts(cache, q, chat_id=chat_id)
     return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
+
+
+@ui_router.get("/{chat_id}/export", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_export(request: Request, agg: Agg, chat_id: str) -> Response:
+    """The whole chat as one Markdown download, oldest first (a page link, not an MCP tool)."""
+    cache, _wake = get_cache_and_wake(request)
+    exported = await chat_export.export_chat(cache, chat_id, local_day=agg.local_day)
+    return Response(
+        body=exported.text.encode("utf-8"),
+        content_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(exported.filename)}",
+            "X-Content-Type-Options": "nosniff",
+            # Not kept by the browser cache: the chat must not outlive a sign-out.
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @ui_router.get("/posts/{post_id}/steps", dependencies=[needs_scope("admin"), _PERSON])

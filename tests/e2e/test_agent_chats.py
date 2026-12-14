@@ -832,3 +832,24 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
     assert out["kept"] == "release"
     assert "Planner" in out["scope"]
     assert out["cleared"] == ""
+
+
+async def test_a_chat_downloads_as_markdown_from_its_menu(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "Plan the launch")
+        expect(chat.locator(".ac-agent")).to_have_count(1)
+        chat.get_by_role("button", name="More actions for Planner").click()
+        with page.expect_download() as got:
+            page.get_by_role("menuitem", name="Export as Markdown").click()
+        download = got.value
+        text = Path(download.path()).read_text(encoding="utf-8")
+        return {"name": download.suggested_filename, "text": text}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["name"].startswith("chat-planner-") and out["name"].endswith(".md")
+    assert out["text"].startswith("# Planner\n")
+    assert "Plan the launch" in out["text"]

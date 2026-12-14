@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Export a chat with agents as Markdown: Export as Markdown in a chat's menu on the web downloads the whole chat, oldest first, each message under its author and time with reply quotes, held or declined notes and step counts; Share as Markdown on the phone opens the share sheet with the same file. New read model `GET /api/ui/agent-chats/{chat_id}/export`.
 - Search in chats with agents: a Search chats box on the Agents page (and the phone's Agents screen) finds messages across every chat, newest first, with the match marked. Opening a result opens the chat at that message and loads earlier pages if needed. On the web, Search this chat in a chat's menu narrows the search to that chat. New read model `GET /api/ui/agent-chats/search?q=&chat_id=`.
 - A role per agent ("Writes and runs tests"): set it in New agent or with Set role in the chat menu. Every turn tells the agent its role and a group names the others' roles, so agents know who does what. It shows beside the agent's name, and changing it needs no restart.
 - Name a note or task in a message to an agent with `[[Title]]`: its current text goes to the agent with the message (up to three, each cut at 4 KB), and the name links to the item in the chat. Only the person's own messages are read for names.

@@ -116,7 +116,8 @@ internal fun DetailScreen(
             catalog = catalogModel(container, scope, "catalog-admin"),
             onBack = onBack,
             onAdded = onAdded,
-            focusPost = route.postId
+            focusPost = route.postId,
+            exportChat = container::exportChat
         )
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),

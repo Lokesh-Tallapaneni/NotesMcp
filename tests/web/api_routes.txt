@@ -23,6 +23,7 @@ GET /agents
 GET /api/ui/agent-chats/list
 GET /api/ui/agent-chats/posts/{post_id}/steps
 GET /api/ui/agent-chats/search
+GET /api/ui/agent-chats/{chat_id}/export
 GET /api/ui/agent-chats/{chat_id}/view
 GET /api/ui/items/{item_id}/view
 GET /api/ui/map

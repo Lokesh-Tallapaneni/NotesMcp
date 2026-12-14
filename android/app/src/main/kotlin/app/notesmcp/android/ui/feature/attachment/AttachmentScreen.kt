@@ -1,12 +1,9 @@
 package app.notesmcp.android.ui.feature.attachment
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -46,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.attachment.AttachmentKind
@@ -56,6 +52,7 @@ import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.PageHeader
+import app.notesmcp.android.ui.common.handOver
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
@@ -339,27 +336,6 @@ private class OpenPdf private constructor(private val renderer: PdfRenderer) {
         }
     }
 }
-
-/** Hands [file] to another app read-only, through a content:// grant; never a file:// path. */
-private fun handOver(context: Context, file: File, mime: String, action: String) {
-    val uri = FileProvider.getUriForFile(context, context.packageName + PROVIDER_SUFFIX, file)
-    val intent = Intent(action).apply {
-        if (action == Intent.ACTION_SEND) {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-        } else {
-            setDataAndType(uri, mime)
-        }
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    try {
-        context.startActivity(Intent.createChooser(intent, null))
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.attachment_no_app, Toast.LENGTH_LONG).show()
-    }
-}
-
-private const val PROVIDER_SUFFIX = ".files"
 private const val LINES_PER_ROW = 40
 private const val MAX_ZOOM = 5f
 private const val MIN_RATIO = 0.2f

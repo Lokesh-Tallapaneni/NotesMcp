@@ -806,6 +806,7 @@
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
       items.push(["search", "Search this chat"]);
+      if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["delete", "Delete agent"]);
@@ -823,7 +824,16 @@
         else if (choice === "attach") sessions.attach(agent.id);
         else if (choice === "delete") sessions.confirmDelete(agent.id);
         else if (choice === "role") editRole(agent);
-        else if (choice === "search") {
+        else if (choice === "export") {
+          var link = document.createElement("a");
+          // A link, not a call: the browser downloads the file the server names.
+          link.href = "/api/ui/agent-chats/" + encodeURIComponent(c.id) + "/export";
+          link.download = "";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          NM.toast("Exported: " + c.title);
+        } else if (choice === "search") {
           // On a phone the list holds the search box; the chat stays open behind it.
           root.setAttribute("data-view", "list");
           setScope({ id: c.id, title: c.title });

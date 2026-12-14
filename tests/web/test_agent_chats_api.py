@@ -534,3 +534,35 @@ def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) 
 def test_search_needs_two_characters(server: Server) -> None:
     r = server.client.get(f"{UI}/search", params={"q": " a "}, headers=H)
     assert r.status_code == 422
+
+
+def test_a_chat_exports_as_markdown_oldest_first(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "When is the release?")
+    server.run(
+        messaging.send_post(
+            server.cache,
+            server.wake,
+            from_prefix="nmcp_plan",
+            to_prefixes=[LOCAL],
+            body="Friday.\n\n## Steps\n- tag it",
+            reply_to=asked["id"],
+        )
+    )
+    r = server.client.get(f"{UI}/direct:nmcp_plan/export", headers=H)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/markdown")
+    assert r.headers["content-disposition"].startswith("attachment;")
+    assert "chat-planner-" in r.headers["content-disposition"]
+    text = r.text
+    assert text.startswith("# Planner\n")
+    you, planner = text.index("**You** · "), text.index("**Planner** · ")
+    assert you < planner
+    assert "When is the release?" in text
+    assert "> Replying to You: When is the release?" in text
+    assert "Friday.\n\n## Steps\n- tag it" in text
+
+
+def test_exporting_a_chat_that_does_not_exist_is_not_found(server: Server) -> None:
+    r = server.client.get(f"{UI}/group:01JFNOPE00000000000000000/export", headers=H)
+    assert r.status_code == 404

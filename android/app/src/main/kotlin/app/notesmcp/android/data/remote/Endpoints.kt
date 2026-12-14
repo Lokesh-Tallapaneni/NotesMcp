@@ -69,6 +69,8 @@ internal object Endpoints {
 
     fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
 
+    fun agentChatExport(chatId: String) = "$UI/agent-chats/$chatId/export"
+
     fun agentChatPosts(chatId: String) = "$AGENT_CHATS/$chatId/posts"
 
     fun agentChatPostSteps(postId: String) = "$UI/agent-chats/posts/$postId/steps"

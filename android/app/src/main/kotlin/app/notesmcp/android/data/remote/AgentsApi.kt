@@ -19,6 +19,7 @@ import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.domain.model.AgentMainAction
+import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 
@@ -86,6 +87,10 @@ class AgentsApi(private val client: ApiClient) {
         query = mapOf("q" to text),
         strategy = AgentChatSearchDto.serializer()
     )
+
+    /** The whole chat as Markdown, written to [target]. */
+    suspend fun export(chatId: String, target: File, maxBytes: Long): AppResult<Unit> =
+        client.download(Endpoints.agentChatExport(chatId), target, maxBytes, { _, _ -> })
 
     suspend fun steps(postId: String): AppResult<AgentChatStepsDto> =
         client.get(Endpoints.agentChatPostSteps(postId), strategy = AgentChatStepsDto.serializer())

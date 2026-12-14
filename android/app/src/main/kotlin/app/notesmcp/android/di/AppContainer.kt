@@ -9,6 +9,7 @@ import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.settings.AppSettings
@@ -51,6 +52,7 @@ import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.data.sync.LiveConnection
 import app.notesmcp.android.domain.link.DeepLink
+import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.widget.TodayWidget
@@ -126,6 +128,10 @@ class AppContainer(context: Context) {
             dispatchers.default
         )
     }
+
+    /** The chat as a Markdown file in this app's cache, ready to share. */
+    suspend fun exportChat(chat: Chat): AppResult<File> =
+        agentSessions.exportChat(chat, File(appContext.cacheDir, EXPORT_CACHE))
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
@@ -297,6 +303,9 @@ class AppContainer(context: Context) {
 
 /** Folder under the cache directory for downloaded attachments (also named in res/xml/attachment_paths.xml). */
 const val ATTACHMENT_CACHE = "attachments"
+
+/** Shared chat exports; matches the "exports" cache-path in attachment_paths.xml. */
+const val EXPORT_CACHE = "exports"
 
 /** Now, and the server's zone, for the snooze and due-date choices and the quick-add line. */
 fun AppContainer.serverClock() =

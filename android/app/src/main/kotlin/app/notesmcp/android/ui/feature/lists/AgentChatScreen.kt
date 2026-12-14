@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.folderName
@@ -79,6 +80,7 @@ import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
+import java.io.File
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
@@ -89,7 +91,8 @@ fun AgentChatRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onAdded: (AddedItem) -> Unit = {},
-    focusPost: String? = null
+    focusPost: String? = null,
+    exportChat: (suspend (Chat) -> AppResult<File>)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.saved) {
@@ -109,7 +112,8 @@ fun AgentChatRoute(
         }
     }
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
-    val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent)
+    val share = exportChat?.let { rememberChatShare(it) }
+    val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
         ChatToast(state, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
@@ -117,8 +121,15 @@ fun AgentChatRoute(
     }
 }
 
-/** Start, stop and restart the agents of a chat, through the same admin actions as before. */
-internal class AgentActions(val allowed: Boolean, val onCatalog: (CatalogEvent) -> Unit) {
+/**
+ * Start, stop and restart the agents of a chat, through the same admin actions as before; [share] hands the
+ * chat as Markdown to another app (null where the screen cannot).
+ */
+internal class AgentActions(
+    val allowed: Boolean,
+    val onCatalog: (CatalogEvent) -> Unit,
+    val share: ((Chat) -> Unit)? = null
+) {
     fun run(agentId: String, name: String, action: AgentMainAction) =
         onCatalog(CatalogEvent.Run(CatalogAction.RunAgent(agentId, name, action)))
 
@@ -597,6 +608,12 @@ private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentA
     }
     if (chat.kind == ChatKind.GROUP) {
         ChoiceButton(stringResource(R.string.agents_chat_rename)) { show(ChatOverlay.Rename) }
+    }
+    agents.share?.let { share ->
+        ChoiceButton(stringResource(R.string.agents_chat_share)) {
+            close()
+            share(chat)
+        }
     }
     ChoiceButton(stringResource(R.string.agents_chat_archive)) {
         close()
