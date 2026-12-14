@@ -14,6 +14,7 @@ from veloce import Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.master_key import MasterKey
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.settings_store import AppSettingsStore
 
 if TYPE_CHECKING:
@@ -71,6 +72,12 @@ def access_settings_store(app: Any) -> AppSettingsStore | None:
 def wake_registry(app: Any) -> WakeRegistry | None:
     """The agent long-poll registry, or None before ``create_app`` installs it."""
     value: WakeRegistry | None = app.state.get("wake_registry")
+    return value
+
+
+def mcp_sessions(app: Any) -> LiveMcpSessions:
+    """The MCP session ids this server issued (always set by ``create_app``)."""
+    value: LiveMcpSessions = app.state.mcp_sessions
     return value
 
 

@@ -232,7 +232,8 @@ _WARNED_PEERS_MAX: Final = 1024
 
 def keyless_mcp_actor(session_id: str | None) -> Actor:
     """A keyless MCP caller: a reviewed write-scope agent, one identity per MCP session."""
-    tail = hashlib.sha256(session_id.encode()).hexdigest()[:8] if session_id else "anonymous"
+    # 128 bits: the prefix is shown to other agents, so it must not be matchable offline.
+    tail = hashlib.sha256(session_id.encode()).hexdigest()[:32] if session_id else "anonymous"
     return Actor(prefix=f"mcp-{tail}", label="MCP session", scope="write", kind="agent")
 
 

@@ -42,6 +42,7 @@ from notesmcp.security.api_key_middleware import (
     is_loopback_peer,
     rate_limit_key,
 )
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
@@ -646,6 +647,7 @@ def create_app(
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
 
     app.state.wake_registry = _WakeRegistry()
+    app.state.mcp_sessions = LiveMcpSessions()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)

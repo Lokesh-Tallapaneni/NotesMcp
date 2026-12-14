@@ -122,6 +122,11 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.accept()
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
             return
+        if session is not None and not await app_state.mcp_sessions(ws.app).is_live(session):
+            # The identity is derived from the id, so only an id /mcp issued names an inbox.
+            await ws.accept()
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="unknown_mcp_session")
+            return
         prefix = keyless_mcp_actor(session).prefix if session else LOOPBACK_PREFIX
     else:
         await ws.accept()
