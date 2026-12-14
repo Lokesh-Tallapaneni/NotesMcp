@@ -447,6 +447,7 @@ __all__ = [
     "PageTooLargeError",
     "PreconditionFailedError",
     "RateLimitFloorReached",
+    "RateLimitedError",
     "ReadOnlyError",
     "RecordValidationError",
     "ReleaseVerificationError",
