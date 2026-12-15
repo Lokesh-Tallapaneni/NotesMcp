@@ -107,6 +107,8 @@
   function typed() {
     return state.editing && state.view && $("note-body") ? { view: state.view, id: state.view.item.id, title: $("note-title").value.trim(), body: $("note-body").value } : null;
   }
+  // A save's result shows in the editor only while that note is still the one being edited.
+  function ownsEditor(v) { return v === state.view && state.editing && !!$("note-saved"); }
   function autosave(text) {
     clearTimeout(autoTimer);
     text = text || typed();
@@ -123,12 +125,17 @@
         v.item.title = text.title; v.item.body = text.body; v.item.updated_at = fresh;
         if (v === state.view) state.base = fresh;
         if (v !== state.view || !edited()) NM.draft.clear(text.id);
-        if ($("note-err")) $("note-err").textContent = "";
-        if ($("note-saved")) NM.savedNote($("note-saved"), "Saved");
+        if (!ownsEditor(v)) return;
+        $("note-err").textContent = "";
+        NM.savedNote($("note-saved"), "Saved");
       }).catch(function (e) {
-        if ($("note-saved")) $("note-saved").textContent = "";
-        if (e.status === 409 && v === state.view) return conflict(v, text.title, text.body);
-        if ($("note-err")) $("note-err").textContent = e.message; else NM.reportError(e);
+        if (!ownsEditor(v)) {
+          NM.reportError({ message: "Could not save " + NM.plainTitle(text.title) + ": " + e.message, status: e.status }, function () { autosave(text); });
+          return;
+        }
+        $("note-saved").textContent = "";
+        if (e.status === 409) return conflict(v, text.title, text.body);
+        $("note-err").textContent = e.message;
       });
     });
     return autoInflight;
