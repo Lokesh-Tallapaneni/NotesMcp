@@ -4197,6 +4197,17 @@ dialog[open] {
 .welcome-steps i.on {
   background: var(--ink);
 }
+/* Welcome when every step is done or skipped: one panel in place of the checklist. */
+.welcome-done {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 560px;
+  padding: 24px;
+}
+.welcome-done :is(h2, p) {
+  margin: 0;
+}
 .welcome-preview {
   padding: 24px;
   border-radius: var(--r-panel);

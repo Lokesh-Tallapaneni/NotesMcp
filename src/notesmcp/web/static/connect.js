@@ -7,24 +7,41 @@
   var kind = host.getAttribute("data-kind");
   var fail = NM.showError;
 
+  /* An agent counts however it connected: a key, the agent inbox (an agent on this computer needs no key),
+     or one this server runs. A list the caller may not read counts as empty. */
+  var none = { items: [] };
   function fetchWelcome() {
-    return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
+    return Promise.all([
+      NM.navCounts(),
+      NM.server.agents.connectedKeys().catch(function () { return none; }),
+      NM.server.agents.list().catch(function () { return none; }),
+      NM.server.agentSessions.list().catch(function () { return none; })
+    ]);
   }
+  // Connecting a source is optional: it can be skipped, in this browser, and the skip undone.
+  var SKIP_SOURCES = "nm-welcome-skip-sources";
+  function sourcesSkipped() { try { return localStorage.getItem(SKIP_SOURCES) === "1"; } catch (_) { return false; } }
+  function skipSources(on) { try { if (on) localStorage.setItem(SKIP_SOURCES, "1"); else localStorage.removeItem(SKIP_SOURCES); } catch (_) { /* nothing to keep it in */ } }
+  var lastWelcome = null;
   function paintWelcome(r) {
-    var n = r[0], keys = r[1].items;
+    lastWelcome = r;
+    var n = r[0];
     var items = n.tasks + n.notes;
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
+    var agents = r[1].items.length + r[2].items.length + r[3].items.length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
-      { done: remote > 0, title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
-      { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
-      { done: false, title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
+      { done: remote > 0, skipped: !remote && sourcesSkipped(), title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use. Optional.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a><button type="button" class="btn quiet" data-skip-sources>Skip this step</button>' },
+      { done: agents > 0, title: "Connect an agent", body: "AI tools connect over MCP: on this computer with no key, from elsewhere with one. They show up under Agents.", cta: '<a class="btn" href="/settings?tab=mcp">Connect an AI tool</a>' },
+      { done: NM.searchUsed(), title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
+    if (steps.every(function (s) { return s.done || s.skipped; })) { paintSetUp(steps[1].skipped); return; }
     var finished = steps.filter(function (s) { return s.done; }).length;
     $("sub").textContent = finished + " of " + steps.length + " done";
     var segments = '<div class="welcome-steps" role="img" aria-label="' + finished + " of " + steps.length + ' steps done">' + steps.map(function (s) { return '<i class="' + (s.done ? "on" : "") + '"></i>'; }).join("") + "</div>";
     var list = steps.map(function (s, i) {
-      return '<div class="row s-3589bfc">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + (s.done ? '<span class="meta">Done</span>' : s.cta) + "</div>";
+      var end = s.done ? '<span class="meta">Done</span>' : s.skipped ? '<span class="meta">Skipped</span><button type="button" class="btn quiet" data-unskip-sources>Undo</button>' : s.cta;
+      return '<div class="row s-3589bfc">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + end + "</div>";
     }).join("");
     var preview = '<aside class="welcome-preview" aria-label="Preview"><div class="meta s-ee7bbda">What you will see each morning</div><div class="panel s-01b9273"><h2 class="h2 s-761d3ad">Today</h2>' +
       '<div class="row s-dace990">' + NM.status("overdue") + '<span>Things that are late, first</span></div>' +
@@ -33,6 +50,26 @@
       '<div class="row s-dace990"><span class="src-tag">AZ</span><span>Which sources are fresh and which are not</span></div></div>' +
       '<p class="meta s-1b0f499">One list across every tool, with links between tasks and notes. Your agents use the same data through MCP.</p></aside>';
     host.innerHTML = '<div class="welcome-grid"><div>' + segments + '<div class="panel s-bd37e1a">' + list + "</div></div>" + preview + "</div>";
+  }
+
+  // Every step done or skipped: Welcome has done its job, so it says so instead of drawing the checklist.
+  function paintSetUp(skippedSources) {
+    $("sub").textContent = "Every step is done.";
+    host.innerHTML = '<section class="panel welcome-done" aria-labelledby="h-set-up"><h2 class="h2" id="h-set-up">You\'re set up</h2>' +
+      '<p class="meta">Today is where each day starts: what is late, what is waiting, and what your agents changed for you to Keep or Undo.</p>' +
+      (skippedSources ? '<p class="meta">Connect a source any time in <a class="link" href="/settings?tab=sources">Settings › Sources</a>.</p>' : "") +
+      '<a class="btn primary" href="/today">Open Today</a></section>';
+  }
+  if (kind === "welcome") {
+    document.addEventListener("nm:search-used", function () { if (lastWelcome) paintWelcome(lastWelcome); });
+    host.addEventListener("click", function (e) {
+      var skip = e.target.closest("[data-skip-sources], [data-unskip-sources]");
+      if (!skip || !lastWelcome) return;
+      skipSources(skip.hasAttribute("data-skip-sources"));
+      paintWelcome(lastWelcome);
+      var back = host.querySelector("[data-unskip-sources], [data-skip-sources], .welcome-done .btn");
+      if (back) back.focus();
+    });
   }
 
   var chosen = null;

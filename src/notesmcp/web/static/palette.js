@@ -4,6 +4,16 @@
   var NM = (window.NM = window.NM || {});
   var empty = NM.isEmpty;
 
+  /* Welcome's "Jump anywhere" step: done once search has been opened in this browser, from the palette
+     or the Search page (where a phone's header icon leads). */
+  var SEARCH_USED = "nm-search-used";
+  NM.searchUsed = function () { try { return localStorage.getItem(SEARCH_USED) === "1"; } catch (_) { return false; } };
+  NM.noteSearchUsed = function () {
+    if (NM.searchUsed()) return;
+    try { localStorage.setItem(SEARCH_USED, "1"); } catch (_) { /* nothing to keep it in */ }
+    document.dispatchEvent(new CustomEvent("nm:search-used"));
+  };
+
   /* One sentence for a sync's results, the same on the palette and the Sources page.
      With ``name`` it describes that source; otherwise it counts every outcome. */
   NM.syncSummary = function (results, name) {
@@ -129,6 +139,7 @@
         }).catch(function () { /* the actions still show, without the state-specific wording */ });
       }
       dlg.showModal(); query(); input.focus();
+      NM.noteSearchUsed();
     }
     var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
     /* Opens the palette straight into one action (the item page's "Set" buttons use it). */

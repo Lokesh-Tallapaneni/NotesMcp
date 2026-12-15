@@ -7,6 +7,7 @@
   var kind = host.getAttribute("data-kind");
   var fail = NM.showError;
 
+  if (kind === "search") NM.noteSearchUsed();
   var found = null, searchIn = "all";
   // The server sends a snippet as plain text, matches in [brackets] and "…" where it was cut.
   function snippet(s) {
