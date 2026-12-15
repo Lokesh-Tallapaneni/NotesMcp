@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Notes: code blocks read in the Notes page have a Copy button, as on the item page, also after the body is redrawn in place (a ticked checklist line).
 - Item page: moving a task to another project while the old project's people were still loading no longer replaces the Assignee picker with the old project's text or drops Assignee from Add property.
 - Insights: Show more and Export CSV use the grouping the table was drawn with. Clicking Show more while a new grouping was loading used to give the rows links for the new grouping (a tag name sent as a due week, which Tasks refused).
 - Undo on a grouped toast ("Undone: Plan ×2") runs each action newest first and waits for one to finish before the next. On Review, putting back two undone changes to the same field no longer fails with a conflict on the newer one.

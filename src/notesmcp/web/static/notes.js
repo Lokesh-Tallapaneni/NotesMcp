@@ -206,6 +206,7 @@
       state.view = v;
       if (v.can.body && NM.draft.get(id)) { state.editing = true; editor(v); return; }
       $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p class="s-c94d43e">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc' + (v.can.body ? ' editable" tabindex="0" aria-describedby="note-hint"' : '"') + '><h2 class="note-title">' + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>" + (v.can.body ? '<span class="sr-only" id="note-hint">Click the note or press Enter to edit it. It saves as you type.</span>' : "");
+      NM.codeCopy($("note-pane"));
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
       $("note-pane").innerHTML = e && e.status === 404
@@ -220,7 +221,9 @@
       if (!state.view || state.view.item.id !== id || state.editing) return;
       state.view = v;
       var body = document.querySelector("#note-pane .body");
-      if (body) body.innerHTML = v.rendered_body || '<p class="muted">Empty note.</p>';
+      if (!body) return;
+      body.innerHTML = v.rendered_body || '<p class="muted">Empty note.</p>';
+      NM.codeCopy(body.parentNode);
     });
   }
 
