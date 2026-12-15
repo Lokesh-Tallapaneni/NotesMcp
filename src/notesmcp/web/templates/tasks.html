@@ -81,6 +81,12 @@
   <div id="sheet-body"></div>
 </dialog>
 
+{#- Below 1200 px the peek has no column beside the list, so a tapped task opens here, over it. #}
+<dialog id="peek-sheet" class="sheet peek-sheet" aria-label="Task">
+  <div class="grab" aria-hidden="true"></div>
+  <div id="peek-sheet-body"></div>
+</dialog>
+
 {#- Shown until a row key has been used once; after that one button leads to the full list (?). #}
 <button type="button" class="btn quiet keys-btn" data-open-keymap hidden><kbd>?</kbd> Keyboard shortcuts</button>
 <div class="hints" id="task-keys" aria-label="Keyboard shortcuts">

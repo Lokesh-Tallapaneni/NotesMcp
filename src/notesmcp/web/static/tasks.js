@@ -195,7 +195,8 @@
       '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       (t.status === "done" ? NM.status(t.status) : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>") +
-      '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
+      // The row is the tab stop (Enter opens it), so its title link is not a second one.
+      '<div class="s-3922d32"><a class="t-title" href="/item/' + encodeURIComponent(t.id) + '" tabindex="-1" draggable="false">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref, t.external_url) + "</div></div>"
@@ -335,14 +336,22 @@
     document.getElementById("bulk-n").textContent = state.sel.size + " selected" + (hidden ? ", " + hidden + " not shown" : "");
   }
 
+  /* Below 1200 px the list takes the full width, so the peek opens as a sheet over it instead of under it. */
+  var NARROW = NM.below("wide");
+  function peekSheet() { return document.getElementById("peek-sheet"); }
+  function openPeekSheet() { var s = peekSheet(); if (s && !s.open && state.focus) s.showModal(); }
+  function closePeekSheet() { var s = peekSheet(); if (s && s.open) s.close(); }
   function peek(id) {
     state.focus = id;
-    document.getElementById("task-cols").classList.toggle("no-peek", !id);
+    var narrow = NARROW.matches;
+    document.getElementById("task-cols").classList.toggle("no-peek", !id || narrow);
     var t = state.data.items.filter(function (x) { return x.id === id; })[0];
-    var host = document.getElementById("peek");
-    if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
+    var host = document.getElementById(narrow ? "peek-sheet-body" : "peek");
+    document.getElementById(narrow ? "peek" : "peek-sheet-body").innerHTML = "";
+    if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; if (narrow) closePeekSheet(); return; }
     host.innerHTML =
-      '<div class="s-a3d12b9"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
+      '<div class="s-a3d12b9">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
+      (narrow ? '<button type="button" class="btn quiet" data-close-peek>Close</button>' : "") + "</div>" +
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
@@ -530,18 +539,32 @@
       if (k === "clear") { state.sel.clear(); renderList(); renderBulk(); } else if (k === "snooze") { var ids = Array.from(state.sel); NM.pickSnooze(b).then(function (ch) { if (ch) act("snooze", ids, ch.until); }); } else act(k, Array.from(state.sel));
       return;
     }
+    if (e.target.closest("[data-close-peek]") || e.target === peekSheet()) { closePeekSheet(); return; }
     var a = e.target.closest("[data-act]");
-    if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one, undefined, a); return; }
+    if (a) {
+      var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")], fromSheet = !!a.closest("#peek-sheet");
+      if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (!ch) return; if (fromSheet) closePeekSheet(); act("snooze", one, ch.until); }); }
+      else { if (fromSheet) closePeekSheet(); act(kind2, one, undefined, a); }
+      return;
+    }
     var r = e.target.closest(".task[data-id]");
+    var link = r && e.target.closest("a[href]");
     // A link in a row (the source chip) opens its page, never the peek.
-    if (r && e.target.closest("a[href]")) return;
+    if (link && !link.classList.contains("t-title")) return;
     if (r) {
       var id = r.getAttribute("data-id");
-      if (isLiftClick(e)) return;
+      if (isLiftClick(e)) { if (link) e.preventDefault(); return; }
+      // The title opens the task's page where the peek has no room, and on a modified click anywhere; a plain
+      // click on a wide screen peeks as the rest of the row does, and while picking rows on a phone it picks.
+      if (link) {
+        var picking = state.sel.size && PHONE.matches;
+        if (!picking && (NARROW.matches || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+        e.preventDefault();
+      }
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); if (NARROW.matches) openPeekSheet(); }
     }
   });
 
@@ -575,7 +598,8 @@
   }
   document.addEventListener("pointerdown", function (e) {
     var r = e.pointerType === "touch" && e.target.closest(".task[data-id]");
-    if (!r || e.target.closest("a, button, input")) return;
+    // The title link is the row itself under a finger: holding it selects, like the rest of the row.
+    if (!r || e.target.closest("a:not(.t-title), button, input")) return;
     endPress();
     press = { x: e.clientX, y: e.clientY, id: r.getAttribute("data-id"), timer: setTimeout(holdPress, PRESS_MS) };
   });
@@ -634,7 +658,7 @@
       if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
       renderList(); renderBulk();
     } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
-      e.preventDefault(); peek(t.getAttribute("data-id")); renderList();
+      e.preventDefault(); peek(t.getAttribute("data-id")); renderList(); if (NARROW.matches) openPeekSheet();
     } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }
     else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
   });

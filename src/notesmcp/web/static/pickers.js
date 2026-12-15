@@ -42,7 +42,9 @@
      ``opts.onClose`` hears a dismissal (outside click, Escape). Returns ``stop(restoreFocus)``.
      Every popover (menus, snooze, date picker) goes through here. */
   NM.popover = function (menu, opts) {
-    document.body.appendChild(menu);
+    // Inside an open modal dialog the menu joins the dialog, or it would sit under the dialog's top layer.
+    var layer = opts.anchor && opts.anchor.closest ? opts.anchor.closest("dialog[open]") : null;
+    (layer || document.body).appendChild(menu);
     var at = opts.at(menu);
     NM.placeMenu(menu, at.left, at.top, opts.anchor);
     var items = Array.prototype.slice.call(menu.querySelectorAll("button"));

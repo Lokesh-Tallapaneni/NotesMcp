@@ -3252,6 +3252,9 @@ tr.kb-cursor > td:first-child {
   box-shadow: inset 2px 0 0 var(--ink);
 }
 .task .t-title {
+  display: block;
+  color: inherit;
+  text-decoration: none;
   font-weight: var(--fw-medium);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3706,16 +3709,19 @@ bdi {
   top: 16px;
   padding: 16px;
 }
-.peek dl {
+.peek dl,
+.peek-sheet dl {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 6px 16px;
   margin: 12px 0;
 }
-.peek dt {
+.peek dt,
+.peek-sheet dt {
   color: var(--ink-2);
 }
-.peek dd {
+.peek dd,
+.peek-sheet dd {
   margin: 0;
   text-align: right;
 }
@@ -6225,7 +6231,31 @@ body[data-page="tasks"] .sheet-opts {
   }
 }
 @media (min-width:600px) {
-  body[data-page="tasks"] dialog.sheet {
+  body[data-page="tasks"] dialog.sheet:not(.peek-sheet) {
+    display: none!important;
+  }
+}
+/* Below 1200 px the peek is a sheet over the list (no column beside it); from 1200 px it is the side panel. */
+@media (max-width:1199.98px) {
+  body[data-page="tasks"] dialog.peek-sheet[open] {
+    display: block;
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0 auto;
+    width: min(100%, 640px);
+    max-width: 100%;
+    max-height: 85vh;
+    overflow: auto;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    animation: sheet-in var(--t-base) var(--ease-sheet);
+  }
+}
+body[data-page="tasks"] .peek-sheet .s-a3d12b9 {
+  align-items: center;
+}
+@media (min-width:1200px) {
+  body[data-page="tasks"] dialog.peek-sheet {
     display: none!important;
   }
 }
