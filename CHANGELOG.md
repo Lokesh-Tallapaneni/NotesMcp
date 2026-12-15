@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: tapping near the end of an editable tag's name opens the tag instead of removing it. The x has its own 48 dp space.
 - Android: in a right-to-left language, list rows are mirrored, so the task circle you see is the one you tap. Pick a date's button shows the time the way your language writes it ("4:00 PM", not "16:00").
 - Android: typing a time that has already passed today ("3pm" at 4 pm) in Pick a date now sets tomorrow, as quick add does. "!9:30 pm" is read as a time in both places, with no "pm" left in the title. A saved answer's title is never cut through the middle of an emoji.
 - Agent chats on Android: an alert about an agent's answer names that answer. Writing again without opening the chat no longer announces the same answer a second time with your own message as its text. The chat list now carries `unread_answer`.

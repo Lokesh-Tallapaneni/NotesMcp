@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -170,5 +171,24 @@ class ControlSemanticsTest {
             }
         }
         rule.onNodeWithText("Save changes").assertHeightIsAtLeast(Sizes.control)
+    }
+
+    @Test
+    fun aRemovableTagsXTargetNeverCoversItsLabel() {
+        var opened = 0
+        var removed = 0
+        show {
+            Chip("#urgent", onClick = { opened++ }, onRemove = { removed++ }, removeDescription = "Remove tag #urgent")
+        }
+        val label = rule.onNodeWithText("#urgent", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val x = rule.onNodeWithContentDescription("Remove tag #urgent").assertHeightIsAtLeast(Sizes.touchTarget)
+        val target = x.getUnclippedBoundsInRoot()
+        assertTrue(
+            "x target starts at ${target.left}, label ends at ${label.right}",
+            target.left.value >= label.right.value - 0.5f
+        )
+        assertTrue("x target is ${target.width} wide", target.width.value >= Sizes.touchTarget.value - 0.5f)
+        x.performClick()
+        assertEquals(1 to 0, removed to opened)
     }
 }

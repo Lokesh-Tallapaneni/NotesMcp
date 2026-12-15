@@ -98,7 +98,15 @@ fun Chip(
         ) {
             AppText(label, style = AppTheme.type.secondary, color = text, maxLines = 1)
             if (trailing != null) AppText(trailing, style = AppTheme.type.secondary, color = trailingColor)
-            if (onRemove != null) AppIcon(R.drawable.ic_close, tint = trailingColor, size = REMOVE_ICON)
+            if (onRemove != null) {
+                // With the row's gap, the x sits centred in a 48 dp slot of its own: its target never covers the label.
+                AppIcon(
+                    R.drawable.ic_close,
+                    Modifier.padding(start = REMOVE_SLOT_GAP),
+                    tint = trailingColor,
+                    size = REMOVE_ICON
+                )
+            }
         }
     }
     val pill: @Composable (Modifier) -> Unit = { at ->
@@ -127,6 +135,9 @@ fun Chip(
 }
 
 private val REMOVE_ICON = 16.dp
+
+/** Added to the row's 8 dp gap so the x has 16 dp each side: 16 + 16 + 16 = the 48 dp target. */
+private val REMOVE_SLOT_GAP = 8.dp
 
 /** Round avatar for a person (initials) or a square one for an agent (mono). */
 @Composable
