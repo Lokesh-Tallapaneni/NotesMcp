@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
@@ -151,9 +152,13 @@ class AppContainer(context: Context) {
         AttachmentFiles(FileApi(apiClient), connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
     }
 
+    /** Work on the signed-in account's data; sign-out holds it, so no check straddles the wipe. */
+    val accountWork = Mutex()
+
     private val wiper = DeviceDataWiper(
         clearDatabase = { withContext(dispatchers.io) { database.clearAllTables() } },
         clearAttachments = { withContext(dispatchers.io) { attachmentFiles.clear() } },
+        clearExports = { withContext(dispatchers.io) { File(appContext.cacheDir, EXPORT_CACHE).deleteRecursively() } },
         clearRecents = {
             settings.setRecentSearches(emptyList())
             settings.setRecentProjects(emptyList())
@@ -180,7 +185,7 @@ class AppContainer(context: Context) {
         SyncModule(notesApi, database, clock, connectivity, sessionRepository)
     }
 
-    val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
+    val signOut: SignOut by lazy { SignOut(sessionRepository, accountWork, wiper) }
 
     val readRepository: ReadRepository by lazy {
         ReadRepository(

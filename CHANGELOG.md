@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: signing out also deletes shared chat exports from the app's cache, and a chat or reminder check running in the background at that moment can no longer write the old account's chats or tasks back, or post their notifications, after the wipe.
 - Android: a phone-tab or palette choice is still saved if you close the picker before the server answers, and a refresh that runs during the save no longer brings back the old tabs or palette. Two refused palette saves in a row return to the palette the server holds, not to the first unsaved choice.
 - Android: if you switch off only the agent chats or reminders notification channel, those notices are kept and offered again when you switch it back on, instead of being counted as shown.
 - Agents: the Archived shelf you opened stays open when the chat list refreshes in the background, instead of closing under you (and hiding Restore) whenever an agent answers or another chat changes.

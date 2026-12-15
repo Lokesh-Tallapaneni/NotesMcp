@@ -13,6 +13,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.reminder.AgentChatNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 private const val WORK_NAME = "agent_chats"
 private const val EVERY_MINUTES = 15L
@@ -25,13 +26,16 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
     override suspend fun doWork(): Result {
         val container = (applicationContext as NotesApp).container
         container.awaitReady()
-        if (container.sessionRepository.account.value?.canAdmin != true) return Result.success()
-        val chats = container.agentSessions.chatList()
-        if (chats.refresh() !is AppResult.Success) return Result.success()
-        val list = chats.observe().first()?.value ?: return Result.success()
-        val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
-        if (notices.isNotEmpty() && container.agentChatNotifier.show(notices)) {
-            container.settings.markNotified(notices.map { it.key })
+        // Held from the account check to the last write, so a sign-out never lands in the middle.
+        container.accountWork.withLock {
+            if (container.sessionRepository.account.value?.canAdmin != true) return Result.success()
+            val chats = container.agentSessions.chatList()
+            if (chats.refresh() !is AppResult.Success) return Result.success()
+            val list = chats.observe().first()?.value ?: return Result.success()
+            val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
+            if (notices.isNotEmpty() && container.agentChatNotifier.show(notices)) {
+                container.settings.markNotified(notices.map { it.key })
+            }
         }
         return Result.success()
     }
