@@ -9,9 +9,11 @@
   // Kinds in plain words; the stored names stay what the API and agents use.
   var KINDS = [["text", "Text"], ["number", "Number"], ["boolean", "Yes or no"], ["date", "Date"], ["datetime", "Date and time"], ["url", "Web address"], ["email", "Email address"], ["money", "Money"], ["percent", "Percent"], ["enum", "One of a list"], ["list", "List"], ["reference", "Link to a record"], ["object", "Group of fields"]];
   var ITEM_KINDS = KINDS.slice(0, 4);
-  // A field that fits a list row and one that can identify a record (the server's rules, said before saving).
+  // A field that fits a list row and one that can identify a record: the server's rules (core/records.py
+  // is_summary_kind and _KEY_KINDS), said before saving. A key must also be required, which ticking it does.
+  var KEY_KINDS = ["text", "number", "date", "enum", "reference", "datetime", "url", "email"];
   function fitsList(f) { return f.kind !== "list" && f.kind !== "object" && !(f.kind === "text" && f.long); }
-  function canIdentify(f) { return fitsList(f) && f.kind !== "reference" && f.kind !== "boolean"; }
+  function canIdentify(f) { return KEY_KINDS.indexOf(f.kind) >= 0 && !f.many; }
 
   /* Templates fill a new, empty type; every name follows the field-name rule (lower case, digits, _). */
   var TEMPLATES = {
@@ -263,11 +265,14 @@
       if (e.target.id === "schema-csv" && e.target.files[0]) { importCsv(e.target.files[0]); e.target.value = ""; return; }
       var tr = e.target.closest("[data-field-row]");
       if (!tr) return;
-      // A field that identifies a record must be filled in, so ticking it ticks Required.
+      // A field that identifies a record must be filled in: ticking the key ticks Required, unticking Required
+      // unticks the key.
       if (e.target.name === "key" && e.target.checked) tr.querySelector('[name="required"]').checked = true;
-      if (e.target.name === "kind") {
-        var f = baseField(tr);
-        tr.querySelector("[data-details]").innerHTML = detailsHtml(f);
+      if (e.target.name === "required" && !e.target.checked) tr.querySelector('[name="key"]').checked = false;
+      if (e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
+      // Kind, Long text and Many decide whether the field fits a list and can be a key; a choice it lost is cleared.
+      if (["kind", "long", "many"].indexOf(e.target.name) >= 0) {
+        var f = fieldFromRow(tr);
         [["summary", fitsList(f)], ["key", canIdentify(f)]].forEach(function (p) { var box = tr.querySelector('[name="' + p[0] + '"]'); box.disabled = !p[1]; if (!p[1]) box.checked = false; });
       }
     });

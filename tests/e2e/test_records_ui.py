@@ -1077,3 +1077,61 @@ def _column_keys(world: World) -> dict[str, Any]:
 async def test_column_choices_keep_keyboard_focus_after_the_menu_redraws(world: World) -> None:
     out = await asyncio.to_thread(_column_keys, world)
     assert out == {"after_tick": "website", "after_reset": "Default columns"}
+
+
+def _key_and_list_rules(world: World) -> dict[str, Any]:
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Ticket")
+        key_ok = {}
+        for kind in ("money", "percent", "boolean", "reference"):
+            row = add(page, f"f_{kind}", kind)
+            key_ok[kind] = row.locator('[name="key"]').is_enabled()
+            row.locator("[data-remove-field]").click()
+        out["key_ok"] = key_ok
+        company = add(page, "company", "reference")
+        company.locator('[name="target_type"]').select_option("Company")
+        company.locator('[name="key"]').check()
+        out["key_ticks_required"] = company.locator('[name="required"]').is_checked()
+        # Many links cannot identify a record; ticking Many takes the key away.
+        company.locator('[name="many"]').check()
+        out["many_key"] = [
+            company.locator('[name="key"]').is_enabled(),
+            company.locator('[name="key"]').is_checked(),
+        ]
+        company.locator('[name="many"]').uncheck()
+        company.locator('[name="key"]').check()
+        body = add(page, "body", "text")
+        body.locator('[name="summary"]').check()
+        body.locator('[name="long"]').check()
+        out["long_in_lists"] = [
+            body.locator('[name="summary"]').is_enabled(),
+            body.locator('[name="summary"]').is_checked(),
+        ]
+        out["long_key"] = body.locator('[name="key"]').is_enabled()
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Ticket")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_editor_offers_the_servers_key_and_list_rules(world: World) -> None:
+    out = await asyncio.to_thread(_key_and_list_rules, world)
+    assert out["key_ok"] == {
+        "money": False,
+        "percent": False,
+        "boolean": False,
+        "reference": True,
+    }
+    assert out["key_ticks_required"] is True and out["many_key"] == [False, False]
+    assert out["long_in_lists"] == [False, False] and out["long_key"] is True
