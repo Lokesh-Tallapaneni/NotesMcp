@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from notesmcp.cache.unified import _POSTGRES_MIGRATIONS_DIR
+import notesmcp
 from notesmcp.doctor import run_doctor
 from notesmcp.storage.migrations import migration_version
 from tests.databases import SQLITE_FILE, SQLITE_FILE_BACKUP, fresh_postgres_dsn, make_cache
@@ -142,7 +142,8 @@ async def test_s05_a_postgres_database_is_checked_through_the_server_s_own_drive
     monkeypatch.setenv("NOTESMCP_SOURCES", "local")
     assert await run_doctor() == 0
     out = capsys.readouterr().out
-    latest = max(migration_version(p) for p in _POSTGRES_MIGRATIONS_DIR.glob("*.sql"))
+    postgres_migrations = Path(notesmcp.__file__).parent / "storage" / "postgres" / "migrations"
+    latest = max(migration_version(p) for p in postgres_migrations.glob("*.sql"))
     assert "  database: postgres (host " in out and f"{latest}]" in out
     assert "search index: 0 of 0 items indexed" in out and out.rstrip().endswith("OK")
     assert not (tmp_path / "unused.db").exists()

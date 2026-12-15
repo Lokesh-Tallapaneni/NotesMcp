@@ -81,6 +81,15 @@ async def test_the_owners_message_starts_the_count_again(cache: UnifiedCache) ->
     assert onward.held == "approval"
 
 
+async def test_the_owners_reply_inside_a_long_chain_starts_at_zero(cache: UnifiedCache) -> None:
+    sent = await _bounce(cache, messaging.MAX_HOPS)
+    chat_id = sent[-1].chat_id
+    owner = await _say(cache, LOCAL, "amy", sent[-1].post_id, chat_id=chat_id)
+    answer = await _say(cache, "amy", "zed", owner.post_id, chat_id=chat_id)
+    assert (await _hop(cache, owner.post_id), await _hop(cache, answer.post_id)) == (0, 1)
+    assert answer.held is None
+
+
 async def test_an_answer_to_the_owner_is_never_held(cache: UnifiedCache) -> None:
     sent = await _bounce(cache, messaging.MAX_HOPS + 1)
     to_owner = await _say(cache, "zed", LOCAL, sent[-2].post_id, chat_id=sent[-2].chat_id)

@@ -278,7 +278,8 @@ async def test_an_agent_picked_from_the_menu_is_tagged_after_a_rename(
 
 async def test_picked_and_typed_tags_add_up(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _group(cache)
-    body = "@Planner and @Builder, sync up"
+    # Planner (bob) only picked, Builder (amy) only typed: losing either source changes the answer.
+    body = "@Builder, sync up"
     assert await _post_picked(cache, wake, chat_id, body, ["bob"]) == ["amy", "bob"]
 
 
