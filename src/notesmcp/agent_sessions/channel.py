@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import sys
 import threading
 from collections.abc import Callable
@@ -23,8 +24,11 @@ from notesmcp.agent_sessions.listen import (
     InboxWatcher,
     Incoming,
     KeyRefusedError,
+    refusal_reason,
     refused_text,
 )
+
+logger = logging.getLogger(__name__)
 
 SERVER_NAME: Final = "notesmcp-inbox"
 DEFAULT_PROTOCOL: Final = "2025-06-18"
@@ -47,6 +51,21 @@ REPLY_TOOL: Final = {
 }
 
 
+# Three outcomes, so a model never resends what may have arrived: sent, not sent, or unknown.
+_SENT: Final = {
+    "delivered": "Sent to {to}.",
+    "queued": "Sent to {to}; it is busy and reads it after its current turn.",
+    "waiting_for_approval": "Sent to {to}; it waits for the owner's approval first.",
+}
+_NOT_REACHED: Final = (
+    "Not sent: cannot reach the server. Call reply again with the same message_id and text."
+)
+_UNKNOWN: Final = (
+    "It is not known whether this reached {to}: the server did not answer. Call reply again "
+    "with the same message_id and text to find out; it is never sent twice."
+)
+
+
 def frame(message: Incoming) -> str:
     return f"Message from {message.from_name} ({message.from_prefix}):\n{message.body}"
 
@@ -66,6 +85,8 @@ class ChannelServer:
         self._write = write
         self._ready = asyncio.Event()
         self._senders: dict[str, str] = {}
+        # Answered messages whose read mark has not reached the server yet.
+        self._unacked: set[str] = set()
 
     def _send(self, message: dict[str, Any]) -> None:
         self._write(json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False))
@@ -172,6 +193,7 @@ class ChannelServer:
         args: dict[str, Any] = given if isinstance(given, dict) else {}
         if params.get("name") != "reply":
             return _tool_error(f"unknown tool: {params.get('name')}")
+        await self._ack_answered()
         message_id = str(args.get("message_id") or "")
         text = str(args.get("text") or "")
         to = self._senders.get(message_id)
@@ -179,17 +201,37 @@ class ChannelServer:
             return _tool_error(f"no message {message_id!r} arrived on this channel")
         if not text.strip():
             return _tool_error("text is empty")
+        # One key per answered message: calling again after a lost answer never sends twice.
+        send = {"to_prefix": to, "body": text, "reply_to": message_id}
         try:
-            await self._watcher.call(
-                "POST", "/agents/send", {"to_prefix": to, "body": text, "reply_to": message_id}
+            sent = await self._watcher.call(
+                "POST", "/agents/send", {**send, "idempotency_key": f"channel:{message_id}"}
             )
-            await self._watcher.call("POST", "/agents/ack", {"message_ids": [message_id]})
         except KeyRefusedError as e:
             return _tool_error(refused_text(e))
-        except httpx.HTTPError as e:
-            return _tool_error(f"could not send: {e}")
-        self._senders.pop(message_id, None)
-        return {"content": [{"type": "text", "text": f"Sent to {to}."}]}
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            return _tool_error(_NOT_REACHED)
+        except httpx.HTTPStatusError as e:
+            return _tool_error(f"Not sent: {refusal_reason(e.response)}")
+        except httpx.TransportError:
+            return _tool_error(_UNKNOWN.format(to=to))
+        self._unacked.add(message_id)
+        await self._ack_answered()
+        status = sent.get("status") if isinstance(sent, dict) else None
+        said = _SENT.get(str(status), _SENT["delivered"]).format(to=to)
+        return {"content": [{"type": "text", "text": said}]}
+
+    async def _ack_answered(self) -> None:
+        """Mark answered messages read; one the server did not hear is tried again next time."""
+        if not self._unacked:
+            return
+        ids = sorted(self._unacked)
+        try:
+            await self._watcher.call("POST", "/agents/ack", {"message_ids": ids})
+        except (httpx.HTTPError, KeyRefusedError) as e:
+            logger.warning("channel_ack_failed", extra={"messages": len(ids), "error": str(e)})
+            return
+        self._unacked.difference_update(ids)
 
 
 def _tool_error(text: str) -> dict[str, Any]:

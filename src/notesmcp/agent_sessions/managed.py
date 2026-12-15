@@ -33,7 +33,7 @@ from notesmcp.agent_sessions.runtime import (
 )
 from notesmcp.agent_sessions.runtimes import RUNTIME_LABELS
 from notesmcp.agents import chat_routing, messaging
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import DuplicateAskError, NotesMCPError
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -97,6 +97,12 @@ _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
     "cap": "it stopped responding",
     "crashed": "it stopped unexpectedly",
+}
+
+NOT_SENT: Final = "{name}'s answer was not sent: {why}."
+_NOT_SENT_WHY: Final[dict[str, str]] = {
+    "pending_limit_exceeded": "too many of its messages to you are still unread",
+    "message_too_large": "it was too long",
 }
 
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
@@ -709,9 +715,29 @@ class ManagedAgent:
             by_hold.setdefault(hold, []).append(prefix)
         first = None
         for recipients in by_hold.values():
-            sent = await self._send(recipients, body, batch, reply_to=last.id)
+            try:
+                sent = await self._post(recipients, body, batch, reply_to=last.id)
+            except NotesMCPError as e:
+                await self._not_sent(batch, e)
+                continue
             first = first or sent
         return first
+
+    async def _not_sent(self, batch: Batch, error: NotesMCPError) -> None:
+        """Tell whoever waits that the answer did not go, and why; the turn itself still counts."""
+        logger.warning(
+            "agent_reply_not_sent", extra={"agent_id": self.agent_id, "error": str(error)}
+        )
+        if isinstance(error, DuplicateAskError):
+            return  # The same answer went already (a restarted turn).
+        await messaging.post_notice(
+            self._host.cache,
+            self._host.publish,
+            chat_id=batch.chat.id,
+            to_prefix=batch.answers.from_prefix,
+            body=NOT_SENT.format(name=self._row.name, why=_why_not_sent(error)),
+            reply_to=batch.answers.id,
+        )
 
     async def _tagged(self, batch: Batch, body: str, *, besides: str) -> list[str]:
         """The group's other agents ``body`` tags by name (all of them for @all)."""
@@ -727,20 +753,26 @@ class ManagedAgent:
             return others
         return [p for p in others if isinstance(mentions, list) and p in mentions]
 
+    async def _post(
+        self, to: list[str], body: str, batch: Batch, *, reply_to: str | None
+    ) -> messaging.SentPost:
+        return await messaging.send_post(
+            self._host.cache,
+            self._host.wake,
+            from_prefix=self._prefix,
+            to_prefixes=to,
+            body=body,
+            reply_to=reply_to,
+            chat_id=batch.chat.id,
+            publish_event=self._host.publish,
+        )
+
     async def _send(
         self, to: list[str], body: str, batch: Batch, *, reply_to: str | None
     ) -> messaging.SentPost | None:
+        """A notice from this agent (could not answer, usage limit); one that fails is logged."""
         try:
-            return await messaging.send_post(
-                self._host.cache,
-                self._host.wake,
-                from_prefix=self._prefix,
-                to_prefixes=to,
-                body=body,
-                reply_to=reply_to,
-                chat_id=batch.chat.id,
-                publish_event=self._host.publish,
-            )
+            return await self._post(to, body, batch, reply_to=reply_to)
         except NotesMCPError as e:
             # The sender may have been deleted or revoked since; the turn itself still counts.
             logger.warning(
@@ -757,6 +789,11 @@ class ManagedAgent:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _why_not_sent(error: NotesMCPError) -> str:
+    text = str(error)
+    return next((why for code, why in _NOT_SENT_WHY.items() if code in text), text.rstrip("."))
 
 
 def _reply_hop(batch: Batch) -> int:
@@ -783,6 +820,7 @@ __all__ = [
     "CONTEXT_HEAD",
     "DEFAULT_PAIR_LIMIT",
     "INTERRUPTED",
+    "NOT_SENT",
     "NO_REPLY",
     "RESTARTED_MID_TURN",
     "STOPPED_BY_YOU",

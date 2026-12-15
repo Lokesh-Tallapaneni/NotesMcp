@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
-from notesmcp.core.ulid import new_ulid
 from notesmcp.services.agent_sessions import STATE_TEXT
 
 if TYPE_CHECKING:
@@ -281,25 +280,17 @@ async def decline(
         await cache.set_held([message_id], "declined")
         names = await member_names(cache, row.chat_id)
         name = names.get(row.to_prefix, row.to_prefix)
-        now = datetime.now(UTC).isoformat()
-        notice_id = new_ulid()
-        await cache.insert_post(
+        await messaging.post_notice(
+            cache,
+            publish_event,
             chat_id=row.chat_id,
-            post_id=notice_id,
-            message_ids=[notice_id],
-            to_prefixes=[row.from_prefix],
-            from_prefix=chat_routing.LOOPBACK_PREFIX,
+            to_prefix=row.from_prefix,
             body=DECLINED_WITH_REASON.format(name=name, reason=why)
             if why
             else DECLINED_NOTICE.format(name=name),
             reply_to=row.id,
-            mentions=None,
-            held=None,
-            notice=True,
-            created_at=now,
-            max_unacked=messaging.MAX_UNACKED_PER_PAIR,
+            change="held",
         )
-        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 
 
 async def set_paused(

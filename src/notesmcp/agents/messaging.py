@@ -570,6 +570,38 @@ async def announce_chat(
     await cache.defer_until_commit(announce)
 
 
+async def post_notice(
+    cache: UnifiedCache,
+    publish_event: EventPublisher | None,
+    *,
+    chat_id: str,
+    to_prefix: str,
+    body: str,
+    reply_to: str | None,
+    change: str = "post",
+) -> str:
+    """A line from this server in a chat, to ``to_prefix``: never held and never answered."""
+    notice_id = new_ulid()
+    inserted = await cache.insert_post(
+        chat_id=chat_id,
+        post_id=notice_id,
+        message_ids=[notice_id],
+        to_prefixes=[to_prefix],
+        from_prefix=LOOPBACK_PREFIX,
+        body=body,
+        reply_to=reply_to,
+        mentions=None,
+        held=None,
+        notice=True,
+        created_at=_now_iso(),
+        max_unacked=MAX_UNACKED_PER_PAIR,
+    )
+    if not inserted:
+        logger.warning("agent_notice_not_posted", extra={"chat_id": chat_id, "to": to_prefix})
+    await announce_chat(cache, publish_event, chat_id=chat_id, change=change)
+    return notice_id
+
+
 async def announce_delivery(
     cache: UnifiedCache,
     wake: WakeRegistry,
@@ -884,6 +916,7 @@ __all__ = [
     "has_unacked",
     "list_agents",
     "list_messages",
+    "post_notice",
     "prune_messages",
     "recent_messages",
     "recv",

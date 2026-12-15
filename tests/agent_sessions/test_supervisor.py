@@ -8,7 +8,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -284,6 +284,30 @@ async def test_second_failure_notifies_sender(env: Env) -> None:
     turns = await _turns(env, agent)
     assert [(t.attempt, t.outcome) for t in turns] == [(1, "timed_out"), (2, "failed")]
     assert await env.inbox("nmcp_planner") == []
+
+
+async def test_an_answer_that_cannot_be_sent_leaves_a_notice_saying_why(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await env.add_agent("Planner")
+    await env.send("nmcp_planner", LOOPBACK_PREFIX, "an earlier note, still unread")
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 1)
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    inbox = await until(lambda: _two(env.inbox(LOOPBACK_PREFIX)))
+    notice = inbox[1]
+    assert (notice.from_prefix, notice.body) == (
+        LOOPBACK_PREFIX,
+        "Planner's answer was not sent: too many of its messages to you are still unread.",
+    )
+    turns = await until(lambda: _done(env, agent, 1))
+    assert (turns[0].outcome, turns[0].reply_message_id) == ("done", None)
+    assert await env.inbox("nmcp_planner") == []
+
+
+async def _two(inbox: Awaitable[list[messaging.Message]]) -> list[messaging.Message] | None:
+    rows = await inbox
+    return rows if len(rows) >= 2 else None
 
 
 async def test_refused_turn_notifies_at_once(env: Env) -> None:

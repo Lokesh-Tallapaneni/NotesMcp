@@ -52,12 +52,22 @@ class Incoming:
 class InboxWatcher:
     """Yields each unread message for the key once, reconnecting until cancelled."""
 
-    def __init__(self, server: str, key: str | None, *, say: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        server: str,
+        key: str | None,
+        *,
+        say: Callable[[str], None],
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._server = server.rstrip("/")
         self._auth = {"Authorization": f"Bearer {key}"} if key else {}
         self._say = say
         self._http = httpx.AsyncClient(
-            base_url=f"{self._server}{API_PREFIX}", headers={**_HEADERS, **self._auth}, timeout=30
+            base_url=f"{self._server}{API_PREFIX}",
+            headers={**_HEADERS, **self._auth},
+            timeout=30,
+            transport=transport,
         )
         self._seen: set[str] = set()
         self._names: dict[str, str] = {}
@@ -72,7 +82,7 @@ class InboxWatcher:
         """One REST call; a refused key raises ``KeyRefusedError``."""
         response = await self._http.request(method, path, json=body)
         if response.status_code in (401, 403):
-            raise KeyRefusedError(_refusal(response), keyless=not self._auth)
+            raise KeyRefusedError(refusal_reason(response), keyless=not self._auth)
         response.raise_for_status()
         return response.json() if response.content else None
 
@@ -149,7 +159,8 @@ class InboxWatcher:
         return self._names[prefix]
 
 
-def _refusal(response: httpx.Response) -> str:
+def refusal_reason(response: httpx.Response) -> str:
+    """The server's sentence for a refused call, else its status."""
     try:
         return str(response.json().get("message") or response.status_code)
     except ValueError:
@@ -229,5 +240,6 @@ __all__ = [
     "listen",
     "print_line",
     "print_note",
+    "refusal_reason",
     "refused_text",
 ]

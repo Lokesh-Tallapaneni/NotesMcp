@@ -51,6 +51,8 @@ INSTRUCTIONS: Final[str] = (
     "  - The same message to the same agents again within "
     f"{DUPLICATE_ASK_WINDOW.seconds // 60} minutes is refused "
     "(duplicate_ask, naming the first): wait for the answer.\n"
+    "  - A send that got no answer (a timeout) may have arrived: send it again with the same "
+    "idempotency_key, which never sends twice, not as a new message.\n"
     "  - `receive_messages(wait_secs=30)` BLOCKS up to 60s waiting for a message.\n"
     "  - `ack_messages(message_ids=[...])` after processing messages (senders are blocked "
     "above 1000 unacked).\n"
