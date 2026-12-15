@@ -563,7 +563,8 @@ private fun Overlays(
         is ChatOverlay.Decline -> DeclineDialog(
             overlay.post.author,
             overlay.post.recipients.joinToString(", ") { it.name },
-            close
+            enabled = true,
+            onDismiss = close
         ) { onEvent(ChatEvent.Decline(overlay.post, it)) }
         ChatOverlay.Rename -> TextDialog(
             TextEdit(stringResource(R.string.agents_chat_rename_title, chat.title), chat.title, save),

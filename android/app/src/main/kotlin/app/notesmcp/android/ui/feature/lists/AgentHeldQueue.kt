@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,12 +38,33 @@ private const val GROUP_PREFIX = "group:"
 /** The longest reason the server takes. */
 private const val REASON_MAX = 500
 
-/** What the Waiting for you queue can do with a held message. */
+/**
+ * What the Waiting for you queue can do with a held message. While [enabled] is false (another action is on its way)
+ * nothing that sends can be tapped, so no tap is silently dropped.
+ */
 internal class HeldActions(
     val onSend: (List<HeldMessage>) -> Unit,
     val onDecline: (HeldMessage) -> Unit,
-    val onOpen: (String) -> Unit
+    val onOpen: (String) -> Unit,
+    val enabled: Boolean = true
 )
+
+/** The held message whose Don't send is open, kept by id: it survives a rotation and closes once it is gone. */
+internal class DeclineTarget(private val id: MutableState<String?>, private val held: List<HeldMessage>) {
+    val message: HeldMessage? get() = id.value?.let { open -> held.firstOrNull { it.messageId == open } }
+
+    fun open(message: HeldMessage) {
+        id.value = message.messageId
+    }
+
+    fun close() {
+        id.value = null
+    }
+}
+
+@Composable
+internal fun rememberDeclineTarget(held: List<HeldMessage>): DeclineTarget =
+    DeclineTarget(rememberSaveable { mutableStateOf<String?>(null) }, held)
 
 /** Every agent message waiting for you, across chats, above the chat list, as on the web. */
 internal fun LazyListScope.heldQueue(held: List<HeldMessage>, actions: HeldActions) {
@@ -70,7 +92,8 @@ private fun QueueHeader(held: List<HeldMessage>, actions: HeldActions) {
             AppButton(
                 stringResource(R.string.agents_queue_send_all, held.size),
                 { actions.onSend(held) },
-                style = ButtonStyle.QUIET
+                style = ButtonStyle.QUIET,
+                enabled = actions.enabled
             )
         }
     }
@@ -101,7 +124,8 @@ private fun HeldRow(held: HeldMessage, actions: HeldActions) {
             AppButton(
                 stringResource(R.string.agents_chat_send),
                 { actions.onSend(listOf(held)) },
-                style = ButtonStyle.PRIMARY
+                style = ButtonStyle.PRIMARY,
+                enabled = actions.enabled
             )
             AppButton(
                 stringResource(R.string.agents_chat_dont_send),
@@ -112,9 +136,18 @@ private fun HeldRow(held: HeldMessage, actions: HeldActions) {
     }
 }
 
-/** Don't send asks why; the reason, if any, reaches [author] so it does not try the same again. */
+/**
+ * Don't send asks why; the reason, if any, reaches [author] so it does not try the same again. Its confirm waits
+ * while [enabled] is false, keeping the reason, rather than closing on a decline that would not be sent.
+ */
 @Composable
-internal fun DeclineDialog(author: String, to: String, onDismiss: () -> Unit, onDecline: (String) -> Unit) {
+internal fun DeclineDialog(
+    author: String,
+    to: String,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onDecline: (String) -> Unit
+) {
     var reason by rememberSaveable { mutableStateOf("") }
     AppDialog(stringResource(R.string.agents_decline_title, author, to), onDismiss) {
         AppTextField(
@@ -132,7 +165,8 @@ internal fun DeclineDialog(author: String, to: String, onDismiss: () -> Unit, on
                     onDecline(reason.trim())
                     onDismiss()
                 },
-                style = ButtonStyle.PRIMARY
+                style = ButtonStyle.PRIMARY,
+                enabled = enabled
             )
         }
     }

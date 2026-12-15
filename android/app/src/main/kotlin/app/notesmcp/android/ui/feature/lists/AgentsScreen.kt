@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,7 +74,7 @@ fun AgentsRoute(
     var showOlder by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
-    var declining by remember { mutableStateOf<HeldMessage?>(null) }
+    val declining = rememberDeclineTarget((chatState as? ResourceState.Content)?.value?.held.orEmpty())
     val search = chats.search?.let { rememberChatSearch(it) }
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     LaunchedEffect(chats.changes) {
@@ -94,8 +93,9 @@ fun AgentsRoute(
         onRestore = { catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreChat(it.id, it.title))) },
         held = HeldActions(
             onSend = { catalog.onEvent(CatalogEvent.Run(sendHeld(it))) },
-            onDecline = { declining = it },
-            onOpen = chats.onOpen
+            onDecline = declining::open,
+            onOpen = chats.onOpen,
+            enabled = !catalogState.busy
         ),
         onOpenHit = { hit -> chats.search?.onOpen(hit.chatId, hit.postId) }
     )
@@ -106,8 +106,8 @@ fun AgentsRoute(
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
-    declining?.let { held ->
-        DeclineDialog(held.author, held.to, { declining = null }) { reason ->
+    declining.message?.let { held ->
+        DeclineDialog(held.author, held.to, !catalogState.busy, declining::close) { reason ->
             catalog.onEvent(CatalogEvent.Run(CatalogAction.DeclineHeld(held.messageId, held.author, held.to, reason)))
         }
     }
