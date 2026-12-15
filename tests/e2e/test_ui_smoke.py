@@ -1617,7 +1617,7 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         page.locator("#title", has_text="Revamp").wait_for()
         out["url"] = page.url.endswith(f"/projects/{proj}")
         page.locator("#blocking a", has_text="Contract").wait_for()
-        out["tiles"] = page.locator("#tiles").inner_text()
+        out["tiles"] = page.locator("#sub").inner_text()
         out["tasks"] = page.locator("#tasks .row").count()
         page.goto(f"{base}/projects/01NOSUCHPROJECT0000000000")
         # An unknown project is one empty state, without the project's controls (R4W-B3).
@@ -1631,7 +1631,7 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
 async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_page(seeded))
     assert out["url"] is True and out["tasks"] == 2
-    assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
+    assert "of 2 done" in str(out["tiles"])  # C27: the figures are one line under the title
     assert "does not exist" in str(out["error"])
 
 
@@ -1944,7 +1944,6 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Enter")
         page.locator("#sub", has_text="target").wait_for()
         out["sub"] = page.locator("#sub").inner_text()
-        out["tiles"] = page.locator("#tiles").inner_text()
         browser.close()
     return out
 
@@ -1955,7 +1954,7 @@ async def test_a_project_takes_updates_and_a_target(seeded: Seeded) -> None:
     assert out["no_updates"] is False and "Burn-up" in str(out["burn"])
     assert "Write what changed first" in str(out["blank_error"])
     assert out["badge"] == "Off track"
-    assert "target" in str(out["sub"]) and "Days to target" in str(out["tiles"])
+    assert "target" in str(out["sub"]) and "days left" in str(out["sub"])
 
 
 def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:

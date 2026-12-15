@@ -5,7 +5,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var pid = location.pathname.split("/").filter(Boolean)[1];
   var view = null;
-  // Tasks is where the page opens; Overview (figures, chart, updates) is kept in the address so a link reopens it.
+  // Tasks is where the page opens at every width; Overview (chart, updates) is kept in the address so a link
+  // reopens it. The figures are one line under the title, on both tabs.
   var tab = location.hash === "#overview" ? "overview" : "tasks";
   var PANELS = { tasks: "project-body", overview: "project-overview" };
   var WHOLE_PAGE = ["project-actions", "project-tabs", "project-body", "project-overview"];
@@ -28,8 +29,18 @@
     NM.fitChart($("burn"), function (width) { return burnup(view.burnup, width); });
   }
 
-  function tile(label, value, sub, cls) {
-    return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + ' s-4bdfdaa">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
+  /* The figures as one line under the title, on both tabs: "3 of 12 done · 2 overdue · target 3 Jan (9 days left)".
+     A part shows only when it says something (no "0 waiting", no target dash), as the Android facts do. */
+  function summary(c, d) {
+    var parts = [c.total ? c.done + " of " + c.total + " done" : "No tasks yet"];
+    if (c.overdue) parts.push('<span class="due-over">' + c.overdue + " overdue</span>");
+    if (c.waiting) parts.push('<span class="due-wait">' + c.waiting + " waiting</span>");
+    if (d.target_at) {
+      var days = d.days_to_target, left = days === null ? "" : days > 0 ? " (" + days + (days === 1 ? " day left)" : " days left)")
+        : days === 0 ? " (today)" : ' <span class="due-over">(' + -days + (days === -1 ? " day past)" : " days past)") + "</span>";
+      parts.push("target " + NM.esc(NM.day(d.target_at)) + left);
+    }
+    return parts.join(" · ");
   }
   /* A task row: its circle completes it, as on Today, Tasks and Inbox (X does the same on the focused row). */
   function line(t, detail) {
@@ -62,9 +73,8 @@
       return;
     }
     $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + NM.HEALTH[health][1] + ' s-0e09fe0">' + NM.HEALTH[health][0] + "</span>";
-    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "");
+    $("sub").innerHTML = summary(c, d);
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
-    $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
     // Measured only while Overview shows; a hidden chart is drawn when its tab is chosen.
     if (tab === "overview") drawBurn();
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
@@ -81,10 +91,8 @@
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.
     $("blocking-sec").hidden = !d.blocking.length;
-    $("next-sec").hidden = !d.next_due.length;
     $("notes-sec").hidden = !d.notes.length;
     $("blocking").innerHTML = d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("");
-    $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row s-9efc871"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
     $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */

@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""C3: a project opens on its tasks with Add task first; its figures sit under Overview."""
+"""C3: a project opens on its tasks with Add task first; its chart sits under Overview."""
 
 from __future__ import annotations
 
@@ -25,12 +25,11 @@ def _visit(seeded: Seeded, pid: str) -> dict[str, Any]:
         expect(page.locator("#tasks .row").first).to_be_visible()
         out["primary"] = page.locator("#project-actions .btn.primary").inner_text().strip()
         out["tabs"] = page.locator("#project-tabs [role=tab]").all_inner_texts()
-        out["tiles_hidden"] = page.locator("#tiles").is_hidden()
         out["burn_hidden"] = page.locator("#burn").is_hidden()
         page.locator("#project-actions .btn.primary").click()
         out["focused"] = page.evaluate("document.activeElement && document.activeElement.id")
         page.get_by_role("tab", name="Overview").click()
-        expect(page.locator("#tiles")).to_be_visible()
+        expect(page.locator("#burn svg")).to_be_visible()
         out["tasks_hidden"] = page.locator("#tasks").is_hidden()
         out["post_update"] = page.locator("#post-update").is_visible()
         out["burn_width"] = page.evaluate(
@@ -41,7 +40,7 @@ def _visit(seeded: Seeded, pid: str) -> dict[str, Any]:
         )
         out["hash"] = page.evaluate("location.hash")
         page.reload()
-        expect(page.locator("#tiles")).to_be_visible()
+        expect(page.locator("#burn svg")).to_be_visible()
         out["after_reload"] = page.get_by_role("tab", name="Overview").get_attribute(
             "aria-selected"
         )
@@ -57,7 +56,7 @@ async def test_a_project_opens_on_its_tasks_and_keeps_its_figures_under_overview
     out = await asyncio.to_thread(_in_browser_thread, lambda: _visit(seeded, str(project.id)))
     assert out["primary"] == "Add task"
     assert out["tabs"] == ["Tasks", "Overview"]
-    assert out["tiles_hidden"] and out["burn_hidden"]
+    assert out["burn_hidden"]
     assert out["focused"] == "add-task-input"
     assert out["tasks_hidden"] and out["post_update"]
     # Drawn at the width it is shown at, not the 600 px probe used while the tab was hidden.
