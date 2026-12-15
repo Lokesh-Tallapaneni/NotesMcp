@@ -24,48 +24,47 @@ import httpx
 BASE_URL = "http://127.0.0.1:8765"
 
 
-async def _mint(client: httpx.AsyncClient, label: str) -> str:
-    """Mint a fresh API key on the running server via /settings/security/api-keys.
+async def _sign_in(client: httpx.AsyncClient) -> dict[str, str]:
+    """Sign in as the owner; returns the headers a session request sends.
 
-    Uses the master key (loaded by the PM2 process) as the login passphrase.
-    Returns the full bearer token.
+    Uses the server's master key (``NOTESMCP_MASTER_KEY``, else ``master.key`` in its config
+    folder) as the passphrase; the session cookie stays on ``client``.
     """
-    # The demo runs against a live server that has a master key on disk; we
-    # read it here so we can log in.
-    import os
+    from notesmcp.credentials.master_key import read_existing
+    from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
 
-    master_key_path = (
-        os.path.expandvars(r"%LOCALAPPDATA%\notesmcp\master.key")
-        if os.name == "nt"
-        else os.path.expanduser("~/.local/share/notesmcp/master.key")
-    )
-    with open(master_key_path, encoding="utf-8") as f:
-        master_key = f.read().strip()
-
-    # Login -> cookie -> POST mint.
-    cookies = httpx.Cookies()
+    master_key = read_existing()
+    assert master_key, "no master key: set NOTESMCP_MASTER_KEY or run the server once"
     r = await client.post(
         f"{BASE_URL}/settings/login",
-        data={"passphrase": master_key, "next": "/settings/security/api-keys"},
-        cookies=cookies,
+        data={"passphrase": master_key, "next": "/settings?tab=keys"},
         follow_redirects=False,
     )
     assert r.status_code == 303, f"login failed: {r.status_code} {r.text[:200]}"
-    cookies.update(r.cookies)
+    session = r.cookies.get(COOKIE_NAME)
+    client.cookies.set(COOKIE_NAME, session or "")
+    return {CSRF_HEADER: csrf_token(session, master_key=master_key)}
 
+
+async def _mint(client: httpx.AsyncClient, owner: dict[str, str], label: str) -> str:
+    """Mint an agent key as the owner; returns the full bearer token (shown only once)."""
     r = await client.post(
-        f"{BASE_URL}/settings/security/api-keys",
-        data={"label": label},
-        cookies=cookies,
-        follow_redirects=False,
+        f"{BASE_URL}/api/v1/settings/api-keys",
+        json={"label": label, "scope": "write", "kind": "agent"},
+        headers=owner,
     )
-    assert r.status_code == 200, f"mint failed: {r.status_code} {r.text[:200]}"
-    # The minted token is rendered once in the response HTML; extract.
-    import re
+    assert r.status_code == 201, f"mint failed: {r.status_code} {r.text[:200]}"
+    return str(r.json()["token"])
 
-    m = re.search(r"nmcp_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", r.text)
-    assert m, "no token found in mint response"
-    return m.group(0)
+
+async def _owner(
+    client: httpx.AsyncClient, owner: dict[str, str], method: str, path: str, body: Any
+) -> None:
+    """Make an owner's change to agent chats (``/api/v1/agent-chats`` + ``path``)."""
+    r = await client.request(
+        method, f"{BASE_URL}/api/v1/agent-chats{path}", json=body, headers=owner
+    )
+    assert r.status_code == 200, f"{method} {path} -> {r.status_code} {r.text[:200]}"
 
 
 async def _post(
@@ -77,19 +76,20 @@ async def _post(
         headers={"Authorization": f"Bearer {token}"},
         timeout=70.0,
     )
-    assert r.status_code == 200, f"{path} -> {r.status_code} {r.text[:300]}"
+    assert r.status_code in (200, 201), f"{path} -> {r.status_code} {r.text[:300]}"
     return r.json()
 
 
 async def main() -> None:
     async with httpx.AsyncClient() as client:
         # Health probe.
-        r = await client.get(f"{BASE_URL}/health")
+        r = await client.get(f"{BASE_URL}/healthz")
         assert r.status_code == 200, "server is not running"
 
         print("[demo] minting two API tokens (claude, codex)...")
-        claude_token = await _mint(client, "claude-demo")
-        codex_token = await _mint(client, "codex-demo")
+        owner = await _sign_in(client)
+        claude_token = await _mint(client, owner, "claude-demo")
+        codex_token = await _mint(client, owner, "codex-demo")
         print(f"[demo]   claude: {claude_token[:20]}...")
         print(f"[demo]   codex:  {codex_token[:20]}...")
 
@@ -108,7 +108,7 @@ async def main() -> None:
 
         # Concurrent: Codex blocks on recv(wait_secs=10); Claude sends after 200ms.
         print("[demo] Codex parks on agent_recv(wait_secs=10)...")
-        print("[demo] Claude sends a message 200ms later...")
+        print("[demo] Claude sends a message 200ms later; the owner approves it...")
 
         async def _codex_wait() -> dict[str, Any]:
             return await _post(
@@ -120,12 +120,18 @@ async def main() -> None:
 
         async def _claude_send() -> dict[str, Any]:
             await asyncio.sleep(0.2)
-            return await _post(
+            sent = await _post(
                 client,
                 claude_token,
                 "/api/v1/agents/send",
                 {"to_prefix": codex_prefix, "body": "hi codex - claude here"},
             )
+            # A new pair chat holds agents' messages for the owner: approve this one, then put
+            # the chat on Auto so the reply goes straight through.
+            assert sent["status"] == "waiting_for_approval", sent
+            await _owner(client, owner, "POST", "/messages/approve", {"ids": [sent["id"]]})
+            await _owner(client, owner, "PATCH", f"/{sent['chat_id']}", {"mode": "auto"})
+            return sent
 
         t0 = time.monotonic()
         recv_result, _send_result = await asyncio.gather(_codex_wait(), _claude_send())
@@ -143,7 +149,7 @@ async def main() -> None:
         ack_result = await _post(
             client, codex_token, "/api/v1/agents/ack", {"message_ids": [msg["id"]]}
         )
-        assert ack_result["acked_at"], ack_result
+        assert ack_result["acked"] == [msg["id"]], ack_result
         reply_result = await _post(
             client,
             codex_token,
@@ -173,7 +179,7 @@ async def main() -> None:
             headers={"Authorization": f"Bearer {claude_token}"},
         )
         assert history.status_code == 200, history.text
-        rows = history.json()["messages"]
+        rows = history.json()["items"]
         assert len(rows) == 2, rows
         print(f"[demo] [OK] history shows {len(rows)} messages (both directions)")
 
