@@ -125,6 +125,10 @@ RuntimeFactory = Callable[[RuntimeConfig], Runtime]
 Publish = Callable[[dict[str, Any]], Awaitable[None]]
 
 
+class ClaimLostError(Exception):
+    """Another server holds the claim on the managed agents: this one must not write a turn."""
+
+
 def token_source(agent_id: str) -> str:
     return f"{TOKEN_SOURCE_PREFIX}{agent_id}"
 
@@ -151,6 +155,9 @@ class AgentHost:
     state_root: Path
     pair_limit: int
     local_day: LocalDay
+    # Called first in each write block that records a turn's outcome: it renews this server's
+    # claim, or raises ClaimLostError so another server's work is never overwritten.
+    keep_claim: Callable[[], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +244,9 @@ class ManagedAgent:
                 await self._wait_out_limit()
         except asyncio.CancelledError:
             raise
+        except ClaimLostError:
+            # The server that took the agents over answers instead; nothing is written here.
+            logger.warning("agent_worker_claim_lost", extra={"agent_id": self.agent_id})
         except Exception as e:
             # A bug here must not take the server down; the agent shows it on the Agents page.
             logger.exception("agent_worker_failed", extra={"agent_id": self.agent_id})
@@ -283,12 +293,14 @@ class ManagedAgent:
         show as failed with ``reason`` and the person can send them again.
         """
         cache = self._host.cache
-        for turn in await cache.list_working_agent_turns():
-            if turn.agent_id != self.agent_id:
-                continue
-            await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
-            if settle:
-                await self._settle(await cache.list_turn_message_ids(turn.id))
+        async with cache.transaction():
+            await self._host.keep_claim()
+            for turn in await cache.list_working_agent_turns():
+                if turn.agent_id != self.agent_id:
+                    continue
+                await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
+                if settle:
+                    await self._settle(await cache.list_turn_message_ids(turn.id))
 
     async def _settle(self, message_ids: list[str]) -> None:
         chats: set[str] = set()
@@ -610,6 +622,7 @@ class ManagedAgent:
         """
         cache = self._host.cache
         async with cache.transaction():
+            await self._host.keep_claim()
             rows = tuple(await cache.list_unread_rows_by_id([r.id for r in batch.rows]))
             if not rows:
                 return None
@@ -678,7 +691,6 @@ class ManagedAgent:
     async def _turn_done(self, turn: StoredTurn, batch: Batch, result: TurnResult) -> None:
         cache = self._host.cache
         self._limit_told = False
-        await self._save_session_ref(result.session_ref)
         last = batch.last
         reply = None
         text = result.text.strip()
@@ -689,6 +701,8 @@ class ManagedAgent:
         # All or nothing: a crash part way would leave an answer whose question is still unread,
         # and a restart would answer it again. Wake-ups and live events wait for the commit.
         async with cache.transaction():
+            await self._host.keep_claim()
+            await self._save_session_ref(result.session_ref)
             if text and batch.answers.from_prefix not in result.sent_to:
                 reply = await self._reply(fit_reply(text), batch)
             await self._ack(batch.rows + batch.notices)
@@ -707,20 +721,22 @@ class ManagedAgent:
             return
         final = error.kind == "refused" or turn.attempt >= 2
         outcome = "timed_out" if error.kind in ("idle", "cap") and not final else "failed"
-        await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
         logger.warning(
             "agent_turn_failed",
             extra={"agent_id": self.agent_id, "kind": error.kind, "attempt": turn.attempt},
         )
-        if final:
-            await self._ack(batch.rows)
-            reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
-            await self._send(
-                [batch.last.from_prefix],
-                f"{self._row.name} could not answer: {reason}.",
-                batch,
-                reply_to=None,
-            )
+        async with self._host.cache.transaction():
+            await self._host.keep_claim()
+            await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
+            if final:
+                await self._ack(batch.rows)
+                reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
+                await self._send(
+                    [batch.last.from_prefix],
+                    f"{self._row.name} could not answer: {reason}.",
+                    batch,
+                    reply_to=None,
+                )
         if error.kind == "refused":
             await self._set_state("idle")
             return
@@ -737,7 +753,6 @@ class ManagedAgent:
             "agent_usage_limit",
             extra={"agent_id": self.agent_id, "resume_at": error.resume_at, "error": error.message},
         )
-        await self._host.cache.delete_agent_turn(turn.id)
         resume_at = error.resume_at
         wait = LIMIT_RECHECK_S
         if resume_at is not None:
@@ -755,7 +770,13 @@ class ManagedAgent:
                 else f"will try again in {_minutes(wait)}"
             )
             body = f"{self._row.name} hit its usage limit and {when}."
-            await self._send([batch.last.from_prefix], body, batch, reply_to=None)
+        else:
+            body = None
+        async with self._host.cache.transaction():
+            await self._host.keep_claim()
+            await self._host.cache.delete_agent_turn(turn.id)
+            if body is not None:
+                await self._send([batch.last.from_prefix], body, batch, reply_to=None)
         await self._set_state("limited", resume_at=resume_at)
 
     async def _wait_out_limit(self) -> None:

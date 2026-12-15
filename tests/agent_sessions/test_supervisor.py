@@ -1386,9 +1386,10 @@ async def test_a_claim_whose_lease_lapsed_is_taken_over_though_its_process_lives
     sup = env.make_supervisor()
     await sup.start()
     await until(lambda: sup.state_of(agent) == "idle")
-    stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
-    assert stored["pid"] == os.getpid()
-    assert datetime.fromisoformat(stored["until"]) > datetime.now(UTC)
+    row = await env.cache.get_app_setting_row("agent_supervisor")
+    assert row is not None and json.loads(row[0])["pid"] == os.getpid()
+    # The lease runs from when the claim row was last written.
+    assert datetime.fromisoformat(row[1]) > datetime.now(UTC) - timedelta(seconds=30)
 
 
 async def test_a_live_lease_of_a_live_process_is_respected(
@@ -1411,11 +1412,12 @@ async def test_the_lease_is_renewed_while_agents_run(
     await env.add_agent("Planner")
     sup = env.make_supervisor()
     await sup.start()
-    first = json.loads(await env.cache.get_app_setting("agent_supervisor"))["until"]
+    first = await env.cache.get_app_setting_row("agent_supervisor")
+    assert first is not None
 
     async def renewed() -> bool:
-        stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
-        return bool(stored["until"] > first)
+        row = await env.cache.get_app_setting_row("agent_supervisor")
+        return row is not None and row[0] == first[0] and row[1] > first[1]
 
     await until(renewed, timeout=5)
 
@@ -1435,6 +1437,54 @@ async def test_a_server_whose_claim_was_taken_stops_its_agents(
     assert "another NotesMCP server took over" in caplog.text
     stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
     assert stored["token"] == "other"
+
+
+async def test_a_turn_finished_after_the_claim_was_taken_writes_nothing(env: Env) -> None:
+    # This server stalled past its lease while a turn ran and another took the agents over: the
+    # late answer must not be posted, ack the message or mark the turn done over the new owner.
+    release = threading.Event()
+
+    def stuck(text: str, n: int) -> str:
+        release.wait(20)
+        return "late answer"
+
+    agent = await env.add_agent("Slow", Script(behaviour=stuck))
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    await until(lambda: env.scripts["Slow"].texts)
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    await env.cache.set_app_setting("agent_supervisor", _claim(os.getppid(), until=later))
+    release.set()
+    await until(lambda: sup.state_of(agent) == "stopped", timeout=5)
+    assert await env.inbox(LOOPBACK_PREFIX) == []
+    assert [m.body for m in await env.inbox("nmcp_slow")] == ["hello"]
+    turn = (await _turns(env, agent))[0]
+    assert turn.outcome != "done"
+
+
+async def test_a_server_that_cannot_renew_stops_its_agents_before_its_lease_ends(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    monkeypatch.setattr(supervisor_module, "CLAIM_LEASE", timedelta(seconds=0.4))
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    down = True
+    touch = type(env.cache).stamp_app_setting
+
+    async def flaky(self: Any, key: str, value: str) -> bool:
+        if down:
+            raise OSError("database unreachable")
+        return bool(await touch(self, key, value))
+
+    monkeypatch.setattr(type(env.cache), "stamp_app_setting", flaky, raising=False)
+    await until(lambda: sup.state_of(agent) == "stopped", timeout=2)
+    assert env.scripts["Planner"].configs  # it ran before
+    down = False  # the database is back and no one took over: the agents start again
+    await until(lambda: sup.state_of(agent) == "idle", timeout=5)
 
 
 async def test_a_turn_cut_by_a_restart_is_told_so_and_keeps_its_retry(env: Env) -> None:
