@@ -40,7 +40,9 @@
   var TREE_PAGE = 200;
   // A small tree opens fully on first load, as before paging; a large one starts collapsed.
   var TREE_OPEN_ALL = 20;
-  var tree = { top: null, loose: null, kids: {}, loading: {}, autoOpen: 0 };
+  // A project, filter or refresh starts a new tree object; a child or "No parent" answer for an older one is dropped.
+  function newTree(autoOpen) { return { top: null, loose: null, kids: {}, loading: {}, autoOpen: autoOpen || 0 }; }
+  var tree = newTree();
   function openSmall(nodes) {
     nodes.forEach(function (n) {
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
@@ -54,23 +56,27 @@
     slot.nodes = slot.nodes.concat(d.items); slot.next = d.next_cursor; slot.total = d.total;
     return slot;
   }
+  // One page of rows under ``key`` (a parent id, or "__loose"), written only into the tree that asked.
+  function fetchPart(key, query, put) {
+    var t = tree;
+    if (t.loading[key]) return Promise.resolve();
+    t.loading[key] = true;
+    return NM.server.graph.tree(query).then(function (d) { if (t === tree) put(d); })
+      .catch(function (e) { if (t === tree) document.getElementById("err").textContent = "Could not load: " + e.message; })
+      .then(function () { if (t !== tree) return; t.loading[key] = false; render(); });
+  }
   function fetchKids(id, more) {
-    if (tree.loading[id]) return Promise.resolve();
-    tree.loading[id] = true;
-    var have = tree.kids[id], cursor = more && have ? have.next : null;
-    return NM.server.graph.tree(treeQuery({ parent_id: id }, cursor)).then(function (d) {
+    var have = tree.kids[id];
+    return fetchPart(id, treeQuery({ parent_id: id }, more && have ? have.next : null), function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
-    }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { tree.loading[id] = false; render(); });
+    });
   }
   function fetchLoose(more) {
-    if (tree.loading.__loose) return Promise.resolve();
-    tree.loading.__loose = true;
-    var cursor = more && tree.loose ? tree.loose.next : null;
-    return NM.server.graph.tree(treeQuery({ loose: "true" }, cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
-      .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { tree.loading.__loose = false; render(); });
+    var have = tree.loose;
+    return fetchPart("__loose", treeQuery({ loose: "true" }, more && have ? have.next : null), function (d) {
+      tree.loose = more ? addPage(have, d) : addPage(null, d);
+    });
   }
   function fetchTree(more) {
     var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
@@ -78,15 +84,17 @@
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;
-    tree.top = more ? addPage(tree.top, d) : addPage(null, d);
-    if (!more) {
+    if (more) tree.top = addPage(tree.top, d);
+    else {
+      // A new answer starts a new tree, so parts still on their way for the old one are dropped.
+      tree = newTree(tree.autoOpen);
+      tree.top = addPage(null, d);
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
         if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
         d.items.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
       // A refresh re-reads what was open, so the rows a person opened stay open.
-      tree.kids = {}; tree.loose = null;
       Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
       if (open.__loose) fetchLoose(false);
     }
@@ -159,7 +167,7 @@
     var sel = document.getElementById("graph-project");
     if (sel) sel.value = id;
     keepAddress();
-    if (kind === "tree") { tree = { top: null, loose: null, kids: {}, loading: {}, autoOpen: 0 }; open = {}; }
+    if (kind === "tree") { tree = newTree(); open = {}; }
     else data = null;
     load();
   }

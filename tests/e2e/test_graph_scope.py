@@ -67,3 +67,56 @@ async def test_tree_and_map_open_for_the_project_and_keep_it(seeded: Seeded) -> 
     assert out["tree_href"] == f"/tree?project={project}", out
     assert out["map_href"] == f"/map?project={project}", out
     assert out["tree_has_other"] is False, out
+
+
+async def _two_projects(seeded: Seeded) -> tuple[str, str]:
+    svc = seeded.svc
+    ids = []
+    for name in ("Alpha", "Beta"):
+        project = await svc.create_project(name)
+        epic = await svc.add_item(title=f"{name} epic", is_task=True, project_id=project.id)
+        step = await svc.add_item(title=f"{name} step", is_task=True, project_id=project.id)
+        await svc.set_parent(step.id, epic.id)
+        await svc.add_item(title=f"{name} loose", is_task=True, project_id=project.id)
+        ids.append(str(project.id))
+    return ids[0], ids[1]
+
+
+def _late_loose_answer(seeded: Seeded, alpha: str, beta: str) -> dict[str, Any]:
+    held: dict[str, Any] = {}
+
+    def handler(route: Any) -> None:
+        url = route.request.url
+        if "loose=true" in url and alpha in url and "route" not in held:
+            held["route"], held["old"] = route, route.fetch()
+        else:
+            route.continue_()
+
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route("**/api/ui/tree*", handler)
+        page.goto(f"{seeded.base_url}/tree?project={alpha}")
+        expect(page.locator("#view")).to_contain_text("Alpha epic")
+        page.locator("#graph-project").select_option(beta)
+        expect(page.locator("#view")).to_contain_text("Beta loose")
+        out: dict[str, Any] = {"held": "route" in held}
+        if "route" in held:
+            held["route"].fulfill(response=held["old"])
+        page.wait_for_timeout(800)
+        view = page.locator("#view").inner_text()
+        out["alpha_in_beta"] = "Alpha loose" in view
+        out["beta_kept"] = "Beta loose" in view
+        browser.close()
+    return out
+
+
+async def test_a_late_no_parent_answer_from_the_previous_project_is_dropped(
+    seeded: Seeded,
+) -> None:
+    alpha, beta = await _two_projects(seeded)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _late_loose_answer(seeded, alpha, beta)
+    )
+    assert out["held"], out
+    assert out["beta_kept"] and not out["alpha_in_beta"], out

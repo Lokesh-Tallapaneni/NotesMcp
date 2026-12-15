@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Tree: a child or "No parent" list that arrives after you switch project or filter is dropped. Before, it could put the previous project's rows under the new project's "No parent".
 - Agent chats (web and Android): an agent picked from the @ menu stays tagged only while its whole @Name is still in the message. Picking Ann and then typing @Anna no longer sends the message to Ann as well.
 - Agents: when the first agent is stored but its start fails (for example, another server runs the agents), keyless calls from this computer now need a sign-in at once. Before, they kept passing as the owner until something else re-read the settings.
 - Android: each chat export is written to a folder of its own, so a later export with the same name no longer overwrites a file that an app given the earlier share can still open. A failed export leaves nothing behind, and exports older than a day are cleared.
