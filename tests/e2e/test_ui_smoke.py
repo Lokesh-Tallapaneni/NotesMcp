@@ -687,23 +687,26 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Draft", "body": "first"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-title").fill("")
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
+        expect(page.locator("#note-err")).not_to_be_empty()
         out["empty_title"] = page.locator("#note-err").inner_text()
         page.locator("#note-title").fill("Final")
         page.locator("#note-body").fill("## Plan\n\nship it")
-        page.get_by_role("button", name="Save").click()
+        page.locator("#note-body").press("Escape")
         page.locator(".note-title", has_text="Final").wait_for()
         out["heading"] = page.locator("#note-pane .body h3").inner_text()
         stored = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"]
         out["stored"] = (stored["title"], stored["body"])
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-body").fill("my unsaved change")
         page.request.patch(
             f"{base}/api/v1/items/{made}", data={"body": "someone else"}, headers=hdr
         )
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
         page.get_by_role("button", name="Keep both").wait_for()
         out["conflict"] = True
         page.get_by_role("button", name="Keep theirs").click()
@@ -1047,10 +1050,11 @@ def _resolve_conflict(seeded: Seeded, choice: str) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Spec", "body": "original"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-body").fill("MINE")
         page.request.patch(f"{base}/api/v1/items/{made}", data={"body": "THEIRS"}, headers=hdr)
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
         page.get_by_role("button", name="Keep both").wait_for()
         out["panels"] = page.locator(".conf-text").all_inner_texts()
         page.get_by_role("button", name=choice).click()
@@ -1099,7 +1103,8 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Kickoff", "body": ""}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         area = page.locator("#note-body")
         area.press_sequentially("See [[Wall")
         menu = page.get_by_role("listbox", name="Link to an item or note")

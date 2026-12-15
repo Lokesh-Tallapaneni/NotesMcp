@@ -327,7 +327,8 @@ def _editor_toolbar(seeded: Seeded, note_id: str) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/notes?note={note_id}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         area = page.locator("#note-body")
         area.wait_for()
         area.fill("Plan")
@@ -341,8 +342,8 @@ def _editor_toolbar(seeded: Seeded, note_id: str) -> dict[str, object]:
         page.keyboard.type("Toolb")
         page.get_by_role("listbox", name="Link to an item or note").wait_for()
         out["picker_opened"] = True
-        page.keyboard.press("Escape")
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Escape")  # the picker takes the first Esc
+        page.keyboard.press("Escape")  # the second finishes the edit
         page.locator("#note-pane .body input[type=checkbox]").wait_for()
         out["rendered_checkbox"] = page.locator("#note-pane .body input[type=checkbox]").count()
         browser.close()

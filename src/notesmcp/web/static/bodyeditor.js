@@ -127,5 +127,19 @@
         '<button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div>';
     },
     attach: function (area, opts) { attachPicker(area, opts); },
+    /* An edit-in-place session (the item page's body, a note on the Notes page): Esc finishes it, Ctrl or Cmd+S
+       saves at once, and a pointer or focus anywhere outside ``root()`` finishes it too. The editor's own menus
+       (the [[ and @ pickers), dialogs and toasts are not "outside". An Esc a picker already took is left to it.
+       opts: {root: () => Element, open: () => bool, finish: (refocus) => void, saveNow: () => void}. */
+    session: function (opts) {
+      function outside(el) { var root = opts.root(); return !(root && root.contains(el)) && !el.closest(".menu, [role=listbox], dialog, .toast"); }
+      document.addEventListener("keydown", function (e) {
+        if (!opts.open() || !opts.root().contains(e.target)) return;
+        if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); opts.finish(true); }
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); opts.saveNow(); }
+      });
+      document.addEventListener("pointerdown", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
+      document.addEventListener("focusin", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
+    },
   };
 })();

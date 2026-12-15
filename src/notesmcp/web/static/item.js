@@ -432,13 +432,13 @@
   $("body-view").addEventListener("keydown", function (e) {
     if (e.key === "Enter" && e.target === this && bodyEditable()) { e.preventDefault(); editBody(null); }
   });
-  // Esc finishes (the [[ and @ pickers take their own Esc first); so does a click or focus anywhere else on the page.
-  $("body-text").addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); finishBody(true); }
+  // Esc or leaving the editor finishes it; Ctrl+S saves at once (the Notes page shares these keys).
+  NM.bodyEditor.session({
+    root: function () { return $("body-edit"); },
+    open: function () { return !$("body-edit").hidden; },
+    finish: finishBody,
+    saveNow: function () { clearTimeout(autoTimer); autosave(); },
   });
-  function outsideEditor(el) { return !el.closest("#body-edit, .menu, [role=listbox], dialog, .toast"); }
-  document.addEventListener("pointerdown", function (e) { if (!$("body-edit").hidden && outsideEditor(e.target)) finishBody(false); });
-  document.addEventListener("focusin", function (e) { if (!$("body-edit").hidden && outsideEditor(e.target)) finishBody(false); });
   $("keep-mine").addEventListener("click", function () {
     clearTimeout(autoTimer);
     save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {

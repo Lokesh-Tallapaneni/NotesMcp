@@ -6391,7 +6391,7 @@ body[data-page="item"] #body-edit #body-tools {
 body[data-page="item"].v3 textarea.edit {
   min-height: 120px;
   resize: vertical;
-  font: var(--type-code-block);
+  font: var(--type-read);
   border-color: var(--line-ctl);
   border-radius: var(--r-ctl);
   background: var(--surface);
@@ -6901,13 +6901,25 @@ body[data-page="notes"] .note-title-in {
   padding: 4px 8px;
   margin-bottom: 12px;
 }
+/* The note is edited in the font it is read in (Markdown source, but the same face and line height), and the box
+   grows with its text. */
 body[data-page="notes"] .note-body-in {
   width: 100%;
-  min-height: 320px;
+  min-height: 160px;
   height: auto;
   padding: 12px;
-  font: var(--type-code-block);
+  font: var(--type-read);
   resize: vertical;
+}
+body[data-page="notes"] #note-pane article.doc.editable :is(.note-title, .body) {
+  cursor: text;
+}
+body[data-page="notes"] #note-pane article.doc.editable a {
+  cursor: pointer;
+}
+body[data-page="notes"] .note-saved {
+  display: block;
+  min-height: 20px;
 }
 body[data-page="notes"] .note-back {
   display: none;
