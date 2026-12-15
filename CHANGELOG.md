@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Inbox (web): Schedule is now Date and opens the task page's date picker, where you can type "next thu". Before, it opened a snooze-style menu with times. Each row also has Today and Someday, with the keys D, T and S. Someday puts a task away for about three months, after which it is back in the Inbox.
 - Android tablets: a record type keeps its chosen view, filter and layout when opening a record moves it to the left pane, and again on Back. The record no longer starts with the type's leftover state.
 - Android Tasks: pressing Back right after typing in the filter now empties and closes it. Before, the typed text came back and reopened the filter.
 - Android: after a batch where some items changed and some failed, Upcoming, Tasks and Archive now show the changed items in their new place instead of the old rows.

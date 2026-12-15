@@ -86,18 +86,44 @@
   }
 
   /* Inbox: tasks with no project and no date, until each one is given a place. */
-  /* The circle completes; Move and Schedule show on hover or focus (always on touch), as on Today. */
+  /* The circle completes; Move, Date, Today and Someday show on hover or focus (always on touch), as on Today. */
   var inboxFocus = null;
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
     return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
-      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
+      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-date="' + id + '">Date</button><button type="button" class="btn quiet" data-due-today="' + id + '">Today</button><button type="button" class="btn quiet" data-someday="' + id + '">Someday</button></div>' +
       '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }
-  /* Phones get one "…" button per row; it opens the same three actions the desktop row shows on hover. */
+  /* A due date takes a task out of the Inbox. A plain date is that day in the server's zone, as on the task page. */
+  function setDue(control, date) {
+    var id = control.getAttribute("data-date") || control.getAttribute("data-due-today"), title = rowTitle(control);
+    control.disabled = true;
+    NM.server.items.edit(id, { due: date }).then(function () {
+      var when = date === NM.todayKey() ? "today" : NM.day(NM.atInZone(date, 12, 0).toISOString());
+      NM.toast("Due " + when + (title ? ": " + NM.plainTitle(title) : ""), function () {
+        NM.server.items.edit(id, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }, fail);
+      });
+      loadInbox(); NM.refreshNav();
+    }).catch(function (err) { control.disabled = false; NM.reportError(err, function () { setDue(control, date); }); });
+  }
+  /* Someday: not now and no date. The task sleeps for about three months, then is back in the Inbox for a look. */
+  var SOMEDAY_DAYS = 91;
+  function someday(control) {
+    var id = control.getAttribute("data-someday"), title = rowTitle(control);
+    var until = NM.atInZone(NM.addDays(NM.todayKey(), SOMEDAY_DAYS), 8, 30);
+    control.disabled = true;
+    NM.itemActions.snooze([id], until).then(function (res) {
+      if (!res.ok.length) { control.disabled = false; NM.reportError(res.failed[0].error, function () { someday(control); }); return; }
+      NM.toast("Someday: " + NM.plainTitle(title) + ". Back in the Inbox " + NM.day(until.toISOString()), function () {
+        res.undo().then(function () { loadInbox(); NM.refreshNav(); }, fail);
+      });
+      loadInbox(); NM.refreshNav();
+    }).catch(function (err) { control.disabled = false; fail(err); });
+  }
+  /* Phones get one "…" button per row; it opens the same actions the desktop row shows on hover. */
   function rowMore(anchor) {
-    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]]);
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["someday", "Someday"], ["done", "Mark done"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
@@ -158,19 +184,18 @@
       NM.runPaletteAction("move");
       return;
     }
-    var sch = e.target.closest("[data-schedule]");
-    if (sch) {
-      var sid = sch.getAttribute("data-schedule"), schTitle = rowTitle(sch);
-      var anchor = sch.offsetParent ? sch : sch.closest(".row").querySelector(".row-more") || sch;
-      NM.pickSnooze(anchor).then(function (c) {
-        if (!c) return;
-        NM.server.items.edit(sid, { due: c.until.toISOString() }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }); });
-          loadInbox(); NM.refreshNav();
-        }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
+    var dateBtn = e.target.closest("[data-date]");
+    if (dateBtn) {
+      var anchor = dateBtn.offsetParent ? dateBtn : dateBtn.closest(".row").querySelector(".row-more") || dateBtn;
+      NM.pickDate(anchor, { value: "" }).then(function (c) {
+        if (c && c.date) setDue(dateBtn, c.date);
       });
       return;
     }
+    var todayBtn = e.target.closest("[data-due-today]");
+    if (todayBtn) { setDue(todayBtn, NM.todayKey()); return; }
+    var somedayBtn = e.target.closest("[data-someday]");
+    if (somedayBtn) { someday(somedayBtn); return; }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
@@ -181,6 +206,7 @@
       loadInbox(); NM.refreshNav();
     });
   });
+  var INBOX_KEYS = { m: "[data-move-open]", d: "[data-date]", t: "[data-due-today]", s: "[data-someday]", x: "[data-done]" };
   document.addEventListener("keydown", function (e) {
     if ((kind !== "review" && kind !== "inbox") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (NM.isTyping(e)) return;
@@ -193,8 +219,8 @@
       var next = rows[Math.max(0, Math.min(rows.length - 1, at === -1 ? 0 : at + (k === "j" ? 1 : -1)))];
       next.focus();
       next.scrollIntoView({ block: "nearest" });
-    } else if (kind === "inbox" && at !== -1 && (k === "m" || k === "h" || k === "x")) {
-      var control = rows[at].querySelector(k === "m" ? "[data-move-open]" : k === "h" ? "[data-schedule]" : "[data-done]");
+    } else if (kind === "inbox" && at !== -1 && INBOX_KEYS[k]) {
+      var control = rows[at].querySelector(INBOX_KEYS[k]);
       if (control && !control.disabled) { e.preventDefault(); control.click(); }
     } else if (kind === "review" && k === "a" && at !== -1 && rows[at].hasAttribute("data-change")) {
       e.preventDefault();
