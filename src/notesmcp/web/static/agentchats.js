@@ -24,6 +24,16 @@
   function remember(any) { try { localStorage.setItem(SEEN_KEY, any ? "1" : "0"); } catch (e) { /* private mode: the panel appears on load */ } }
   function seenBefore() { try { return localStorage.getItem(SEEN_KEY) === "1"; } catch (e) { return false; } }
 
+  /* Whether ``body`` holds ``tag`` ("@Name") as a whole agent tag, read as the server's parse_mentions
+     reads one: any case, at the start or after a space or bracket, and no letter, digit or _ after it. */
+  function hasTag(body, tag) {
+    var text = String(body == null ? "" : body).toLowerCase(), want = String(tag).toLowerCase();
+    for (var at = text.indexOf(want); want && at !== -1; at = text.indexOf(want, at + 1)) {
+      var before = at ? text.charAt(at - 1) : "", after = text.charAt(at + want.length);
+      if ((!before || /[\s(\[]/.test(before)) && !/[\p{L}\p{N}_]/u.test(after)) return true;
+    }
+    return false;
+  }
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   function statusLine(recipients) {
     if (!recipients.length) return "";
@@ -626,7 +636,7 @@
       var box = form.querySelector(".ac-box"), err = form.querySelector(".ac-err");
       var body = box.value.trim(), quoted = replyTo, chatId = openId;
       if (!body) return;
-      var tagged = Object.keys(picked).filter(function (id) { return NM.hasTag(body, picked[id]); });
+      var tagged = Object.keys(picked).filter(function (id) { return hasTag(body, picked[id]); });
       picked = {};
       // The box clears at once so the next message can be typed; sends go out in order.
       box.value = ""; replyTo = null; err.textContent = "";
@@ -1057,5 +1067,5 @@
     return { load: load, any: any, canManage: canManage, newAgent: function () { sessions.newAgent(); } };
   }
 
-  NM.agentChats = { switchQuestion: switchQuestion, statusLine: statusLine, noAnswer: noAnswer, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };
+  NM.agentChats = { hasTag: hasTag, switchQuestion: switchQuestion, statusLine: statusLine, noAnswer: noAnswer, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };
 })();

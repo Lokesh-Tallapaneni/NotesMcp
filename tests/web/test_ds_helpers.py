@@ -1940,4 +1940,5 @@ def test_a_picked_agent_stays_tagged_only_while_its_whole_tag_is_there(
 ) -> None:
     # The same boundaries as the server's parse_mentions, so a picked id never rides along on a
     # longer name the person typed over it.
-    assert run_ds(f"NM.hasTag({json.dumps(body)}, '@Ann')") is kept
+    expression = f"NM.agentChats.hasTag({json.dumps(body)}, '@Ann')"
+    assert run_ds(expression, extra=("agentchats.js",)) is kept
