@@ -221,7 +221,7 @@
       setPhoneTabs: function (tabs) { return send("PUT", "/settings/phone-tabs", { tabs: tabs }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       // existing: "keep" (the default: a tool that uses its key keeps it), "replace" or "another".
-      connectAi: function (client, kind, existing) { return post("/settings/connect-ai", { client: client, kind: kind || "agent", existing: existing || "keep" }); },
+      connectAi: function (client, kind, existing, replaces) { return post("/settings/connect-ai", { client: client, kind: kind || "agent", existing: existing || "keep", replaces: replaces || null }); },
       connectAiClients: function () { return get("/settings/connect-ai"); },
       reach: function () { return get("/settings/reach"); },
       setReach: function (body) { return send("PUT", "/settings/reach", body); },
@@ -233,7 +233,7 @@
       installUpdate: function () { return post("/settings/update/install", {}); },
       uninstall: function (deleteData, confirm) { return post("/settings/uninstall", { delete_data: deleteData, confirm: confirm }); },
       setStartAtSignIn: function (enabled) { return send("PUT", "/settings/start-at-sign-in", { enabled: enabled }); },
-      connectPhone: function (existing) { return post("/settings/connect-phone", { existing: existing || "keep" }); },
+      connectPhone: function (existing, replaces) { return post("/settings/connect-phone", { existing: existing || "keep", replaces: replaces || null }); },
       webhooks: function () { return get("/settings/webhooks"); },
       addWebhook: function (body) { return post("/settings/webhooks", body); },
       updateWebhook: function (id, body) { return send("PATCH", "/settings/webhooks/" + enc(id), body); },

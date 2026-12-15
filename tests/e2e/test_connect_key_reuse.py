@@ -1,5 +1,6 @@
 # ruff: noqa: F811
-"""C17: pressing a tool's button again keeps its key; Replace asks first; dead keys wait."""
+"""C17: pressing a tool's button again keeps its key; Replace asks first and hands over on the
+new key's first use; dead keys wait."""
 
 from __future__ import annotations
 
@@ -45,13 +46,16 @@ def _press(server: Server) -> dict[str, Any]:
         expect(kept).to_contain_text("already has a key in use")
         out["text_after_second_press"] = page.locator("#connect-text").count()
         kept.get_by_role("button", name="Replace the key…").click()
-        expect(kept).to_contain_text("stops working until you paste the new setup text")
+        expect(kept).to_contain_text("old key keeps working until Claude Code connects")
         kept.get_by_role("button", name="Cancel").click()
         out["cancelled_kept"] = page.locator("#connect-text").count() == 0
         kept.get_by_role("button", name="Replace the key…").click()
         kept.get_by_role("button", name="Replace key").click()
         expect(page.locator("#connect-text")).to_be_visible()
-        out["new_key"] = page.locator("#connect-text").inner_text() != first
+        new = page.locator("#connect-text").inner_text()
+        out["new_key"] = new != first
+        out["old_until_new_used"] = _use(server.base_url, first)
+        out["new_used"] = _use(server.base_url, new)
         page.get_by_role("tab", name="API keys").click()
         rows = page.locator("#pane table tbody tr")
         expect(rows).to_have_count(1)
@@ -71,4 +75,5 @@ async def test_a_second_press_keeps_the_key_and_replace_asks_first(unlocked: Ser
     assert out["text_after_second_press"] == 0
     assert out["cancelled_kept"] is True
     assert out["new_key"] is True
+    assert out["old_until_new_used"] == 200 and out["new_used"] == 200
     assert "Revoked" in out["dead_row"]

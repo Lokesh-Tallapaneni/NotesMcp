@@ -22,11 +22,17 @@ if TYPE_CHECKING:
 PHONE_LABEL = "Phone (connected from Settings)"
 
 
-async def phone_key(agg: AggregatorService, existing: ExistingKey) -> LabelledKey:
+async def phone_key(
+    agg: AggregatorService, existing: ExistingKey, replaces: str | None = None
+) -> LabelledKey:
     """The phone's person key: kept when a phone uses it, unless another phone or a new key is
     asked for; one from an earlier try that was never used is replaced."""
     return await key_service.key_for_label(
-        agg, label=PHONE_LABEL, existing=existing, make=lambda: _make_phone_key(agg)
+        agg,
+        label=PHONE_LABEL,
+        existing=existing,
+        replaces=replaces,
+        make=lambda: _make_phone_key(agg),
     )
 
 
@@ -34,7 +40,7 @@ async def mint_phone_key(agg: AggregatorService) -> MintedKey:
     """A new phone key beside any in use (the network changed, a phone may be added); a key
     from an earlier try that was never used is revoked."""
     return await key_service.new_key_for_label(
-        agg, label=PHONE_LABEL, replace_in_use=False, make=lambda: _make_phone_key(agg)
+        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg)
     )
 
 

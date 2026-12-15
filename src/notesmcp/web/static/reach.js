@@ -22,9 +22,13 @@
       }).join("") + "</div>" +
       (asks ? '<div class="kept-ask" data-kept-confirm hidden><p>' + NM.esc(asks.ask) + '</p><div class="hstack wrap"><button type="button" class="btn quiet" data-kept-cancel>Cancel</button><button type="button" class="btn danger" ' + asks.attrs + ">Replace key</button></div></div>" : "") + "</div>";
   };
+  // A new key in place of the one shown (``data-replaces`` names it, so only that key is handed over).
+  NM.keptKey.replaceAttrs = function (r, attrs) {
+    return attrs + ' data-existing="replace" data-replaces="' + NM.esc(r.kept.prefix) + '"';
+  };
   // An AI tool's one choice: a new key in place of the one in use (``attrs`` press the tool's button).
   NM.keptKey.replaceTool = function (r, attrs) {
-    return { label: "Replace the key", attrs: attrs + ' data-existing="replace"', ask: "Replace " + r.title + "'s key? " + r.title + " stops working until you paste the new setup text." };
+    return { label: "Replace the key", attrs: NM.keptKey.replaceAttrs(r, attrs), ask: "Replace " + r.title + "'s key? The old key keeps working until " + r.title + " connects with the new setup text, then stops." };
   };
   document.addEventListener("click", function (e) {
     var ask = e.target.closest("[data-kept-ask], [data-kept-cancel]");
@@ -199,7 +203,7 @@
       if (remote) {
         remote.disabled = true;
         var direct = el.querySelector("[data-ai-direct]").checked, tool = remote.getAttribute("data-ai-remote");
-        NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing")).then(function (r) {
+        NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing"), remote.getAttribute("data-replaces")).then(function (r) {
           if (r.kept) { el.querySelector("[data-ai-out]").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-ai-remote="' + NM.esc(tool) + '"')]); return; }
           showText(r.title, r.where, r.text, r.note);
         }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });

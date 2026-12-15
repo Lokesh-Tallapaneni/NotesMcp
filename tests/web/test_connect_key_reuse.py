@@ -55,21 +55,64 @@ def test_an_unused_key_from_an_earlier_press_is_replaced(authed_client: TestClie
     assert _live(authed_client, "Cursor") == [second["key_prefix"]]
 
 
-def test_replace_makes_a_new_key_and_turns_the_old_one_off(authed_client: TestClient) -> None:
+def _replace(client: TestClient, prefix: str, **body: Any) -> Any:
+    return client.post(
+        AI, json={"client": "claude-code", "existing": "replace", "replaces": prefix, **body}
+    )
+
+
+def test_the_old_key_works_until_the_new_one_is_first_used(authed_client: TestClient) -> None:
+    # The setup text may never reach the person: until the tool connects with the new key, the
+    # old one keeps it working.
     first = authed_client.post(AI, json={"client": "claude-code"}).json()
     old = _ai_token(first)
     assert _use(authed_client, old) == 200
-    new = authed_client.post(AI, json={"client": "claude-code", "existing": "replace"}).json()
+    new = _replace(authed_client, first["key_prefix"]).json()
     assert new["kept"] is None and new["key_prefix"] != first["key_prefix"]
-    assert _live(authed_client, "Claude Code") == [new["key_prefix"]]
-    assert _use(authed_client, old) == 401
+    assert "stops working once" in new["note"]
+    assert _use(authed_client, old) == 200
     assert _use(authed_client, _ai_token(new)) == 200
+    assert _use(authed_client, old) == 401
+    assert _live(authed_client, "Claude Code") == [new["key_prefix"]]
+
+
+def test_replace_must_name_the_key_it_replaces(authed_client: TestClient) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    answer = authed_client.post(AI, json={"client": "claude-code", "existing": "replace"})
+    assert answer.status_code == 422
+    assert _live(authed_client, "Claude Code") == [first["key_prefix"]]
+
+
+def test_replacing_a_key_that_is_no_longer_this_tools_is_refused(authed_client: TestClient) -> None:
+    cursor = authed_client.post(AI, json={"client": "cursor"}).json()
+    code = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(code))
+    answer = _replace(authed_client, cursor["key_prefix"])
+    assert answer.status_code == 409
+    assert _live(authed_client, "Claude Code") == [code["key_prefix"]]
+    assert _live(authed_client, "Cursor") == [cursor["key_prefix"]]
+
+
+def test_pressing_replace_twice_leaves_one_new_key(authed_client: TestClient) -> None:
+    first = authed_client.post(AI, json={"client": "claude-code"}).json()
+    _use(authed_client, _ai_token(first))
+    _replace(authed_client, first["key_prefix"])
+    second = _replace(authed_client, first["key_prefix"]).json()
+    assert sorted(_live(authed_client, "Claude Code")) == sorted(
+        [first["key_prefix"], second["key_prefix"]]
+    )
 
 
 def test_other_tools_keep_their_own_keys(authed_client: TestClient) -> None:
     code = authed_client.post(AI, json={"client": "claude-code"}).json()
     _use(authed_client, _ai_token(code))
-    authed_client.post(AI, json={"client": "cursor", "existing": "replace"})
+    cursor = authed_client.post(AI, json={"client": "cursor"}).json()
+    _use(authed_client, _ai_token(cursor))
+    new = authed_client.post(
+        AI, json={"client": "cursor", "existing": "replace", "replaces": cursor["key_prefix"]}
+    ).json()
+    _use(authed_client, _ai_token(new))
     assert _live(authed_client, "Claude Code") == [code["key_prefix"]]
 
 
@@ -111,9 +154,15 @@ def test_another_phone_gets_its_own_key_and_the_first_keeps_working(phone: TestC
     assert _use(phone, _phone_token(first)) == 200
 
 
-def test_replacing_the_phone_key_turns_the_old_one_off(phone: TestClient) -> None:
+def test_replacing_one_phones_key_leaves_the_other_phone_working(phone: TestClient) -> None:
     first = phone.post(PHONE, json={}, headers=HOST).json()
     _use(phone, _phone_token(first))
-    new = phone.post(PHONE, json={"existing": "replace"}, headers=HOST).json()
-    assert _live(phone, cp.PHONE_LABEL) == [new["key_prefix"]]
+    second = phone.post(PHONE, json={"existing": "another"}, headers=HOST).json()
+    _use(phone, _phone_token(second))
+    body = {"existing": "replace", "replaces": first["key_prefix"]}
+    new = phone.post(PHONE, json=body, headers=HOST).json()
+    assert _use(phone, _phone_token(first)) == 200
+    assert _use(phone, _phone_token(new)) == 200
     assert _use(phone, _phone_token(first)) == 401
+    assert _use(phone, _phone_token(second)) == 200
+    assert sorted(_live(phone, cp.PHONE_LABEL)) == sorted([second["key_prefix"], new["key_prefix"]])

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.credentials.trial import trial_health_check
 from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
@@ -61,8 +61,9 @@ async def mint(
     )
 
 
-# What to do when a tool or phone already has a key: keep the one in use (the default), replace it
-# (the old one stops working), or add another (a second phone); a never-used key is always replaced.
+# What to do when a tool or phone already has a key: keep the one in use (the default), replace the
+# one named (it works until the new key is first used), or add another (a second phone); a
+# never-used key is always replaced.
 ExistingKey = Literal["keep", "replace", "another"]
 
 
@@ -80,34 +81,57 @@ async def key_for_label(
     label: str,
     existing: ExistingKey,
     make: Callable[[], Awaitable[ak.MintedKey]],
+    replaces: str | None = None,
 ) -> LabelledKey:
     """One key per tool or phone: pressing its button again does not pile up keys."""
+    if existing == "replace":
+        if replaces is None:
+            raise ValidationError(field="replaces", reason="name the key to replace")
+        return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
     if existing == "keep":
         in_use = [k for k in await _live_keys(agg, label) if k.last_used_at]
         if in_use:
             return LabelledKey(minted=None, kept=in_use[0])
-    made = await new_key_for_label(
-        agg, label=label, replace_in_use=existing == "replace", make=make
-    )
-    return LabelledKey(minted=made, kept=None)
+    return LabelledKey(minted=await new_key_for_label(agg, label=label, make=make), kept=None)
 
 
 async def new_key_for_label(
     agg: AggregatorService,
     *,
     label: str,
-    replace_in_use: bool,
     make: Callable[[], Awaitable[ak.MintedKey]],
 ) -> ak.MintedKey:
-    """Make a key for ``label``, then revoke its never-used keys (and, if asked, the ones in use).
+    """Make a key for ``label``, then revoke its never-used keys.
 
     The new key comes first, so a failure leaves the old keys working.
     """
     old = await _live_keys(agg, label)
     made = await make()
     for key in old:
-        if key.last_used_at is None or replace_in_use:
+        if key.last_used_at is None:
             await revoke(agg, prefix=key.prefix)
+    return made
+
+
+async def _replace_key(
+    agg: AggregatorService,
+    label: str,
+    replaces: str,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+) -> ak.MintedKey:
+    """A new key for ``label`` that takes over key ``replaces`` (the one the person confirmed)
+    when it is first used; until then the old key keeps its client working."""
+    if not any(k.prefix == replaces for k in await _live_keys(agg, label)):
+        raise ConflictError(
+            "that key is no longer in use here; reload to see the current key",
+            details={"replaces": replaces},
+        )
+    earlier = await agg.cache.list_api_key_handovers_to(replaces)
+    async with agg.cache.transaction():
+        made = await make()
+        await agg.cache.add_api_key_handover(made.prefix, replaces)
+    for prefix in earlier:  # an earlier Replace whose new key was never used
+        await revoke(agg, prefix=prefix)
     return made
 
 

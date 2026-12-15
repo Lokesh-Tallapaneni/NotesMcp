@@ -378,7 +378,7 @@
     if (cn) {
       cn.disabled = true;
       var tool = cn.getAttribute("data-connect");
-      NM.server.settings.connectAi(tool, $("connect-direct").checked ? "person" : "agent", cn.getAttribute("data-existing")).then(function (r) {
+      NM.server.settings.connectAi(tool, $("connect-direct").checked ? "person" : "agent", cn.getAttribute("data-existing"), cn.getAttribute("data-replaces")).then(function (r) {
         if (r.kept) { $("connect-out").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-connect="' + NM.esc(tool) + '"')]); return; }
         $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
       }).catch(fail).then(function () { cn.disabled = false; });
@@ -387,12 +387,12 @@
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
-      NM.server.settings.connectPhone(ph.getAttribute("data-existing")).then(function (r) {
+      NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces")).then(function (r) {
         if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=access">Open Access</a></p>'; return; }
         if (r.kept) {
           $("phone-out").innerHTML = NM.keptKey(r, [
             { label: "Connect another phone", attrs: 'data-connect-phone data-existing="another"' },
-            { label: "Replace the key", attrs: 'data-connect-phone data-existing="replace"', ask: "Replace the phone's key? The phone using it stops working until it scans the new code." }
+            { label: "Replace the key", attrs: NM.keptKey.replaceAttrs(r, "data-connect-phone"), ask: "Replace this phone's key? The phone keeps working until the new code is scanned, then the old key stops." }
           ]);
           return;
         }

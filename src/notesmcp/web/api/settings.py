@@ -239,12 +239,14 @@ async def settings_connect_ai(
     action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
     kind: Annotated[Literal["agent", "person"], Body("agent", embed=True)] = "agent",
     existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
+    replaces: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ConnectAiResponse:
     """Create a key for one AI tool, optionally limited to some projects and actions; the setup
     text carries it, shown once. ``kind="person"`` makes its changes apply directly.
 
     A tool that already uses a key keeps it and no key is made (``kept``), unless ``existing`` is
-    ``replace`` (the old key stops working) or ``another``.
+    ``another``, or ``replace`` with the key it replaces as ``replaces``: that key keeps working
+    until the new one is first used.
     """
     chosen = connect.client_for(client)
     if chosen is None:
@@ -257,6 +259,7 @@ async def settings_connect_ai(
         svc,
         label=label,
         existing=existing,
+        replaces=replaces,
         make=lambda: key_service.mint(
             svc,
             label=label,
@@ -279,10 +282,15 @@ async def settings_connect_ai(
             note=(
                 f"{chosen.title} already has a key in use, so no new key was made. Its setup "
                 "text was shown when the key was made. Replace the key to get new setup text; "
-                "the old key then stops working."
+                f"the old key keeps working until {chosen.title} connects with the new one."
             ),
         )
     base = str(request.base_url).rstrip("/")
+    handover = (
+        f" The old key stops working once {chosen.title} connects with this one."
+        if existing == "replace"
+        else ""
+    )
     return ConnectAiResponse(
         **reply,
         format=chosen.format,
@@ -293,7 +301,8 @@ async def settings_connect_ai(
             "Shown once. Its changes apply directly and count as yours."
             if kind == "person"
             else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo."
-        ),
+        )
+        + handover,
     )
 
 
@@ -314,13 +323,15 @@ async def settings_connect_phone(
     request: Request,
     svc: Agg,
     existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
+    replaces: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
     No key is made when a phone cannot reach the server (it listens on this computer only). A key
     from an earlier click that was never used is replaced, so clicking again does not pile up keys.
     A key a phone already uses is kept and no code is shown (``kept``), unless ``existing`` is
-    ``another`` (a second phone) or ``replace`` (the old key stops working).
+    ``another`` (a second phone), or ``replace`` with the key it replaces as ``replaces``: that
+    phone keeps working until the new code is scanned.
     """
     bind_host = request.app.state.settings.web_host
     candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
@@ -340,7 +351,7 @@ async def settings_connect_phone(
             ),
         )
     others = [connect_phone.with_host(base, a) for a in candidates]
-    got = await connect_phone.phone_key(svc, existing)
+    got = await connect_phone.phone_key(svc, existing, replaces)
     if got.minted is None:
         return ConnectPhoneResponse(
             link=None,
@@ -352,7 +363,7 @@ async def settings_connect_phone(
             kept=_kept(got),
             note=(
                 "A phone already uses a key, so no new key was made. Connect another phone, or "
-                "replace the key; the phone using the old key then stops working."
+                "replace the key; the phone using it keeps working until the new code is scanned."
             ),
         )
     link = connect_phone.deep_link(base, got.minted.token)
@@ -364,7 +375,8 @@ async def settings_connect_phone(
         other_addresses=others,
         key_prefix=got.minted.prefix,
         kept=None,
-        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",
+        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera."
+        + (" The old key stops working once it connects." if existing == "replace" else ""),
     )
 
 

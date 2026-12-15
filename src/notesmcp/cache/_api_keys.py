@@ -96,7 +96,8 @@ class ApiKeysMixin(CacheHost):
     async def get_active_api_key(self, prefix: str) -> dict[str, Any] | None:
         """The key with ``prefix``, its secret hash and its limits, unless it was revoked."""
         async with self._db.query(
-            f"SELECT k.secret_sha256, {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
+            f"SELECT k.secret_sha256, h.replaces, {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
+            "LEFT JOIN api_key_handovers h ON h.prefix = k.prefix "
             "WHERE k.prefix = ? AND k.revoked_at IS NULL",
             (prefix,),
         ) as cur:
@@ -137,6 +138,35 @@ class ApiKeysMixin(CacheHost):
             (at, prefix),
         )
         return changed > 0
+
+    @writes
+    async def add_api_key_handover(self, prefix: str, replaces: str) -> None:
+        """Record that key ``prefix`` replaces key ``replaces`` once it is first used."""
+        await self._db.execute(
+            "INSERT INTO api_key_handovers (prefix, replaces) VALUES (?, ?)", (prefix, replaces)
+        )
+
+    async def list_api_key_handovers_to(self, replaces: str) -> list[str]:
+        """The keys made to replace key ``replaces`` that were not used yet."""
+        async with self._db.query(
+            "SELECT prefix FROM api_key_handovers WHERE replaces = ?", (replaces,)
+        ) as cur:
+            return [str(r["prefix"]) async for r in cur]
+
+    @writes
+    async def mark_api_key_handed_over(self, prefix: str, at: str) -> str | None:
+        """Key ``prefix`` was used: revoke the key it replaces and end the handover; the revoked
+        key's prefix, or None when it was already gone."""
+        async with self._db.query(
+            "SELECT replaces FROM api_key_handovers WHERE prefix = ?", (prefix,)
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        old = str(row["replaces"])
+        await self._db.execute("DELETE FROM api_key_handovers WHERE prefix = ?", (prefix,))
+        revoked = await self.mark_api_key_revoked(old, at)
+        return old if revoked else None
 
     async def has_active_agent_key(self) -> bool:
         async with self._db.query(

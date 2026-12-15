@@ -2754,7 +2754,8 @@
     "client*",
     "existing",
     "kind",
-    "projects"
+    "projects",
+    "replaces"
    ],
    "response": [
     "client",
@@ -2770,7 +2771,8 @@
   "POST /api/v1/settings/connect-phone": {
    "params": [],
    "body": [
-    "existing"
+    "existing",
+    "replaces"
    ],
    "response": [
     "address",
