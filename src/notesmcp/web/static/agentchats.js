@@ -156,6 +156,8 @@
     });
     var editingQueued = null, editingBody = "", sending = Promise.resolve();
     var lists = null, openId = null, paintedId = null, view = null, progress = {}, replyTo = null, picked = {}, unseen = 0, ticker = null, pending = {};
+    // The Archived shelf the person opened stays open when the list redraws.
+    var archivedOpen = false;
 
     function members() { return view ? view.chat.members : []; }
     function nameMap() {
@@ -209,7 +211,7 @@
       var recent = lists.recent.map(rowHtml).join("");
       var olderOpen = lists.older.some(function (c) { return c.id === openId; }) ? " open" : "";
       var older = lists.older.length ? '<details class="ac-older"' + olderOpen + '><summary class="meta">Older chats (' + lists.older.length + ")</summary>" + lists.older.map(rowHtml).join("") + "</details>" : "";
-      var archived = lists.archived.length ? '<details class="ac-older" data-ac-archived><summary class="meta">Archived (' + lists.archived.length + ")</summary>" + lists.archived.map(archivedRow).join("") + "</details>" : "";
+      var archived = lists.archived.length ? '<details class="ac-older" data-ac-archived' + (archivedOpen ? " open" : "") + '><summary class="meta">Archived (' + lists.archived.length + ")</summary>" + lists.archived.map(archivedRow).join("") + "</details>" : "";
       // With no agent there is nothing to chat with: no panel (the page's empty state offers New agent).
       remember(any());
       root.hidden = !any();
@@ -1050,6 +1052,7 @@
     // An answer's stored steps load the first time its "n steps" line opens.
     root.addEventListener("toggle", function (e) {
       var box = e.target;
+      if (box.hasAttribute && box.hasAttribute("data-ac-archived")) { archivedOpen = box.open; return; }
       if (!box.open || !box.hasAttribute || !box.hasAttribute("data-ac-steps") || box.dataset.loaded) return;
       box.dataset.loaded = "1";
       var list = box.querySelector("ol");
