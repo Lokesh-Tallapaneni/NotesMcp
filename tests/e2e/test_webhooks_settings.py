@@ -252,6 +252,7 @@ def _menu(server: Server, url: str) -> dict[str, object]:
         page.get_by_role("menuitem", name="New secret…").click()
         dialog.get_by_role("button", name="Make a new secret").click()
         page.locator(".toast-stack", has_text="New secret for: 127.0.0.1").wait_for()
+        sync_api.expect(page.get_by_label("Signing secret")).not_to_have_value(first)
         out["changed"] = page.get_by_label("Signing secret").input_value() != first
         browser.close()
     return out

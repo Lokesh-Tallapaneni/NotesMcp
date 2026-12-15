@@ -109,7 +109,13 @@ def test_a_page_cursor_belongs_to_its_project(client) -> None:  # noqa: F811
     for n in range(3):
         _item(client, f"Loose {n}", project_id=proj)
     first = _tree(client, f"project_id={proj}&loose=true&limit=1")
-    r = client.get(f"/api/ui/tree?loose=true&limit=1&cursor={first['next_cursor']}", headers=H)
+    cursor = first["next_cursor"]
+    assert cursor
+    # The cursor works in its own project, so the refusal below is about scope, not a bad cursor.
+    second = _tree(client, f"project_id={proj}&loose=true&limit=1&cursor={cursor}")
+    assert [n["title"] for n in second["items"]] != [n["title"] for n in first["items"]]
+    assert len(second["items"]) == 1
+    r = client.get(f"/api/ui/tree?loose=true&limit=1&cursor={cursor}", headers=H)
     assert r.status_code == 422, r.text
 
 

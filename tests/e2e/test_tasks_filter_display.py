@@ -28,7 +28,7 @@ def _desktop(seeded: Seeded, width: int) -> dict[str, Any]:
         out["loose_controls"] = [
             name
             for name in ("Assigned to me", "Show done")
-            if page.get_by_role("checkbox", name=name).is_visible()
+            if page.get_by_role("switch", name=name).is_visible()
         ] + (["Group by"] if page.get_by_role("group", name="Group by").is_visible() else [])
         filt = page.get_by_role("button", name="Filter", exact=True)
         filt.click()

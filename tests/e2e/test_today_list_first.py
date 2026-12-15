@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -43,6 +44,8 @@ def _pages(seeded: Seeded) -> dict[str, Any]:
         page.wait_for_url("**/insights")
         week = page.get_by_role("region", name="Last 7 days")
         expect(week.locator("[data-week=open]")).to_have_text(str(open_now))
+        # Done comes from its own request; wait for a count, not the placeholder.
+        expect(week.locator("[data-week=done]")).to_have_text(re.compile(r"^[1-9]\d*$"))
         out["done"] = week.locator("[data-week=done]").inner_text()
         out["labels"] = week.locator(".meta.label").all_inner_texts()
         browser.close()

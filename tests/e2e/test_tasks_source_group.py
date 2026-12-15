@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
@@ -31,6 +32,14 @@ async def _github_task(seeded: Seeded) -> None:
     )
 
 
+def _with_github(route: Any) -> None:
+    """Answer the navigation counts with GitHub connected beside local."""
+    answer = route.fetch()
+    body = answer.json()
+    body["sources"] = [*body["sources"], {**body["sources"][0], "name": "github"}]
+    route.fulfill(response=answer, body=json.dumps(body))
+
+
 def _tasks(seeded: Seeded, two_sources: bool) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
@@ -38,10 +47,11 @@ def _tasks(seeded: Seeded, two_sources: bool) -> dict[str, Any]:
         context = browser.new_context(viewport={"width": 1280, "height": 900})
         context.route("https://github.com/**", lambda route: route.fulfill(body="issue"))
         page = context.new_page()
+        # Only local is configured: add GitHub in the answer the page learns its sources from.
+        if two_sources:
+            page.route("**/api/ui/nav/counts**", _with_github)
         page.goto(f"{seeded.base_url}/tasks")
         page.locator("#list .task").first.wait_for()
-        if two_sources:
-            page.evaluate("NM.sourceNames = ['github', 'local']")
         panel = open_display(page)
         source = panel.locator('[data-g="source"]')
         out["offered"] = source.is_visible()

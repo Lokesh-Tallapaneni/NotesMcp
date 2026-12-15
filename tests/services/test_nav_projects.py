@@ -35,7 +35,11 @@ async def test_archived_projects_are_left_out_and_the_list_is_short(
     agg: AggregatorService,
 ) -> None:
     gone = await agg.create_project("Gone")
+    await agg.create_project("Kept")
     await agg.archive_project(gone.id)
+    # Checked while the list is short, so the length cap cannot be what hides it.
+    short = (await nav.nav_counts(agg))["projects"]
+    assert [p["name"] for p in short] == ["Kept"]
     for n in range(nav.NAV_PROJECTS + 3):
         await agg.create_project(f"P{n}")
     listed = (await nav.nav_counts(agg))["projects"]

@@ -399,9 +399,12 @@ async def test_a_role_is_kept_and_changing_it_does_not_restart_the_agent(env: En
     view = await env.create(role="  Writes and runs tests ")
     assert view.role == "Writes and runs tests"
     await until(lambda: env.sup.state_of(view.id) == "idle")
+    worker = env.sup._workers[view.id][0]
     changed = await svc.update_agent(env.agg, env.sup, view.id, role="Reviews changes")
     assert changed.role == "Reviews changes"
-    await asyncio.sleep(0.3)
-    assert len(env.script.configs) == 1
+    # A restart swaps the worker before update_agent returns; the same one means none happened.
+    assert env.sup._workers[view.id][0] is worker
     cleared = await svc.update_agent(env.agg, env.sup, view.id, role="")
     assert cleared.role is None
+    assert env.sup._workers[view.id][0] is worker
+    assert len(env.script.configs) == 1
