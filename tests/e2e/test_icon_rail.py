@@ -42,6 +42,8 @@ def _layout(seeded: Seeded, width: int) -> dict[str, Any]:
             page.locator("#side").get_by_role("link", name="Upcoming").focus()
             out["tip_on_focus"] = tip.is_visible() and tip.inner_text()
             dot = page.locator('#side .nav-link [data-count="unsorted"]')
+            # The span is empty (no dot) until the counts arrive; only a filled one draws the dot.
+            expect(dot).not_to_have_text("")
             out["count_box"] = dot.bounding_box()
         browser.close()
     return out
@@ -57,7 +59,7 @@ async def test_a_tablet_or_small_laptop_gets_an_icon_rail(seeded: Seeded, width:
     assert out["tip_on_hover"] == "Inbox" and out["tip_x"] >= 72
     assert out["tip_on_focus"] == "Upcoming"
     box = out["count_box"]
-    assert box is not None and box["width"] <= 8 and box["height"] <= 8
+    assert box is not None and 0 < box["width"] <= 8 and 0 < box["height"] <= 8
 
 
 async def test_a_wide_window_keeps_the_full_sidebar_without_tips(seeded: Seeded) -> None:

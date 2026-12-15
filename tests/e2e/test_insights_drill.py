@@ -69,6 +69,8 @@ def _drill(seeded: Seeded) -> dict[str, Any]:
         out["url_after"] = page.url
         expect(page.locator("#tabs [data-tab='open']")).to_have_count(0)
         out["ready_tab_after"] = 0
+        # The Ready tab can go before the list reloads; wait for the list itself to grow.
+        page.wait_for_function("() => document.querySelectorAll('#list .task').length > 3")
         out["rows_after"] = page.locator("#list .task").count()
         browser.close()
     return out

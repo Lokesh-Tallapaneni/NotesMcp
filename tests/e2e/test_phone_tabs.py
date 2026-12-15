@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -17,6 +18,15 @@ from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 TABS = ".tabbar a:not([hidden]) > span:first-of-type"
+
+
+def _saved(page: Any, change: Callable[[], None]) -> None:
+    """Make one tab change and wait until the server has stored it, so a reload reads it."""
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/v1/settings/phone-tabs") and r.request.method == "PUT"
+    ) as put:
+        change()
+    assert put.value.ok, put.value.status
 
 
 def _pick(server: Server) -> dict[str, Any]:
@@ -37,8 +47,8 @@ def _pick(server: Server) -> dict[str, Any]:
         out["stayed"] = page.url.endswith("/tasks")
         review = dialog.get_by_label("Review")
         out["review_locked_at_four"] = review.is_disabled()
-        dialog.get_by_label("Notes").uncheck()
-        review.check()
+        _saved(page, lambda: dialog.get_by_label("Notes").uncheck())
+        _saved(page, review.check)
         expect(page.locator(TABS)).to_have_text(["Today", "Inbox", "Review", "Tasks"])
         out["menu_badge_hidden"] = page.locator("#tab-menu [data-count='review']").is_hidden()
         dialog.get_by_role("button", name="Done").click()
@@ -52,8 +62,8 @@ def _pick(server: Server) -> dict[str, Any]:
         page.wait_for_url("**/settings?tab=appearance")
         picker = page.locator("#tab-picker")
         picker.get_by_label("Notes").wait_for()
-        picker.get_by_label("Review").uncheck()
-        picker.get_by_label("Notes").check()
+        _saved(page, lambda: picker.get_by_label("Review").uncheck())
+        _saved(page, lambda: picker.get_by_label("Notes").check())
         expect(picker.locator("[data-tabs-note]")).to_have_text(
             "Saved for every device you sign in from."
         )

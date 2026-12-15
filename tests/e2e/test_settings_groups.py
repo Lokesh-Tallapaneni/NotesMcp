@@ -37,9 +37,10 @@ def _flow(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
+        # settings.js picks the tab and writes it to the address; wait for it before reading either.
+        expect(page.locator("#pane").get_by_role("heading", name="Your name")).to_be_visible()
         out["selected"] = page.locator('#tabs [role="tab"][aria-selected="true"]').inner_text()
         out["url_tab"] = page.evaluate("new URL(location.href).searchParams.get('tab')")
-        expect(page.locator("#pane").get_by_role("heading", name="Your name")).to_be_visible()
         out["password"] = page.locator("#pane #password-form").count()
         out["groups"] = page.evaluate(
             """() => [...document.querySelectorAll('#tabs .tab-group')].map(g => [

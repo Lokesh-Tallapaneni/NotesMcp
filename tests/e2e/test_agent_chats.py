@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +30,16 @@ from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 H = {"X-Requested-With": "NotesMCP"}
+
+
+def _sent_to(page: Any, live: Any, chat_id: str) -> list[str]:
+    """The agents the person's newest post in the chat went to, as stored, by key prefix."""
+    view = page.request.get(f"{live.base_url}/api/ui/agent-chats/{chat_id}/view", headers=H)
+    assert view.ok, view.text()
+    mine = [p for p in view.json()["posts"] if p["mine"]]
+    return sorted(r["prefix"] for r in mine[-1]["recipients"])
+
+
 MASTER = "agent-chats-e2e-key"
 WIDE = {"width": 1280, "height": 900}
 PHONE = {"width": 390, "height": 844}
@@ -216,12 +225,12 @@ async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> 
         box.press_sequentially("plan it")
         box.press("Enter")
         expect(chat.locator(".ac-agent", has_text="re:")).to_have_count(1)
-        time.sleep(1.5)
         return {
             "names": names,
             "picked": picked,
             "answers": chat.locator(".ac-agent .ac-meta b").all_inner_texts(),
-            "builder_turns": live.scripts.get("builder", Script()).turn,
+            "sent_to": _sent_to(page, live, made.json()["id"]),
+            "planner": planner["key_prefix"],
             "tag": chat.locator(".ac-mine .ac-at").first.inner_text(),
         }
 
@@ -230,7 +239,8 @@ async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> 
     assert "Builder" not in out["names"]
     assert out["picked"] == "@Planner "
     assert out["answers"] == ["Planner"]
-    assert out["builder_turns"] == 0
+    # Stored recipients, not worker timing: Builder never had it to answer.
+    assert out["sent_to"] == [out["planner"]]
     assert out["tag"] == "@Planner"
 
 
@@ -261,12 +271,12 @@ async def test_an_agent_picked_from_the_menu_gets_it_after_a_rename(live: Live) 
         live.call(rename)
         box.press("Enter")
         expect(chat.locator(".ac-agent", has_text="re:")).to_have_count(1)
-        time.sleep(1.5)
-        return {"builder_turns": live.scripts.get("builder", Script()).turn}
+        sent_to = _sent_to(page, live, made.json()["id"])
+        return {"sent_to": sent_to, "planner": planner["key_prefix"]}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["builder_turns"] == 0
+    assert out["sent_to"] == [out["planner"]]
 
 
 async def test_an_agent_without_a_role_shows_what_it_says_it_does(live: Live) -> None:
@@ -606,6 +616,35 @@ async def test_a_failed_restore_can_be_tried_again(live: Live) -> None:
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
+
+
+async def test_an_opened_archived_shelf_stays_open_when_the_list_redraws(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "noted")
+
+    def run(page: Any) -> dict[str, Any]:
+        planner = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "hello")
+        expect(chat.locator(".ac-agent", has_text="noted")).to_be_visible()
+        page.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Archive").click()
+        shelf = page.locator("[data-ac-archived]")
+        expect(shelf).to_contain_text("Planner")
+        shelf.locator("summary").click()
+        # A change made elsewhere redraws the list while the shelf is open.
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={"name": "Launch", "members": [planner["key_prefix"]]},
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        expect(page.locator(".ac-list [data-chat]", has_text="Launch")).to_be_visible()
+        return {"open": shelf.evaluate("d => d.open")}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["open"] is True
 
 
 async def test_archiving_the_chat_a_link_opened_does_not_reopen_it(live: Live) -> None:

@@ -146,9 +146,11 @@ def _broadcast_answers(seeded: Seeded) -> dict[str, Any]:
         page.locator("details.coordination summary").click()
         for n in (1, 2):
             page.locator("#thread-text").fill(f"hello {n}")
-            # The send reloads the page's data; wait for it, so the next one is typed after.
-            with page.expect_response(lambda r: "/api/v1/agents/list" in r.url):
-                page.locator("#thread-form").evaluate("f => f.requestSubmit()")
+            # The send redraws the page from fresh data: wait until the form it was typed in is gone and its
+            # replacement is there, so the next one is typed into the new form.
+            sent = page.locator("#thread-form").element_handle()
+            page.locator("#thread-form").evaluate("f => f.requestSubmit()")
+            page.wait_for_function("f => !f.isConnected", arg=sent)
             expect(page.locator("#thread-text")).to_have_value("")
             if n == 2:
                 expect(page.locator("#thread-err")).not_to_have_text("")
