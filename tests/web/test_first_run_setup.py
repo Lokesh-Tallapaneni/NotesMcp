@@ -77,6 +77,9 @@ def test_s02_setup_needs_the_console_token(monkeypatch: pytest.MonkeyPatch) -> N
     assert c.get("/setup?token=wrong").status_code == 403
     page = c.get(f"/setup?token={token}")
     assert page.status_code == 200 and "Choose a sign-in password" in page.text
+    # Step 1 of the counter, and the password can be shown to check it.
+    assert '<li aria-current="step">Sign-in</li>' in page.text
+    assert 'data-reveal="password"' in page.text and "style=" not in page.text
     assert (
         c.post("/setup", data={"token": "wrong", "password": GOOD, "confirm": GOOD}).status_code
         == 403
@@ -132,6 +135,8 @@ def test_s03_setup_sets_the_password_signs_in_and_goes_to_the_next_steps(
     steps = c.get("/settings/setup")
     assert steps.status_code == 200 and "data-reach-first" in steps.text
     assert "/static/reach.js" in steps.text
+    # Its own focused screen like sign-in: no app sidebar, and the step counter on step 2.
+    assert 'id="side"' not in steps.text and 'class="setup-steps"' in steps.text
     # the master key no longer signs in; the password does
     other = TestClient(app)
     assert other.post("/settings/login", data={"passphrase": _TEST_PASSPHRASE}).status_code == 401

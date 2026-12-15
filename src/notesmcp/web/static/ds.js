@@ -159,6 +159,7 @@
     return headers;
   };
 
+  NM.noteOwnWrite = function () {};  // live.js replaces it; a page without the live stream has nothing to quiet
   NM.api = function (path, opts) {
     opts = opts || {};
     var init = { method: opts.method || "GET", headers: NM.requestHeaders() };

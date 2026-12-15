@@ -230,7 +230,9 @@
     var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
-    $("act-filters").innerHTML = '<select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("") + '</select><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>";
+    // The template draws the row (both filters and Export); only the action list depends on the data.
+    $("act-op").innerHTML = '<option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("");
+    $("act-kind").value = state.actKind;
     $("sub").innerHTML = 'Every change and who made it, newest first. Keep or Undo an agent\'s change on <a class="link" href="/review">Review</a>.';
     if (!shown.length) { host.innerHTML = emptyFeed(); return; }
     var last = null;

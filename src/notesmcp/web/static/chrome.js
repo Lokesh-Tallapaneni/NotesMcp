@@ -60,14 +60,6 @@
     });
   };
 
-  /* Polls liveness every half second while the server restarts (Restart now, Install update). */
-  NM.waitForServer = function (tries) {
-    return NM.server.settings.alive().catch(function () {
-      if (tries <= 0) throw new Error("NotesMCP did not come back. Start it again from the Start menu or the tray.");
-      return new Promise(function (ok) { setTimeout(ok, 500); }).then(function () { return NM.waitForServer(tries - 1); });
-    });
-  };
-
   /* --- update chip: a verified download waits; installing closes NotesMCP and starts the new one */
   function wireUpdate() {
     var chip = document.getElementById("update-chip");

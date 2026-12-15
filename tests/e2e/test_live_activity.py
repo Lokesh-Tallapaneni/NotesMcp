@@ -81,7 +81,9 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         page.get_by_label("Action").select_option("mark_done")
         page.wait_for_timeout(150)
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
-        export = page.locator(".page-head").get_by_role("button", name="Export shown as CSV")
+        # Export ends the filter row, after both filters, not between them.
+        export = page.locator("#act-filters > :last-child")
+        assert export.inner_text() == "Export shown as CSV"
         with page.expect_download() as download:
             export.click()
         out["csv"] = Path(str(download.value.path())).read_text(encoding="utf-8").splitlines()

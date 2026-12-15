@@ -44,7 +44,7 @@ async def test_settings_panels_have_matching_titles(unlocked: Server) -> None:  
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
     access = [h[0] for h in out["access"]]
     assert access == [
-        "Who can reach NotesMCP?",
+        "Where can NotesMCP be reached from?",
         "Who can open NotesMCP?",
         "Signed-in browsers",
     ], access

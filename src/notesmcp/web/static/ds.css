@@ -2485,6 +2485,10 @@ body.v3 #palette-input:focus-visible {
   gap: 8px;
   margin: 12px 0 14px;
 }
+/* An action on what the filters show (Export) ends the row, apart from the filters themselves. */
+.filter-row .filter-end {
+  margin-left: auto;
+}
 .filter-row select.field {
   flex: 1 1 140px;
   min-width: 120px;
@@ -7220,7 +7224,7 @@ body[data-page="notes"] .note-tools {
 .auth-card .field {
   width: 100%;
 }
-.auth-card .btn:not(.reveal-btn) {
+.auth-card > form > .btn {
   margin-top: 12px;
   width: 100%;
   justify-content: center;
@@ -7260,4 +7264,54 @@ body[data-page="notes"] .note-tools {
   flex: none;
   min-width: 64px;
   justify-content: center;
+}
+
+.auth-card-wide {
+  width: min(640px, 100%);
+}
+.auth-choices {
+  border: 0;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.auth-choices legend {
+  padding: 0;
+}
+.auth-choice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.auth-choice input {
+  margin-top: 3px;
+}
+/* First-run setup's place among its steps: the current step is ink, the rest muted. */
+.setup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup-step;
+  font: var(--type-caption);
+  color: var(--ink-3);
+}
+.setup-steps li {
+  counter-increment: setup-step;
+}
+.setup-steps li::before {
+  content: counter(setup-step) ". ";
+}
+.setup-steps li[aria-current="step"] {
+  color: var(--ink);
+  font: var(--type-caption-strong);
+}
+.setup-step-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
