@@ -38,6 +38,8 @@ def test_media_queries_use_the_shared_widths(path: Path) -> None:
 def test_scripts_ask_for_a_width_through_the_shared_helper(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     literal = re.findall(r"matchMedia\([^)]*width", text)
+    # A page width compared with a number is a breakpoint of its own (Notes once opened at 900).
+    literal += re.findall(r"inner(?:Width|Height)\s*[<>]=?\s*\d", text)
     assert not literal, f"{path.name} reads a width itself; use NM.below or NM.atLeast"
 
 

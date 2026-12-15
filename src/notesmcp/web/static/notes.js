@@ -242,7 +242,7 @@
     fetchAuthors(d.items);
     // Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top.
     if (state.sel && !state.editing && openNoteChanged()) return open(state.sel);
-    if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
+    if (!state.sel && d.items.length && NM.atLeast("panes").matches) return open(d.items[0].id);
     if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';
   }
   function openNoteChanged() {

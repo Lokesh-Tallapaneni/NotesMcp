@@ -148,8 +148,9 @@
   gap: 6px !important;
   align-items: center !important;
 }
+/* Insights' two charts: equal halves while wide; below 1200 px .cols stacks them, as on every page. */
 .s-25fc3b8 {
-  grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
 }
 .s-261ea5c {
   min-width: 130px !important;
@@ -724,8 +725,9 @@
 .s-c1fafc2 {
   margin: 6px 0 !important;
 }
+/* Tags beside Tidy up while wide; below 1200 px .cols stacks them. */
 .s-c25fd40 {
-  grid-template-columns: minmax(0,1fr) 280px !important;
+  grid-template-columns: minmax(0,1fr) 280px;
   gap: 20px !important;
   padding: 0 !important;
   align-items: start !important;
@@ -5176,6 +5178,13 @@ h2.palette-head {
 @media (max-width: 599.98px) {
   .graph-project ~ .seg .phone-text {
     display: inline;
+  }
+}
+/* Search, New record and Schema stay on one line from 600 px up: a wrapping row sized itself to
+   two of them and put Schema on a second line even with room to spare. */
+@media (min-width: 600px) {
+  #head-actions:has(> #rec-q) {
+    flex-wrap: nowrap;
   }
 }
 /* The schema editor: a table on a wide screen, one card per field on a phone. */
