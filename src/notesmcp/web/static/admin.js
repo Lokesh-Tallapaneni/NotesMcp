@@ -223,18 +223,16 @@
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
     var ev = state.feed;
-    // Counts are of the loaded pages: while older changes remain they read "50+", not a total.
-    var more = state.feedNext ? "+" : "";
-    var counts = { all: ev.length + more, people: ev.filter(function (e) { return !e.is_agent; }).length + more, agents: ev.filter(function (e) { return e.is_agent; }).length + more };
-    $("tabs").innerHTML = [["all", "Everyone"], ["people", "People"], ["agents", "Agents"]].map(function (t) { return '<button type="button" role="tab" class="tab" data-act-tab="' + t[0] + '" aria-selected="' + (state.actTab === t[0]) + '">' + t[1] + '<span class="count">' + counts[t[0]] + "</span></button>"; }).join("");
+    // No counts on the tabs: the feed loads 50 at a time, so any number would be of the loaded part only.
+    $("tabs").querySelectorAll("[data-act-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-act-tab") === state.actTab)); });
     NM.ink.sync($("tabs"));
-    var KINDS = { all: function () { return true; }, review: function (e) { return !e.refused && e.revertable; }, refused: function (e) { return !!e.refused; } };
+    var KINDS = { all: function () { return true; }, refused: function (e) { return !!e.refused; } };
     var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
-    $("act-filters").innerHTML = '<select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : NM.verb(o)) + "</option>"; }).join("") + '</select><button type="button" class="btn s-268b76c" id="act-export">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>";
-    $("sub").textContent = "Every change and who made it. A key's changes can be undone here until you review them.";
-    if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
+    $("act-filters").innerHTML = '<select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("") + '</select><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>";
+    $("sub").innerHTML = 'Every change and who made it, newest first. Keep or Undo an agent\'s change on <a class="link" href="/review">Review</a>.';
+    if (!shown.length) { host.innerHTML = emptyFeed(); return; }
     var last = null;
     // More than three of the same plain change in a row ("You created" six times) read as one line.
     var groupable = function (e) { return !e.refused && !e.revertable && !tagChange(e); };
@@ -248,9 +246,19 @@
         var did = NM.TRIED[e.op.split(":")[1]] || "change";
         return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
-      var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable ? NM.REVIEW.state : "";
-      return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta prose s-7a21c6a">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + NM.esc(e.id) + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
+      // Read-only: a change still waiting points to Review, where Keep and Undo are.
+      var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable && !tagChange(e) ? '<a class="link" href="/review">Waiting for review</a>' : "";
+      return head + '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta prose s-7a21c6a">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span></div>";
     }).join("");
+  }
+  function opWord(op) { return op.indexOf("refused:") === 0 ? "refused write" : NM.verb(op); }
+  /* What the filters asked for, over how much was searched, and how to look further back. */
+  function emptyFeed() {
+    var who = { all: "", people: " by people", agents: " by agents" }[state.actTab];
+    var what = state.actKind === "refused" ? "refused writes" : "changes";
+    var op = state.actOp === "all" ? "" : " with the action “" + NM.esc(opWord(state.actOp)) + "”";
+    var span = state.feedNext ? "in the " + state.feed.length + " most recent changes." : "in the change history, which keeps 90 days.";
+    return '<div class="empty">No ' + what + who + op + " " + span + (state.feedNext ? ' <button type="button" class="btn" data-act-older>Look further back</button>' : "") + "</div>";
   }
   function fetchActivity(more) {
     if (!more) { state.feed = []; state.feedNext = null; }
@@ -330,11 +338,7 @@
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
-    if ((a = t.closest("[data-act-revert]"))) {
-      var revertId = a.getAttribute("data-act-revert");
-      var undoneEntry = (state.shownFeed || []).filter(function (x) { return String(x.id) === revertId; })[0];
-      a.disabled = true;
-      NM.server.inbox.revert(revertId).then(function () { NM.toast(NM.REVIEW.named(NM.REVIEW.undone, undoneEntry && undoneEntry.item_title)); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
+    if ((a = t.closest("[data-act-older]"))) { a.disabled = true; loadActivity(true).catch(fail); return; }
     if ((a = t.closest("[data-merge]"))) {
       var pair = a.getAttribute("data-merge").split("|");
       a.disabled = true;

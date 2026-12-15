@@ -65,17 +65,29 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         page.wait_for_timeout(150)
         refused_rows = page.locator("#list .row").all_inner_texts()
         out["refused_rows"] = refused_rows
-        out["refused_has_revert"] = page.locator("#list [data-act-revert]").count()
-        page.get_by_label("Kind of change").select_option("review")
-        page.wait_for_timeout(150)
-        out["review_rows"] = page.locator("#list .row").all_inner_texts()
+        out["undo_buttons"] = page.locator("#list [data-act-revert], #list .btn").count()
+        out["kinds"] = page.get_by_label("Kind of change").locator("option").all_inner_texts()
         page.get_by_label("Kind of change").select_option("all")
+        out["tab_names"] = (
+            page.get_by_role("tablist", name="Who").get_by_role("tab").all_inner_texts()
+        )
+        agent_row = page.locator("#list .row", has_text="claude-laptop").filter(
+            has_text="Edited by an agent"
+        )
+        out["agent_review"] = agent_row.get_by_role(
+            "link", name="Waiting for review"
+        ).get_attribute("href")
+        out["sub_review"] = page.locator("#sub a", has_text="Review").get_attribute("href")
         page.get_by_label("Action").select_option("mark_done")
         page.wait_for_timeout(150)
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
+        export = page.locator(".page-head").get_by_role("button", name="Export shown as CSV")
         with page.expect_download() as download:
-            page.get_by_role("button", name="Export CSV").click()
+            export.click()
         out["csv"] = Path(str(download.value.path())).read_text(encoding="utf-8").splitlines()
+        page.get_by_role("tab", name="Agents").click()
+        page.wait_for_timeout(150)
+        out["empty"] = page.locator("#list .empty").inner_text()
         browser.close()
     return out
 
@@ -85,14 +97,19 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity(seeded, ids))
     assert out["refused_status"] == 403
     refused = " ".join(out["refused_rows"])  # type: ignore[arg-type]
-    assert "ci-agent" in refused and out["refused_has_revert"] == 0
-    review = " ".join(out["review_rows"])  # type: ignore[arg-type]
-    assert "claude-laptop" in review and "ci-agent" not in review
+    # Activity is a read-only log: Keep and Undo live on Review, linked from the row and subtitle.
+    assert "ci-agent" in refused and out["undo_buttons"] == 0
+    assert out["kinds"] == ["All changes", "Refused writes"]
+    assert out["tab_names"] == ["Everyone", "People", "Agents"], out
+    assert out["agent_review"] == "/review" and out["sub_review"] == "/review"
     done = " ".join(out["done_rows"])  # type: ignore[arg-type]
     assert "Finished by you" in done and "claude-laptop" not in done
     csv_lines = out["csv"]
     assert csv_lines[0] == "time,actor,action,item,review"  # type: ignore[index]
     assert len(csv_lines) == 2 and "Finished by you" in csv_lines[1]  # type: ignore[arg-type,index]
+    # An empty filter says what was searched, not a range that cannot be picked.
+    assert "No changes by agents with the action" in str(out["empty"]), out
+    assert "in this range" not in str(out["empty"])
 
 
 def _archive_and_history(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:

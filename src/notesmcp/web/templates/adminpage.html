@@ -10,12 +10,14 @@
     <form id="create" class="hstack wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field s-27af898" name="parent" aria-label="Inside project"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
     {% elif nav == 'tags' %}
     <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>
+    {% elif nav == 'activity' %}
+    <button class="btn" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export shown as CSV</button>
     {% elif nav == 'sources' %}
     <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect a source</a>
     {% endif %}
   </div>
 {% endcall %}
-{% if nav == 'activity' %}{# Drawn with the page (counts and actions fill in later), so the list below never moves. #}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who">{% for key, label in [("all", "Everyone"), ("people", "People"), ("agents", "Agents")] %}<button type="button" role="tab" class="tab" data-act-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}<span class="count"></span></button>{% endfor %}</div><div class="filter-row" id="act-filters"><select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option></select><button type="button" class="btn s-268b76c" id="act-export">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change"><option value="all">All changes</option><option value="review">Waiting for review</option><option value="refused">Refused writes</option></select></div>{% endif %}
+{% if nav == 'activity' %}{# Drawn with the page (the action list fills in later), so the list below never moves. #}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who">{% for key, label in [("all", "Everyone"), ("people", "People"), ("agents", "Agents")] %}<button type="button" role="tab" class="tab" data-act-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div><div class="filter-row" id="act-filters"><select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option></select><select class="field" id="act-kind" aria-label="Kind of change"><option value="all">All changes</option><option value="refused">Refused writes</option></select></div>{% endif %}
 {% if nav == 'projects' %}<p class="meta s-0af5b98 phone-hide">A project is a folder of local notes, or a project, repository or epic synced from a source. Health is worked out from overdue and blocked work.</p>{% endif %}
 <div id="err" class="due-over u-mb-8" role="alert"></div>
 <section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x" aria-live="polite">

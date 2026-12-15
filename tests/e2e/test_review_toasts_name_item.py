@@ -1,5 +1,6 @@
 # ruff: noqa: F811
-"""Keep and Undo toasts on Review and Activity name the item they acted on (D-B14)."""
+"""Keep and Undo toasts on Review name the item they acted on (D-B14). Activity is a read-only
+log since the remaining-pages review, so it has no Undo of its own."""
 
 from __future__ import annotations
 
@@ -38,11 +39,6 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
             "button", name="Undo"
         ).click()
         out["undone"] = _toast(page, "Undone")
-        page.goto(f"{seeded.base_url}/activity")
-        page.locator("#list .row", has_text="Undone in Activity").locator(
-            "[data-act-revert]"
-        ).click()
-        out["activity"] = _toast(page, "Undone: Undone in Activity")
         browser.close()
     return out
 
@@ -50,9 +46,8 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
 async def test_keep_and_undo_toasts_name_the_item(seeded: Seeded) -> None:
     svc = seeded.svc
     with acting_as(AGENT):
-        for title in ("Kept by you", "Undone in Review", "Undone in Activity"):
+        for title in ("Kept by you", "Undone in Review"):
             await svc.add_item(title=title, is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
     assert out["kept"].startswith("Kept: Kept by you"), out
     assert out["undone"].startswith("Undone: Undone in Review"), out
-    assert out["activity"].startswith("Undone: Undone in Activity"), out

@@ -192,9 +192,8 @@ def _small_shell_items(seeded: Seeded, project_id: str) -> dict[str, Any]:
         out["archived_url"] = page.url
 
         page.goto(f"{seeded.base_url}/activity")
-        tab = page.locator("[data-act-tab=all]")
-        expect(tab.locator(".count")).not_to_have_text("")
-        out["activity_count"] = tab.locator(".count").inner_text()
+        expect(page.locator("#list .row").first).to_be_visible()
+        out["activity_counts"] = page.locator("[data-act-tab] .count").count()
 
         page.goto(f"{seeded.base_url}/search?q=Batch")
         expect(page.locator("[data-search-in=tasks] .count")).to_be_visible()
@@ -239,7 +238,8 @@ async def test_the_small_shell_items(seeded: Seeded) -> None:
         "/projects?show=archived"
     )
     # SHELL-31: page sizes read as totals ("Everyone 50", "Tasks 41").
-    assert out["activity_count"].endswith("+")
+    # The feed loads 50 at a time, so its tabs carry no partial counts.
+    assert out["activity_counts"] == 0
     assert out["search_tasks_count"].endswith("+")
     # SHELL-33: Agents showed an env var (a tag delete no longer confirms: it has Undo).
     assert "NOTESMCP_" not in out["agents_tiles"] and "All tools" in out["agents_tiles"]
