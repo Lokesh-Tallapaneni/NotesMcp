@@ -230,3 +230,11 @@ def test_no_tag_has_two_class_attributes() -> None:
         if len(re.findall(r"\sclass=", m.group(0))) > 1
     ]
     assert doubled == []
+
+
+def test_the_sign_in_pages_take_their_styles_from_the_shared_stylesheet() -> None:
+    """No style block or style attribute: the sign-in pages look like the rest of the app."""
+    base = (WEB / "templates" / "authbase.html").read_text(encoding="utf-8")
+    login = (WEB / "templates" / "settings" / "login.html").read_text(encoding="utf-8")
+    assert "<style" not in base and "style=" not in login
+    assert '/static/reveal.js?v={{ asset_v }}"' in base

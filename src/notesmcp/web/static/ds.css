@@ -7192,3 +7192,72 @@ body[data-page="notes"] .note-tools {
     color: var(--wait);
   }
 }
+
+/* Sign-in and first-run setup (authbase.html): one centred card. */
+.auth {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px;
+}
+.auth-card {
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: 28px;
+  overflow-wrap: anywhere;
+}
+.auth-card .brand {
+  margin: 0 0 20px;
+  padding: 0;
+}
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auth-card .field {
+  width: 100%;
+}
+.auth-card .btn:not(.reveal-btn) {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+.auth-title {
+  margin: 0 0 4px;
+  font: var(--type-heading);
+}
+.auth-lede {
+  margin: 0 0 16px;
+}
+.auth-note {
+  margin: 0 0 12px;
+}
+.auth-error {
+  margin: 6px 0 0;
+}
+.auth-foot {
+  margin: 16px 0 0;
+}
+.auth-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+/* A secret field with its Show button on the same line. */
+.reveal-field {
+  display: flex;
+  gap: 6px;
+}
+.reveal-field .field {
+  flex: 1;
+  min-width: 0;
+}
+.reveal-btn {
+  flex: none;
+  min-width: 64px;
+  justify-content: center;
+}
