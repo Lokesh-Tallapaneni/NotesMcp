@@ -26,6 +26,7 @@ import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.ui.common.ErrorState
@@ -319,10 +320,9 @@ private fun TodayTaskRow(
 ) {
     val id = task.id
     val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
-    SwipeableTaskRow(
-        enabled = selectable && selection?.state?.selecting != true && selection?.state?.busy != true,
-        run = { selection?.onEvent(BatchEvent.RunOn(id, it, task.title)) }
-    ) {
+    val actable = selectable && selection?.state?.selecting != true && selection?.state?.busy != true
+    val run = { action: ItemAction -> selection?.onEvent(BatchEvent.RunOn(id, action, task.title)) }
+    SwipeableTaskRow(enabled = actable, run = { run(it) }) {
         ListRow(
             task.toRowContent(showTags = false),
             onClick = {
@@ -340,7 +340,12 @@ private fun TodayTaskRow(
             } else {
                 null
             },
-            selected = selection != null && id in selection.state.selected
+            selected = selection != null && id in selection.state.selected,
+            onComplete = if (actable) {
+                { run(ItemAction.Complete()) }
+            } else {
+                null
+            }
         )
     }
 }

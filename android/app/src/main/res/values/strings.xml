@@ -1082,6 +1082,8 @@
     <string name="picker_hint">Type to find the item.</string>
     <string name="picker_none">Nothing matches.</string>
     <string name="a11y_select">Select</string>
+    <!-- The circle that starts a task row; the same words as the web's button. -->
+    <string name="row_complete">Complete: %1$s</string>
     <string name="notice_done_synced">Sync finished.</string>
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -148,9 +149,9 @@ fun rowText(
  * Measures [content]'s row into [cache] at the list's last row width, off the main thread, so the frame that shows it
  * only draws. Does nothing before a row has been drawn (the width is not known yet).
  */
-fun warmRow(cache: RowTextCache, text: RowText, styles: RowStyles, density: Density) {
+fun warmRow(cache: RowTextCache, text: RowText, styles: RowStyles, density: Density, circle: Boolean = false) {
     val width = cache.rowWidth.takeIf { it > 0 } ?: return
-    RowParts(cache, text, styles, density, Size(width.toFloat(), 1f))
+    RowParts(cache, text, styles, density, Size(width.toFloat(), 1f), circle)
 }
 
 /** What a flat row draws, worked out once per content, never per frame. */
@@ -169,6 +170,7 @@ class RowText internal constructor(
  * tag and the Pending badge, all measured and drawn by this node at a height fixed by the font scale. Same look,
  * semantics and actions as [ListRow], without a tree of rows, columns and texts to compose and lay out for every new
  * row (the cost a changed filter pays for a screenful at once). Rows with an icon instead of a status use [ListRow].
+ * With [onComplete] an open task starts with the same 48 dp circle as [ListRow], a target laid over the drawn glyph.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -177,10 +179,12 @@ fun FlatListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    selected: Boolean = false
+    selected: Boolean = false,
+    onComplete: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
     val type = AppTheme.type
+    val circle = content.showsCircle(onComplete)
     val density = LocalDensity.current
     val cache = LocalRowTextCache.current ?: rememberRowTextCache()
     val sourceShown = content.source != null && showsSourceTag(LocalSourceCount.current)
@@ -219,14 +223,20 @@ fun FlatListRow(
             }
             .drawWithCache {
                 cache.rowWidth = size.width.toInt()
-                val parts = RowParts(cache, text, styles, this, size)
+                val parts = RowParts(cache, text, styles, this, size, circle)
                 onDrawBehind {
                     drawRect(tint)
                     drawLine(colors.line, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f)
                     parts.draw(this, content.status, colors)
                 }
             }
-    )
+    ) {
+        if (circle &&
+            onComplete != null
+        ) {
+            CompleteCircle(content.title, onComplete, Modifier.align(Alignment.CenterStart))
+        }
+    }
 }
 
 private fun rowHeight(density: Density, title: TextStyle, meta: TextStyle, titleLines: Int) = with(density) {
@@ -235,8 +245,16 @@ private fun rowHeight(density: Density, title: TextStyle, meta: TextStyle, title
 }
 
 /** The measured pieces of one row at one width. */
-private class RowParts(cache: RowTextCache, text: RowText, styles: RowStyles, density: Density, size: Size) {
+private class RowParts(
+    cache: RowTextCache,
+    text: RowText,
+    styles: RowStyles,
+    density: Density,
+    size: Size,
+    circle: Boolean
+) {
     private val inset = with(density) { Spacing.xs.toPx() }
+    private val lane = with(density) { Sizes.touchTarget.toPx() }
     private val gap = with(density) { Spacing.md.toPx() }
     private val icon = with(density) { Sizes.statusIcon.toPx() }
     private val tagPadX = with(density) { TAG_PADDING_X.toPx() }
@@ -251,7 +269,10 @@ private class RowParts(cache: RowTextCache, text: RowText, styles: RowStyles, de
         pending?.let { it.size.width + badgePadX * 2 },
         source?.let { it.size.width + tagPadX * 2 }
     ).sumOf { (it + gap).toDouble() }.toFloat()
-    private val textLeft = inset + icon + gap
+
+    // With the circle the glyph sits in the middle of its 48 dp lane and the title starts just after it, as in ListRow.
+    private val glyphLeft = if (circle) (lane - icon) / 2f else inset
+    private val textLeft = if (circle) lane + inset else inset + icon + gap
     private val textWidth = (size.width - textLeft - inset - trailing).toInt().coerceAtLeast(1)
     val title: TextLayoutResult = cache.measure(text.title, styles.title, styles.titleLines, textWidth)
     val meta: TextLayoutResult? = text.meta.takeIf { it.isNotEmpty() }?.let {
@@ -264,7 +285,7 @@ private class RowParts(cache: RowTextCache, text: RowText, styles: RowStyles, de
     fun draw(scope: DrawScope, status: ItemStatus, colors: AppColors) = with(
         scope
     ) {
-        translate(inset, (rowHeight - icon) / 2f) {
+        translate(glyphLeft, (rowHeight - icon) / 2f) {
             drawStatusIn(this, status, colors)
         }
         drawText(title, topLeft = Offset(textLeft, textTop))

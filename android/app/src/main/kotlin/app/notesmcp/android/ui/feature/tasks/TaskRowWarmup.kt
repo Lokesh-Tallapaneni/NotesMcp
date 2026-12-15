@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.RowWords
 import app.notesmcp.android.ui.common.rowContent
@@ -30,10 +31,16 @@ private const val WARM_ROWS = 30
 /**
  * The state the list shows. When the rows change, the first [WARM_ROWS] rows' text is measured into [cache] on [work]
  * first, so the frame that shows the new list only draws; a newer state cancels an older warm-up. Without [work] (or
- * before any row has been drawn) the state is shown at once.
+ * before any row has been drawn) the state is shown at once. [canComplete] says whether open rows get the circle,
+ * which narrows their text.
  */
 @Composable
-internal fun warmedState(state: TasksUiState, cache: RowTextCache, work: CoroutineDispatcher?): TasksUiState {
+internal fun warmedState(
+    state: TasksUiState,
+    cache: RowTextCache,
+    work: CoroutineDispatcher?,
+    canComplete: () -> Boolean
+): TasksUiState {
     var shown by remember { mutableStateOf(state) }
     val words = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
     val density = LocalDensity.current
@@ -46,11 +53,13 @@ internal fun warmedState(state: TasksUiState, cache: RowTextCache, work: Corouti
         val rows = (state as? TasksUiState.Content)?.rows?.takeIf { it !== (shown as? TasksUiState.Content)?.rows }
         val ready = work != null && cache.rowWidth > 0
         if (ready && rows != null) {
+            val circles = canComplete()
             withContext(checkNotNull(work)) {
                 rows.take(WARM_ROWS).forEach { task ->
                     val content = task.rowContent(words)
                     val text = rowText(content, content.source != null && sources, pending, catalog)
-                    warmRow(cache, text, if (content.done) done else open, density)
+                    val circle = circles && !content.done && !isLocalRef(task.id)
+                    warmRow(cache, text, if (content.done) done else open, density, circle)
                 }
             }
         }

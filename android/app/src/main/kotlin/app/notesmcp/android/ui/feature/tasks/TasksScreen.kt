@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
@@ -96,7 +97,7 @@ fun TasksRoute(
     val latest by viewModel.state.collectAsStateWithLifecycle()
     // One cache of row text for the list; a new result is measured into it off the main thread before it shows.
     val rowCache = rememberRowTextCache()
-    val state = warmedState(latest, rowCache, work)
+    val state = warmedState(latest, rowCache, work) { batch.state.value.canWrite }
     // Kept as a State and read only inside the filter box, so a keystroke recomposes the box, not the list.
     val typed = viewModel.filterText.collectAsStateWithLifecycle()
     val searching = viewModel.searchingAll.collectAsStateWithLifecycle()
@@ -319,7 +320,10 @@ internal fun LazyListScope.taskSections(
     }
 }
 
-/** One task in the list: tap opens (or toggles while selecting), long press selects, swipe runs the set action. */
+/**
+ * One task in the list: tap opens (or toggles while selecting), long press selects, swipe runs the set action and the
+ * circle completes it. The circle works when a swipe would, so it is a plain mark while selecting.
+ */
 @Composable
 private fun TaskListRow(
     task: TaskSummary,
@@ -329,10 +333,9 @@ private fun TaskListRow(
     motion: Modifier
 ) {
     val selectable = batch.canWrite && !isLocalRef(task.id)
-    SwipeableTaskRow(
-        enabled = selectable && !batch.selecting && !batch.busy,
-        run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
-    ) {
+    val actable = selectable && !batch.selecting && !batch.busy
+    val run = { action: ItemAction -> onBatch(BatchEvent.RunOn(task.id, action, task.title)) }
+    SwipeableTaskRow(enabled = actable, run = run) {
         FlatListRow(
             task.toRowContent(),
             onClick = {
@@ -350,7 +353,12 @@ private fun TaskListRow(
             } else {
                 null
             },
-            selected = task.id in batch.selected || task.id == LocalOpenItem.current
+            selected = task.id in batch.selected || task.id == LocalOpenItem.current,
+            onComplete = if (actable) {
+                { run(ItemAction.Complete()) }
+            } else {
+                null
+            }
         )
     }
 }

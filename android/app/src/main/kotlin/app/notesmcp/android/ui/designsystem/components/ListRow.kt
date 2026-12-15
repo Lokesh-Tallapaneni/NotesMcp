@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
@@ -61,7 +62,7 @@ data class RowContent(
 /**
  * The shared list row: 56 dp minimum, status glyph, one-line title (two at large font), a muted meta line,
  * optional source tag and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour
- * at 40%.
+ * at 40%. With [onComplete] an open task starts with a 48 dp circle that completes it in one tap.
  */
 @Composable
 fun ListRow(
@@ -71,9 +72,11 @@ fun ListRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
     /** False when the caller draws the divider itself, so it can run under something beside the row. */
-    divider: Boolean = true
+    divider: Boolean = true,
+    onComplete: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
+    val circle = content.showsCircle(onComplete)
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val tint by animateColorAsState(
@@ -102,15 +105,19 @@ fun ListRow(
                 .heightIn(min = Sizes.listRow)
                 .background(tint)
                 .then(if (divider) Modifier.divider(colors.line) else Modifier)
-                .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                // The circle's 48 dp lane starts at the row's edge and holds its own space before the title.
+                .padding(start = if (circle) 0.dp else Spacing.xs, end = Spacing.xs)
+                .padding(vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(if (circle) Spacing.xs else Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val icon = content.iconRes
-            if (icon != null) {
-                AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
-            } else {
-                StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+            when {
+                icon != null -> AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
+                circle && onComplete != null -> CompleteCircle(content.title, onComplete) {
+                    StatusIcon(content.status, description = null)
+                }
+                else -> StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
             }
             Column(Modifier.weight(1f)) {
                 content.kicker?.let { AppText(it, style = AppTheme.type.caption, color = colors.ink3, maxLines = 1) }
