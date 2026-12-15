@@ -182,8 +182,15 @@ class ReviewWrites(CallerCache):
             held, want = current.get(field), values[side]
             if field == "tags":  # a tag set: the order names come back in means nothing
                 held, want = set(held or ()), set(want or ())
+            elif field == "snoozed_until":  # as _apply_side writes it: one that ran out is none
+                held, want = self._live_snooze(held), self._live_snooze(want)
             if held != want:
                 raise ConflictError(f"{field} changed since this edit; {by_hand}")
+
+    def _live_snooze(self, value: str | None) -> datetime | None:
+        """A snooze as an instant, or None when there is none or it has run out."""
+        until = iso_to_dt(value)
+        return until if until is not None and until > self._clock() else None
 
     async def _accept_change(self, change_id: int) -> None:
         change = await self._cache.get_change(change_id)
@@ -219,9 +226,9 @@ class ReviewWrites(CallerCache):
             project = diff["project_id"][side]
             await self.set_project(item_id, ProjectId(project) if project else None)
         if "snoozed_until" in diff:
-            restored = iso_to_dt(diff["snoozed_until"][side])
+            restored = self._live_snooze(diff["snoozed_until"][side])
             # A snooze that has run out since is the same as none: it cannot be set again.
-            if restored is not None and restored > self._clock():
+            if restored is not None:
                 await self.snooze(item_id, restored)
             else:
                 await self.unsnooze(item_id)

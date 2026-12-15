@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Review: undoing a snooze change, or putting an undo back, no longer fails with "changed since this edit" when one of its snoozes has run out meanwhile; a snooze that has run out counts as none on both sides.
 - Agent sessions: stopping the server while another server is taking over its agents (or while it stops them after failing to renew its claim) now waits for their sessions to end instead of closing the database under them.
 - Agents: two agents registering the same new name at the same moment can no longer both get it; the name check now runs inside the registration write.
 - Agent chats: when only a tagged agent's copy of an answer cannot be sent, the person is told that agent missed it ("Planner's answer did not reach Alice: …"), not that the answer itself was not sent. A decline whose notice to the agent cannot be stored now fails and leaves the message waiting, instead of declining with no explanation.
