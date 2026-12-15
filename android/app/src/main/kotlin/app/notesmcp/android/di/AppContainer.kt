@@ -117,8 +117,8 @@ class AppContainer(context: Context) {
     }
     val records: RecordsRepository get() = recordsModule.repository
 
-    val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings) }
-    val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings) }
+    val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings, appScope) }
+    val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings, appScope) }
 
     val agentSessions: AgentSessionsRepository by lazy {
         AgentSessionsRepository(

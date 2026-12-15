@@ -9,9 +9,13 @@ import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.Connection
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -52,7 +56,8 @@ class PhoneTabsRepositoryTest {
             override fun apiKey(): String = "nmcp_abc.secret"
         }
         store = MemoryStore()
-        repository = PhoneTabsRepository(AppearanceApi(ApiClient(OkHttpClient(), connection, dispatchers)), store)
+        val api = AppearanceApi(ApiClient(OkHttpClient(), connection, dispatchers))
+        repository = PhoneTabsRepository(api, store, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     }
 
     @After
@@ -119,5 +124,33 @@ class PhoneTabsRepositoryTest {
         first.await()
         second.await()
         assertEquals(listOf("today"), repository.tabs.value)
+    }
+
+    @Test
+    fun `closing the picker mid-save still stores the choice and takes the server's order`() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"tabs":["today","upcoming"]}""").setHeadersDelay(300, TimeUnit.MILLISECONDS)
+        )
+        val picker = launch(Dispatchers.IO) { repository.choose(listOf("upcoming", "today")) }
+        Thread.sleep(100)
+        picker.cancelAndJoin()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (repository.tabs.value != listOf("today", "upcoming") && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        assertEquals(listOf("today", "upcoming"), repository.tabs.value)
+    }
+
+    @Test
+    fun `a refresh during a save does not bring back the old tabs`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tabs":["inbox"]}""").setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody("""{"tabs":["today"]}"""))
+        val saving = async(Dispatchers.IO) { repository.choose(listOf("inbox")) }
+        Thread.sleep(100)
+        repository.refresh()
+        // The server's answer was read before the save landed: it must not replace the choice.
+        assertEquals(listOf("inbox"), repository.tabs.value)
+        saving.await()
+        assertEquals(listOf("inbox"), repository.tabs.value)
     }
 }
