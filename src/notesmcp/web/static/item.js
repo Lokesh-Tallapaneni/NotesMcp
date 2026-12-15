@@ -588,8 +588,10 @@
   /* When nobody can be assigned here, Add property stops offering Assignee and a set one reads as text. */
   function peopleReady() {
     if (!v.item.is_task || !v.can.assignee || v.item.archived) return;
+    var asked = v.item.project_id || "";
     people().then(function (r) {
-      if (r.can_assign) return;
+      // An answer for the project the task has since left would take Assignee away from the new one.
+      if (r.can_assign || asked !== (v.item.project_id || "")) return;
       addable = addable.filter(function (a) { return a[0] !== "assignee"; });
       if (!$("assignee-dd")) return;
       $("assignee-dd").innerHTML = NM.esc(v.item.assignee || "Nobody") + (r.note ? ' <span class="meta">' + NM.esc(r.note) + "</span>" : "");
