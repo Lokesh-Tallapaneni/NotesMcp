@@ -150,21 +150,32 @@
     host.classList.toggle("is-searching", on);
     host.setAttribute("aria-busy", on ? "true" : "false");
   }
+  /* A late answer applies only to the results it was asked for, and only while no newer search has started:
+     a newer query keeps `found` until its own answer arrives. */
+  function stillShown(d, gen) { return found === d && gen === newest; }
+  /* Redraw without losing the hit the keyboard is on: the same link takes focus again. */
+  function renderKeepingFocus() {
+    var el = document.activeElement, href = el && host.contains(el) && el.matches("a.title") ? el.getAttribute("href") : null;
+    renderSearch();
+    var again = href && host.querySelector('a.title[href="' + CSS.escape(href) + '"]');
+    if (again && again !== document.activeElement) again.focus();
+  }
   /* Task rows show their status once it is known; asked for each page as it arrives. */
   function withStatuses(d, items) {
-    var ids = items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
+    var ids = items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; }), gen = newest;
     if (!ids.length) return;
     NM.statuses(ids).then(function (infos) {
-      if (found !== d) return;
+      if (!stillShown(d, gen)) return;
       d.statuses = Object.assign({}, d.statuses || {}, infos);
-      renderSearch();
+      renderKeepingFocus();
     });
   }
   /* The next 50 hits, in the same order, join the list; a newer search in the meantime keeps its own. */
   function moreHits(d, btn) {
+    var gen = newest;
     btn.disabled = true;
     return NM.withBusy(btn, NM.server.queries.search(d.query, PAGE, "off", true, { sort: d.sort, cursor: d.next_cursor })).then(function (page) {
-      if (found !== d) return;
+      if (!stillShown(d, gen)) return;
       var seen = {};
       d.items.forEach(function (i) { seen[i.id] = true; });
       var fresh = page.items.filter(function (i) { return !seen[i.id]; });
@@ -174,16 +185,17 @@
       // Keyboard users land on the first new row, not back at the top.
       var first = fresh[0] && host.querySelector('a.title[href="/item/' + encodeURIComponent(fresh[0].id) + '"]');
       if (first) first.focus();
-    }).catch(function (e) { btn.disabled = false; fail(e); });
+    }).catch(function (e) { if (!stillShown(d, gen)) return; btn.disabled = false; fail(e); });
   }
   /* The next page of records joins the list; a newer search in the meantime keeps its own. */
   function moreRecords(d, btn) {
+    var gen = newest;
     btn.disabled = true;
     return NM.server.records.search(d.query, 10, d.records_cursor).then(function (page) {
-      if (found !== d) return;
+      if (!stillShown(d, gen)) return;
       d.records = d.records.concat(page.items); d.records_cursor = page.next_cursor;
       renderSearch();
-    }).catch(function (e) { btn.disabled = false; fail(e); });
+    }).catch(function (e) { if (!stillShown(d, gen)) return; btn.disabled = false; fail(e); });
   }
 
   document.addEventListener("click", function (e) {

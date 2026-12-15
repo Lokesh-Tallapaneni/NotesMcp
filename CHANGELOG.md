@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Search: after Show more, keyboard focus stays on the first new hit when the task statuses arrive and redraw the list. A page (or its error) for an older query no longer draws over a newer search that is still loading.
 - Record schema editor: "Identifies a record" follows the server's rules. A required link to one record and a long text field can be keys; money, percent and a Many link cannot. Ticking Long text or Many clears a choice the field no longer allows, so Save no longer fails on it, and unticking Required unticks the key.
 - Records: ticking a column or pressing Default columns in the Display menu keeps keyboard focus on that control; the menu's redraw used to drop focus to the page.
 - Quick add: when a `project:` word names no project and stays in the title, a date or time inside it is now looked up (or kept as typed if it names no day) instead of being dropped from the title with no due date.
