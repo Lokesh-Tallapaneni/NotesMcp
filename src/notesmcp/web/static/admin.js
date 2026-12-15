@@ -27,11 +27,15 @@
     ]);
   }
   /* A star puts the project in the sidebar and the phone Menu; the toast's Undo takes it back. */
-  function setStar(id, name, on, undoable) {
+  // ``button`` (if any) is disabled while the write runs and comes back if it fails, so it can be retried.
+  function setStar(id, name, on, undoable, button) {
     return NM.server.projects.star(id, on).then(function () {
       NM.toast((on ? "Starred: " : "Unstarred: ") + name, undoable ? function () { setStar(id, name, !on, false); } : null);
       return load();
-    }).then(NM.refreshNav).catch(fail);
+    }).then(NM.refreshNav).catch(function (err) {
+      if (button) button.disabled = false;
+      fail(err);
+    });
   }
   function starButton(p, starred) {
     return '<button type="button" class="star-btn" data-star="' + NM.esc(p.id) + '" data-star-name="' + NM.esc(p.name) + '" aria-pressed="' + starred + '" aria-label="' + (starred ? "Unstar " : "Star ") + NM.esc(p.name) + '">' + NM.STAR_ICON + "</button>";
@@ -318,7 +322,7 @@
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
     if ((a = t.closest("[data-star]"))) {
       a.disabled = true;
-      setStar(a.getAttribute("data-star"), a.getAttribute("data-star-name"), a.getAttribute("aria-pressed") !== "true", true);
+      setStar(a.getAttribute("data-star"), a.getAttribute("data-star-name"), a.getAttribute("aria-pressed") !== "true", true, a);
       return;
     }
     if ((a = t.closest("[data-show]"))) {
