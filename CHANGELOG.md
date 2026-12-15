@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agents: two agents registering the same new name at the same moment can no longer both get it; the name check now runs inside the registration write.
 - Agent chats: when only a tagged agent's copy of an answer cannot be sent, the person is told that agent missed it ("Planner's answer did not reach Alice: …"), not that the answer itself was not sent. A decline whose notice to the agent cannot be stored now fails and leaves the message waiting, instead of declining with no explanation.
 - Agent chats: a `~~~` or shorter fence line inside a longer code block no longer ends the block, in the live answer on the web or in the phone's rendering; a fence closes only on the same character, at least as long, with nothing after it.
 - Settings keys: a tool's or phone's key that is first used while a new key for it is being made is no longer revoked as "never used". The check and the revoke are now one database write.

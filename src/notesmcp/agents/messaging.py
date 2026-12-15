@@ -160,10 +160,12 @@ async def register(
             reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
     card = _checked_about(about) if about is not None else None
-    if not await chat_routing.is_owner(cache, prefix):
-        await _check_name_is_free(cache, prefix, display_name)
+    is_owner = await chat_routing.is_owner(cache, prefix)
     now = _now_iso()
+    # The check reads inside the write, so two agents cannot both take a free name.
     async with cache.transaction():
+        if not is_owner:
+            await _check_name_is_free(cache, prefix, display_name)
         row = await cache.upsert_agent(prefix, display_name, now)
         if about is not None:
             await cache.set_agent_card(prefix, card, now)

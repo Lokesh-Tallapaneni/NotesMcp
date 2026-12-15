@@ -7,6 +7,7 @@ runs and the WAL-mode read-after-write semantics are exercised.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 
@@ -713,6 +714,36 @@ async def test_an_agent_cannot_take_another_live_agents_name(cache: UnifiedCache
     await register(cache, prefix="a", display_name="Reviewer")
     with pytest.raises(ValidationError, match="already"):
         await register(cache, prefix="b", display_name="reviewer")
+
+
+async def test_two_agents_registering_one_name_at_once_get_it_once(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _agent_key(cache, "a")
+    await _agent_key(cache, "b")
+    read = cache.list_keyed_agent_names
+    readers: list[None] = []
+    both_read = asyncio.Event()
+
+    async def read_then_wait_for_the_other(now: str) -> dict[str, str]:
+        # Each waits until both have read the names (or briefly, when they cannot overlap).
+        names = await read(now)
+        readers.append(None)
+        if len(readers) == 2:
+            both_read.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both_read.wait(), 0.3)
+        return names
+
+    monkeypatch.setattr(cache, "list_keyed_agent_names", read_then_wait_for_the_other)
+    results = await asyncio.gather(
+        register(cache, prefix="a", display_name="Reviewer"),
+        register(cache, prefix="b", display_name="Reviewer"),
+        return_exceptions=True,
+    )
+    assert sorted(type(r).__name__ for r in results) == ["Agent", "ValidationError"]
+    names = await read("2026-12-02T00:00:00+00:00")
+    assert sorted(names.values()) == ["Reviewer"]
 
 
 async def test_an_agent_keeps_its_own_name_and_may_change_its_case(cache: UnifiedCache) -> None:
