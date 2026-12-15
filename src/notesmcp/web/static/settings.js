@@ -26,7 +26,7 @@
       return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
     }).join("");
     var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
+    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. A tool keeps its key: pressing its button again makes no new one. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
@@ -136,7 +136,7 @@
   }
   /* Limits of an agent key: projects (each read or read and write) and, optionally, action groups.
      No project rows reach every project; leaving "Only some actions" off allows every action. */
-  var keyData = null;
+  var keyData = null, showDead = false;
   function limitRow(projects, pick) {
     var write = !pick || pick.access === "write";
     return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
@@ -185,11 +185,16 @@
       '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
       KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
       "</fieldset>" + limitsFields(d, null, true) + '<button class="btn primary" type="submit">Create key</button></form>';
-    html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
+    // Revoked and expired keys wait behind one button, so the keys that work are what the table shows.
+    var dead = d.items.filter(function (k) { return k.revoked_at || k.expired; });
+    var shown = showDead ? d.items : d.items.filter(function (k) { return !(k.revoked_at || k.expired); });
+    var deadWord = dead.some(function (k) { return !k.revoked_at; }) ? "revoked and expired" : "revoked";
+    var deadBtn = dead.length ? '<button type="button" class="btn quiet u-mt-8" data-show-dead aria-expanded="' + showDead + '">' + (showDead ? "Hide " + deadWord : "Show " + deadWord + " (" + dead.length + ")") + "</button>" : "";
+    html += shown.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + shown.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
       return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
-    }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
+    }).join("") + "</tbody></table></div>" + deadBtn : (dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet.</div>');
     pane.innerHTML = html;
   }
 
@@ -348,7 +353,9 @@
     var cn = e.target.closest("[data-connect]");
     if (cn) {
       cn.disabled = true;
-      NM.server.settings.connectAi(cn.getAttribute("data-connect"), $("connect-direct").checked ? "person" : "agent").then(function (r) {
+      var tool = cn.getAttribute("data-connect");
+      NM.server.settings.connectAi(tool, $("connect-direct").checked ? "person" : "agent", cn.getAttribute("data-existing")).then(function (r) {
+        if (r.kept) { $("connect-out").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-connect="' + NM.esc(tool) + '"')]); return; }
         $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
       }).catch(fail).then(function () { cn.disabled = false; });
       return;
@@ -356,8 +363,15 @@
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
-      NM.server.settings.connectPhone().then(function (r) {
+      NM.server.settings.connectPhone(ph.getAttribute("data-existing")).then(function (r) {
         if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=access">Open Access</a></p>'; return; }
+        if (r.kept) {
+          $("phone-out").innerHTML = NM.keptKey(r, [
+            { label: "Connect another phone", attrs: 'data-connect-phone data-existing="another"' },
+            { label: "Replace the key", attrs: 'data-connect-phone data-existing="replace"', ask: "Replace the phone's key? The phone using it stops working until it scans the new code." }
+          ]);
+          return;
+        }
         var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
         $("phone-out").innerHTML = '<div class="s-dc89d3d"><div class="s-00486df" id="phone-qr">' + r.qr_svg + '</div><div><p class="s-ad7f18b">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
       }).catch(fail).then(function () { ph.disabled = false; });
@@ -366,6 +380,7 @@
     var pc = e.target.closest("[data-phone-copy]");
     if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
+    if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
     var fs = e.target.closest("fieldset[data-limits]");

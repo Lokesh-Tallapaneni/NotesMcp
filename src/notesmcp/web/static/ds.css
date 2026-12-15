@@ -6075,6 +6075,15 @@ button.ac-folder::after {
   min-height: 32px;
 }
 /* The phone bar's tab choice: two columns of checkboxes under one line of guidance. */
+/* A tool or phone that already uses a key: which key, the note, then the choices (Settings, setup steps). */
+.kept-key,
+.kept-ask {
+  display: grid;
+  gap: 8px;
+}
+.kept-key p {
+  margin: 0;
+}
 .tab-pick {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

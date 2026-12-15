@@ -27,11 +27,15 @@ CASES: list[tuple[str, str, set[str]]] = [
     ),
     ("/mcp", "get", {"toolset", "core_tools", "http_config", "stdio_config"}),
     ("/connect-ai", "get", {"clients"}),
-    ("/connect-ai", "post", {"client", "title", "where", "format", "text", "key_prefix", "note"}),
+    (
+        "/connect-ai",
+        "post",
+        {"client", "title", "where", "format", "text", "key_prefix", "kept", "note"},
+    ),
     (
         "/connect-phone",
         "post",
-        {"reachable", "address", "link", "qr_svg", "other_addresses", "key_prefix", "note"},
+        {"reachable", "address", "link", "qr_svg", "other_addresses", "key_prefix", "kept", "note"},
     ),
     (
         "/security",

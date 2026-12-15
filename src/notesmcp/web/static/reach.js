@@ -10,6 +10,31 @@
   ];
   var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
 
+  /* A tool or phone that already uses a key keeps it (no new key piles up): say which key, and offer
+     the choices as buttons. ``choices`` are {label, attrs, ask}: ``attrs`` are the data attributes the
+     page's own handler acts on; a choice with ``ask`` (it turns the key in use off) asks first. */
+  NM.keptKey = function (r, choices) {
+    var used = r.kept.last_used_at ? ", last used " + NM.esc(NM.ago(r.kept.last_used_at)) : "";
+    var asks = choices.filter(function (c) { return c.ask; })[0];
+    return '<div class="kept-key" role="status"><p>Key in use: <span class="mono">' + NM.esc(r.kept.prefix) + "</span>" + used + '.</p><p class="meta">' + NM.esc(r.note) + "</p>" +
+      '<div class="hstack wrap" data-kept-choices>' + choices.map(function (c) {
+        return c.ask ? '<button type="button" class="btn" data-kept-ask>' + NM.esc(c.label) + "…</button>" : '<button type="button" class="btn" ' + c.attrs + ">" + NM.esc(c.label) + "</button>";
+      }).join("") + "</div>" +
+      (asks ? '<div class="kept-ask" data-kept-confirm hidden><p>' + NM.esc(asks.ask) + '</p><div class="hstack wrap"><button type="button" class="btn quiet" data-kept-cancel>Cancel</button><button type="button" class="btn danger" ' + asks.attrs + ">Replace key</button></div></div>" : "") + "</div>";
+  };
+  // An AI tool's one choice: a new key in place of the one in use (``attrs`` press the tool's button).
+  NM.keptKey.replaceTool = function (r, attrs) {
+    return { label: "Replace the key", attrs: attrs + ' data-existing="replace"', ask: "Replace " + r.title + "'s key? " + r.title + " stops working until you paste the new setup text." };
+  };
+  document.addEventListener("click", function (e) {
+    var ask = e.target.closest("[data-kept-ask], [data-kept-cancel]");
+    if (!ask) return;
+    var box = ask.closest(".kept-key"), asking = ask.hasAttribute("data-kept-ask");
+    box.querySelector("[data-kept-choices]").hidden = asking;
+    box.querySelector("[data-kept-confirm]").hidden = !asking;
+    box.querySelector(asking ? "[data-kept-cancel]" : "[data-kept-ask]").focus();
+  });
+
   // The internet's sub-choices sit inside a card already, so they are plain rows (no border of their own).
   function card(name, value, title, text, checked) {
     return '<label class="' + (name === "via" ? "kind-card reach-via" : "panel kind-card") + '"><input type="radio" name="' + name + '" value="' + value + '"' + (checked ? " checked" : "") + '><span><b>' + NM.esc(title) + '</b><br><span class="meta">' + NM.esc(text) + "</span></span></label>";
@@ -173,8 +198,9 @@
       var remote = e.target.closest("[data-ai-remote]");
       if (remote) {
         remote.disabled = true;
-        var direct = el.querySelector("[data-ai-direct]").checked;
-        NM.server.settings.connectAi(remote.getAttribute("data-ai-remote"), direct ? "person" : "agent").then(function (r) {
+        var direct = el.querySelector("[data-ai-direct]").checked, tool = remote.getAttribute("data-ai-remote");
+        NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing")).then(function (r) {
+          if (r.kept) { el.querySelector("[data-ai-out]").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-ai-remote="' + NM.esc(tool) + '"')]); return; }
           showText(r.title, r.where, r.text, r.note);
         }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });
         return;

@@ -2704,12 +2704,14 @@
    "body": [
     "action_groups",
     "client*",
+    "existing",
     "kind",
     "projects"
    ],
    "response": [
     "client",
     "format",
+    "kept",
     "key_prefix",
     "note",
     "text",
@@ -2719,9 +2721,12 @@
   },
   "POST /api/v1/settings/connect-phone": {
    "params": [],
-   "body": [],
+   "body": [
+    "existing"
+   ],
    "response": [
     "address",
+    "kept",
     "key_prefix",
     "link",
     "note",

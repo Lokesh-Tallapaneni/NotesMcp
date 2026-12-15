@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
@@ -58,6 +59,62 @@ async def mint(
         actions=_actions_of(action_groups),
         known_actions=known_actions,
     )
+
+
+# What to do when a tool or phone already has a key: keep the one in use (the default), replace it
+# (the old one stops working), or add another (a second phone); a never-used key is always replaced.
+ExistingKey = Literal["keep", "replace", "another"]
+
+
+@dataclass(frozen=True, slots=True)
+class LabelledKey:
+    """The new key (with its one-time token), or the key in use that was kept instead."""
+
+    minted: ak.MintedKey | None
+    kept: ak.APIKey | None
+
+
+async def key_for_label(
+    agg: AggregatorService,
+    *,
+    label: str,
+    existing: ExistingKey,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+) -> LabelledKey:
+    """One key per tool or phone: pressing its button again does not pile up keys."""
+    if existing == "keep":
+        in_use = [k for k in await _live_keys(agg, label) if k.last_used_at]
+        if in_use:
+            return LabelledKey(minted=None, kept=in_use[0])
+    made = await new_key_for_label(
+        agg, label=label, replace_in_use=existing == "replace", make=make
+    )
+    return LabelledKey(minted=made, kept=None)
+
+
+async def new_key_for_label(
+    agg: AggregatorService,
+    *,
+    label: str,
+    replace_in_use: bool,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+) -> ak.MintedKey:
+    """Make a key for ``label``, then revoke its never-used keys (and, if asked, the ones in use).
+
+    The new key comes first, so a failure leaves the old keys working.
+    """
+    old = await _live_keys(agg, label)
+    made = await make()
+    for key in old:
+        if key.last_used_at is None or replace_in_use:
+            await revoke(agg, prefix=key.prefix)
+    return made
+
+
+async def _live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
+    """The keys with this label that still work, newest first."""
+    keys = await ak.list_keys(agg.cache)
+    return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
 
 
 async def set_limits(
