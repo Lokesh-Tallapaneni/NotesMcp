@@ -8,14 +8,15 @@
   var fail = NM.showError;
 
   /* An agent counts however it connected: a key, the agent inbox (an agent on this computer needs no key),
-     or one this server runs. A list the caller may not read counts as empty. */
+     or one this server runs. A list the caller may not read (403) counts as empty; any other failure is shown. */
   var none = { items: [] };
+  function emptyIfRefused(err) { if (err && err.status === 403) return none; throw err; }
   function fetchWelcome() {
     return Promise.all([
       NM.navCounts(),
-      NM.server.agents.connectedKeys().catch(function () { return none; }),
-      NM.server.agents.list().catch(function () { return none; }),
-      NM.server.agentSessions.list().catch(function () { return none; })
+      NM.server.agents.connectedKeys().catch(emptyIfRefused),
+      NM.server.agents.list().catch(emptyIfRefused),
+      NM.server.agentSessions.list().catch(emptyIfRefused)
     ]);
   }
   // Connecting a source is optional: it can be skipped, in this browser, and the skip undone.
@@ -111,6 +112,8 @@
     var cards = d.sources.filter(function (s) { return s.fields.length; });
     var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
     if (!s) { chosen = null; stage = "choose"; }
+    // A locked store refuses every sign-in, so a Reconnect link shows how to unlock it instead of the form.
+    if (d.locked && stage === "signin") stage = "choose";
     $("sub").textContent = stage === "choose" ? "Pick a tool to pull work from. Credentials are stored encrypted on this server." : "";
     // Nothing to connect: say so once and where to change it, without the four-step wizard.
     if (stage === "choose" && !cards.length && !d.locked) {

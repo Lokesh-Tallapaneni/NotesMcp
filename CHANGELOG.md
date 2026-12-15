@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Welcome: when an agent list fails to load (a network error or a server error), the page says so instead of marking Connect an agent as not done; only a list the key may not read counts as empty. Connect: a Reconnect or Edit sign-in link opened while the credential store is locked shows how to unlock it instead of a sign-in form the server would refuse.
 - Phone bar (web and Android): quick changes to the tabs are saved one at a time, and a save that fails goes back to the tabs the server holds, so the bar always shows what is stored.
 - Capture: undoing the Due chip of "Call Sam tomorrow 16:00" keeps both the day and the time as words; the time was read again on its own as a due time today.
 - Agent chats: a message that failed to send keeps the agents you picked with @, so sending it again still reaches them after a rename. A Restore that fails can be pressed again. Archiving a chat opened from a link no longer opens it again at once.

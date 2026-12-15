@@ -12,6 +12,7 @@ import pytest
 from tests.databases import make_cache
 
 sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 from veloce import LiveServer  # noqa: E402
 
@@ -162,3 +163,54 @@ async def test_a_slow_first_sync_is_reported_as_running_not_failed(unlocked: Ser
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk(unlocked, "good-token"))
     assert out["title"] == "First sync is running"
     assert "continues in the background" in str(out["synced"])
+
+
+def _locked_deep_link(server: Server) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings/connect%3Fsource%3Dtodoist")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings/connect?source=todoist")
+        expect(page.locator("#locked-note")).to_be_visible()
+        out = {"form": page.locator("#connect-form").count()}
+        browser.close()
+    return out
+
+
+async def test_a_reconnect_link_while_locked_explains_the_lock(locked: Server) -> None:
+    # The sign-in form it used to show was always refused while the store is locked.
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _locked_deep_link(locked))
+    assert out["form"] == 0
+
+
+def _welcome_with(server: Server, status: int) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/welcome")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.route(
+            "**/api/v1/agent-sessions",
+            lambda route: route.fulfill(status=status, content_type="application/json", body="{}"),
+        )
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/welcome")
+        page.wait_for_load_state("networkidle")
+        out = {
+            "error": page.locator("#err").inner_text(),
+            "steps": page.locator("#list .row .title").all_inner_texts(),
+        }
+        browser.close()
+    return out
+
+
+@pytest.mark.parametrize(("status", "shown"), [(403, False), (500, True)])
+async def test_welcome_counts_only_a_refused_agent_list_as_empty(
+    unlocked: Server, status: int, shown: bool
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _welcome_with(unlocked, status))
+    assert bool(out["error"]) is shown
+    # A list it may not read is empty, so the checklist still draws; a failure is said instead.
+    assert any("Connect an agent" in s for s in out["steps"]) is not shown
