@@ -23,9 +23,8 @@ class TwoPaneLayoutTest {
             TwoPaneLayout(
                 R.string.two_pane_pick_task,
                 open,
-                showsDetail = open != null,
-                list = { AppText("list open=${LocalOpenItem.current}") },
-                detail = { AppText("detail") }
+                list = TwoPaneSlot("list") { AppText("list open=${LocalOpenItem.current}") },
+                detail = open?.let { TwoPaneSlot(it) { AppText("detail") } }
             )
         }
     }

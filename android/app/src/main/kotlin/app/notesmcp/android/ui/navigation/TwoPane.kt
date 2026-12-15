@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -97,28 +98,33 @@ object TwoPane {
     )
 }
 
+/** One pane's page: [key] names the page itself, wherever it is drawn (a route's place in the stack). */
+class TwoPaneSlot(val key: Any, val content: @Composable () -> Unit)
+
 /**
  * [list] on the left; [detail] on the right for the open page, or [hint] while none is. The open page's id is given to
  * the list ([LocalOpenItem]) so its row is marked.
+ *
+ * Both panes are drawn by one keyed loop, so a page that moves from one pane to the other (a record type pushed left
+ * when a record opens beside it, and back on Back) is the same page moved, keeping its filter, its view and its scroll.
  */
 @Composable
-fun TwoPaneLayout(
-    @StringRes hint: Int,
-    openItem: String?,
-    showsDetail: Boolean,
-    list: @Composable () -> Unit,
-    detail: @Composable () -> Unit
-) {
+fun TwoPaneLayout(@StringRes hint: Int, openItem: String?, list: TwoPaneSlot, detail: TwoPaneSlot?) {
+    val slots = listOf(list, detail ?: TwoPaneSlot(HINT_KEY) { EmptyState(stringResource(hint)) })
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(LIST_WEIGHT).fillMaxHeight().testTag("pane-list")) {
-            CompositionLocalProvider(LocalOpenItem provides openItem) { list() }
-        }
-        Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(AppTheme.colors.line))
-        Box(
-            Modifier.weight(DETAIL_WEIGHT).fillMaxHeight().testTag("pane-detail"),
-            contentAlignment = Alignment.Center
-        ) {
-            if (showsDetail) detail() else EmptyState(stringResource(hint))
+        slots.forEachIndexed { index, slot ->
+            key(slot.key) {
+                Box(
+                    Modifier.weight(if (index == 0) LIST_WEIGHT else DETAIL_WEIGHT).fillMaxHeight()
+                        .testTag(if (index == 0) "pane-list" else "pane-detail"),
+                    contentAlignment = if (index == 0) Alignment.TopStart else Alignment.Center
+                ) {
+                    CompositionLocalProvider(LocalOpenItem provides openItem) { slot.content() }
+                }
+            }
+            if (index == 0) Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(AppTheme.colors.line))
         }
     }
 }
+
+private const val HINT_KEY = "two-pane-hint"

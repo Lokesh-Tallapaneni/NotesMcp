@@ -265,15 +265,10 @@ private fun Shell(
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
-            // A page's saved state (where its list was scrolled to, an open editor) is kept while another page is
-            // open over it, and dropped once it is popped so reopening it starts fresh.
-            val detailKeys = remember { mutableMapOf<String, Int>() }
+            val routes = rememberRouteStates(saveable)
             LaunchedEffect(stack.size) {
                 delay(PURGE_STATE_DELAY_MS)
-                detailKeys.filterValues { it > stack.size }.keys.toList().forEach {
-                    detailKeys.remove(it)
-                    saveable.removeState(it)
-                }
+                routes.dropDeeperThan(stack.size)
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -281,13 +276,27 @@ private fun Shell(
                     SideEffect { twoPaneShown = split != null }
                     if (split != null) {
                         val besideList: (DetailRoute) -> Unit = { openBeside(split.listDepth, it) }
+
+                        // One function draws a route in either pane, so a page that changes pane is the same page.
+                        fun page(depth: Int, route: DetailRoute, inList: Boolean) =
+                            TwoPaneSlot(routes.keyOf(depth, route)) {
+                                routes.Slot(depth, route) {
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        route,
+                                        onBack = if (inList) ({ stackText = "" }) else ::back,
+                                        onOpen = if (inList) besideList else ::open,
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
+                                    )
+                                }
+                            }
                         TwoPaneLayout(
-                            TwoPane.hint(destination, split),
-                            split.openId,
-                            showsDetail = split.detail != null,
-                            list = {
-                                val listPage = split.list
-                                if (listPage == null) {
+                            hint = TwoPane.hint(destination, split),
+                            openItem = split.openId,
+                            list = split.list?.let { page(split.listDepth, it, inList = true) }
+                                ?: TwoPaneSlot("top:${destination.name}") {
                                     TopLevelScreen(
                                         container = container,
                                         account = account,
@@ -298,31 +307,8 @@ private fun Shell(
                                         onOpen = besideList,
                                         onJump = ::jump
                                     )
-                                } else {
-                                    DetailScreen(
-                                        container,
-                                        scope,
-                                        listPage,
-                                        onBack = { stackText = "" },
-                                        onOpen = besideList,
-                                        onAdded = { item -> added = item },
-                                        onJump = ::jump
-                                    )
-                                }
-                            },
-                            detail = {
-                                split.detail?.let {
-                                    DetailScreen(
-                                        container,
-                                        scope,
-                                        it,
-                                        onBack = ::back,
-                                        onOpen = ::open,
-                                        onAdded = { item -> added = item },
-                                        onJump = ::jump
-                                    )
-                                }
-                            }
+                                },
+                            detail = split.detail?.let { page(stack.size, it, inList = false) }
                         )
                     } else {
                         AnimatedContent(
@@ -339,9 +325,7 @@ private fun Shell(
                         ) { shown ->
                             val detail = shown.route
                             if (detail != null) {
-                                val key = "detail:${shown.depth}:${detail.encode()}"
-                                detailKeys[key] = shown.depth
-                                saveable.SaveableStateProvider(key) {
+                                routes.Slot(shown.depth, detail) {
                                     DetailScreen(
                                         container,
                                         scope,
