@@ -1622,6 +1622,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2259,6 +2260,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2304,6 +2306,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2366,6 +2369,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2439,6 +2443,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",

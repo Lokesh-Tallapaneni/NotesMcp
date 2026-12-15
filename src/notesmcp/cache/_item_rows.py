@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from notesmcp.cache._project_people import index_mentions
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._purge import ARCHIVED_AT, mark_archiving
 from notesmcp.cache._types import (
     SYNCED_ASSIGNEE_ID_SQL,
     SYNCED_ASSIGNEE_SQL,
@@ -38,13 +39,14 @@ ASSIGNEES = (
     f"{LOCAL_ASSIGNEE}, {SYNCED_ASSIGNEE_SQL.format(p='items.')} AS synced_assignee, "
     f"{SYNCED_ASSIGNEE_ID_SQL.format(p='items.')} AS synced_assignee_id"
 )
+ROW_EXTRAS = f"{ASSIGNEES}, {ARCHIVED_AT}"  # what every item read adds to the row's columns
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder, " + ASSIGNEES
+    "parent_item_id, is_placeholder, " + ROW_EXTRAS
 )
 _PROJECTIONS: dict[Projection, str] = {
-    "row": "*, " + ASSIGNEES,
+    "row": "*, " + ROW_EXTRAS,
     "summary": SUMMARY_COLUMNS,
     "title": "title",
     "count": "COUNT(*) AS n",
@@ -237,9 +239,12 @@ class ItemRowsMixin(CacheHost):
         item_id = str(row[0])
         if written and (before is None or before.get("body") != body):
             await index_mentions(db, item_id, body)
+        if written:
+            await mark_archiving(db, item_id, archived, utc_iso(updated_at or now))
         after = None
         if written and before is not None:
-            found = await db.fetch_one(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (item_id,))
+            sql = f"SELECT *, {ROW_EXTRAS} FROM items WHERE id = ?"
+            found = await db.fetch_one(sql, (item_id,))
             after = dict(found) if found is not None else None
         return ItemUpsert(item_id=item_id, written=written, before=before, after=after)
 

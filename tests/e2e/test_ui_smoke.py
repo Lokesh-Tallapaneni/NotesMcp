@@ -1978,6 +1978,12 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         out["removed_in"] = (
             page.locator("tbody tr", has_text="Purge me").locator("td").nth(5).inner_text()
         )
+        # Select all ticks every shown row; unticking one leaves the header box half-ticked.
+        page.get_by_label("Select all shown").check()
+        out["all_picked"] = page.locator("#bulk b").inner_text()
+        page.get_by_label("Select Keep me").uncheck()
+        out["half"] = page.get_by_label("Select all shown").evaluate("e => e.indeterminate")
+        page.locator("#bulk").get_by_role("button", name="Clear").click()
         page.get_by_label("Select Purge me").check()
         page.get_by_role("button", name="Delete for good…").click()
         dialog = page.get_by_role("dialog", name="Delete 1 item for good?")
@@ -1988,17 +1994,17 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         out["cancel_kept"] = exists("Purge me")
         page.get_by_role("button", name="Delete for good…").click()
-        dialog.get_by_label("Type DELETE to confirm").fill("DELETE")
+        dialog.get_by_label("Type 1 to confirm").fill("1")
         dialog.get_by_role("button", name="Delete for good").click()
         page.locator("tbody tr", has_text="Purge me").wait_for(state="detached")
         out["purged"] = not exists("Purge me") and exists("Keep me")
         page.get_by_role("button", name="Empty archive…").click()
-        empty = page.get_by_role("dialog", name="Empty the archive")
+        empty = page.get_by_role("dialog", name="Empty the archive: delete 2 items for good?")
         empty.wait_for()
-        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("empty archive")
+        empty.get_by_label("Type 2 to confirm").fill("3")
         empty.get_by_role("button", name="Delete for good").click()
-        out["case_sensitive"] = empty.locator("#pg-err").inner_text()
-        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("EMPTY ARCHIVE")
+        out["wrong_count"] = empty.locator("#pg-err").inner_text()
+        empty.get_by_label("Type 2 to confirm").fill("2")
         empty.get_by_role("button", name="Delete for good").click()
         page.locator("#list .empty").wait_for()
         out["emptied"] = not exists("Keep me") and not exists("Empty me")
@@ -2009,9 +2015,11 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
 async def test_archive_deletes_for_good_only_after_the_typed_confirmation(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_delete_ui(seeded))
     assert "days" in str(out["removed_in"])
-    assert "Type DELETE exactly" in str(out["wrong_phrase"]) and out["still_there"] is True
+    assert out["all_picked"] == "3 selected" and out["half"] is True, out
+    # Every permanent delete asks for the same thing: the number of items it removes.
+    assert "Type 1 to delete" in str(out["wrong_phrase"]) and out["still_there"] is True
     assert out["cancel_kept"] is True and out["purged"] is True
-    assert "Type EMPTY ARCHIVE exactly" in str(out["case_sensitive"]) and out["emptied"] is True
+    assert "Type 2 to delete" in str(out["wrong_count"]) and out["emptied"] is True
 
 
 def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:

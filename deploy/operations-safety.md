@@ -92,5 +92,6 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 | `MAX_RECORD_TYPE_NAME_CHARS` | A record type's name | 100 characters |
 | `MAX_RECORD_HISTORY_PAGE` | Rejected record writes one history page shows | 100 rows |
 | `MAX_RECORD_FAILURES` | Rejected record writes kept per type | 500 rows |
+| `MAX_RECORD_CHANGES` | Changes kept in one record's History | 200 changes |
 
 **File types.** Uploads are accepted as any type; the type is decided from the file's own bytes, not its name or the type the client claims. PNG, JPEG, GIF, WebP and PDF can be shown inline; SVG is deliberately never shown inline; everything else is a download. File names are reduced to a plain name (no folders, no control characters, at most 120 characters).

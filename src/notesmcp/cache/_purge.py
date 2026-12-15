@@ -29,6 +29,22 @@ _DEPENDENT_TABLES = (
 )
 
 
+# The day an item was archived, as an extra column of every item read.
+ARCHIVED_AT = "(SELECT at FROM item_archived_at x WHERE x.item_id = items.id) AS archived_at"
+
+
+async def mark_archiving(db: Any, item_id: str, archived: bool, at: str) -> None:
+    """Keep the day an item was archived: set once, kept through edits, cleared on restore."""
+    if archived:
+        await db.execute(
+            "INSERT INTO item_archived_at (item_id, at) VALUES (?, ?) "
+            "ON CONFLICT (item_id) DO NOTHING",
+            (item_id, at),
+        )
+    else:
+        await db.execute("DELETE FROM item_archived_at WHERE item_id = ?", (item_id,))
+
+
 class PurgeMixin(CacheHost):
     """Delete archived local items for good."""
 
@@ -84,7 +100,8 @@ class PurgeMixin(CacheHost):
         sql = "SELECT id FROM items WHERE archived = 1 AND source = 'local'"
         params: list[Any] = []
         if archived_before is not None:
-            sql += " AND updated_at < ?"
+            # Counted from the archiving: an edit to an archived item must not restart it.
+            sql += " AND id IN (SELECT item_id FROM item_archived_at WHERE at < ?)"
             params.append(archived_before.isoformat())
         async with db.query(sql, params) as cur:
             return [str(r["id"]) async for r in cur]

@@ -3254,6 +3254,10 @@ table.grid th {
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* A ticked box draws its mark and moves its baseline; centred, ticking never resizes the row. */
+table.grid th.pick input {
+  vertical-align: middle;
+}
 table.grid td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);

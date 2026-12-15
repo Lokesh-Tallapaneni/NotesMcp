@@ -44,6 +44,7 @@ _ITEM_ID_SUFFIX = re.compile(r"(^|_)item_id$")
 EXCLUDED_FROM_PURGE: dict[tuple[str, str], str] = {
     ("item_changes", "item_id"): "change history is kept on purpose after a purge",
     ("record_item_links", "item_id"): "removed by ON DELETE CASCADE from items",
+    ("item_archived_at", "item_id"): "removed by ON DELETE CASCADE from items",
     ("items", "parent_item_id"): "purge clears children's parent_item_id instead of deleting",
     ("item_recurrence_spawn", "next_id"): "the marker goes with item_id; a gone follow-up reads "
     "as closed",
@@ -114,6 +115,7 @@ NOT_EXPORTED: dict[str, str] = {
     "record_violations": "recomputed from records against their type",
     "record_failures": "the rejected-write log, may hold rejected payloads",
     "record_changes": "change history stays on this server, as item_changes does",
+    "item_archived_at": "when an item was archived; an imported archived item starts again",
     "item_mentions": "derived from item bodies whenever one is stored",
     "comment_mentions": "derived from comment bodies whenever one is stored",
     "webhooks": "where this server sends its changes, signed with a secret kept here",

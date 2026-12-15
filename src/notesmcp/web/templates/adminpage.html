@@ -11,7 +11,7 @@
     {% elif nav == 'tags' %}
     <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>
     {% elif nav == 'activity' %}
-    <button class="btn" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export shown as CSV</button>
+    <button class="btn phone-hide" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export shown as CSV</button>
     {% elif nav == 'sources' %}
     <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect a source</a>
     {% endif %}
