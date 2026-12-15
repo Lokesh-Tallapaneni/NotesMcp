@@ -2520,6 +2520,56 @@ body.v3 #palette-input:focus-visible {
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
+/* The same control over radios, for a form that submits its choice (New item's Task or Note). */
+.seg-radio {
+  margin: 0;
+  border: 0;
+}
+.seg-radio label {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: calc(var(--r-ctl) - 2px);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.seg-radio input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seg-radio label:has(input:checked) {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+.seg-radio label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ni-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ni-more {
+  justify-self: start;
+}
+#ni-details label {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+#ni-details label > .field {
+  width: 100%;
+}
 
 /* --- status shapes (shape first, colour second) ------------------------------------------- */
 .st {

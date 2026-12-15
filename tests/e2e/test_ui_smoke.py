@@ -1763,11 +1763,11 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/map")
         page.locator("svg[aria-label='Dependency map']").wait_for()
-        page.get_by_label("Project", exact=True).select_option(label="Alpha")
+        page.locator("#main").get_by_label("Project", exact=True).select_option(label="Alpha")
         page.wait_for_timeout(200)
         svg = page.locator("svg[aria-label='Dependency map']").text_content() or ""
         out["alpha_only"] = "Alpha one" in svg and "Beta one" not in svg
-        page.get_by_label("Project", exact=True).select_option(value="")
+        page.locator("#main").get_by_label("Project", exact=True).select_option(value="")
         page.get_by_role("button", name="List").click()
         page.locator("#view table.grid").wait_for()
         rows = page.locator("#view table.grid tbody tr").all_inner_texts()

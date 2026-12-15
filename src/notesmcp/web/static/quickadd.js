@@ -16,7 +16,8 @@
 
   /* The create request for `raw`, or a rejection. A date word the server cannot read stays in the
    * title instead of vanishing. opts: ignored[] tokens the user undid, body, isTask (default true),
-   * projectId. Resolves { request, parsed }. */
+   * projectId, due (a picked YYYY-MM-DD day, which wins over a date typed in the title).
+   * Resolves { request, parsed }. */
   quickAdd.prepare = function (raw, opts) {
     opts = opts || {};
     var text = String(raw || "").trim();
@@ -33,7 +34,8 @@
       var request = { title: parsed.title || text, is_task: opts.isTask !== false };
       if (typeof opts.body === "string") request.body = opts.body;
       if (parsed.tags.length) request.tags = parsed.tags;
-      if (when && when.iso) request.due = when.iso;
+      if (opts.due) request.due = opts.due;
+      else if (when && when.iso) request.due = when.iso;
       if (parsed.priority) request.priority = parsed.priority;
       if (opts.projectId) request.project_id = opts.projectId;
       return { request: request, parsed: parsed };

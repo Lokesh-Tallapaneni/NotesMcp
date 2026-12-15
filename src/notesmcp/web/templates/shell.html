@@ -127,15 +127,22 @@
 
 <dialog id="new-item" aria-labelledby="ni-h" class="panel dialog-box" style="--dialog-w:440px">
   <form class="s-6788b49" method="dialog">
-    <h2 class="h2" id="ni-h">New item</h2>
-    <label>Title<input class="field s-0466783" name="title" autocomplete="off" maxlength="200"></label>
-    <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
-    <fieldset class="s-c8db4b4">
-      <label><input type="radio" name="kind" value="task" checked> Task</label>
-      <label><input type="radio" name="kind" value="note"> Note</label>
-    </fieldset>
-    <label>Project<select class="field s-f5f02e3" name="project"><option value="">No project</option></select></label>
-    <div id="ni-chips" class="chips" aria-live="polite"></div>
+    {#- One line, like Today's capture: Task or Note first, then a title that reads dates, #tags and !priority. #}
+    <div class="ni-head">
+      <h2 class="h2" id="ni-h">New item</h2>
+      <fieldset class="seg seg-radio" aria-label="Kind">
+        <label><input type="radio" name="kind" value="task" checked><span>Task</span></label>
+        <label><input type="radio" name="kind" value="note"><span>Note</span></label>
+      </fieldset>
+    </div>
+    <input class="field s-0466783" name="title" aria-label="Title" placeholder="Pay rent friday #home !high" autocomplete="off" maxlength="200">
+    <div id="ni-chips" class="chips" aria-live="polite" hidden></div>
+    <button type="button" class="link ni-more" aria-expanded="false" aria-controls="ni-details">Add details</button>
+    <div id="ni-details" class="s-6788b49" hidden>
+      <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
+      <label>Project<select class="field s-f5f02e3" name="project" aria-label="Project"><option value="">No project</option></select></label>
+      <label data-ni-due>Due<input class="field" type="date" name="due"></label>
+    </div>
     <div data-err class="due-over" role="alert"></div>
     <div class="s-309cf47">
       <button type="button" class="btn" data-cancel>Cancel</button>

@@ -117,9 +117,23 @@
     }
     var heading = dlg.querySelector("h2");
     var KIND_TITLE = { task: "New task", note: "New note" }, openedFor = "";
+    var moreBtn = dlg.querySelector(".ni-more"), details = document.getElementById("ni-details");
+    function showDetails(on) {
+      details.hidden = !on;
+      moreBtn.hidden = on;
+      moreBtn.setAttribute("aria-expanded", String(on));
+    }
+    // A due date is a task's; a note has none to set.
+    function syncKind() { dlg.querySelector("[data-ni-due]").hidden = form.elements.kind.value !== "task"; }
+    moreBtn.addEventListener("click", function () {
+      showDetails(true);
+      form.elements.body.focus();
+    });
     // Opened for one kind, the title then follows the kind chosen in the dialog.
     form.addEventListener("change", function (e) {
-      if (openedFor && e.target.name === "kind") heading.textContent = KIND_TITLE[e.target.value];
+      if (e.target.name !== "kind") return;
+      syncKind();
+      if (openedFor) heading.textContent = KIND_TITLE[e.target.value];
     });
     // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
     function open(kind) {
@@ -132,6 +146,8 @@
       if (KIND_TITLE[kind]) form.elements.kind.value = kind;
       openedFor = KIND_TITLE[kind] ? kind : "";
       heading.textContent = KIND_TITLE[kind] || "New item";
+      showDetails(false);
+      syncKind();
       chips.reset();
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
@@ -159,7 +175,8 @@
       NM.quickAdd.busyUi(form, form.elements.title, true);
       var pick = form.elements.project, projectId = pick ? pick.value : "";
       var projectName = projectId ? pick.options[pick.selectedIndex].textContent : "";
-      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task", projectId: projectId || null })
+      var isTask = form.elements.kind.value === "task";
+      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: isTask, projectId: projectId || null, due: isTask ? form.elements.due.value : "" })
         .then(function (item) {
           dlg.close();
           NM.toast(NM.addedText(item, projectName), function () {

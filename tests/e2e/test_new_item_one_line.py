@@ -1,0 +1,85 @@
+# ruff: noqa: F811
+"""C10: New item is one line that reads dates and #tags; the rest sits under Add details."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+HDR = {"X-Requested-With": "NotesMCP"}
+
+
+def _dialog(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list .task").first.wait_for()
+        page.keyboard.press("c")
+        dlg = page.locator("#new-item")
+        expect(dlg).to_be_visible()
+        title = dlg.get_by_role("textbox", name="Title")
+        out["focused"] = title.evaluate("el => el === document.activeElement")
+        out["shown"] = [
+            name
+            for name in ("Notes", "Project", "Due")
+            if dlg.get_by_label(name, exact=True).is_visible()
+        ]
+        kind = dlg.get_by_role("radio", name="Task")
+        out["kind_first"] = kind.bounding_box()["y"] < title.bounding_box()["y"]
+        out["hint"] = title.get_attribute("placeholder")
+        title.fill("Pay rent tomorrow #home")
+        chips = dlg.locator("#ni-chips .chip")
+        expect(chips).to_have_count(2)
+        out["chips"] = chips.all_inner_texts()
+        dlg.get_by_role("button", name="Add details").click()
+        out["details"] = [
+            name
+            for name in ("Notes", "Project", "Due")
+            if dlg.get_by_label(name, exact=True).is_visible()
+        ]
+        dlg.get_by_label("Notes", exact=True).fill("Landlord's account")
+        dlg.get_by_label("Due", exact=True).fill("2026-12-31")
+        dlg.get_by_role("radio", name="Note").check()
+        out["due_for_note"] = dlg.get_by_label("Due", exact=True).is_visible()
+        dlg.get_by_role("radio", name="Task").check()
+        dlg.get_by_role("button", name="Create").click()
+        expect(dlg).to_be_hidden()
+        found = page.request.get(
+            f"{seeded.base_url}/api/v1/queries/find-items?limit=200", headers=HDR
+        ).json()["items"]
+        made = next(i for i in found if i["title"] == "Pay rent")
+        out["made"] = {
+            "is_task": made["is_task"],
+            "body": made["body"],
+            "due_day": (made["due_at"] or "")[:10],
+            "tags": made["tag_names"],
+        }
+        browser.close()
+    return out
+
+
+async def test_new_item_is_one_line_with_details_behind_a_link(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog(seeded))
+    assert out["focused"] is True
+    assert out["shown"] == []
+    assert out["kind_first"] is True
+    assert "#" in out["hint"]
+    assert sorted(c.rsplit(" ", 1)[0] for c in out["chips"]) == ["Due Tomorrow", "Tag home"]
+    assert out["details"] == ["Notes", "Project", "Due"]
+    assert out["due_for_note"] is False
+    assert out["made"] == {
+        "is_task": True,
+        "body": "Landlord's account",
+        "due_day": "2026-12-31",
+        "tags": ["home"],
+    }
