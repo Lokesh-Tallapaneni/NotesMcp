@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head with context %}
 {% block content %}
-{{ page_head("This item no longer exists", sub="It may have been deleted for good, or removed at its source. Links to it stop working once it is gone.", sub_id=none) }}
-<div class="hstack wrap">
-  <a class="btn primary" href="/tasks">Back to Tasks</a>
-  <a class="btn" href="/notes">Notes</a>
-  <a class="btn quiet" href="/archive">Archive</a>
-</div>
+{{ page_head("This item no longer exists", sub="It may have been deleted for good, or removed at its source. If it moved, a search may find it.", sub_id=none) }}
+<form class="hstack wrap u-mb-12" action="/search" method="get" role="search">
+  <input class="field s-a7c8577" name="q" type="search" placeholder="Search notes and tasks" aria-label="Search notes and tasks" autocomplete="off">
+  <button class="btn" type="submit">Search</button>
+</form>
+{% if back %}<a class="btn primary" id="go-back" href="{{ back }}">Go back</a>{% else %}<a class="btn primary" id="go-back" href="/today">Go to Today</a>{% endif %}
 {% endblock %}

@@ -39,6 +39,39 @@ def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
     assert c.get("/api/ui/items/01NOSUCHITEM000000000000/view").status_code == 404
 
 
+GONE = "/item/01NOSUCHITEM000000000000"
+
+
+def test_the_gone_page_highlights_nothing_and_offers_a_search() -> None:
+    _, c = aggregator_app()
+    page = c.get(GONE).text
+    # The item may have been a task or a note: no page in the sidebar or phone bar is marked.
+    assert 'aria-current="page"' not in page and 'aria-current="true"' not in page
+    assert 'action="/search"' in page and 'name="q"' in page
+    # One way back, not three: Archive cannot hold the item (archived items still open).
+    assert 'href="/archive"' not in page.split("<main", 1)[-1]
+
+
+@pytest.mark.parametrize(
+    ("referer", "href", "label"),
+    [
+        ("http://testserver/notes?view=all", "/notes?view=all", "Go back"),
+        ("http://testserver/projects/01P", "/projects/01P", "Go back"),
+        (None, "/today", "Go to Today"),
+        ("https://elsewhere.example/notes", "/today", "Go to Today"),
+        ("http://testserver//elsewhere.example/x", "/today", "Go to Today"),
+        (f"http://testserver{GONE}", "/today", "Go to Today"),
+    ],
+)
+def test_the_gone_page_goes_back_where_you_came_from(
+    referer: str | None, href: str, label: str
+) -> None:
+    _, c = aggregator_app()
+    headers = {"Referer": referer} if referer else {}
+    page = c.get(GONE, headers=headers).text
+    assert f'<a class="btn primary" id="go-back" href="{href}">{label}</a>' in page, page[-900:]
+
+
 def test_an_existing_item_still_gets_the_item_page() -> None:
     svc, c = aggregator_app()
     item = asyncio.run(svc.add_item(title="here"))

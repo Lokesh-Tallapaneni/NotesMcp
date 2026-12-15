@@ -267,11 +267,19 @@
       var wait = $("page-loading");
       if (wait) wait.remove();
       $("page").hidden = true;
-      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", goneHtml());
     },
     when: function () { return $("body-edit").hidden && document.activeElement !== $("title"); },
   });
   var load = refresh.load;
+  // Same as the server's gone page: a search, and one way back to the page that linked here.
+  function goneHtml() {
+    var ref = document.referrer, origin = location.origin + "/";
+    var back = ref.indexOf(origin) === 0 && ref.split("#")[0] !== location.href.split("#")[0] ? ref.slice(location.origin.length) : "";
+    return '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source. If it moved, a search may find it.</p>' +
+      '<form class="hstack wrap u-mb-12" action="/search" method="get" role="search"><input class="field" name="q" type="search" placeholder="Search notes and tasks" aria-label="Search notes and tasks" autocomplete="off"><button class="btn" type="submit">Search</button></form>' +
+      '<a class="btn primary" id="go-back" href="' + NM.esc(back || "/today") + '">' + (back ? "Go back" : "Go to Today") + "</a></div>";
+  }
 
   var changes = [], histFilter = "all";
   /* What the change did, from its diff ("Renamed to “Pay rent today”"); names cover this item's project. */

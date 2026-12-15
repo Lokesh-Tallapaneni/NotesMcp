@@ -110,7 +110,7 @@
     <a href="/{{ key }}" data-tab-key="{{ key }}"{% if key not in phone_tabs %} hidden{% endif %}{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}</a>
     {%- endfor %}
     {#- A page reached through Menu marks Menu current; Search is a header icon, not a Menu page. Hold the bar to choose its tabs. #}
-    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav not in phone_tabs and nav not in ('search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" data-menu-review aria-hidden="true"{% if 'review' in phone_tabs %} hidden{% endif %}></span><span class="sr-only" data-count-label="review"{% if 'review' in phone_tabs %} hidden{% endif %}></span></button>
+    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav and nav not in phone_tabs and nav not in ('search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" data-menu-review aria-hidden="true"{% if 'review' in phone_tabs %} hidden{% endif %}></span><span class="sr-only" data-count-label="review"{% if 'review' in phone_tabs %} hidden{% endif %}></span></button>
   </nav>
   {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">
