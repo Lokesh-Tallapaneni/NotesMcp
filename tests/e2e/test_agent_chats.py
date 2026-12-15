@@ -657,6 +657,75 @@ async def test_an_unread_answer_marks_the_row_until_the_chat_is_opened(live: Liv
     assert out["weight"] == "500"
 
 
+def _unread(row: Any) -> bool:
+    return "unread" in (row.get_attribute("class") or "").split()
+
+
+async def test_a_failed_read_mark_is_tried_again_when_the_chat_is_opened(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: f"re:{n}")
+    live.scripts["builder"] = Script(behaviour=lambda text, n: "built")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        _agent(page, live, "Builder")
+        page.goto(f"{live.base_url}/agents")
+        _open_chat(page, "Builder")
+        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{planner.get_attribute('data-chat')}/posts",
+            data={"body": "status?"},
+            headers=H,
+        )
+        expect(planner).to_have_class(re.compile(r"\bunread\b"))
+        refused: list[str] = []
+
+        def refuse(route: Any) -> None:
+            refused.append(route.request.url)
+            route.fulfill(status=503, content_type="application/json", body="{}")
+
+        page.route("**/read", refuse)
+        with page.expect_response("**/read"):
+            planner.click()
+        expect(page.locator(".ac-chat .ac-agent", has_text="re:1")).to_be_visible()
+        page.unroute("**/read")
+        still = _unread(planner)
+        planner.click()
+        expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
+        return {"refused": len(refused), "still": still}
+
+    out = await _browse(live, WIDE, run)
+    assert out["refused"] == 1 and out["still"]
+
+
+async def test_a_chat_behind_the_phone_search_is_not_marked_read(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: f"re:{n}")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "status?")
+        expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible()
+        chat.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Search this chat").click()
+        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        expect(planner).to_be_visible()
+        page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{planner.get_attribute('data-chat')}/posts",
+            data={"body": "and now?"},
+            headers=H,
+        )
+        # The answer arrives while the person reads the search box, not the chat.
+        expect(planner).to_have_class(re.compile(r"\bunread\b"), timeout=10000)
+        planner.click()
+        expect(page.locator(".ac-chat .ac-agent", has_text="re:2")).to_be_visible()
+        expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
+        return {}
+
+    out = await _browse(live, PHONE, run)
+    assert out["errors"] == []
+
+
 @pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
 async def test_tapping_the_folder_copies_its_full_path(live: Live, viewport: Any) -> None:
     def run(page: Any) -> dict[str, Any]:

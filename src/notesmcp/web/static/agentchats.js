@@ -308,7 +308,7 @@
     /* ---------------- one chat ---------------- */
     function open(id, o) {
       // Opening the chat already shown keeps it as it is, with whatever is being typed.
-      if (openId === id && paintedId === id) { root.setAttribute("data-view", "chat"); return Promise.resolve(); }
+      if (openId === id && paintedId === id) { root.setAttribute("data-view", "chat"); markRead(); return Promise.resolve(); }
       if (openId !== id) { replyTo = null; unseen = 0; progress = {}; view = null; paintedId = null; chatHost.innerHTML = '<div class="empty">Loading…</div>'; }
       openId = id;
       root.setAttribute("data-view", "chat");
@@ -342,11 +342,19 @@
         chatHost.innerHTML = '<div class="empty">This chat did not load: ' + NM.esc(err.message) + ' <button type="button" class="btn quiet" data-ac-retry>Retry</button></div>';
       });
     }
-    /* What the person is looking at is read; a chat left open in a hidden tab waits until it shows. */
+    /* What the person is looking at is read. A chat in a hidden tab, or behind the list on a phone,
+       waits until it shows; a mark the server did not take is tried again the next time. */
+    var marking = null;
     function markRead() {
-      if (!view || !view.chat.unread || document.visibilityState !== "visible") return;
-      view.chat.unread = false;
-      NM.server.agentChats.read(view.chat.id).then(function () { soon("list", loadList); }, NM.showError);
+      if (!view || !view.chat.unread || marking === view.chat.id) return;
+      if (document.visibilityState !== "visible" || !chatHost.getClientRects().length) return;
+      var chat = view.chat;
+      marking = chat.id;
+      NM.server.agentChats.read(chat.id).then(function () {
+        marking = null;
+        chat.unread = false;
+        soon("list", loadList);
+      }, function (err) { marking = null; NM.showError(err); });
     }
     document.addEventListener("visibilitychange", markRead);
     /* The folder's name; a tap copies the whole path, since a phone has no hover to show it. */

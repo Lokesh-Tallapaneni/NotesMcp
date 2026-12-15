@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agent chats: a chat stays unread until the server takes the read mark, so a failed mark is tried again the next time you open the chat. On a phone, an answer that arrives while Search this chat covers the chat no longer marks it read before you have seen it.
 - Agent chats: a search hit far back in a long chat opens at that message, however many messages came after it; the page no longer says the message is gone when it only stopped reading after ten pages. The chat view takes `through=<post id>` for this.
 - Projects: when starring or unstarring a project fails, the star button can be pressed again right away; it used to stay disabled until the list repainted.
 - Insights: opening the cell of a tag named `#ops` lists that tag's tasks, not those of `ops`. A due week past the last date the server can hold (9999-W52) is refused as a bad week instead of failing with a server error.
