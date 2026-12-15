@@ -29,6 +29,12 @@ _ROW_FROM = (
 )
 # The insertion order of one message.
 SEQ_OF = "(SELECT seq FROM agent_message_order WHERE message_id = ?)"
+# A post's place by any row of it that is left: retention may have removed the one whose id
+# is the post id while another recipient's row remains.
+POST_SEQ_OF = (
+    "(SELECT MIN(po.seq) FROM agent_message_chat pc JOIN agent_message_order po "
+    "ON po.message_id = pc.message_id WHERE pc.post_id = ?)"
+)
 
 
 @dataclass(frozen=True, slots=True)

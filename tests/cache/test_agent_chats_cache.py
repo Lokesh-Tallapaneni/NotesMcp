@@ -182,3 +182,30 @@ async def test_chat_context_reads_others_posts_between_two_rows(cache: UnifiedCa
     assert [(r.from_prefix, r.body) for r in rows] == [("bob", "b1"), ("bob", "b5")]
     newest = await cache.list_chat_context(chat.id, "amy", after=None, before=ids[6], limit=1)
     assert [r.body for r in newest] == ["b5"]
+
+
+async def _prune(cache: UnifiedCache, message_id: str) -> None:
+    """Delete one message row, as retention does (its order and chat rows go with it)."""
+    async with cache.transaction():
+        await cache._db.execute("DELETE FROM agent_messages WHERE id = ?", (message_id,))
+
+
+async def test_a_post_whose_first_row_was_pruned_still_pages_back(cache: UnifiedCache) -> None:
+    # Retention removed the first recipient's read row; the second recipient's row remains.
+    chat = await cache.create_group_chat("Review", ["amy", "zed"], mode="auto", now=NOW)
+    older = await _post(cache, chat.id, ["amy"])
+    post = await _post(cache, chat.id, ["amy", "zed"])
+    await _prune(cache, post[0])
+    page = await cache.list_chat_posts(chat.id, before=post[0], limit=10)
+    assert [p.post_id for p in page] == [older[0]]
+
+
+async def test_a_message_after_a_pruned_one_is_unread_past_the_read_mark(
+    cache: UnifiedCache,
+) -> None:
+    chat = await cache.ensure_direct_chat("amy", now=NOW)
+    [read] = await _post(cache, chat.id, ["__local__"], from_prefix="amy")
+    await cache.mark_chat_seen(chat.id)
+    await _prune(cache, read)
+    await _post(cache, chat.id, ["__local__"], from_prefix="amy", body="a new answer")
+    assert chat.id in await cache.list_unread_chat_ids("__local__")

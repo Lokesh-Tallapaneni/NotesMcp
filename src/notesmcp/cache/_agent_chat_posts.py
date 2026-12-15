@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from notesmcp.cache._agent_chat_rows import (
     _ROW_COLUMNS,
     _ROW_FROM,
-    SEQ_OF,
+    POST_SEQ_OF,
     Mentions,
     StoredChatMessage,
     StoredPost,
@@ -160,8 +160,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
         )
         params: list[object] = [chat_id]
         if before is not None:
-            # The post's first row: its id is the post id.
-            sql += f" HAVING MIN(o.seq) < {SEQ_OF}"
+            sql += f" HAVING MIN(o.seq) < {POST_SEQ_OF}"
             params.append(before)
         params.append(limit)
         async with self._db.query(sql + " ORDER BY first DESC LIMIT ?", params) as cur:

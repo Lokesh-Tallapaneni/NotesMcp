@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agent chats: after old messages are pruned, a new message in a chat you had read shows as unread again (a pruned message's number was handed out again and hid behind the read mark). Paging back through a chat or its export also keeps working when the cursor post's first row was pruned.
 - Agent chats: an answer that waits for the person's approval, or that the person declined, no longer counts as answering the question. The asking agent still shows "Waiting for …", and a later answer that does arrive is matched to the question.
 - Review: undoing a snooze change, or putting an undo back, no longer fails with "changed since this edit" when one of its snoozes has run out meanwhile; a snooze that has run out counts as none on both sides.
 - Agent sessions: stopping the server while another server is taking over its agents (or while it stops them after failing to renew its claim) now waits for their sessions to end instead of closing the database under them.

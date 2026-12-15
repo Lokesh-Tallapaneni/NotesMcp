@@ -27,6 +27,13 @@ _DELIVERABLE = (
 # processes (stdio and --web) do not sort in writing order.
 _ORDERED = "JOIN agent_message_order o ON o.message_id = agent_messages.id"
 _SEQ_OF = "(SELECT seq FROM agent_message_order WHERE message_id = ?)"
+# The counter's first value sits above every sequence and read mark left, like migration 0065.
+_NEXT_SEQ = (
+    "INSERT INTO agent_message_seq (id, last_seq) SELECT 1, MAX(n) + 1 FROM ("
+    "SELECT COALESCE(MAX(seq), 0) AS n FROM agent_message_order "
+    "UNION ALL SELECT COALESCE(MAX(seen_seq), 0) FROM agent_chat_seen) AS marks WHERE TRUE "
+    "ON CONFLICT (id) DO UPDATE SET last_seq = agent_message_seq.last_seq + 1"
+)
 # Written before a cursor message; a cursor pruned meanwhile falls back to id order.
 _BEFORE = (
     f"(o.seq < {_SEQ_OF} OR (NOT EXISTS (SELECT 1 FROM agent_messages WHERE id = ?) AND id < ?))"
@@ -174,9 +181,12 @@ class AgentMessagesMixin(CacheHost):
         )
         inserted = changed == 1
         if inserted:
+            # A persistent counter, never the surviving rows' MAX: retention must not let a
+            # sequence come back below a stored read mark or cursor.
+            await db.execute(_NEXT_SEQ)
             await db.execute(
                 "INSERT INTO agent_message_order (message_id, seq) "
-                "SELECT ?, COALESCE(MAX(seq), 0) + 1 FROM agent_message_order",
+                "SELECT ?, last_seq FROM agent_message_seq WHERE id = 1",
                 (message_id,),
             )
         return inserted
