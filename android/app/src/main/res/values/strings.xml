@@ -957,6 +957,10 @@
     <string name="notice_deleted_tag">Deleted tag: #%1$s</string>
     <string name="notice_archived_named">Archived: %1$s</string>
     <string name="notice_restored_named">Restored: %1$s</string>
+    <string name="notice_starred_named">Starred: %1$s</string>
+    <string name="notice_unstarred_named">Unstarred: %1$s</string>
+    <string name="project_star">Star %1$s</string>
+    <string name="project_unstar">Unstar %1$s</string>
     <string name="notice_saved_view_named">Saved view: %1$s</string>
     <string name="notice_rule_on">Rule on: %1$s</string>
     <string name="notice_agent_started">Started: %1$s</string>

@@ -6993,3 +6993,40 @@ body[data-page="notes"] .note-tools {
     gap: 4px 12px;
   }
 }
+
+/* Projects: a star per row puts the project in the sidebar and the phone Menu (C28). The hit area is
+   28px; the drawn star is 16px. */
+.proj-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.star-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.star-btn[aria-pressed="true"] {
+  color: var(--wait);
+}
+.star-btn[aria-pressed="true"] path {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  .star-btn:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .star-btn[aria-pressed="true"]:hover {
+    color: var(--wait);
+  }
+}

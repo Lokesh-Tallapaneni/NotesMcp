@@ -67,6 +67,7 @@ EXPORT_SECTION_TABLES: dict[str, tuple[str, ...]] = {
     "plans": ("item_plans",),
     "repeat_rules": ("item_recurrence",),
     "project_targets": ("project_targets",),
+    "project_stars": ("project_stars",),
     "project_people": ("project_people",),
     "attachments": ("attachments",),
     "agent_rules": ("agent_rules",),

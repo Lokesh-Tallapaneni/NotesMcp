@@ -141,5 +141,11 @@ data class NavCountsDto(
     /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
     @SerialName("timezone_source") val timezoneSource: String? = null,
     /** Of review, agents and records, the screens with something in them; null from a server that does not say. */
-    @SerialName("pages_in_use") val pagesInUse: List<String>? = null
+    @SerialName("pages_in_use") val pagesInUse: List<String>? = null,
+    /** The sidebar's projects: the starred ones in the order starred, else the busiest (none starred). */
+    val projects: List<NavProjectDto> = emptyList()
 )
+
+/** One sidebar project, named by its path ("Data › API"). */
+@Serializable
+data class NavProjectDto(val id: String, val name: String, val starred: Boolean = false)

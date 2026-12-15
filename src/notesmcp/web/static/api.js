@@ -154,6 +154,7 @@
       people: function (projectId) { return get("/projects/" + enc(projectId) + "/people"); },
       addPerson: function (projectId, name) { return post("/projects/" + enc(projectId) + "/people", { name: name }); },
       removePerson: function (projectId, personId) { return send("DELETE", "/projects/" + enc(projectId) + "/people/" + enc(personId)); },
+      star: function (projectId, starred) { return send("PUT", "/projects/" + enc(projectId) + "/star", { starred: !!starred }); },
       setTarget: function (projectId, target) { return send("PATCH", "/projects/" + enc(projectId), { target: target }); },
       postUpdate: function (projectId, text, health) { return post("/projects/" + enc(projectId) + "/updates", { body: text, health: health }); }
     },

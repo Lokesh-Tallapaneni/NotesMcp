@@ -20,6 +20,8 @@ class NavProjectResponse(WireModel):
     id: str
     # Named by path, parent then child.
     name: str
+    # Starred by the person (the list is the starred ones); false for the busiest-projects list.
+    starred: bool
 
 
 class NavCountsResponse(WireModel):

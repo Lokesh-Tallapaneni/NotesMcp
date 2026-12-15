@@ -62,7 +62,9 @@ fun ProjectsRoute(
     catalog: CatalogActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    archived: ResourceViewModel<List<ProjectSummary>>? = null
+    archived: ResourceViewModel<List<ProjectSummary>>? = null,
+    /** The starred projects (from the sidebar list), each drawn with a filled star. */
+    starred: Set<String> = emptySet()
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val saved by viewModel.state.collectAsStateWithLifecycle()
@@ -76,7 +78,7 @@ fun ProjectsRoute(
     var naming by rememberSaveable { mutableStateOf<String?>(null) }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.projects_title)) { projects ->
-            projectRows(projects, catalogState.available, catalog::onEvent, { choosingParent = true }, onOpen)
+            projectRows(projects, catalogState.available, catalog::onEvent, { choosingParent = true }, starred, onOpen)
             archivedRows(archivedList, catalogState.available, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
@@ -177,6 +179,7 @@ internal fun LazyListScope.projectRows(
     available: Boolean,
     onCatalog: (CatalogEvent) -> Unit,
     onCreate: () -> Unit,
+    starred: Set<String> = emptySet(),
     onOpen: (String) -> Unit
 ) {
     item(key = "new", contentType = "actions") {
@@ -200,19 +203,23 @@ internal fun LazyListScope.projectRows(
             node.project.openTasks?.let { pluralStringResource(R.plurals.project_open_tasks, it, it) },
             next?.let { stringResource(R.string.project_next_due, Markdown.plainTitle(it.title)) }
         )
-        ListRow(
-            // A folder, not the open ring, so a project never reads as an unchecked task; nesting by indent.
-            RowContent(
-                node.project.name,
-                ItemStatus.OPEN,
-                meta = meta,
-                due = due,
-                speakable = (listOf(node.path) + listOfNotNull(due) + meta).joinToString(", "),
-                iconRes = R.drawable.ic_projects
-            ),
-            { onOpen(node.project.id) },
-            Modifier.padding(start = Spacing.md + Spacing.xl * node.depth, end = Spacing.md)
-        )
+        // The star sits after the row, where a thumb reaches it, and puts the project in the Menu.
+        Row(Modifier.padding(end = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            ListRow(
+                // A folder, not the open ring, so a project never reads as an unchecked task; nesting by indent.
+                RowContent(
+                    node.project.name,
+                    ItemStatus.OPEN,
+                    meta = meta,
+                    due = due,
+                    speakable = (listOf(node.path) + listOfNotNull(due) + meta).joinToString(", "),
+                    iconRes = R.drawable.ic_projects
+                ),
+                { onOpen(node.project.id) },
+                Modifier.weight(1f).padding(start = Spacing.md + Spacing.xl * node.depth)
+            )
+            StarToggle(node.project, node.project.id in starred, available, onCatalog)
+        }
     }
 }
 

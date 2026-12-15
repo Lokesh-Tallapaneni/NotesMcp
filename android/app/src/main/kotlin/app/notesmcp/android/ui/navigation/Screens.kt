@@ -373,7 +373,8 @@ internal fun TopLevelScreen(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
             catalog = catalogModel(container, scope, "catalog"),
             onOpen = { onOpen(DetailRoute.Project(it)) },
-            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
+            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects()),
+            starred = starredProjects(container)
         )
         Destination.TREE -> PagedTreeRoute(
             viewModel(key = "tree-paged:$scope", factory = container.treeFactory()),
@@ -448,3 +449,10 @@ private const val OPEN_ITEM_INTERVAL_MS = 60_000L
 @Composable
 private fun catalogModel(container: AppContainer, scope: String, name: String): CatalogActionsViewModel =
     viewModel(key = "$name:$scope", factory = container.catalogActionsFactory())
+
+/** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
+@Composable
+private fun starredProjects(container: AppContainer): Set<String> {
+    val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
+    return counts?.projects.orEmpty().filter { it.starred }.mapTo(mutableSetOf()) { it.id }
+}

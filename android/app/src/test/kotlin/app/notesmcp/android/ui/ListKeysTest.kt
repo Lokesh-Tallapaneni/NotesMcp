@@ -136,7 +136,7 @@ class ListKeysTest {
 
     @Test
     fun `projects with ids like the fixed rows get keys of their own`() {
-        val keys = framed { projectRows(TRICKY.map { ProjectSummary(it, it, false) }, true, {}, NOTHING, ANY) }
+        val keys = framed { projectRows(TRICKY.map { ProjectSummary(it, it, false) }, true, {}, NOTHING, onOpen = ANY) }
         assertUnique(keys, TRICKY.size + 3)
     }
 

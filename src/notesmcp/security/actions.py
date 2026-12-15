@@ -166,6 +166,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "post_update",
             "remove_project_person",
             "rename_tag",
+            "star_project",
             "toggle_body_task",
             "update_item",
             "update_project",

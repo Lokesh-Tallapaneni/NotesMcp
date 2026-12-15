@@ -16,12 +16,25 @@
   // The Active/Archived tab lives in the URL, so Archived can be linked to and survives a reload.
   state.showArchived = new URLSearchParams(window.location.search).get("show") === "archived";
   state.projGroup = "none";
+  state.projFilter = "";
   function fetchProjects() {
     return Promise.all([
       NM.server.projects.all({ include_archived: true }),
       NM.server.queries.stats(),
       NM.server.tasks.byProject(),
+      // The sidebar's list says which projects are starred (all of them, in the order starred).
+      NM.navCounts({ fresh: true }),
     ]);
+  }
+  /* A star puts the project in the sidebar and the phone Menu; the toast's Undo takes it back. */
+  function setStar(id, name, on, undoable) {
+    return NM.server.projects.star(id, on).then(function () {
+      NM.toast((on ? "Starred: " : "Unstarred: ") + name, undoable ? function () { setStar(id, name, !on, false); } : null);
+      return load();
+    }).then(NM.refreshNav).catch(fail);
+  }
+  function starButton(p, starred) {
+    return '<button type="button" class="star-btn" data-star="' + NM.esc(p.id) + '" data-star-name="' + NM.esc(p.name) + '" aria-pressed="' + starred + '" aria-label="' + (starred ? "Unstar " : "Star ") + NM.esc(p.name) + '">' + NM.STAR_ICON + "</button>";
   }
   // Overdue text comes first and in the overdue colour, as in every other list; a future date stays plain.
   function nextDue(next) {
@@ -31,7 +44,10 @@
     return when + ' <span class="next-due">' + NM.title(next.title) + "</span>";
   }
   function paintProjects(r) {
+    state.projData = r;
     var counts = r[1].by_project, open = r[2], all = r[0].items;
+    var starred = {};
+    (r[3].projects || []).forEach(function (p) { if (p.starred) starred[p.id] = true; });
     var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
     $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + open.open_tasks + " open tasks";
     var seg = $("proj-seg");
@@ -43,6 +59,9 @@
     var tree = NM.projectTree(all), entryOf = {};
     tree.forEach(function (e) { entryOf[e.project.id] = e; });
     var rows = tree.map(function (e) { return e.project; }).filter(function (p) { return state.showArchived ? p.archived : !p.archived; });
+    // The filter matches the whole path ("Data › API"), ignoring case; matches drop their indent and say where they sit.
+    var query = state.projFilter.trim().toLowerCase(), filtering = !!query;
+    if (filtering) rows = rows.filter(function (p) { return entryOf[p.id].path.toLowerCase().indexOf(query) >= 0; });
     var pick = $("create") && $("create").elements.parent;
     if (pick && document.activeElement !== pick) { var keep = pick.value; pick.innerHTML = '<option value="">Top level</option>' + NM.projectOptions(active, keep); }
     // Per-project open-task figures come from the server, so they count every open task.
@@ -54,7 +73,7 @@
     // Grouping by source means something only with two or more connected sources.
     if ($("proj-group")) $("proj-group").hidden = !NM.sourceNames || NM.sourceNames.length < 2;
     document.querySelectorAll("#proj-group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.projGroup)); });
-    if (!rows.length) return emptyMsg(state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
+    if (!rows.length) return emptyMsg(filtering ? 'No projects match "' + state.projFilter.trim() + '".' : state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
     host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
       rows.map(function (p) {
         var c = counts[p.id] || { open_all: 0, done: 0, total: 0 };
@@ -64,12 +83,12 @@
         var total = c.done + f.open, pct = total ? Math.round(c.done / total * 100) : 0;
         // The figure columns are hidden on a phone, so the row says what is open, overdue and waiting.
         var figures = [[f.open, "open"], [overdue, "overdue"], [waiting, "waiting"]].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + " " + x[1]; }).join(" · ");
-        var entry = entryOf[p.id], indent = grouped || state.showArchived ? 0 : entry.depth;
-        var where = entry.parentPath && (grouped || state.showArchived || !indent) ? "in " + NM.esc(entry.parentPath) + " · " : "";
+        var entry = entryOf[p.id], flat = grouped || state.showArchived || filtering, indent = flat ? 0 : entry.depth;
+        var where = entry.parentPath && (flat || !indent) ? "in " + NM.esc(entry.parentPath) + " · " : "";
         var name = state.editing === p.id
           ? '<form data-rename="' + NM.esc(p.id) + '" class="s-49cd092"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
           : state.moving === p.id ? moveForm(p, active)
-          : '<div class="title u-weight-500"><a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
+          : '<div class="title u-weight-500 proj-title">' + (p.archived ? "" : starButton(p, !!starred[p.id])) + '<a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
         // Archiving asks once, naming the project and its open work; archived rows offer Restore.
         var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
           ? '<span class="meta s-db2f629">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -290,6 +309,11 @@
       return;
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
+    if ((a = t.closest("[data-star]"))) {
+      a.disabled = true;
+      setStar(a.getAttribute("data-star"), a.getAttribute("data-star-name"), a.getAttribute("aria-pressed") !== "true", true);
+      return;
+    }
     if ((a = t.closest("[data-show]"))) {
       state.showArchived = a.getAttribute("data-show") === "archived";
       history.replaceState(history.state, "", window.location.pathname + (state.showArchived ? "?show=archived" : ""));
@@ -346,6 +370,12 @@
   });
 
   document.addEventListener("input", function (e) {
+    // Every project is already here, so the filter redraws at once without asking the server.
+    if (e.target.id === "proj-filter") {
+      state.projFilter = e.target.value;
+      if (state.projData) paintProjects(state.projData);
+      return;
+    }
     if (e.target.id === "tag-filter") {
       state.tagFilter = e.target.value;
       clearTimeout(tagTimer);

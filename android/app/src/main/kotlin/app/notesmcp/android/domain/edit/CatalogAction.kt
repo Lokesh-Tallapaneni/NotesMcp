@@ -26,6 +26,9 @@ sealed interface CatalogAction {
     /** Brings an archived project back; [name] is for the toast. */
     data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
 
+    /** Stars or unstars a project: starred ones are the Menu's and the web sidebar's list. [name] is for the toast. */
+    data class StarProject(val projectId: String, val name: String, val starred: Boolean) : CatalogAction
+
     data class RenameTag(val name: String, val newName: String) : CatalogAction
 
     /** Moves every use of [name] to the existing tag [into]. */
@@ -81,6 +84,7 @@ enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {
     is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId, name)
+    is CatalogAction.StarProject -> copy(starred = !starred)
     is CatalogAction.ArchiveChat -> CatalogAction.RestoreChat(chatId, title)
     is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
     else -> null

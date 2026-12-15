@@ -111,6 +111,8 @@ internal object Endpoints {
 
     fun projectRestore(id: String) = "$PROJECTS/$id/restore"
 
+    fun projectStar(id: String) = "$PROJECTS/$id/star"
+
     fun tag(id: String) = "$TAGS/$id"
 
     fun tagMerge(id: String) = "$TAGS/$id/merge"

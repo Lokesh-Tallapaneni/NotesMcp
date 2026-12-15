@@ -223,6 +223,7 @@ POST /settings/login
 POST /settings/logout
 POST /setup
 POST /webhooks/{source}
+PUT /api/v1/projects/{project_id}/star
 PUT /api/v1/record-types/{type_id}
 PUT /api/v1/settings/appearance
 PUT /api/v1/settings/me

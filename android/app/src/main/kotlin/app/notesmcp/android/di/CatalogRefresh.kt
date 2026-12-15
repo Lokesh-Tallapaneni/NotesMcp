@@ -16,6 +16,11 @@ internal class CatalogRefresh(
     suspend fun after(action: CatalogAction) {
         // The chat list follows the server's live chat events; nothing else depends on a chat.
         if (action.isChatOnly()) return
+        // A star changes only the sidebar list, which rides on the counts.
+        if (action is CatalogAction.StarProject) {
+            countsRepository.refresh()
+            return
+        }
         refreshTogether(reads(action))
     }
 

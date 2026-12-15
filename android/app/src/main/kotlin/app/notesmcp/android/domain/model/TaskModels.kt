@@ -85,5 +85,10 @@ data class NavCounts(
     /** Agents' messages to each other waiting for your approval, badged on Agents. */
     val agents: Int = 0,
     /** Of review, agents and records, the screens with something in them; null until the server has said. */
-    val pagesInUse: Set<String>? = null
+    val pagesInUse: Set<String>? = null,
+    /** The sidebar's projects, listed in the Menu under Projects. */
+    val projects: List<NavProject> = emptyList()
 )
+
+/** A project the sidebar lists: [starred] by the person, or (none starred) one of the busiest. Named by path. */
+data class NavProject(val id: String, val name: String, val starred: Boolean)

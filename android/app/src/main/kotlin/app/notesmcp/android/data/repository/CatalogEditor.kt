@@ -94,6 +94,7 @@ class DefaultCatalogEditor(
         is CatalogAction.CreateTag -> api.createTag(storedTagName(action.name)).map { }
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
+        is CatalogAction.StarProject -> projects.star(action.projectId, action.starred)
         is CatalogAction.UnarchiveProject -> error("a restore is read by send")
         is CatalogAction.RenameTag -> api.tagEdits.renameTag(action.name, storedTagName(action.newName))
         is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, storedTagName(action.into))

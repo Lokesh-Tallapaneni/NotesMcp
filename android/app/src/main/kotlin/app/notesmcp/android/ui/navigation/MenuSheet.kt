@@ -91,6 +91,8 @@ private fun ScrollCue(modifier: Modifier) {
 @Composable
 private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Unit) {
     val colors = AppTheme.colors
+    // A project sits under Projects, indented and quieter, as on the web sidebar.
+    val nested = MenuProjects.projectIdOf(entry.key) != null
     TouchTarget(
         onClick = { onSelect(entry.key) },
         role = Role.Button,
@@ -102,12 +104,12 @@ private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Un
                 .heightIn(min = Sizes.control)
                 .clip(Radii.control)
                 .background(if (selected) colors.selected else colors.surface)
-                .padding(horizontal = Spacing.md),
+                .padding(start = if (nested) Spacing.md + Spacing.xl else Spacing.md, end = Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(entry.iconRes, tint = colors.ink2)
-            AppText(entry.label, modifier = Modifier.weight(1f))
+            AppIcon(entry.iconRes, tint = if (nested) colors.ink3 else colors.ink2)
+            AppText(entry.label, modifier = Modifier.weight(1f), maxLines = 1)
             if (entry.count > 0) CountText(entry)
         }
     }

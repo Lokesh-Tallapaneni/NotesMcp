@@ -9,6 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 private const val DATABASE_NAME = "notesmcp.db"
 
+/** Version 9 keeps the sidebar's projects (starred, else the busiest), which the Menu lists under Projects. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `nav_counts` ADD COLUMN `projects` TEXT")
+    }
+}
+
 /** Version 8 keeps which of Review, Agents and Records hold something, so a new workspace's Menu leaves them out. */
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -78,7 +85,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         SnapshotEntity::class,
         OutboxEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -102,7 +109,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
                 .build()
     }

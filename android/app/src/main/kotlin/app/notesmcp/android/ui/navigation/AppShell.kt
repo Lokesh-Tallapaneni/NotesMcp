@@ -74,6 +74,7 @@ fun AppShell(
     onQuickAdd: (() -> Unit)? = null,
     sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     chooseTabs: (suspend (List<String>) -> AppResult<Unit>)? = null,
+    onOpenProject: (String) -> Unit = {},
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -141,19 +142,12 @@ fun AppShell(
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    groups = Destination.menuGroups(
-                        state.canAdmin,
-                        pagesInUse,
-                        state.destination,
-                        barDestinations
-                    ).map {
-                        MenuSection(it.title, navEntries(it.destinations, state.counts))
-                    },
+                    groups = menuSections(state, pagesInUse, barDestinations),
                     pinned = navEntries(listOf(Destination.MENU_PINNED), state.counts).single(),
                     selectedKey = state.destination.name,
-                    onSelect = {
+                    onSelect = { key ->
                         menuOpen = false
-                        onSelect(Destination.fromKey(it))
+                        MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onSelect(Destination.fromKey(key))
                     }
                 )
             }
@@ -162,6 +156,28 @@ fun AppShell(
                 PhoneTabsPicker(tabsChoice(state.phoneTabs, state.canAdmin, chooseTabs))
             }
         }
+    }
+}
+
+/** The Menu's groups, with the sidebar's projects under Projects (leading Workspace when Projects is on the bar). */
+@Composable
+private fun menuSections(
+    state: ShellState,
+    pagesInUse: Set<String>?,
+    bar: List<Destination>
+): List<MenuSection> {
+    val projects = state.counts?.projects.orEmpty().map {
+        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects)
+    }
+    return Destination.menuGroups(state.canAdmin, pagesInUse, state.destination, bar).map { group ->
+        val entries = navEntries(group.destinations, state.counts)
+        val workspace = group.title == R.string.nav_group_workspace
+        MenuSection(
+            group.title,
+            MenuProjects.under(entries, projects.takeIf { workspace }.orEmpty(), first = workspace) {
+                it.key == Destination.PROJECTS.name
+            }
+        )
     }
 }
 

@@ -245,6 +245,7 @@ private fun Shell(
             // Offline or with a view-only key the bar cannot change, so holding it does nothing.
             chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
             onSelect = ::select,
+            onOpenProject = { open(DetailRoute.Project(it)) },
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }

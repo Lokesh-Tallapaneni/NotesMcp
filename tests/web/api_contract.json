@@ -2925,6 +2925,18 @@
     "ok"
    ]
   },
+  "PUT /api/v1/projects/{project_id}/star": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [
+    "starred"
+   ],
+   "response": [
+    "id",
+    "starred"
+   ]
+  },
   "PUT /api/v1/record-types/{type_id}": {
    "params": [
     "path:type_id*"

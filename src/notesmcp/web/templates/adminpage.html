@@ -6,6 +6,7 @@
     {% if nav == 'projects' %}
     <div class="seg" id="proj-group" role="group" aria-label="Grouping"><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
     <div class="tabs ink s-1169661" id="proj-seg" role="tablist" aria-label="Show"></div>
+    <input class="field s-0fac918" id="proj-filter" type="search" placeholder="Filter projects" aria-label="Filter projects" autocomplete="off">
     <form id="create" class="hstack wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field s-27af898" name="parent" aria-label="Inside project"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
     {% elif nav == 'tags' %}
     <input class="field s-0fac918" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags"><form id="new-tag" class="hstack"><input class="field s-28c0f6e" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off"><button class="btn" type="submit">New tag</button></form>

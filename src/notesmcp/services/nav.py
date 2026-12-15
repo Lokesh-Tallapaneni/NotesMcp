@@ -18,6 +18,8 @@ class NavProject(TypedDict):
     id: str
     # Named by path, parent then child, since sibling names repeat.
     name: str
+    # Starred by the person; with none starred the list is the busiest projects, unstarred.
+    starred: bool
 
 
 class NavCounts(TypedDict):
@@ -91,6 +93,13 @@ async def pages_in_use(agg: AggregatorService) -> list[str]:
 
 
 async def _busiest_projects(agg: AggregatorService) -> list[NavProject]:
-    ids = (await agg.cache.list_project_ids_by_activity())[:NAV_PROJECTS]
+    """The starred projects, in the order starred; with none starred, the busiest ones."""
     rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
-    return [{"id": pid, "name": project_path(pid, rows)} for pid in ids]
+    # An archived project's items are hidden everywhere, so it leaves the list until restored.
+    starred = [
+        pid
+        for pid in await agg.cache.list_starred_project_ids()
+        if pid in rows and not rows[pid]["archived"]
+    ]
+    ids = starred or (await agg.cache.list_project_ids_by_activity())[:NAV_PROJECTS]
+    return [{"id": pid, "name": project_path(pid, rows), "starred": bool(starred)} for pid in ids]

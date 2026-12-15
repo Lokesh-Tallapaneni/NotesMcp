@@ -57,7 +57,9 @@ data class NavCountsEntity(
     /** Agents' messages waiting for your approval: what the Agents entry badges. */
     val agents: Int = 0,
     /** Comma-separated screens in use (review, agents, records); null until a server has said. */
-    val pagesInUse: String? = null
+    val pagesInUse: String? = null,
+    /** The sidebar's projects as the server's JSON list ([NavProjectDto]); null until a server has sent them. */
+    val projects: String? = null
 )
 
 @Entity(tableName = "sync_state")
