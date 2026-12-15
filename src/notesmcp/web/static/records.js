@@ -983,133 +983,10 @@
     });
   });
 
-  /* ---------------- the schema editor ---------------- */
-  var schema = { def: null, typeId: "", types: [] };
-  var KINDS = ["text", "number", "boolean", "date", "datetime", "url", "email", "money", "percent", "enum", "list", "reference", "object"];
-  var ITEM_KINDS = ["text", "number", "boolean", "date"];
-
-  // A type being created can point at itself, so its typed name is offered too.
-  function referenceTargets() {
-    var own = !schema.typeId && $("schema-name") ? $("schema-name").value.trim() : "";
-    return own && schema.types.indexOf(own) < 0 ? schema.types.concat(own) : schema.types;
-  }
-
-  function detailsHtml(f) {
-    if (f.kind === "text") return '<input class="field" type="number" min="1" name="max_length" placeholder="Max length" aria-label="Max length" value="' + esc(f.max_length || "") + '"><label class="hstack"><input type="checkbox" name="long"' + (f.long ? " checked" : "") + "> Long text</label>";
-    if (f.kind === "number") return '<input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '"><input class="field" type="number" step="any" name="maximum" placeholder="Maximum" aria-label="Maximum" value="' + esc(f.maximum === undefined ? "" : f.maximum) + '">';
-    if (f.kind === "money") return '<input class="field" type="text" name="currency" maxlength="3" size="4" placeholder="Any" title="Currency: leave empty to allow any" aria-label="Currency (leave empty for any)" value="' + esc(f.currency || "") + '"><input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '">';
-    if (f.kind === "percent") return '<select class="field" name="precision" aria-label="Decimals shown">' + [0, 1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + ((f.precision === undefined ? 2 : f.precision) === n ? " selected" : "") + ">" + plural(n, "decimal") + "</option>"; }).join("") + "</select>";
-    if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
-    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(human(t)) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
-    if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
-    if (f.kind === "object") return '<span class="meta">Nested fields are edited over the API.</span>';
-    return "";
-  }
-
-  function rowHtml(f) {
-    // On a phone each row is a card, so "Required" is said next to its box (cell-label shows only there).
-    return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
-      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="' + esc(removeLabel(f.name || "")) + '">Remove</button></td></tr>';
-  }
-  // Each Remove names the field as it is typed now, so a screen reader can tell the buttons apart.
-  function removeLabel(name) { return name ? "Remove field " + name : "Remove the unnamed field"; }
-
-  // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
-  function baseField(tr) {
-    var orig = JSON.parse(tr.getAttribute("data-orig")), q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
-    var kind = q("kind").value, f = kind === orig.kind ? orig : { kind: kind };
-    f.name = q("name").value.trim();
-    if (q("required").checked) f.required = true; else delete f.required;
-    return f;
-  }
-
-  function fieldFromRow(tr) {
-    var f = baseField(tr), kind = f.kind, q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
-    var num = function (n, whole) { var el = q(n); if (!el) return; if (el.value === "") delete f[n]; else f[n] = whole ? parseInt(el.value, 10) : Number(el.value); };
-    if (kind === "text") { num("max_length", true); if (q("long").checked) f.long = true; else delete f.long; }
-    if (kind === "number") { num("minimum"); num("maximum"); }
-    if (kind === "money") { var c = q("currency").value.trim().toUpperCase(); if (c) f.currency = c; else delete f.currency; num("minimum"); }
-    if (kind === "percent") f.precision = parseInt(q("precision").value, 10);
-    if (kind === "enum") f.options = q("options").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-    if (kind === "reference") { f.target_type = q("target_type").value; if (q("many").checked) f.many = true; else delete f.many; }
-    if (kind === "list") f.item = { name: "item", kind: q("item_kind").value };
-    return f;
-  }
-
-  function csv(v) { return v.split(",").map(function (s) { return s.trim(); }).filter(Boolean); }
-
-  function schemaDefinition() {
-    return {
-      name: schema.typeId ? schema.def.name : $("schema-name").value.trim(),
-      purpose: $("schema-purpose").value,
-      mode: $("schema-mode").value,
-      fields: [].map.call(document.querySelectorAll("[data-field-row]"), fieldFromRow),
-      summary_fields: csv($("schema-summary").value),
-      key_fields: csv($("schema-key").value)
-    };
-  }
-
-  function paintSchema() {
-    var d = schema.def, isNew = !schema.typeId;
-    titleEl.textContent = isNew ? "New record type" : human(d.name);
-    sub.innerHTML = isNew ? "Describe the fields once; the web, the API and agents all use it." : '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version;
-    body.innerHTML = '<form id="schema-form" class="u-pad-16" novalidate>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-name">Name</label><input class="field" id="schema-name" value="' + esc(d.name || "") + '"' + (isNew ? "" : " readonly") + ' autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-purpose">What it is</label><input class="field" id="schema-purpose" value="' + esc(d.purpose || "") + '" autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-mode">When a record breaks the rules</label><select class="field" id="schema-mode"><option value="report"' + (d.mode === "report" ? " selected" : "") + '>Save it and report the problem</option><option value="enforce"' + (d.mode === "enforce" ? " selected" : "") + ">Refuse it</option></select></div>" +
-      '<table class="grid schema-grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
-      '<div class="u-mt-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
-      '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (up to 5, comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-key">Fields that identify a record, so it is never added twice (comma separated)</label><input class="field" id="schema-key" value="' + esc((d.key_fields || []).join(", ")) + '" autocomplete="off"></div>' +
-      '<p id="schema-msg" class="due-over" role="alert"></p><button type="submit" class="btn primary" id="schema-save">Save</button></form>' +
-      (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');
-    if (!isNew) loadHistory();
-  }
-
-  function loadHistory() {
-    NM.server.recordHistory.versions({ project_id: projectId, type_name: schema.def.name }).then(function (r) {
-      $("schema-history").innerHTML = r.items.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
-    }).catch(fail);
-  }
-
+  /* ---------------- the schema editor (recordschema.js) ---------------- */
   function showSchema() {
-    var lists = NM.server.records.types(projectId);
-    var def = typeName ? NM.server.records.type(projectId, typeName) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
-    Promise.all([lists, def]).then(function (r) {
-      schema.types = r[0].types.map(function (t) { return t.name; });
-      schema.def = r[1];
-      schema.typeId = typeName ? r[1].id : "";
-      if (schema.def.name && schema.types.indexOf(schema.def.name) < 0) schema.types.push(schema.def.name);
-      paintSchema();
-    }).catch(function (e) { notFound(e, "Record type"); });
+    NM.recordSchema({ body: body, titleEl: titleEl, sub: sub, dlg: dlg, projectId: projectId, typeName: typeName, human: human, plural: plural, tableUrl: tableUrl, errorsOf: errorsOf, say: say, notFound: notFound, fail: fail });
   }
-
-  function saveSchema(confirmed) {
-    var save = $("schema-save");
-    // One save at a time: a double click must not define the type twice.
-    if (save.disabled) return;
-    $("schema-msg").textContent = "";
-    var definition = schemaDefinition();
-    save.disabled = true;
-    var request = schema.typeId ? NM.server.records.editType(schema.typeId, definition, confirmed) : NM.server.records.defineType(projectId, definition);
-    request.then(function () {
-      NM.toast("Saved type: " + human(definition.name));
-      if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
-      save.disabled = false;
-      return NM.server.records.type(projectId, definition.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
-    }).catch(function (err) {
-      save.disabled = false;
-      var errs = errorsOf(err);
-      if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }
-      if (err.code === "confirm_required") {
-        dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
-        dlg.showModal();
-        return;
-      }
-      $("schema-msg").textContent = err.message || "Could not save.";
-    });
-  }
-  dlg.addEventListener("submit", function (e) { if (e.target.id === "confirm-form") { e.preventDefault(); dlg.close(); saveSchema(true); } });
 
   /* ---------------- wiring ---------------- */
   document.addEventListener("click", function (e) {
@@ -1139,27 +1016,13 @@
     else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, violations: p.violations, after: showRecord }); }
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
     else if (t.id === "rec-delete") askDelete();
-    else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
-    else if (t.closest && t.closest("[data-remove-field]")) {
-      // The keyboard stays in the list: on the next row's Remove, else on Add field.
-      var gone = t.closest("tr"), after = gone.nextElementSibling || gone.previousElementSibling;
-      gone.remove();
-      (after ? after.querySelector("[data-remove-field]") : $("schema-add-field")).focus();
-    }
-  });
-  document.addEventListener("input", function (e) {
-    var tr = e.target.closest && e.target.closest("[data-field-row]");
-    if (tr && e.target.name === "name") tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }
     if (e.target.id === "bulk-field") { paintBulkValue(); return; }
     if (e.target.id === "rec-group") { setLayout("board", e.target.value); return; }
-    var tr = e.target.closest && e.target.closest("[data-field-row]");
-    if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });
   document.addEventListener("submit", function (e) {
-    if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); }
     if (e.target.id === "bulk-set-form") { e.preventDefault(); bulkSet(); }
     if (e.target.id === "bulk-delete-form") { e.preventDefault(); bulkDelete(); }
     if (e.target.id === "view-form") {

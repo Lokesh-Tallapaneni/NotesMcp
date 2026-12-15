@@ -347,7 +347,9 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
         add(page, "title", "text")
         stage = add(page, "stage", "enum")
         out["enum_details"] = details(stage)
-        stage.locator('[name="options"]').fill("new, won")
+        for option in ("new", "won"):
+            stage.locator('[name="option_new"]').fill(option)
+            stage.locator('[name="option_new"]').press("Enter")
         company = add(page, "company", "reference")
         out["reference_details"] = details(company)
         company.locator('[name="target_type"]').select_option("Company")
@@ -369,7 +371,8 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
         out["saved"] = rows.evaluate_all(
             """rows => rows.map(r => {
                 const v = n => { const e = r.querySelector('[name="' + n + '"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
-                return [v('name'), v('kind'), v('options'), v('target_type'), v('many'), v('item_kind')];
+                const opts = [...r.querySelectorAll('[data-opt]')].map(e => e.dataset.opt).join(', ') || null;
+                return [v('name'), v('kind'), opts, v('target_type'), v('many'), v('item_kind')];
             })"""
         )
         return out
@@ -379,7 +382,7 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
 
 async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> None:
     out = await asyncio.to_thread(_every_kind_from_the_editor, world)
-    assert out["enum_details"] == ["options"]
+    assert out["enum_details"] == ["option_new"]
     assert out["reference_details"] == ["target_type", "many"]
     assert out["list_details"] == ["item_kind"]
     assert out["back_to_text"] == ["max_length", "long"]
@@ -414,7 +417,9 @@ def _new_field_kinds(world: World) -> dict[str, Any]:
         price.locator('[name="currency"]').fill("eur")
         share = add(page, "share", "percent")
         share.locator('[name="precision"]').select_option("1")
-        page.locator("#schema-summary").fill("name, closes, site, price, share")
+        for row in page.locator("[data-field-row]").all():
+            if row.locator('[name="name"]').input_value() != "contact":
+                row.locator('[name="summary"]').check()
         page.locator("#schema-mode").select_option("enforce")
         page.locator("#schema-save").click()
         page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
@@ -813,7 +818,9 @@ def _rejected_then_saved_once(world: World) -> dict[str, Any]:
         # A rejected save says why, in words, and the editor stays open.
         expect(page.locator("#schema-msg")).to_have_text("Stage needs at least one option.")
         out["enabled_after_error"] = page.locator("#schema-save").is_enabled()
-        row.locator('[name="options"]').fill("open, won")
+        for option in ("open", "won"):
+            row.locator('[name="option_new"]').fill(option)
+            row.locator('[name="option_new"]').press("Enter")
         posts.clear()
         hold["on"] = True
         page.locator("#schema-save").click()

@@ -5158,6 +5158,24 @@ table.schema-grid [data-details] .field {
 table.schema-grid td:last-child {
   text-align: right;
 }
+/* Kinds are named in words ("One of a list"), so the picker is wide enough for the longest. */
+table.schema-grid select[name="kind"] {
+  min-width: 156px;
+}
+table.schema-grid input[name="name"] {
+  min-width: 136px;
+}
+/* Options as chips: one may hold a comma; the input after them adds the next on Enter. */
+table.schema-grid .opt-chips {
+  flex: 1 1 100%;
+  gap: 4px;
+}
+table.schema-grid .opt-chips .opt-new {
+  flex: 1 1 140px;
+}
+table.schema-grid input[type="checkbox"]:disabled + .cell-label {
+  color: var(--ink-3);
+}
 @media (max-width: 599.98px) {
   #rec-q,
   #new-type-project {
@@ -5177,6 +5195,7 @@ table.schema-grid td:last-child {
     grid-template-areas:
       "name remove"
       "kind required"
+      "lists key"
       "details details";
     gap: 8px 12px;
     padding: 12px 0;
@@ -5199,16 +5218,22 @@ table.schema-grid td:last-child {
     align-self: center;
   }
   table.schema-grid td:nth-child(4) {
-    grid-area: details;
+    grid-area: lists;
   }
   table.schema-grid td:nth-child(5) {
+    grid-area: key;
+  }
+  table.schema-grid td:nth-child(6) {
+    grid-area: details;
+  }
+  table.schema-grid td:nth-child(7) {
     grid-area: remove;
   }
   table.schema-grid td > select.field {
     max-width: none;
   }
   table.schema-grid [data-details]:empty,
-  table.schema-grid td:nth-child(4):has([data-details]:empty) {
+  table.schema-grid td:nth-child(6):has([data-details]:empty) {
     display: none;
   }
 }
