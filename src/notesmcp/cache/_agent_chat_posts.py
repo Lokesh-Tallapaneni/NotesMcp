@@ -183,7 +183,8 @@ class AgentChatPostsMixin(AgentChatsMixin):
         self, chat_id: str, *, asker: str, answerer: str, before_seq: int
     ) -> StoredChatMessage | None:
         """``asker``'s newest message to ``answerer`` in the chat written before ``before_seq``,
-        unless ``answerer`` has written back to ``asker`` there since."""
+        unless ``answerer`` has written back to ``asker`` there since (a held or declined
+        message is not written back: the asker never got it)."""
         async with self._db.query(
             f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.chat_id = ? AND m.from_prefix = ? "
             "AND m.to_prefix = ? AND o.seq < ? AND c.held IS NULL "
@@ -191,7 +192,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
             "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
             "JOIN agent_message_order o2 ON o2.message_id = m2.id "
             "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = ? AND m2.to_prefix = ? "
-            "AND o2.seq > o.seq AND o2.seq < ?) "
+            "AND c2.held IS NULL AND o2.seq > o.seq AND o2.seq < ?) "
             "ORDER BY o.seq DESC LIMIT 1",
             (chat_id, asker, answerer, before_seq, answerer, asker, before_seq),
         ) as cur:
@@ -210,7 +211,8 @@ class AgentChatPostsMixin(AgentChatsMixin):
 
     async def list_open_question_recipients(self, asker: str, *, since: str) -> list[str]:
         """Who ``asker`` asked something since ``since`` (a new message, not a reply, and not
-        held) and has not written back to it in that chat since, first asked first."""
+        held) and has not written back to it in that chat since (a held or declined answer does
+        not count), first asked first."""
         async with self._db.query(
             "SELECT m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
             "JOIN agent_message_chat c ON c.message_id = m.id "
@@ -221,7 +223,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
             "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
             "JOIN agent_message_order o2 ON o2.message_id = m2.id "
             "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
-            "AND m2.to_prefix = m.from_prefix AND o2.seq > o.seq) "
+            "AND m2.to_prefix = m.from_prefix AND c2.held IS NULL AND o2.seq > o.seq) "
             "GROUP BY m.to_prefix ORDER BY first",
             (asker, since),
         ) as cur:
