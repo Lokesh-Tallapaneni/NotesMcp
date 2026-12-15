@@ -42,3 +42,5 @@ MAX_SAVED_VIEW_NAME_CHARS: Final[int] = 60
 MAX_RECORD_TYPE_NAME_CHARS: Final[int] = 100
 MAX_RECORD_HISTORY_PAGE: Final[int] = 100
 MAX_RECORD_FAILURES: Final[int] = 500
+# Entries kept in one record's History; older ones are dropped as new ones are logged.
+MAX_RECORD_CHANGES: Final[int] = 200

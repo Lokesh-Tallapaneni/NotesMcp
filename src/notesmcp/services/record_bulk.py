@@ -11,6 +11,7 @@ from notesmcp.aggregator.bulk import BulkItemResult, BulkResult
 from notesmcp.core import limits
 from notesmcp.core.errors import HeldByRuleError, NotesMCPError, ValidationError
 from notesmcp.core.records import FieldKind, RecordTypeDef
+from notesmcp.services import record_changes
 from notesmcp.services._shared import require_project
 from notesmcp.services.record_reads import RecordFilter, matching_records
 from notesmcp.services.record_types import TypeHandle, require_type
@@ -160,6 +161,9 @@ def _archiver(agg: AggregatorService, archived: bool) -> _Apply:
         before = bool(record["archived"])
         if before != archived:
             await agg.cache.set_record_archived(str(record["id"]), archived)
+            await record_changes.log_change(
+                agg, str(record["id"]), "archive" if archived else "restore"
+            )
         return {"archived": before}
 
     return apply

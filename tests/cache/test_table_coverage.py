@@ -113,6 +113,7 @@ NOT_EXPORTED: dict[str, str] = {
     "record_refs": "derived from records.data_json on every write",
     "record_violations": "recomputed from records against their type",
     "record_failures": "the rejected-write log, may hold rejected payloads",
+    "record_changes": "change history stays on this server, as item_changes does",
     "item_mentions": "derived from item bodies whenever one is stored",
     "comment_mentions": "derived from comment bodies whenever one is stored",
     "webhooks": "where this server sends its changes, signed with a secret kept here",

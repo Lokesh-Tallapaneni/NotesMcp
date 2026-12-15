@@ -1049,6 +1049,21 @@
     "total"
    ]
   },
+  "GET /api/v1/records/{record_id}/history": {
+   "params": [
+    "path:record_id*",
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "record_id",
+    "total"
+   ]
+  },
   "GET /api/v1/saved-views": {
    "params": [
     "query:scope*"

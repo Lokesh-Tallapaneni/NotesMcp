@@ -1,4 +1,5 @@
-"""Type version history, the records each type currently breaks, and the rejected-write log."""
+"""Type version history, each record's change log, the records each type currently breaks, and
+the rejected-write log."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import fence_sql, in_fence
+from notesmcp.core.limits import MAX_RECORD_CHANGES
 from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
@@ -22,7 +24,55 @@ def _now() -> str:
 
 
 class RecordHistoryMixin(CacheHost):
-    """SQL for ``record_type_versions``, ``record_violations`` and ``record_failures``."""
+    """SQL for ``record_type_versions``, ``record_changes``, ``record_violations`` and
+    ``record_failures``."""
+
+    @writes
+    async def add_record_change(
+        self,
+        record_id: str,
+        op: str,
+        *,
+        actor: str,
+        actor_kind: str,
+        diff: Mapping[str, Any] | None,
+    ) -> None:
+        """Log one change to a record, keeping only its newest ``MAX_RECORD_CHANGES`` entries."""
+        db = self._db
+        await db.execute(
+            "INSERT INTO record_changes (record_id, op, actor, actor_kind, diff_json, at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (record_id, op, actor, actor_kind, None if diff is None else json.dumps(diff), _now()),
+        )
+        await db.execute(
+            "DELETE FROM record_changes WHERE record_id = ? AND id NOT IN ("
+            "SELECT id FROM record_changes WHERE record_id = ? ORDER BY id DESC LIMIT ?)",
+            (record_id, record_id, MAX_RECORD_CHANGES),
+        )
+
+    async def list_record_changes(
+        self, record_id: str, *, limit: int, before_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """A record's changes, newest first, below ``before_id`` when given."""
+        fence, fence_params = fence_sql(self._fence, "r.project_id")
+        where = ["c.record_id = ?", *fence]
+        params: list[Any] = [record_id, *fence_params]
+        if before_id is not None:
+            where.append("c.id < ?")
+            params.append(before_id)
+        sql = (
+            "SELECT c.id, c.op, c.actor, c.actor_kind, c.diff_json, c.at FROM record_changes c "
+            f"JOIN records r ON r.id = c.record_id WHERE {' AND '.join(where)} "
+            "ORDER BY c.id DESC LIMIT ?"
+        )
+        async with self._db.query(sql, [*params, limit]) as cur:
+            rows = []
+            async for row in cur:
+                data = dict(row)
+                raw = data.pop("diff_json")
+                data["diff"] = None if raw is None else json.loads(raw)
+                rows.append(data)
+        return rows
 
     async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
         """Every saved version of a type, newest first."""

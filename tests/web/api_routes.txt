@@ -80,6 +80,7 @@ GET /api/v1/record-search
 GET /api/v1/record-types
 GET /api/v1/records/{record_id}
 GET /api/v1/records/{record_id}/comments
+GET /api/v1/records/{record_id}/history
 GET /api/v1/saved-views
 GET /api/v1/settings/api-keys
 GET /api/v1/settings/appearance

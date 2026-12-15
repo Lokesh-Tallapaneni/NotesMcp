@@ -919,12 +919,59 @@
     return cell(v, f);
   }
 
+  /* ---------------- a record's History ---------------- */
+  var hist = { items: [], next: null, who: "all" };
+  var HIST_DONE = { create: "created this record", archive: "archived this record", restore: "restored this record" };
+  function histValue(v, f) { return cell(v, f, true) || "nothing"; }
+  // One field's change as words: a reference, list or group names the field only, its ids mean nothing here.
+  function fieldChange(name, pair, def) {
+    var f = fieldOf(def, name), label = esc(human(name)), old = pair[0], now = pair[1];
+    if (isRef(f) || (f && (f.kind === "list" || f.kind === "object"))) return "changed " + label;
+    if (old === null || old === undefined) return "set " + label + " to " + histValue(now, f);
+    if (now === null || now === undefined) return "cleared " + label;
+    return "changed " + label + " from " + histValue(old, f) + " to " + histValue(now, f);
+  }
+  function histSentence(c, def) {
+    if (HIST_DONE[c.op]) return HIST_DONE[c.op];
+    var parts = Object.keys(c.diff || {}).map(function (name) { return fieldChange(name, c.diff[name], def); });
+    if (parts.length > 3) parts = parts.slice(0, 2).concat(["changed " + (parts.length - 2) + " more fields"]);
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || "saved this record";
+  }
+  function histKind(c) { return c.actor_kind === "agent" ? "agents" : "people"; }
+  function paintHistory() {
+    var host = $("rec-hist"), def = rec.page && rec.page.type;
+    if (!host || !def) return;
+    var shown = hist.items.filter(function (c) { return hist.who === "all" || histKind(c) === hist.who; });
+    host.innerHTML = shown.length ? shown.map(function (c) {
+      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(new Date(c.at).toLocaleString()) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
+    }).join("") : '<p class="muted">' + (hist.items.length ? "Nothing from " + hist.who + "." : "No changes recorded.") + "</p>";
+    $("rec-hist-more").hidden = !hist.next;
+  }
+  function historySection() {
+    var tab = function (who, label) { return '<button type="button" class="tab" role="tab" data-rec-hist="' + who + '" aria-selected="' + (hist.who === who) + '">' + label + "</button>"; };
+    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
+  }
+  function subLine(page) {
+    var last = hist.items[0], who = last && NM.actorName(last);
+    return '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "") +
+      (last ? ' · <span title="' + esc(new Date(last.at).toLocaleString()) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
+  }
+  function loadHistory(page, cursor) {
+    return NM.server.records.history(recordId, 50, cursor).then(function (h) {
+      if (rec.page !== page) return;
+      hist.items = cursor ? hist.items.concat(h.items) : h.items;
+      hist.next = h.next_cursor;
+      sub.innerHTML = subLine(page);
+      paintHistory();
+    });
+  }
+
   function showRecord() {
     NM.listPager($("list-pager"), recordId, recordUrl);
     NM.server.records.get(recordId).then(function (page) {
       rec.page = page;
       titleEl.textContent = page.title;
-      sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
+      sub.innerHTML = subLine(page);
       actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
       // Each broken rule sits under its field; a broken field shows even when it is empty.
       var notes = {}, loose = [];
@@ -941,7 +988,9 @@
       out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(human(g.type)) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
-      body.innerHTML = out + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+      body.innerHTML = out + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+      paintHistory();
+      loadHistory(page).catch(function (e) { $("rec-hist").innerHTML = '<p class="due-over">Could not load the history: ' + esc(e.message || "try again") + "</p>"; });
       recordThread(page);
     }).catch(function (e) { notFound(e, "Record"); });
   }
@@ -996,6 +1045,14 @@
   /* ---------------- wiring ---------------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
+    var who = t.closest && t.closest("[data-rec-hist]");
+    if (who) {
+      hist.who = who.getAttribute("data-rec-hist");
+      document.querySelectorAll("[data-rec-hist]").forEach(function (b) { b.setAttribute("aria-selected", String(b === who)); });
+      paintHistory();
+      return;
+    }
+    if (t.id === "rec-hist-more") { t.disabled = true; loadHistory(rec.page, hist.next).catch(NM.reportError).then(function () { t.disabled = false; }); return; }
     var sortBtn = t.closest && t.closest("[data-sort]"), unfilter = t.closest && t.closest("[data-unfilter]");
     if (sortBtn) cycleSort(sortBtn.getAttribute("data-sort"));
     else if (unfilter) { var rest = tab.view.filters.slice(); rest.splice(+unfilter.getAttribute("data-unfilter"), 1); setFilters(rest); }

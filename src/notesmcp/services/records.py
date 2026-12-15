@@ -26,7 +26,7 @@ from notesmcp.core.record_model import RecordResult, resolve_datetimes, validate
 from notesmcp.core.record_values import DATETIME_EXAMPLE, RuleError, utc_text
 from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDef, normalize_key
 from notesmcp.security import scope
-from notesmcp.services import record_history
+from notesmcp.services import record_changes, record_history
 from notesmcp.services._shared import require_item, require_project
 from notesmcp.services.record_reads import record_titles
 from notesmcp.services.record_types import TypeHandle, require_type
@@ -180,6 +180,13 @@ async def _persist(
             validated_version=version,
         )
     await agg.cache.replace_record_refs(record["id"], refs)
+    before = existing["data"] if existing is not None else {}
+    await record_changes.log_change(
+        agg,
+        record["id"],
+        "update" if existing is not None else "create",
+        record_changes.field_diff(before, stored),
+    )
     return record
 
 
@@ -357,6 +364,7 @@ async def archive_record(
         check_expected(record, expected_updated_at, "record")
         if bool(record["archived"]) != archived:
             await agg.cache.set_record_archived(record_id, archived)
+            await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
     return await _require_any_record(agg, record_id)
 
 

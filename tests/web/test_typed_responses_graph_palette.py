@@ -65,6 +65,7 @@ def test_the_tree_level_names_its_fields(spec: dict[str, Any]) -> None:
         "holds_up",
         "waits_on_count",
         "holds_up_count",
+        "match_below",
     }
 
 

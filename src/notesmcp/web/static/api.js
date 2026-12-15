@@ -182,6 +182,7 @@
       find: function (body) { return post("/records/find", body); },
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
+      history: function (id, limit, cursor) { return withQuery("/records/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
       archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
       comments: function (id) { return get("/records/" + enc(id) + "/comments"); },

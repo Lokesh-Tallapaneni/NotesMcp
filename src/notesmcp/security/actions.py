@@ -124,6 +124,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "get_item_relationships",
             "get_project",
             "get_record",
+            "get_record_history",
             "get_record_type",
             "get_review",
             "get_stats",
