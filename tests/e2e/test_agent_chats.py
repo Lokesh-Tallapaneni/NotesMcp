@@ -25,6 +25,7 @@ from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from notesmcp.web.state import wake_registry  # noqa: E402
 from tests.agent_sessions.fake_runtime import FakeRuntime, Script  # noqa: E402
+from tests.e2e._waits import wait_for_fetched  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
@@ -745,9 +746,10 @@ async def test_an_answer_can_be_saved_as_a_note_or_a_task(live: Live, kind: str)
         toast = page.locator(".toast", has_text=f"Added to {where}: Release steps")
         expect(toast).to_be_visible()
         toast.get_by_role("button", name="Undo").click()
-        page.wait_for_function(
+        wait_for_fetched(
+            page,
             "id => fetch('/api/v1/items/' + id, {headers: {'X-Requested-With': 'NotesMCP'}})"
-            ".then(r => r.json()).then(i => i.archived)",
+            ".then(r => r.json()).then(i => i.item.archived)",
             arg=made["id"],
         )
         return {"item": made}

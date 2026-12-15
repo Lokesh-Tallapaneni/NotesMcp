@@ -11,6 +11,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._waits import wait_for_fetched  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -66,7 +67,8 @@ def _flow(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
         body.type(" kept")
         page.locator(f'[data-note="{second}"]').click()
         expect(page.locator("#note-pane .note-title")).to_have_text("Other note")
-        page.wait_for_function(
+        wait_for_fetched(
+            page,
             "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json())"
             ".item.body.trim() === 'Alpha kept'",
             arg=first,
@@ -172,7 +174,8 @@ def _finish_lands_on_another_note(seeded: Seeded, first: str, second: str) -> di
         out["toast"] = toast.inner_text()
         out["b_still_editing"] = body.is_visible() and body.input_value() == "Bravo"
         toast.get_by_role("button", name="Undo").click()
-        page.wait_for_function(
+        wait_for_fetched(
+            page,
             "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json())"
             ".item.body.trim() === 'Alpha'",
             arg=first,
