@@ -88,7 +88,7 @@ HANDOFF_MAX_BYTES: Final = 16 * 1024
 HANDOFF_WINDOW: Final = timedelta(days=7)
 _HANDOFF_HEAD: Final = (
     "You take over as {name} from {source}, which answered for it until {when}. You start a new "
-    "session without its memory, so here is {where}'s recent history, oldest first:"
+    "session without its memory, so here are the recent messages in {where}, oldest first:"
 )
 _ANSWER_GOES_BACK: Final = (
     "Your answer is delivered to {to} automatically, so just answer here. "
@@ -499,7 +499,7 @@ class ManagedAgent:
             name=self._row.name,
             source=handoff.get("from") or "another runtime",
             when=self._local_time(at),
-            where=batch.chat.name or await self._pair_label(batch.chat),
+            where=await self._chat_place(batch.chat),
         )
         block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
         return f"{head}\n{block}\n\n"

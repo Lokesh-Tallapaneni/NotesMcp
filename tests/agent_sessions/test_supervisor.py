@@ -1480,6 +1480,7 @@ async def test_after_a_runtime_switch_each_chat_first_gets_its_history(env: Env)
     await until(lambda: _done(env, agent, 2))
     memo = env.scripts["Planner"].texts[1]
     assert "You take over as Planner from Claude Code" in memo
+    assert "the recent messages in your direct chat with the person, oldest first:" in memo
     assert memo.index("what is the plan") < memo.index("re:") < memo.index("and the next step")
     await env.send(LOOPBACK_PREFIX, "nmcp_planner", "thanks")
     await until(lambda: _done(env, agent, 3))
