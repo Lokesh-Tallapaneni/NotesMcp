@@ -65,7 +65,7 @@
      item was edited since is refused by the server and named in the error, never overwritten. */
   function putBack(ids) {
     // One at a time, oldest first (the list is newest first), so stacked changes to one item reapply in order.
-    NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.inbox.restore(id); }, 1).then(function (res) {
+    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.inbox.restore(id); }, 1).then(function (res) {
       if (res.failed.length) fail(res.failed[0].error);
       return loadReview();
     }).then(NM.refreshNav).catch(fail);

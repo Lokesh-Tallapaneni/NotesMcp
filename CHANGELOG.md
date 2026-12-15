@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Undo on a grouped toast ("Undone: Plan ×2") runs each action newest first and waits for one to finish before the next. On Review, putting back two undone changes to the same field no longer fails with a conflict on the newer one.
 - Map: a shared `?view=graph` link opens as the List on a phone, where the Graph / List switch is hidden (a wider window follows the link again). Choosing Graph or List while a picked project is still loading no longer fails; the view is drawn when the project arrives.
 - Tasks: widening the window past a sheet's breakpoint closes the Filter sheet (600 px) or the task sheet (1200 px) instead of leaving a hidden dialog that blocked the page and its shortcuts; the task moves to the side panel and focus goes to a visible control.
 - Insights and Tags on wide screens: Insights' two charts are equal halves again and Tags' Tidy up column is 280 px; the shared two-column rule had been overriding both with a 220 px column.

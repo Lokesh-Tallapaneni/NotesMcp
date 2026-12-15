@@ -944,15 +944,13 @@
 
   /* A toast: the message, an optional action (default "Undo"), and a close button. It stays while the pointer,
      keyboard focus or a touch is on it. An identical message that is still showing is grouped ("x ×3"), and the
-     action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
+     action then runs for every one of them, newest first, each after the one before has finished. Esc closes the newest. A screen reader hears it through the live
      region the moment it is added; it cannot be detected, so nothing relies on the timer alone: the close button
      and Esc are always there and the timer pauses on focus. */
   /* An Undo that fails says why; a rejected promise from the click would otherwise vanish. */
   function runUndo(fn) {
-    try {
-      var done = fn();
-      if (done && typeof done.then === "function") done.then(null, function (err) { NM.reportError(err, null); });
-    } catch (err) { NM.reportError(err, null); }
+    try { return Promise.resolve(fn()).then(null, function (err) { NM.reportError(err, null); }); }
+    catch (err) { NM.reportError(err, null); return Promise.resolve(); }
   }
   NM.toast = function (msg, undo, label) {
     // The shell renders the live region empty on load: one added with its first message is often not read out.
@@ -984,7 +982,7 @@
       var b = document.createElement("button");
       b.className = "btn";
       b.textContent = el.nmLabel;
-      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(runUndo); });
+      b.addEventListener("click", function () { var all = el.nmUndos.slice().reverse(); remove(); all.reduce(function (prev, fn) { return prev.then(function () { return runUndo(fn); }); }, Promise.resolve()); });
       el.appendChild(b);
       if (el.nmLabel === "Undo") el.nmUndo = b;
     }

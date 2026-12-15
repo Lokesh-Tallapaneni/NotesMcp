@@ -254,9 +254,23 @@ def test_identical_toasts_group_and_one_undo_runs_every_action() -> None:
         "(() => { let undone = 0; for (let i = 0; i < 5; i++) NM.toast('Completed', () => undone++);"
         " const stack = document.body.children[0], toast = stack.children[0];"
         " toast.children[1].on_click();"
-        " return [stack.children.length, toast.children[0].textContent, undone]; })()"
+        " return new Promise((done) => setTimeout(() =>"
+        "  done([stack.children.length, toast.children[0].textContent, undone]), 0)); })()"
     )
     assert out == [1, "Completed ×5", 5]
+
+
+def test_a_grouped_undo_runs_newest_first_one_after_another() -> None:
+    # Two undone changes to one field (A to B, B to C) put back in reverse: A to B must land before B to C.
+    out = run_ds(
+        "(() => { const seen = [];"
+        " const later = (name) => () => { seen.push(name + ' start');"
+        "  return new Promise((ok) => setTimeout(() => { seen.push(name + ' end'); ok(); }, 5)); };"
+        " NM.toast('Undone: Plan', later('B to C')); NM.toast('Undone: Plan', later('A to B'));"
+        " document.body.children[0].children[0].children[1].on_click();"
+        " return new Promise((done) => setTimeout(() => done(seen), 50)); })()"
+    )
+    assert out == ["A to B start", "A to B end", "B to C start", "B to C end"]
 
 
 def test_an_undo_that_fails_reports_why() -> None:
