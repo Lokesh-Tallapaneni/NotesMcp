@@ -92,10 +92,14 @@ class AgentSessionsRepository(
         work
     )
 
-    /** The chat as a Markdown file in [folder], named as the server names it, to share from the phone. */
+    /** The chat as a Markdown file under [folder], named as the server names it, to share from the phone. */
     suspend fun exportChat(chat: Chat, folder: File): AppResult<File> {
-        val file = File(folder, chatExportName(chat.title, clock.now().atZone(ZoneId.systemDefault()).toLocalDate()))
-        return api.export(chat.id, file, EXPORT_MAX_BYTES).map { file }
+        val now = clock.now()
+        val name = chatExportName(chat.title, now.atZone(ZoneId.systemDefault()).toLocalDate())
+        val file = ExportFiles.fresh(folder, name, now.toEpochMilli())
+        val result = api.export(chat.id, file, EXPORT_MAX_BYTES).map { file }
+        if (result is AppResult.Failure) file.parentFile?.deleteRecursively()
+        return result
     }
 
     /** Posts that contain [text], read from the server each time: the phone saves no message text to search. */
