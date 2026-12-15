@@ -87,3 +87,109 @@ async def test_notes_edit_as_they_read_save_as_you_type_and_undo(seeded: Seeded)
     assert out["ctrl_s"] == "Alpha beta gamma"
     assert out["after_undo"] == "Alpha"
     assert out["kept"] == "Alpha kept"
+
+
+def _hold_first_save(page: Any, item_id: str) -> dict[str, Any]:
+    """Hold this page's first autosave of the note (it carries the version it was based on)."""
+    held: dict[str, Any] = {}
+
+    def handler(route: Any) -> None:
+        sent = route.request.post_data or ""
+        if (
+            route.request.method == "PATCH"
+            and "expected_updated_at" in sent
+            and "route" not in held
+        ):
+            held["route"] = route
+        else:
+            route.continue_()
+
+    page.route(f"**/api/v1/items/{item_id}", handler)
+    return held
+
+
+def _typed_during_a_conflict(seeded: Seeded, note: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        held = _hold_first_save(page, note)
+        page.goto(f"{seeded.base_url}/notes?note={note}")
+        page.locator("#note-pane article.doc").get_by_text("Alpha").click()
+        body = page.locator("#note-body")
+        body.press("End")
+        body.type(" B")
+        page.wait_for_timeout(1500)  # the autosave of "Alpha B" is now held
+        out["held"] = "route" in held
+        page.evaluate(
+            "(id) => fetch('/api/v1/items/' + id, {method: 'PATCH', headers: {'Content-Type':"
+            " 'application/json', 'X-Requested-With': 'NotesMCP'}, body: JSON.stringify({body:"
+            " 'Theirs'})})",
+            note,
+        )
+        page.wait_for_timeout(300)
+        body.type(" C")
+        held["route"].continue_()
+        expect(page.locator("#conflict")).to_be_visible()
+        out["yours"] = page.locator("#conflict .conf-text").first.inner_text()
+        page.get_by_role("button", name="Keep mine").click()
+        expect(page.locator(".toast.show", has_text="Kept yours")).to_be_visible()
+        out["stored"] = _stored(page, note)
+        browser.close()
+    return out
+
+
+async def test_a_conflict_keeps_what_was_typed_after_the_failed_save(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Conflict note", body="Alpha", is_task=False)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _typed_during_a_conflict(seeded, str(note.id))
+    )
+    assert out["held"], out
+    assert out["yours"].strip() == "Alpha B C", out
+    assert out["stored"] == "Alpha B C", out
+
+
+def _finish_lands_on_another_note(seeded: Seeded, first: str, second: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        held = _hold_first_save(page, first)
+        page.goto(f"{seeded.base_url}/notes?note={first}")
+        page.locator("#note-pane article.doc").get_by_text("Alpha").click()
+        body = page.locator("#note-body")
+        body.press("End")
+        body.type(" x")
+        page.locator(f'[data-note="{second}"]').click()  # finishes Alpha; its save is held
+        reading = page.locator("#note-pane article.doc")
+        expect(reading).to_contain_text("Bravo")
+        out["held"] = "route" in held
+        reading.get_by_text("Bravo").click()
+        expect(body).to_be_visible()
+        held["route"].continue_()
+        toast = page.locator(".toast.show", has_text="Saved")
+        expect(toast).to_be_visible()
+        out["toast"] = toast.inner_text()
+        out["b_still_editing"] = body.is_visible() and body.input_value() == "Bravo"
+        toast.get_by_role("button", name="Undo").click()
+        page.wait_for_function(
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json())"
+            ".item.body.trim() === 'Alpha'",
+            arg=first,
+        )
+        out["first"], out["second"] = _stored(page, first), _stored(page, second)
+        browser.close()
+    return out
+
+
+async def test_finishing_a_note_leaves_the_next_notes_editor_alone(seeded: Seeded) -> None:
+    first = await seeded.svc.add_item(title="First note", body="Alpha", is_task=False)
+    second = await seeded.svc.add_item(title="Second note", body="Bravo", is_task=False)
+    out = await asyncio.to_thread(
+        _in_browser_thread,
+        lambda: _finish_lands_on_another_note(seeded, str(first.id), str(second.id)),
+    )
+    assert out["held"], out
+    assert "First note" in out["toast"], out
+    assert out["b_still_editing"], out
+    assert (out["first"], out["second"]) == ("Alpha", "Bravo"), out

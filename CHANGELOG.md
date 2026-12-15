@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Notes: text typed while a save that then conflicts is still in flight now shows as "Yours", and Keep mine and Keep both save it; before, it was dropped. Finishing a note while you are already editing the next one no longer closes that editor, and its Saved toast and Undo now name and restore the note you finished, not the one you opened.
 - Tree: a child or "No parent" list that arrives after you switch project or filter is dropped. Before, it could put the previous project's rows under the new project's "No parent".
 - Agent chats (web and Android): an agent picked from the @ menu stays tagged only while its whole @Name is still in the message. Picking Ann and then typing @Anna no longer sends the message to Ann as well.
 - Agents: when the first agent is stored but its start fails (for example, another server runs the agents), keyless calls from this computer now need a sign-in at once. Before, they kept passing as the owner until something else re-read the settings.

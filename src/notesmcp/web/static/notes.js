@@ -138,13 +138,15 @@
      title and body from before it back. */
   function finishNote(refocus) {
     if (!state.editing) return Promise.resolve();
-    var text = typed(), before = state.session;
+    // The finish belongs to the note it started on: another note opened meanwhile keeps its own editor.
+    var text = typed(), before = state.session, v = state.view;
     return autosave(text).then(function () {
-      if (state.conflict || !state.editing || edited()) return null;
-      var v = state.view, id = v.item.id, after = { title: v.item.title, body: v.item.body || "" };
-      state.editing = false;
+      var here = state.view === v;
+      if (here && (state.conflict || !state.editing || edited())) return null;
+      var id = v.item.id, after = { title: v.item.title, body: v.item.body || "" };
+      if (here) state.editing = false;
       return load().then(function () {
-        if (state.sel === id) return open(id).then(function () { if (refocus) focusReading(); });
+        if (here && state.sel === id) return open(id).then(function () { if (refocus) focusReading(); });
       }).then(function () {
         if (!before || (before.title === after.title && before.body === after.body)) return;
         NM.toast("Saved: " + NM.plainTitle(after.title), function () {
@@ -167,7 +169,9 @@
   /* Someone else saved first: show both versions and let the person decide. */
   function conflict(v, mineTitle, mineBody) {
     return NM.server.items.view(v.item.id).then(function (theirs) {
-      var t = theirs.item;
+      var t = theirs.item, latest = typed();
+      // What was typed after the failed save is the person's latest version: show and keep that one.
+      if (latest && latest.id === t.id) { mineTitle = latest.title || mineTitle; mineBody = latest.body; }
       $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2 u-text-18">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div class="s-de3b1c6"><div class="panel s-cc79f7e"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel s-cc781ba"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
         '<div id="note-err" class="due-over" role="alert"></div><div class="hstack wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
