@@ -71,3 +71,36 @@ async def test_holding_the_bar_picks_its_tabs(unlocked: Server) -> None:
     assert out["after_reload"] == ["Today", "Inbox", "Review", "Tasks"]
     assert out["menu_current_on_notes"] == "true"
     assert out["restored"] == ["Today", "Inbox", "Tasks", "Notes"]
+
+
+def _two_quick_changes(server: Server) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        page.goto(f"{server.base_url}/tasks")
+        held: list[Any] = []
+
+        def hold_first(route: Any) -> None:
+            if route.request.method == "GET" or held:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.route("**/settings/phone-tabs", hold_first)
+        page.locator(".tabbar").dispatch_event("contextmenu")
+        dialog = page.get_by_role("dialog", name="Bottom bar")
+        dialog.get_by_label("Notes").uncheck()
+        dialog.get_by_label("Tasks").uncheck()
+        # The first save fails after the second was chosen.
+        held[0].fulfill(status=503, content_type="application/json", body="{}")
+        expect(page.locator(TABS)).to_have_text(["Today", "Inbox"])
+        shown = page.locator(TABS).all_inner_texts()
+        page.goto(f"{server.base_url}/today")
+        stored = page.locator(TABS).all_inner_texts()
+        browser.close()
+    return {"shown": shown, "stored": stored}
+
+
+async def test_a_failed_save_rolls_back_to_what_the_server_holds(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _two_quick_changes(unlocked))
+    assert out["shown"] == out["stored"] == ["Today", "Inbox"]

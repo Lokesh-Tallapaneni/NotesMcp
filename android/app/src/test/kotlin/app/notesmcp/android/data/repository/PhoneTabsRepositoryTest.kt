@@ -7,8 +7,10 @@ import app.notesmcp.android.core.settings.PhoneTabsStore
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.Connection
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -89,5 +91,33 @@ class PhoneTabsRepositoryTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"forbidden","needed_scope":"write"}"""))
         assertTrue(repository.choose(listOf("today")) is AppResult.Failure)
         assertEquals(PhoneTabs.DEFAULT, repository.tabs.value)
+    }
+
+    @Test
+    fun `two refused saves in a row leave the tabs the server holds`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503).setHeadersDelay(200, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setResponseCode(503).setHeadersDelay(200, TimeUnit.MILLISECONDS))
+        val first = async(Dispatchers.IO) { repository.choose(listOf("today", "inbox")) }
+        Thread.sleep(100)
+        val second = async(Dispatchers.IO) { repository.choose(listOf("today")) }
+        assertTrue(first.await() is AppResult.Failure && second.await() is AppResult.Failure)
+        // Neither choice was stored, so the bar goes back to the server's tabs, not to the first choice.
+        assertEquals(PhoneTabs.DEFAULT, repository.tabs.value)
+    }
+
+    @Test
+    fun `a save waits for the one before it`() = runTest {
+        val slow = MockResponse().setBody("""{"tabs":["today","inbox"]}""")
+        server.enqueue(slow.setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody("""{"tabs":["today"]}"""))
+        val first = async(Dispatchers.IO) { repository.choose(listOf("today", "inbox")) }
+        Thread.sleep(100)
+        val second = async(Dispatchers.IO) { repository.choose(listOf("today")) }
+        Thread.sleep(150)
+        // Sent together, the later choice could be stored first and then replaced by the earlier one.
+        assertEquals(1, server.requestCount)
+        first.await()
+        second.await()
+        assertEquals(listOf("today"), repository.tabs.value)
     }
 }

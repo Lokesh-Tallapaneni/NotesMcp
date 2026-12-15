@@ -391,15 +391,26 @@
       return '<label class="ac-pick"><input type="checkbox" value="' + key + '"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + "> " + NM.esc(a.querySelector("span").textContent) + "</label>";
     }).join("") + '</fieldset><p class="meta" role="status" data-tabs-note>' + NM.esc(note || "") + "</p>";
   }
+  /* Saves go out one at a time; a failure shows the tabs the server last took, and only the newest
+     change repaints, so the bar always ends up showing what is stored. */
+  var tabSaves = Promise.resolve(), savedTabs = null, tabSeq = 0;
   function wireTabPicker(host) {
     paintTabPicker(host);
     host.addEventListener("change", function (e) {
       if (!e.target.matches("input[type=checkbox]")) return;
-      var before = chosenTabs();
+      if (savedTabs === null) savedTabs = chosenTabs();
       var next = Array.prototype.map.call(host.querySelectorAll("input:checked"), function (i) { return i.value; });
+      var mine = ++tabSeq;
       showTabs(next);
       paintTabPicker(host, "Saved for every device you sign in from.");
-      NM.server.settings.setPhoneTabs(next).catch(function (err) { showTabs(before); paintTabPicker(host, "Not saved: " + err.message); });
+      tabSaves = tabSaves.then(function () { return NM.server.settings.setPhoneTabs(next); }).then(function () {
+        savedTabs = next;
+        if (mine === tabSeq) showTabs(next);
+      }, function (err) {
+        if (mine !== tabSeq) return;
+        showTabs(savedTabs);
+        paintTabPicker(host, "Not saved: " + err.message);
+      });
     });
   }
   function wireTabHold() {
