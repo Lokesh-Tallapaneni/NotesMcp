@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Search: sorted by due date, results follow the actual time, so a due time given with another offset (10:00 +05:30 is before 08:00 UTC) no longer lands in the wrong place. Under a sort, partial-word title matches are picked in that order and page together with the other results, so none is skipped or shown twice between pages.
 - Agents: a role saved while the same agent is switching to another runtime is kept; the switch no longer writes back the settings it read before it waited for the old session to stop.
 - Agent chats: exporting a very long chat loads only the 5,000 newest posts it keeps (it used to load every post and drop the rest), and still says how many older ones it left out.
 - Agent chats: after old messages are pruned, a new message in a chat you had read shows as unread again (a pruned message's number was handed out again and hid behind the read mark). Paging back through a chat or its export also keeps working when the cursor post's first row was pruned.

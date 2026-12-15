@@ -10,7 +10,12 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import FtsStatus, search_filters_sql, search_visibility_sql
+from notesmcp.cache._types import (
+    FtsStatus,
+    instant,
+    search_filters_sql,
+    search_visibility_sql,
+)
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.models import ItemQuery, SearchSort
 from notesmcp.storage.contract import SearchClause
@@ -29,7 +34,8 @@ _UNIX_EPOCH_JULIAN_DAY = 2440587.5
 # The ORDER BY of a search sorted other than by rank; the id breaks ties so offsets page stably.
 _SORT_SQL: dict[str, str] = {
     "updated": "items.updated_at DESC, items.id",
-    "due": "items.due_at IS NULL, items.due_at, items.id",
+    # due_at keeps the offset the client sent, so its text is not in time order.
+    "due": f"items.due_at IS NULL, {instant('items.due_at')}, items.id",
 }
 
 
@@ -45,6 +51,12 @@ def _sort_key(row: dict[str, Any], sort: SearchSort) -> tuple[bool, float, str]:
         return False, -_instant(row["updated_at"]), str(row["id"])
     due = row.get("due_at")
     return due is None, _instant(due) if due is not None else 0.0, str(row["id"])
+
+
+def _indexable(text: str) -> bool:
+    """Whether ``text`` has a word the full-text index can match (else it is a plain filter)."""
+    clauses = search_clauses(text)
+    return bool(clauses) and not all(left_out for left_out, _ in clauses)
 
 
 def _mark_title(title: str, text: str) -> str:
@@ -190,10 +202,14 @@ class SearchMixin(CacheHost):
         so title-only and id-only matches get one too.
 
         The index stems the query as well as the text, so a typed prefix such as ``pay`` becomes
-        ``pai`` and misses ``payment``. When the first page has room left, items whose title
-        contains the text are appended after the ranked hits; under another ``sort`` every hit
-        is then on this one page, so they are put in that order together.
+        ``pai`` and misses ``payment``. Items whose title contains the text are added: under
+        ``best`` after the ranked hits when the first page has room left (rank and a title
+        match do not compare); under another ``sort`` both kinds form one ordered sequence.
         """
+        if sort != "best" and _indexable(text):
+            return await self._sorted_hits(
+                text, limit=limit, offset=offset, source=source, filters=filters, sort=sort
+            )
         hits = await self._ranked_hits(
             text, limit=limit, offset=offset, source=source, filters=filters, sort=sort
         )
@@ -208,10 +224,37 @@ class SearchMixin(CacheHost):
             title_only=True,
             exclude_ids=found,
         )
-        merged = [*hits, *((row, _mark_title(row["title"], text)) for row in extra)]
-        return (
-            merged if sort == "best" else sorted(merged, key=lambda pair: _sort_key(pair[0], sort))
+        return [*hits, *((row, _mark_title(row["title"], text)) for row in extra)]
+
+    async def _sorted_hits(
+        self,
+        text: str,
+        *,
+        limit: int,
+        offset: int,
+        source: str | None,
+        filters: ItemQuery | None,
+        sort: SearchSort,
+    ) -> list[tuple[dict[str, Any], str]]:
+        """One page of index and title hits merged under ``sort``.
+
+        Each source gives its first ``offset + limit`` rows in that order: any row of the merged
+        first ``offset + limit`` is among those of its own source, so pages follow one sequence.
+        """
+        window = offset + limit
+        hits = await self._ranked_hits(
+            text, limit=window, offset=0, source=source, filters=filters, sort=sort
         )
+        found = {row["id"] for row, _ in hits}
+        titles = await self._list_matching(
+            text, limit=window, source=source, filters=filters, title_only=True, sort=sort
+        )
+        merged = [
+            *hits,
+            *((row, _mark_title(row["title"], text)) for row in titles if row["id"] not in found),
+        ]
+        merged.sort(key=lambda pair: _sort_key(pair[0], sort))
+        return merged[offset:window]
 
     async def _ranked_hits(
         self,
