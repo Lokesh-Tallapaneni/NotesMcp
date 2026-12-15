@@ -314,6 +314,8 @@
       if (openId === id && paintedId === id) { root.setAttribute("data-view", "chat"); markRead(); return Promise.resolve(); }
       if (openId !== id) { replyTo = null; unseen = 0; progress = {}; view = null; paintedId = null; chatHost.innerHTML = '<div class="empty">Loading…</div>'; }
       openId = id;
+      // The chat a link named is opened once; after that the list picks as it always does.
+      start = null;
       root.setAttribute("data-view", "chat");
       var url = "/agents?chat=" + encodeURIComponent(id);
       if (!(o && o.fromHistory)) history[o && o.replace ? "replaceState" : "pushState"]({ chat: id }, "", url);
@@ -654,7 +656,9 @@
       var box = form.querySelector(".ac-box"), err = form.querySelector(".ac-err");
       var body = box.value.trim(), quoted = replyTo, chatId = openId;
       if (!body) return;
-      var tagged = Object.keys(picked).filter(function (id) { return hasTag(body, picked[id]); });
+      var kept = {};
+      Object.keys(picked).forEach(function (id) { if (hasTag(body, picked[id])) kept[id] = picked[id]; });
+      var tagged = Object.keys(kept);
       picked = {};
       // The box clears at once so the next message can be typed; sends go out in order.
       box.value = ""; replyTo = null; err.textContent = "";
@@ -670,7 +674,8 @@
         return loadView().then(function () { var log = chatHost.querySelector(".ac-log"); if (log) log.scrollTop = log.scrollHeight; });
       }, function (e) {
         // Give the text back unless something new was typed meanwhile.
-        if (chatId === openId && !box.value) { box.value = body; replyTo = quoted; paintReply(); }
+        // The picked agents go back with it, so the retry still reaches them after a rename.
+        if (chatId === openId && !box.value) { box.value = body; replyTo = quoted; picked = kept; paintReply(); }
         err.textContent = e.message;
       });
     }
@@ -796,11 +801,15 @@
         return loadList().then(function () { if (openId === c.id) back(); });
       }).catch(NM.showError);
     }
-    function restore(id, title, quiet) {
+    /* ``button`` (if any) stays disabled while the restore runs and comes back if it fails. */
+    function restore(id, title, quiet, button) {
       return NM.server.agentChats.update(id, { archived: false }).then(function () {
         if (!quiet) NM.toast("Restored: " + title);
         return loadList().then(function () { return open(id); });
-      }).catch(NM.showError);
+      }).catch(function (err) {
+        if (button) button.disabled = false;
+        NM.showError(err);
+      });
     }
     /* Every message waiting for the person, across chats, so a few agents never mean opening each chat. */
     function queueHtml() {
@@ -926,7 +935,7 @@
         return;
       }
       if (btn.hasAttribute("data-ac-unscope")) { setScope(null); runSearch(); listHost.querySelector("[data-ac-search]").focus(); return; }
-      if (btn.hasAttribute("data-ac-restore")) { btn.disabled = true; restore(btn.getAttribute("data-ac-restore"), btn.getAttribute("data-title")); return; }
+      if (btn.hasAttribute("data-ac-restore")) { btn.disabled = true; restore(btn.getAttribute("data-ac-restore"), btn.getAttribute("data-title"), false, btn); return; }
       if (btn.hasAttribute("data-ac-new-chat")) { newChat(); return; }
       if (btn.hasAttribute("data-ac-new-agent")) { sessions.newAgent(); return; }
       if (btn.hasAttribute("data-ac-goto")) { open(btn.getAttribute("data-ac-goto")); return; }

@@ -543,6 +543,95 @@ async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> 
     assert out["back"].startswith(f"{live.base_url}/agents")
 
 
+async def test_a_failed_send_keeps_the_picked_agent_for_the_retry(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
+            headers=H,
+        )
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Launch")
+        sent: list[Any] = []
+
+        def refuse(route: Any) -> None:
+            sent.append(route.request.post_data_json)
+            route.fulfill(status=503, content_type="application/json", body="{}")
+
+        page.route("**/posts", refuse)
+        box = chat.get_by_role("textbox", name="Message")
+        box.fill("@Pl")
+        expect(page.get_by_role("option").first).to_contain_text("Planner")
+        box.press("Enter")
+        box.press_sequentially("plan it")
+        box.press("Enter")
+        expect(box).to_have_value("@Planner plan it")
+        page.unroute("**/posts")
+        with page.expect_request("**/posts") as again:
+            box.press("Enter")
+        return {
+            "first": sent[0].get("mentions"),
+            "retry": again.value.post_data_json.get("mentions"),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["first"] and out["retry"] == out["first"]
+
+
+async def test_a_failed_restore_can_be_tried_again(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "noted")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "hello")
+        expect(chat.locator(".ac-agent", has_text="noted")).to_be_visible()
+        page.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Archive").click()
+        page.locator("[data-ac-archived] summary").click()
+        page.route(
+            "**/agent-chats/*",
+            lambda route: (
+                route.fulfill(status=503, content_type="application/json", body="{}")
+                if route.request.method == "PATCH"
+                else route.continue_()
+            ),
+        )
+        restore = page.get_by_role("button", name="Restore Planner")
+        restore.click()
+        expect(restore).to_be_enabled()
+        return {}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+
+
+async def test_archiving_the_chat_a_link_opened_does_not_reopen_it(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "noted")
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "hello")
+        expect(chat.locator(".ac-agent", has_text="noted")).to_be_visible()
+        chat_id = page.locator(".ac-list [data-chat]", has_text="Planner").get_attribute(
+            "data-chat"
+        )
+        page.goto(f"{live.base_url}/agents?chat={chat_id}")
+        expect(page.locator(".ac-chat .ac-head h2")).to_have_text("Planner")
+        page.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Archive").click()
+        expect(page.locator("[data-ac-archived] summary")).to_have_text("Archived (1)")
+        page.wait_for_timeout(500)
+        return {"head": page.locator(".ac-chat .ac-head h2").count(), "url": page.url}
+
+    out = await _browse(live, WIDE, run)
+    assert out["head"] == 0 and "chat=" not in out["url"]
+
+
 async def test_archive_any_chat_with_undo_and_restore_from_archived(live: Live) -> None:
     live.scripts["planner"] = Script(behaviour=lambda text, n: "noted")
 

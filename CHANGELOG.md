@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agent chats: a message that failed to send keeps the agents you picked with @, so sending it again still reaches them after a rename. A Restore that fails can be pressed again. Archiving a chat opened from a link no longer opens it again at once.
 - Agent chats: clearing the search box (or changing its scope) while a search is still answering keeps the chat list; a late failure no longer replaces it with "Search did not run".
 - Agent chats: a chat stays unread until the server takes the read mark, so a failed mark is tried again the next time you open the chat. On a phone, an answer that arrives while Search this chat covers the chat no longer marks it read before you have seen it.
 - Agent chats: a search hit far back in a long chat opens at that message, however many messages came after it; the page no longer says the message is gone when it only stopped reading after ten pages. The chat view takes `through=<post id>` for this.
