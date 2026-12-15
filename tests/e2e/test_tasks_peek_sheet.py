@@ -20,7 +20,9 @@ def _tap(seeded: Seeded, width: int) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
-        context = browser.new_context(viewport={"width": width, "height": 800}, reduced_motion="reduce")
+        context = browser.new_context(
+            viewport={"width": width, "height": 800}, reduced_motion="reduce"
+        )
         page = context.new_page()
         page.goto(f"{seeded.base_url}/tasks")
         row = page.locator(".task[data-id]", has_text=f"Peek me {width}")
