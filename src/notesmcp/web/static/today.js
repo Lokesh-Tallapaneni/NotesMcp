@@ -222,7 +222,9 @@
       capturedHere.push(it.id);
       input.value = "";
       captureChips.reset();
-      NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]).then(load); });
+      NM.quickAdd.addedText(it).then(function (text) {
+        NM.toast(text, function () { NM.itemActions.run("archive", [it.id]).then(load); });
+      });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
       .then(function () { NM.quickAdd.busyUi(form, input, false); });

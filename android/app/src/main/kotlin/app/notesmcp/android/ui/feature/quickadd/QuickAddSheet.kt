@@ -107,6 +107,8 @@ fun ColumnScope.QuickAddContent(
         keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) }),
         focusRequester = focus
     )
+    // What the line understands, as on the web's New item dialog.
+    AppText(stringResource(R.string.quick_add_hint), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
     if (!state.online) {
         AppText(
             stringResource(R.string.quick_add_offline_hint),
@@ -128,7 +130,8 @@ fun ColumnScope.QuickAddContent(
         ValueRow(
             stringResource(R.string.quick_add_project),
             onPickProject,
-            value = ProjectTree.pathOf(state.projectId, state.projects) ?: stringResource(R.string.quick_add_no_project)
+            value = ProjectTree.pathOf(state.effectiveProject()?.id, state.projects)
+                ?: stringResource(R.string.quick_add_no_project)
         )
     }
     state.error?.let { AppText(it.message(), style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
@@ -153,9 +156,15 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
     ) {
         state.parsed.recognised.forEach { word ->
             val due = state.parsed.due
+            val project = state.effectiveProject()
             Chip(
-                // A date chip shows the day it was read as ("Fri 27 Nov"), not the word typed.
-                label = if (word.kind == Recognised.Kind.DUE && due != null) dayText(due) else word.text,
+                // A date chip shows the day and time it was read as ("Fri 27 Nov, 4:00 PM"), a project chip its path.
+                label = when {
+                    word.kind == Recognised.Kind.DUE && due != null -> dayText(due, state.parsed.dueTime)
+                    word.kind == Recognised.Kind.PROJECT && project != null ->
+                        ProjectTree.pathOf(project.id, state.projects) ?: word.text
+                    else -> word.text
+                },
                 onClick = { onEvent(QuickAddEvent.Unrecognise(word.text)) },
                 trailing = stringResource(
                     when (word.kind) {
@@ -163,6 +172,7 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
                         Recognised.Kind.DUE -> R.string.quick_add_kind_due
                         Recognised.Kind.PRIORITY -> R.string.quick_add_kind_priority
                         Recognised.Kind.REPEAT -> R.string.quick_add_kind_repeat
+                        Recognised.Kind.PROJECT -> R.string.quick_add_kind_project
                     }
                 )
             )

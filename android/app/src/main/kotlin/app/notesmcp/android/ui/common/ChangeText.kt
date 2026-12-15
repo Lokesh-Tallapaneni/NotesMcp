@@ -9,8 +9,10 @@ import app.notesmcp.android.domain.format.ChangeSentence
 import app.notesmcp.android.domain.format.ChangeSentences
 import app.notesmcp.android.domain.model.ChangeEntry
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 private const val DAY_PATTERN = "EEE d MMM"
@@ -139,6 +141,14 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
 }
 
 private fun tags(names: List<String>): String = names.joinToString(" ") { "#$it" }
+
+/** "Fri 27 Nov, 4:00 PM" in the reader's language; just the day when [time] is null. */
+@Composable
+fun dayText(day: LocalDate, time: LocalTime?): String {
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+    val clock = time?.let { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(it) }
+    return listOfNotNull(dayText(day), clock).joinToString(", ")
+}
 
 /** "Fri 27 Nov" in the reader's language. */
 @Composable

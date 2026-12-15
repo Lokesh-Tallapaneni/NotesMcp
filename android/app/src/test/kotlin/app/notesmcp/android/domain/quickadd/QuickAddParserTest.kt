@@ -2,6 +2,7 @@ package app.notesmcp.android.domain.quickadd
 
 import app.notesmcp.android.domain.model.Priority
 import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -171,5 +172,78 @@ class QuickAddParserTest {
         assertNull(result.due)
         assertTrue(result.tags.isEmpty())
         assertEquals(Priority.HIGH, result.priority)
+    }
+
+    // C24: the same words the web's quick add reads.
+    @Test
+    fun `a bare time after a day is read as the time of day`() {
+        val result = parse("Call Sam tomorrow 4pm")
+        assertEquals("Call Sam", result.title)
+        assertEquals(LocalDate.of(2026, 11, 14), result.due)
+        assertEquals(LocalTime.of(16, 0), result.dueTime)
+        assertEquals(listOf(Recognised("tomorrow 4pm", Recognised.Kind.DUE)), result.recognised)
+    }
+
+    @Test
+    fun `at and a 24 hour time after a day are read too`() {
+        val result = parse("Call Sam mon at 16:30")
+        assertEquals("Call Sam", result.title)
+        assertEquals(LocalDate.of(2026, 11, 16), result.due)
+        assertEquals(LocalTime.of(16, 30), result.dueTime)
+    }
+
+    @Test
+    fun `a time on its own is today or tomorrow once it has passed`() {
+        val later = QuickAddParser.parse("Call Sam at 4pm", today, now = LocalTime.of(9, 0))
+        assertEquals("Call Sam", later.title)
+        assertEquals(today, later.due)
+        assertEquals(LocalTime.of(16, 0), later.dueTime)
+        val passed = QuickAddParser.parse("Call Sam 9:30 am", today, now = LocalTime.of(17, 0))
+        assertEquals("Call Sam", passed.title)
+        assertEquals(today.plusDays(1), passed.due)
+        assertEquals(LocalTime.of(9, 30), passed.dueTime)
+    }
+
+    @Test
+    fun `a time before the day still takes the day`() {
+        val result = QuickAddParser.parse("4pm fri Call Sam", today, now = LocalTime.of(9, 0))
+        assertEquals("Call Sam", result.title)
+        assertEquals(LocalDate.of(2026, 11, 20), result.due)
+        assertEquals(LocalTime.of(16, 0), result.dueTime)
+    }
+
+    @Test
+    fun `numbers that are not times stay in the title`() {
+        listOf("Read John 3:16", "Buy 4 apples", "Room 13pm").forEach {
+            val result = QuickAddParser.parse(it, today, now = LocalTime.of(9, 0))
+            assertEquals(it, result.title)
+            assertNull(result.dueTime)
+        }
+    }
+
+    @Test
+    fun `p1 to p4 set the priority`() {
+        val levels = listOf("p1", "P2", "p3", "p4").map { parse("Pay rent $it").priority }
+        assertEquals(listOf(Priority.URGENT, Priority.HIGH, Priority.MEDIUM, Priority.LOW), levels)
+        assertEquals("Pay rent", parse("Pay rent p1").title)
+        assertEquals("Pay rent p5", parse("Pay rent p5").title)
+        assertEquals(listOf(Recognised("p1", Recognised.Kind.PRIORITY)), parse("Pay rent p1").recognised)
+    }
+
+    @Test
+    fun `a project word is lifted out when it names a project`() {
+        val known = setOf("home", "garden plans")
+        val find = { word: String -> word.lowercase() in known }
+        val home = QuickAddParser.parse("Call Sam project:Home", today, findProject = find)
+        assertEquals("Call Sam", home.title)
+        assertEquals("Home", home.projectWord)
+        assertEquals(listOf(Recognised("project:Home", Recognised.Kind.PROJECT)), home.recognised)
+        val quoted = QuickAddParser.parse("Dig beds project:\"Garden plans\" fri", today, findProject = find)
+        assertEquals("Dig beds", quoted.title)
+        assertEquals("Garden plans", quoted.projectWord)
+        val unknown = QuickAddParser.parse("Call Sam project:Nowhere", today, findProject = find)
+        assertEquals("Call Sam project:Nowhere", unknown.title)
+        assertNull(unknown.projectWord)
+        assertEquals("Call Sam project:Home", parse("Call Sam project:Home").title)
     }
 }

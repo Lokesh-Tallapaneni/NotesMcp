@@ -417,7 +417,7 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         out["unknown_word_is_not_a_priority"] = dialog.locator("#ni-chips").is_hidden()
         dialog.get_by_label("Title").fill("Ship report !urgent")
         dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
         page.locator(".task", has_text="Ship report").locator(".prio-urgent").wait_for()
         out["row_chip"] = (

@@ -138,7 +138,7 @@ def _project_page(seeded: Seeded, project_id: str) -> dict[str, Any]:
         dialog = page.locator("#new-item")
         expect(dialog.locator("select[name=project] option:checked")).to_have_text("Harbor launch")
         dialog.locator("input[name=title]").fill("Order samples fri #launch")
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Create", exact=True).click()
         expect(page.locator("#tasks", has_text="Order samples")).to_be_visible()
         out["tasks_n"] = page.locator("#tasks-n").inner_text()
         # the burn-up text is drawn at the type scale and the last date stays inside the chart

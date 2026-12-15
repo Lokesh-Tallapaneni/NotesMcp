@@ -2406,6 +2406,21 @@ kbd {
   color: var(--ink-2);
   text-align: center;
 }
+/* The New item dialog: the line under the title that says what it reads, and a footer that wraps on a phone. */
+.ni-hint {
+  margin: 0;
+  line-height: 22px;
+}
+#new-item .s-309cf47 {
+  flex-wrap: wrap;
+}
+/* On a phone the three buttons fill their rows, so Create, when it wraps, is a full-width row of its own. */
+@media (max-width: 599.98px) {
+  #new-item .s-309cf47 > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
 .btn.primary kbd {
   background: transparent;
   border-color: color-mix(in srgb, var(--on-accent) 45%, transparent);

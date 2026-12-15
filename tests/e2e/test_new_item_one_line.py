@@ -52,7 +52,7 @@ def _dialog(seeded: Seeded) -> dict[str, Any]:
         dlg.get_by_role("radio", name="Note").check()
         out["due_for_note"] = dlg.get_by_label("Due", exact=True).is_visible()
         dlg.get_by_role("radio", name="Task").check()
-        dlg.get_by_role("button", name="Create").click()
+        dlg.get_by_role("button", name="Create", exact=True).click()
         expect(dlg).to_be_hidden()
         found = page.request.get(
             f"{seeded.base_url}/api/v1/queries/find-items?limit=200", headers=HDR

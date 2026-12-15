@@ -125,7 +125,7 @@
 
 <dialog id="new-item" aria-labelledby="ni-h" class="panel dialog-box" style="--dialog-w:440px">
   <form class="s-6788b49" method="dialog">
-    {#- One line, like Today's capture: Task or Note first, then a title that reads dates, #tags and !priority. #}
+    {#- One line, like Today's capture: Task or Note first, then a title that reads dates, times, #tags, p1 and project:. #}
     <div class="ni-head">
       <h2 class="h2" id="ni-h">New item</h2>
       <fieldset class="seg seg-radio" aria-label="Kind">
@@ -133,7 +133,8 @@
         <label><input type="radio" name="kind" value="note"><span>Note</span></label>
       </fieldset>
     </div>
-    <input class="field s-0466783" name="title" aria-label="Title" placeholder="Pay rent friday #home !high" autocomplete="off" maxlength="200">
+    <input class="field s-0466783" name="title" aria-label="Title" aria-describedby="ni-hint" placeholder="Call Sam tomorrow 4pm p1 #calls" autocomplete="off" maxlength="200">
+    <p class="meta ni-hint" id="ni-hint">Reads <kbd>tomorrow</kbd> <kbd>fri 4pm</kbd> <kbd>p1</kbd>–<kbd>p4</kbd> <kbd>#tag</kbd> <kbd>project:Home</kbd> <kbd>every week</kbd>. Click a chip to keep its words as text.</p>
     <div id="ni-chips" class="chips" aria-live="polite" hidden></div>
     <button type="button" class="link ni-more" aria-expanded="false" aria-controls="ni-details">Add details</button>
     <div id="ni-details" class="s-6788b49" hidden>
@@ -144,6 +145,7 @@
     <div data-err class="due-over" role="alert"></div>
     <div class="s-309cf47">
       <button type="button" class="btn" data-cancel>Cancel</button>
+      <button type="button" class="btn" data-another title="Ctrl+Enter">Create and add another</button>
       <button type="submit" class="btn primary">Create</button>
     </div>
   </form>

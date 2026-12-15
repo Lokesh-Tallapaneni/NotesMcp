@@ -20,7 +20,7 @@ object PickDate {
 
     /** The day and (in a date field, as words: "dec 4 3pm") time [text] names, or null when it is not only that. */
     fun whenOf(text: String, today: LocalDate): PickedDue? {
-        val parsed = QuickAddParser.parse(text, today, timeWords = true)
+        val parsed = QuickAddParser.parse(text, today)
         val day = parsed.due ?: return null
         return PickedDue(day, parsed.dueTime).takeIf {
             parsed.title.isBlank() && parsed.tags.isEmpty() && parsed.priority == null

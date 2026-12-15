@@ -9,6 +9,7 @@ import app.notesmcp.android.data.outbox.OutboxRepository
 import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.outbox.NewItem
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.domain.quickadd.QuickAdd
@@ -77,7 +78,11 @@ class QuickAddViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     online: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
-    private fun today(): LocalDate = clock().let { it.now.atZone(it.zone).toLocalDate() }
+    /** The line read now: a time on its own is today or tomorrow, and "project:" words name [projects]. */
+    private fun read(text: String, projects: List<ProjectSummary>): QuickAdd = clock().let { c ->
+        val here = c.now.atZone(c.zone)
+        QuickAddParser.parse(text, here.toLocalDate(), here.toLocalTime()) { ProjectTree.match(it, projects) != null }
+    }
 
     private val mutable = MutableStateFlow(
         savedState.get<String>(SAVED_TEXT).orEmpty().let { text ->
@@ -86,7 +91,7 @@ class QuickAddViewModel(
                 isTask = savedState.get<Boolean>(SAVED_IS_TASK) ?: true,
                 projectId = savedState.get<String>(SAVED_PROJECT),
                 openedAs = savedState.get<Boolean>(SAVED_OPENED_AS),
-                parsed = QuickAddParser.parse(text, today())
+                parsed = read(text, emptyList())
             )
         }
     )
@@ -105,7 +110,8 @@ class QuickAddViewModel(
 
     /** The projects to choose from, once they are known. */
     fun setProjects(projects: List<ProjectSummary>) {
-        mutable.update { it.copy(projects = projects) }
+        // A "project:" word typed before the list arrived is read again against it.
+        mutable.update { it.copy(projects = projects, parsed = read(it.text, projects)) }
     }
 
     fun onEvent(event: QuickAddEvent) {
@@ -115,13 +121,9 @@ class QuickAddViewModel(
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
             is QuickAddEvent.Opened -> opened(event.asTask)
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
+            // Every word of it is marked plain, so undoing "at 4pm" does not leave "4pm" to be read again.
             is QuickAddEvent.Unrecognise -> mutable.update {
-                it.withText(
-                    it.text.replaceFirst(
-                        event.word,
-                        "\\" + event.word
-                    )
-                )
+                it.withText(it.text.replaceFirst(event.word, event.word.split(" ").joinToString(" ") { w -> "\\" + w }))
             }
             QuickAddEvent.Save -> save()
         }
@@ -142,7 +144,7 @@ class QuickAddViewModel(
 
     private fun QuickAddUiState.withText(value: String) = copy(
         text = value,
-        parsed = QuickAddParser.parse(value, today()),
+        parsed = read(value, projects),
         error = null
     )
 
@@ -152,7 +154,7 @@ class QuickAddViewModel(
         val parsed = current.parsed
         mutable.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
-            val project = current.projects.firstOrNull { it.id == current.projectId }
+            val project = current.effectiveProject()
             val result = outbox.createItem(
                 NewItem(
                     title = parsed.title,
@@ -188,3 +190,7 @@ class QuickAddViewModel(
     /** A typed day is the server's day, at midnight there unless a time was typed. */
     private fun dueOf(parsed: QuickAdd): String? = parsed.due?.let { PickDate.dueAt(it, clock().zone, parsed.dueTime) }
 }
+
+/** The project the item goes to: one typed as "project:" wins over the one picked, being the more specific choice. */
+fun QuickAddUiState.effectiveProject(): ProjectSummary? =
+    parsed.projectWord?.let { ProjectTree.match(it, projects) } ?: projects.firstOrNull { it.id == projectId }

@@ -2568,7 +2568,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.wait_for()
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
         found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
