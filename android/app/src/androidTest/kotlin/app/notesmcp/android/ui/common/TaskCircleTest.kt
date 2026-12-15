@@ -3,14 +3,18 @@ package app.notesmcp.android.ui.common
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +24,7 @@ import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,4 +101,38 @@ class TaskCircleTest {
         }
         rule.onAllNodesWithContentDescription(circle).assertCountEquals(0)
     }
+
+    @Test
+    fun rightToLeftTheCircleTargetSitsOverTheGlyphItCompletes() {
+        var signal = androidx.compose.ui.graphics.Color.Unspecified
+        var density = 1f
+        show {
+            signal = app.notesmcp.android.ui.designsystem.theme.AppTheme.colors.signal
+            density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl
+            ) {
+                FlatListRow(
+                    open.copy(status = ItemStatus.OVERDUE),
+                    {},
+                    Modifier.width(320.dp).testTag("row"),
+                    onComplete = {}
+                )
+            }
+        }
+        val target = rule.onNodeWithContentDescription(circle).getUnclippedBoundsInRoot()
+        val pixels = rule.onNodeWithTag("row").captureToImage().toPixelMap()
+        // The overdue glyph is the only thing drawn in the signal colour: where it is drawn is where it shows.
+        val xs = (0 until pixels.width).filter { x -> (0 until pixels.height).any { y -> near(pixels[x, y], signal) } }
+        val glyphCentre = (xs.first() + xs.last()) / 2f / density
+        assertTrue(
+            "glyph at ${glyphCentre}dp, target ${target.left}..${target.right}",
+            glyphCentre in target.left.value..target.right.value
+        )
+    }
+
+    private fun near(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color) =
+        kotlin.math.abs(a.red - b.red) < 0.08f &&
+            kotlin.math.abs(a.green - b.green) < 0.08f &&
+            kotlin.math.abs(a.blue - b.blue) < 0.08f
 }

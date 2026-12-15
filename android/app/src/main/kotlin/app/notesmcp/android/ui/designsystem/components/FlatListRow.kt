@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -286,19 +287,23 @@ private class RowParts(
     fun draw(scope: DrawScope, status: ItemStatus, colors: AppColors) = with(
         scope
     ) {
-        translate(glyphLeft, (rowHeight - icon) / 2f) {
+        // Laid out from the left, then mirrored right to left like the rest of the app (the circle's target too).
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        fun x(left: Float, width: Float) = if (rtl) rowWidth - left - width else left
+        translate(x(glyphLeft, icon), (rowHeight - icon) / 2f) {
             drawStatusIn(this, status, colors)
         }
-        drawText(title, topLeft = Offset(textLeft, textTop))
-        meta?.let { drawText(it, topLeft = Offset(textLeft, textTop + title.size.height)) }
+        drawText(title, topLeft = Offset(x(textLeft, title.size.width.toFloat()), textTop))
+        meta?.let { drawText(it, topLeft = Offset(x(textLeft, it.size.width.toFloat()), textTop + title.size.height)) }
         var right = rowWidth - inset
         source?.let { tag ->
             val w = tag.size.width + tagPadX * 2
             val h = tag.size.height + padY * 2
             right -= w
             val top = (rowHeight - h) / 2f
-            drawRoundRect(colors.lineStrong, Offset(right, top), Size(w, h), CornerRadius(radius), style = Stroke(1f))
-            drawText(tag, color = colors.ink2, topLeft = Offset(right + tagPadX, top + padY))
+            val left = x(right, w)
+            drawRoundRect(colors.lineStrong, Offset(left, top), Size(w, h), CornerRadius(radius), style = Stroke(1f))
+            drawText(tag, color = colors.ink2, topLeft = Offset(left + tagPadX, top + padY))
             right -= gap
         }
         pending?.let { badge ->
@@ -306,9 +311,10 @@ private class RowParts(
             val h = badge.size.height + padY * 2
             right -= w
             val top = (rowHeight - h) / 2f
-            drawRoundRect(colors.waitSoft, Offset(right, top), Size(w, h), CornerRadius(radius))
-            drawRoundRect(colors.wait, Offset(right, top), Size(w, h), CornerRadius(radius), style = Stroke(1f))
-            drawText(badge, color = colors.wait, topLeft = Offset(right + badgePadX, top + padY))
+            val left = x(right, w)
+            drawRoundRect(colors.waitSoft, Offset(left, top), Size(w, h), CornerRadius(radius))
+            drawRoundRect(colors.wait, Offset(left, top), Size(w, h), CornerRadius(radius), style = Stroke(1f))
+            drawText(badge, color = colors.wait, topLeft = Offset(left + badgePadX, top + padY))
         }
     }
 

@@ -57,7 +57,7 @@ private fun PickADate(now: Instant, zone: ZoneId, onPick: (PickedDue) -> Unit) {
     )
     if (picked != null && day != null) {
         AppButton(
-            stringResource(R.string.due_pick_set, dayText(day) + (picked.time?.let { " $it" } ?: "")),
+            stringResource(R.string.due_pick_set, dayText(day, picked.time)),
             { onPick(picked) },
             Modifier.fillMaxWidth(),
             style = ButtonStyle.PRIMARY,
