@@ -49,16 +49,16 @@
   function rowHtml(w, paths) {
     var project = w.project_id ? paths[w.project_id] || "a removed project" : "Every project";
     var held = w.held_changes ? '<p class="meta">Holding ' + w.held_changes.toLocaleString() + " change-log rows for this webhook until it is on again or deleted.</p>" : "";
-    return '<article class="panel u-pad-16 wh-card" data-wh="' + NM.esc(w.id) + '">' +
+    return '<article class="panel u-pad-16 wh-card" data-wh="' + NM.esc(w.id) + '" data-menu-row>' +
       '<div class="hstack wrap wh-head"><b class="wh-host">' + NM.esc(w.host) + '</b><span class="meta">' + NM.esc(statusText(w)) + "</span></div>" +
       '<p class="meta mono wh-url">' + NM.esc(w.url) + "</p>" +
       '<p class="meta">' + NM.esc(eventsText(w.events)) + " · " + NM.esc(project) + "</p>" + held +
       '<div class="hstack wrap wh-actions"><button type="button" class="btn" data-wh-test>Send test</button>' +
       '<button type="button" class="btn" data-wh-log aria-expanded="' + !!logs[w.id] + '">Call log</button>' +
-      '<button type="button" class="btn" data-wh-edit>Edit</button>' +
-      '<button type="button" class="btn" data-wh-toggle>' + (w.enabled ? "Turn off" : "Turn on") + "</button>" +
-      '<button type="button" class="btn quiet" data-wh-secret>New secret</button>' +
-      '<button type="button" class="btn quiet danger" data-wh-delete>Delete</button></div>' +
+      // The rest are rarer, and two of them break a receiver: they sit in the ⋯ menu, which presses these.
+      '<button type="button" class="btn quiet row-more" data-wh-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(w.host) + '">' + NM.MORE_ICON + "</button>" +
+      '<span hidden><button type="button" data-wh-edit>Edit</button><button type="button" data-wh-toggle>' + (w.enabled ? "Turn off" : "Turn on") + "</button>" +
+      '<button type="button" data-wh-secret>New secret</button><button type="button" data-wh-delete>Delete</button></span></div>' +
       '<p class="meta wh-note" role="status">' + NM.esc(notes[w.id] || "") + "</p>" + logHtml(w.id) + "</article>";
   }
 
@@ -94,6 +94,16 @@
     dlg.querySelector("[name=url]").focus();
   }
 
+  // A new secret breaks the receiver until it is given the new one, so it asks first and says so.
+  function confirmSecret(w) {
+    var dlg = dialog();
+    dlg.innerHTML = '<h2 class="h2 u-text-18">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
+      '<p class="meta u-my-8-12">The current secret stops working at once: ' + NM.esc(w.host) + " rejects every delivery until you paste the new secret into it. The new one is shown once.</p>" +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '">Make a new secret</button></div>';
+    dlg.showModal();
+    dlg.querySelector("[data-wh-cancel]").focus();
+  }
+
   function confirmDelete(w) {
     var dlg = dialog();
     dlg.innerHTML = '<h2 class="h2 u-text-18">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
@@ -124,6 +134,11 @@
     if (!w) return;
     if (btn.matches("[data-wh-edit]")) { openForm(w); return; }
     if (btn.matches("[data-wh-delete]")) { confirmDelete(w); return; }
+    if (btn.matches("[data-wh-secret]")) { confirmSecret(w); return; }
+    if (btn.matches("[data-wh-more]")) {
+      NM.rowMenu(btn, "Webhook actions", [["wh-edit", "Edit"], ["wh-toggle", w.enabled ? "Turn off" : "Turn on"], ["wh-secret", "New secret…"], ["wh-delete", "Delete…"]]);
+      return;
+    }
     if (btn.matches("[data-wh-log]")) {
       if (logs[id]) { delete logs[id]; paint(pane, data, reload); return; }
       btn.disabled = true;
@@ -147,13 +162,6 @@
       }).catch(function (e) { btn.disabled = false; NM.showError(e); });
       return;
     }
-    if (btn.matches("[data-wh-secret]")) {
-      NM.server.settings.rotateWebhookSecret(id).then(function (r) {
-        secretShown = { id: id, secret: r.secret };
-        NM.toast("New secret for: " + r.webhook.host);
-        return reload();
-      }).catch(function (e) { btn.disabled = false; NM.showError(e); });
-    }
   }
 
   document.addEventListener("click", function (e) {
@@ -172,9 +180,21 @@
       }).catch(function (err) { go.disabled = false; dlg.close(); NM.showError(err); });
       return;
     }
+    var rotate = e.target.closest("[data-wh-secret-go]");
+    if (rotate) {
+      rotate.disabled = true;
+      var id = rotate.getAttribute("data-id");
+      NM.server.settings.rotateWebhookSecret(id).then(function (r) {
+        dlg.close();
+        secretShown = { id: id, secret: r.secret };
+        NM.toast("New secret for: " + r.webhook.host);
+        return reload();
+      }).catch(function (err) { rotate.disabled = false; dlg.close(); NM.showError(err); });
+      return;
+    }
     if (e.target.closest("[data-wh-add]")) { openForm(null); return; }
     if (e.target.closest("[data-wh-copy]")) { NM.copyText(secretShown.secret, "Secret copied"); return; }
-    var btn = e.target.closest("[data-wh-test], [data-wh-log], [data-wh-edit], [data-wh-toggle], [data-wh-secret], [data-wh-delete]");
+    var btn = e.target.closest("[data-wh-test], [data-wh-log], [data-wh-more], [data-wh-edit], [data-wh-toggle], [data-wh-secret], [data-wh-delete]");
     var card = btn && btn.closest("[data-wh]");
     if (card) act(card, btn);
   });

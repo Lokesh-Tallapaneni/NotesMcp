@@ -73,7 +73,8 @@
   NM.rowMenu = function (anchor, label, actions) {
     var old = document.getElementById("row-menu");
     if (old) old.remove();
-    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head");
+    // A card that is not a row (a webhook) marks itself with data-menu-row.
+    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head, [data-menu-row]");
     menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
     menu.innerHTML = actions.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
     var box = anchor.getBoundingClientRect();

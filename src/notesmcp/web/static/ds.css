@@ -6075,6 +6075,11 @@ button.ac-folder::after {
   min-height: 32px;
 }
 /* The phone bar's tab choice: two columns of checkboxes under one line of guidance. */
+/* A webhook card's ⋯ menu button (Edit, Turn on or off, New secret, Delete sit in its menu). */
+.wh-actions .row-more {
+  min-width: 44px;
+  justify-content: center;
+}
 /* A tool or phone that already uses a key: which key, the note, then the choices (Settings, setup steps). */
 .kept-key,
 .kept-ask {
