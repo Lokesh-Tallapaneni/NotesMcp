@@ -370,31 +370,49 @@ async def update_agent(
         fields["workdir"] = _checked_workdir(workdir)
     if permission_mode is not None:
         fields["permission_mode"] = _checked_mode(permission_mode)
-    settings = dict(row.settings)
-    if runtime is not None and _checked_runtime(runtime) != row.runtime:
+    switch = runtime is not None and _checked_runtime(runtime) != row.runtime
+    if switch:
         fields.update(runtime=runtime, session_ref=None)
-        settings.pop("model", None)
-        settings["handoff"] = {
-            "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
-            "at": datetime.now(UTC).isoformat(),
-        }
-    if model is not None:
-        settings.pop("model", None)
-        if model.strip():
-            settings["model"] = model.strip()
-    if role is not None:
-        settings.pop("role", None)
-        if checked := _checked_role(role):
-            settings["role"] = checked
+    role = _checked_role(role) if role is not None else None
     for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
-        if _checked_seconds(value, key, top) is not None:
-            settings[key] = value
-    if settings != row.settings:
-        fields["settings"] = settings
+        _checked_seconds(value, key, top)
+
+    def changed(settings: dict[str, Any]) -> dict[str, Any]:
+        """These changes made to ``settings``; the rest is kept as it is when applied."""
+        settings = dict(settings)
+        if switch:
+            settings.pop("model", None)
+            settings["handoff"] = {
+                "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
+                "at": datetime.now(UTC).isoformat(),
+            }
+        if model is not None:
+            settings.pop("model", None)
+            if model.strip():
+                settings["model"] = model.strip()
+        if role is not None:
+            settings.pop("role", None)
+            if role:
+                settings["role"] = role
+        for key, value in (("idle_s", idle_s), ("cap_s", cap_s)):
+            if value is not None:
+                settings[key] = value
+        return settings
+
+    if changed(row.settings) != row.settings:
+        fields["settings"] = changed(row.settings)
 
     async def apply() -> None:
-        if fields:
-            await agg.cache.update_managed_agent(agent_id, **fields)
+        # Read the settings again inside the write: a restart can wait a while, and a change
+        # saved meanwhile (a role, say) must not be replaced by the snapshot taken before it.
+        async with agg.cache.transaction():
+            current = await _row(agg, agent_id)
+            update = {k: v for k, v in fields.items() if k != "settings"}
+            settings = changed(current.settings)
+            if settings != current.settings:
+                update["settings"] = settings
+            if update:
+                await agg.cache.update_managed_agent(agent_id, **update)
 
     if _needs_restart(row, fields) and sup is not None and row.enabled:
         await sup.restart_agent(agent_id, before_start=apply)

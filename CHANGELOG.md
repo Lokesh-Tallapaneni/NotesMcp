@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agents: a role saved while the same agent is switching to another runtime is kept; the switch no longer writes back the settings it read before it waited for the old session to stop.
 - Agent chats: exporting a very long chat loads only the 5,000 newest posts it keeps (it used to load every post and drop the rest), and still says how many older ones it left out.
 - Agent chats: after old messages are pruned, a new message in a chat you had read shows as unread again (a pruned message's number was handed out again and hid behind the read mark). Paging back through a chat or its export also keeps working when the cursor post's first row was pruned.
 - Agent chats: an answer that waits for the person's approval, or that the person declined, no longer counts as answering the question. The asking agent still shows "Waiting for …", and a later answer that does arrive is matched to the question.

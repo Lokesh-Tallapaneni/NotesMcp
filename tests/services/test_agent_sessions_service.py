@@ -229,6 +229,21 @@ async def test_switching_the_runtime_starts_a_new_session_and_records_the_handof
     assert env.codex.configs[0].session_ref is None
 
 
+async def test_a_role_saved_while_a_runtime_switch_waits_is_kept(env: Env) -> None:
+    view = await env.create(role="Plans the launch")
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    stopping, release = threading.Event(), threading.Event()
+    env.script.on_stop = lambda: (stopping.set(), release.wait(5))
+    switch = asyncio.create_task(svc.update_agent(env.agg, env.sup, view.id, runtime="codex"))
+    await until(stopping.is_set)
+    await svc.update_agent(env.agg, env.sup, view.id, role="Reviews the tests")
+    release.set()
+    await switch
+    row = await env.agg.cache.get_managed_agent(view.id)
+    assert row is not None and row.runtime == "codex"
+    assert row.settings["role"] == "Reviews the tests"
+
+
 async def test_a_model_given_with_the_switch_is_kept(env: Env) -> None:
     view = await env.create(model="opus")
     changed = await svc.update_agent(env.agg, env.sup, view.id, runtime="codex", model="gpt-5")
