@@ -109,6 +109,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: a failed connect scrolls its error into view; with the keyboard up it used to sit out of sight under Connect.
 - Welcome can now finish. Jump anywhere counts as done once search has been opened, from the palette or the Search page. The agent step counts an agent connected any way: with a key, an agent on this computer that joined the agent inbox, or one this server runs. Connect a source can be skipped, and the skip undone. When every step is done or skipped, Welcome says you're set up and points to Today instead of the checklist.
 - On a project's page, the circle at the start of each task is now a Complete button, as on Today, Tasks and Inbox. It confirms with a toast naming the task and offering Undo, and X completes the focused row. Before, it was only a picture and X did nothing.
 - **An agent's answer sent as a new message, not a reply, now reaches the person who asked.** When a managed agent asked another agent something for you, only a reply to that question was passed back to you; an answer sent with a fresh `send_message` went to the asking agent as a new conversation. The first message back from the asked agent in the same chat within 30 minutes now counts as the answer.

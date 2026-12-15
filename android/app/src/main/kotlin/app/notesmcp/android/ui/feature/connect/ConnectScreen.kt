@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.connect
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,6 +72,21 @@ fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     })
 }
 
+/**
+ * The checklist and the error under Connect. A new error scrolls them into view: with the soft keyboard up they sit
+ * below the visible part of the screen, where a failed connect said nothing you could see.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Outcome(state: ConnectUiState) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.failure) { if (state.failure != null) requester.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        if (state.showSteps) Steps(state)
+        state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
+    }
+}
+
 @Composable
 fun ConnectScreen(
     state: ConnectUiState,
@@ -113,8 +131,7 @@ fun ConnectScreen(
                 fillWidth = true,
                 loading = state.working
             )
-            if (state.showSteps) Steps(state)
-            state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
+            if (state.showSteps || state.failure != null) Outcome(state)
         }
     }
     state.confirmDiscard?.let { unsent ->

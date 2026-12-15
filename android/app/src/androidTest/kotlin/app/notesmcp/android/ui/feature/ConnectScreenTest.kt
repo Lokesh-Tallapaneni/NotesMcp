@@ -1,8 +1,11 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectStep
@@ -28,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val DIALOG_EXIT_WAIT_MS = 3000L
+private val SHORT_SCREEN = 360.dp
 
 @RunWith(AndroidJUnit4::class)
 class ConnectScreenTest {
@@ -80,6 +85,19 @@ class ConnectScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Key accepted").assertIsDisplayed()
         assertEquals(before, rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun anErrorScrollsIntoViewWhenTheScreenIsShort() {
+        // As with the soft keyboard up: the error under Connect starts below the visible part of the screen.
+        var state by mutableStateOf(ConnectUiState(address = "a", key = "b"))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.height(SHORT_SCREEN)) { ConnectScreen(state, onEvent = { events += it }) }
+            }
+        }
+        state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.Unreachable)
+        rule.onNodeWithText("Can't reach the server", substring = true).assertIsDisplayed()
     }
 
     @Test
