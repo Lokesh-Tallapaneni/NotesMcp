@@ -25,11 +25,6 @@ def _flow(seeded: Seeded, planned_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         page.wait_for_selector("#capture-input")
         page.wait_for_timeout(600)
-        out["fold_closed"] = page.locator("#more-today").get_attribute("open") is None
-        out["proj_hidden"] = page.locator("#proj").is_hidden()
-        page.locator("#more-today summary").click()
-        expect(page.locator("#proj")).to_be_visible()
-        out["chart_after_open"] = page.locator("#chart svg").count()
         page.get_by_role("button", name="Close the day").click()
         expect(page.locator("#close-body h3").first).to_be_visible()
         out["sections"] = [
@@ -45,7 +40,7 @@ def _flow(seeded: Seeded, planned_id: str) -> dict[str, Any]:
     return out
 
 
-async def test_s01_fold_and_close_the_day(seeded: Seeded) -> None:
+async def test_s01_close_the_day(seeded: Seeded) -> None:
     from notesmcp.services import plans
 
     planned = await seeded.svc.add_item(title="Plan only", is_task=True)
@@ -53,7 +48,6 @@ async def test_s01_fold_and_close_the_day(seeded: Seeded) -> None:
     done = await seeded.svc.add_item(title="Finished it", is_task=True)
     await seeded.svc.mark_done(done.id)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded, str(planned.id)))
-    assert out["fold_closed"] and out["proj_hidden"] and out["chart_after_open"] == 1
     assert [h.split(" ")[0] for h in out["sections"]] == ["Done", "Still", "Set"]
     assert "Finished it" in out["body"] and "Plan only" in out["body"]
     tomorrow = (seeded.svc.local_day.today() + timedelta(days=1)).isoformat()

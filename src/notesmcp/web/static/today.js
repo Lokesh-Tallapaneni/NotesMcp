@@ -26,8 +26,8 @@
 
   /* The blocks keep the height they had last time (this tab), so a populated Today does not jump while it loads. */
   /* A section that may be empty ("hold-sec" around "hold") starts shown again if it had rows last time. */
-  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "proj", "chart", "stats", "hold", "recent", "snz", "pin"];
-  var OPTIONAL = { hold: 1, recent: 1, snz: 1, pin: 1 };
+  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "recent", "snz", "pin"];
+  var OPTIONAL = { hold: 1, recent: 1, snz: 1, pin: 1 }, SIDE = { recent: 1, snz: 1, pin: 1 };
   function reserveHeights() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(HEIGHT_KEY) || "{}");
@@ -35,6 +35,7 @@
         if (!saved[id]) return;
         $(id).style.minHeight = saved[id] + "px";
         if (OPTIONAL[id]) $(id + "-sec").hidden = false;
+        if (SIDE[id]) $("today-side").hidden = false;
       });
     } catch (_) { /* no storage: the template's own minimum heights apply */ }
   }
@@ -82,30 +83,6 @@
       return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span></a></li>";
     }).join("") + "</ol>" + '<p class="muted">' + (hidden ? hidden + " more in the chain · " : "") + '<a class="link" href="/map">Open map</a></p>';
 
-    var rows = d.by_project;
-    $("proj-sec").hidden = !rows.length;
-    var week = d.week;
-    $("week-sec").hidden = !(week.done || week.done_last_week || week.open || week.overdue);
-    $("proj-n").textContent = d.week.open + " open";
-    $("proj").innerHTML = rows.length
-      ? '<table class="grid stack-grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th class="s-b60a1ff">Share of open work</th></tr></thead><tbody>' +
-        rows.map(function (r) {
-          var total = r.open + r.done, pct = total ? Math.round(r.done / total * 100) : 0, share = d.week.open ? r.open / d.week.open : 0;
-          return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + NM.cellLabel("Open") + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + NM.cellLabel("Waiting") + r.waiting + '</td><td class="num">' + NM.cellLabel("Done") + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" role="img" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
-        }).join("") + "</tbody></table>"
-      : "";
-
-    var flow = NM.flowSummary(d.created_per_day, d.done_per_day);
-    $("more-today").hidden = !rows.length && !flow.created && !flow.done;
-    $("lg-c").textContent = flow.created; $("lg-d").textContent = flow.done;
-    var caption = '<p class="muted">' + flow.text + "</p>";
-    NM.fitChart($("chart"), function (width) { return NM.flowChartDays(d.created_per_day, d.done_per_day, width) + caption; });
-
-    $("stats").innerHTML =
-      '<div><div class="meta">Done</div><div class="n">' + d.week.done + '</div><div class="meta">' + d.week.done_last_week + " last week</div>" + (d.week.done_unreviewed ? '<div class="meta" data-unreviewed>' + d.week.done_unreviewed + " by an agent, not yet reviewed</div>" : "") + "</div>" +
-      '<div><div class="meta">Open</div><div class="n">' + d.week.open + '</div><div class="meta">tasks</div></div>' +
-      '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
-
     $("recent-sec").hidden = !d.recent.length;
     // More than three of the same kind in a row ("created" six times) read as one line.
     $("recent").innerHTML = NM.groupRepeats(d.recent, function (e) { return e.kind; }).map(function (g) {
@@ -126,6 +103,8 @@
     $("pin").innerHTML = d.pinned_notes.map(function (n) {
       return '<div class="row s-99fb937"><div class="grow"><a class="title" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
     }).join("");
+    // With nothing beside the lists, the summary column gives its room back to them.
+    $("today-side").hidden = $("recent-sec").hidden && $("snz-sec").hidden && $("pin-sec").hidden;
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
     revealBelowAct();
@@ -175,7 +154,6 @@
       return load();
     }).catch(function (err) { slip.disabled = false; NM.reportError(err, null); });
   });
-  document.addEventListener("toggle", function (e) { if (e.target.id === "more-today" && e.target.open && lastData) render(lastData); }, true);
 
   /* What sits below or beside "Act now" stays invisible (but laid out) until the first answer, so the list growing
      into its real height moves nothing anyone can see: no layout shift, even on a first visit. */

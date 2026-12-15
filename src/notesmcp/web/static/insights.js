@@ -49,6 +49,23 @@
     host.__painted = true;
     NM.growIn(host);
   }
+  /* Last 7 days: done and created come with the chart's stats, open and overdue with the workload totals. */
+  var week = {};
+  function setWeek(key, n) {
+    week[key] = n;
+    document.querySelector('[data-week="' + key + '"]').textContent = n;
+    var all = ["done", "created", "open", "overdue"];
+    $("week-sec").hidden = all.every(function (k) { return week[k] === 0; });
+  }
+  function sumDays(perDay, firstKey, lastKey) {
+    return Object.keys(perDay).reduce(function (n, day) { return day >= firstKey && day <= lastKey ? n + perDay[day] : n; }, 0);
+  }
+  function paintWeekFlow(s) {
+    var today = NM.todayKey(), from = NM.addDays(today, -6), before = NM.addDays(today, -13), beforeEnd = NM.addDays(today, -7);
+    setWeek("done", sumDays(s.done_per_day, from, today));
+    setWeek("created", sumDays(s.created_per_day, from, today));
+    document.querySelector('[data-week="done-before"]').textContent = sumDays(s.done_per_day, before, beforeEnd) + " the week before";
+  }
   function fetchWorkload() {
     return NM.server.queries.summarize({ group_by: ["source", "status"], is_task: true });
   }
@@ -61,7 +78,11 @@
       return '<div class="s-7bda88b"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar s-996b25c" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready"><span class="bar-fill">' + COLS.map(function (c) { return m[c[0]] ? '<i class="wl-' + c[0] + '" style="width:' + (m[c[0]] / max * 100) + '%"></i>' : ""; }).join("") + '</span></div><b class="num">' + m.total + "</b></div>";
     }).join("") : '<div class="empty">No open tasks yet.</div>';
     // The colours carry meaning, so the legend names them with the totals they stand for.
-    COLS.forEach(function (c) { $("lg-" + c[0]).textContent = list.reduce(function (sum, m) { return sum + m[c[0]]; }, 0); });
+    var totals = {};
+    COLS.forEach(function (c) { totals[c[0]] = list.reduce(function (sum, m) { return sum + m[c[0]]; }, 0); $("lg-" + c[0]).textContent = totals[c[0]]; });
+    setWeek("open", totals.overdue + totals.waiting + totals.open);
+    setWeek("overdue", totals.overdue);
+    document.querySelector('[data-week="overdue"]').classList.toggle("due-over", totals.overdue > 0);
     firstPaint($("load"));
   }
   function fetchWho() {
@@ -84,6 +105,7 @@
   }
   function paintStats(r) {
     var s = r[0];
+    paintWeekFlow(s);
     var flow = NM.flowSummary(s.created_per_day, s.done_per_day), first = !$("flow").__painted;
     NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
     if (first) {

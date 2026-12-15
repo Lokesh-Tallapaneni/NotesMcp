@@ -5,6 +5,9 @@
 .insights-pivot{min-height:360px}
 .insights-flow{padding-top:12px;min-height:250px}
 .insights-who{min-height:150px}
+/* Four figures in a row; two by two on a phone. */
+.week-grid{grid-template-columns:repeat(4,minmax(0,1fr));padding-top:0}
+@media (max-width:599.98px){.week-grid{grid-template-columns:1fr 1fr}}
 </style>{% endblock %}
 {% block content %}
 {% call page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") %}
@@ -16,6 +19,16 @@
     <button type="button" class="btn" id="export-csv">Export CSV</button>
   </div>
 {% endcall %}
+{#- The week's figures moved here from Today; a dash holds each place until its answer arrives. #}
+<section class="panel s-f63ff09" aria-labelledby="h-week" id="week-sec">
+  <div class="section-head u-mb-12"><h2 class="h2" id="h-week">Last 7 days</h2></div>
+  <div class="stat-grid week-grid" id="week">
+    <div><div class="meta label">Done</div><div class="n" data-week="done">–</div><div class="meta" data-week="done-before">&nbsp;</div></div>
+    <div><div class="meta label">Created</div><div class="n" data-week="created">–</div><div class="meta">items</div></div>
+    <div><div class="meta label">Open</div><div class="n" data-week="open">–</div><div class="meta">tasks</div></div>
+    <div><div class="meta label">Overdue</div><div class="n" data-week="overdue">–</div><div class="meta">need you</div></div>
+  </div>
+</section>
 <section class="panel s-f63ff09" aria-labelledby="h-open" id="open-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-open">Open work</h2>
     <label class="meta hstack center">Rows

@@ -2112,8 +2112,9 @@ h2.h2 {
 .section {
   margin-top: 28px;
 }
-/* The project page's side column: any of its sections may be hidden, so the gap goes between the shown ones. */
-#project-body > aside > section:not([hidden]) ~ section:not([hidden]) {
+/* Side columns whose sections may each be hidden: the gap goes between the shown ones. */
+#project-body > aside > section:not([hidden]) ~ section:not([hidden]),
+#today-side > section:not([hidden]) ~ section:not([hidden]) {
   margin-top: 28px;
 }
 .section-head {
@@ -2672,6 +2673,9 @@ a.title {
 }
 .cols > * {
   min-width: 0;
+}
+.cols:has(> aside[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
 }
 /* Today before its first answer: everything after the first block is laid out but not shown, so
    the list growing into place shifts nothing visible (today.js removes the class). */

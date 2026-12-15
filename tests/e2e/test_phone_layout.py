@@ -257,12 +257,11 @@ async def test_p07b_projects_laptop_row_carries_the_figures_its_hidden_columns_h
 VISIBLE_HEADERS = """() => [...document.querySelectorAll('#main thead')]
   .filter(t => t.getBoundingClientRect().height > 0).map(t => t.innerText.trim())"""
 
-# A page, the fold to open first (if any), the table, and the words a row shows without a header.
+# A page, its table, and the words a row shows without a header.
 STACKED_TABLES = [
-    ("/sources", None, "#list", "State"),
-    ("/insights", None, "#pivot", "Overdue"),
-    ("/map", None, "#view", "waits on"),
-    ("/today", "#more-today > summary", "#proj", "Overdue"),
+    ("/sources", "#list", "State"),
+    ("/insights", "#pivot", "Overdue"),
+    ("/map", "#view", "waits on"),
 ]
 
 
@@ -270,10 +269,8 @@ def _stacked(base: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
         browser, page = _page(pw, base, "/today")
-        for path, fold, table, _words in STACKED_TABLES:
+        for path, table, _words in STACKED_TABLES:
             page.goto(f"{base}{path}")
-            if fold:
-                page.locator(fold).click()
             expect(page.locator(f"{table} tbody tr").first).to_be_visible()
             out[path] = {
                 "headers": page.evaluate(VISIBLE_HEADERS),
@@ -288,7 +285,7 @@ async def test_s01_tables_on_a_phone_name_each_value_instead_of_a_header_row(
     seeded: Seeded,
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _stacked(seeded.base_url))
-    for path, _fold, _table, words in STACKED_TABLES:
+    for path, _table, words in STACKED_TABLES:
         assert out[path]["headers"] == [], (path, out[path])
         assert words in out[path]["row"], (path, out[path])
         assert not out[path]["wide"], (path, out[path])
