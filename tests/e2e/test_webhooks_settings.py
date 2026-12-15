@@ -267,3 +267,48 @@ async def test_webhook_actions_sit_in_a_menu_and_a_new_secret_asks_first(
     assert out["question"] == "Make a new signing secret for 127.0.0.1?"
     assert out["kept"] is True
     assert out["changed"] is True
+
+
+def _slow_rotation(server: Server, url: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=webhooks")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Add a webhook").click()
+        dialog = page.locator("#webhook-dialog")
+        dialog.locator("[name=url]").fill(url)
+        dialog.get_by_role("button", name="Add webhook").click()
+        page.get_by_label("Signing secret").wait_for()
+        held: list[Any] = []
+        page.route("**/secret**", lambda route: held.append(route))
+        _pick(page, "New secret…")
+        dialog.get_by_role("button", name="Make a new secret").click()
+        page.wait_for_function("() => document.querySelector('[data-wh-secret-go]').disabled")
+        dialog.get_by_role("button", name="Cancel").click()
+        # Asking again while the first request runs cannot start a second one.
+        _pick(page, "New secret…")
+        out["again_enabled"] = dialog.locator("[data-wh-secret-go]").is_enabled()
+        dialog.get_by_role("button", name="Cancel").click()
+        _pick(page, "Edit")
+        dialog.locator("#webhook-form").wait_for()
+        held[0].continue_()
+        page.locator(".toast-stack", has_text="New secret for: 127.0.0.1").wait_for()
+        # A dialog leaves with a short exit animation; wait past it.
+        page.wait_for_timeout(400)
+        out["edit_open"] = (
+            dialog.evaluate("d => d.open") and dialog.locator("#webhook-form").count()
+        )
+        out["requests"] = len(held)
+        browser.close()
+    return out
+
+
+async def test_a_slow_new_secret_neither_repeats_nor_closes_another_dialog(
+    server: Server, receiver: tuple[str, list[tuple[dict[str, str], bytes]]]
+) -> None:
+    url, _got = receiver
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _slow_rotation(server, url))
+    assert out == {"again_enabled": False, "edit_open": 1, "requests": 1}, out
