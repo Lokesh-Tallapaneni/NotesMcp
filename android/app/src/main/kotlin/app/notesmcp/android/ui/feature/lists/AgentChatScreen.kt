@@ -79,6 +79,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogNotice
 import app.notesmcp.android.ui.feature.projects.CatalogToast
 import java.io.File
 import kotlinx.coroutines.awaitCancellation
@@ -112,6 +113,12 @@ fun AgentChatRoute(
         }
     }
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
+    // A toast already showing when the chat opened (say, the Undo of its own archive) never closes it.
+    val noticeOnArrival = remember { catalogState.notice?.id }
+    LaunchedEffect(catalogState.notice) {
+        val chatId = state.chat?.id ?: return@LaunchedEffect
+        if (archivedHere(catalogState.notice, chatId, noticeOnArrival)) viewModel.onEvent(ChatEvent.Archived)
+    }
     val share = exportChat?.let { rememberChatShare(it) }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -133,16 +140,24 @@ internal class AgentActions(
     fun run(agentId: String, name: String, action: AgentMainAction) =
         onCatalog(CatalogEvent.Run(CatalogAction.RunAgent(agentId, name, action)))
 
-    /** Archives [chat]; false (and a toast saying why) when this key or connection cannot. */
-    fun archive(chat: Chat): Boolean {
+    /** Asks to archive [chat]; the chat closes once the server has done it ([archivedHere]), never before. */
+    fun archive(chat: Chat) {
         if (!allowed) {
             onCatalog(CatalogEvent.TappedAdminOnly)
-            return false
+            return
         }
         onCatalog(CatalogEvent.Run(CatalogAction.ArchiveChat(chat.id, chat.title)))
-        return true
     }
 }
+
+/**
+ * True when [notice] says the server archived [chatId]: only then does the open chat close. A failure keeps it open
+ * beside the error toast, and a notice older than the screen ([seenOnArrival]) is ignored.
+ */
+internal fun archivedHere(notice: CatalogNotice?, chatId: String, seenOnArrival: Long?): Boolean =
+    notice is CatalogNotice.Done &&
+        notice.id != seenOnArrival &&
+        (notice.action as? CatalogAction.ArchiveChat)?.chatId == chatId
 
 /** What is open over the chat: a sheet or a dialog. */
 private sealed interface ChatOverlay {
@@ -537,7 +552,7 @@ private fun Overlays(
     BottomSheet(visible = overlay == ChatOverlay.More, onDismiss = close) {
         SheetTitle(chat.title)
         FolderPaths(chat)
-        MoreChoices(chat, onEvent, agents, show)
+        MoreChoices(chat, agents, show)
     }
     val menuPost = (overlay as? ChatOverlay.PostMenu)?.post
     BottomSheet(visible = menuPost != null, onDismiss = close) {
@@ -598,7 +613,7 @@ private fun FolderPaths(chat: Chat) {
 }
 
 @Composable
-private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
+private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
@@ -618,7 +633,7 @@ private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentA
     }
     ChoiceButton(stringResource(R.string.agents_chat_archive)) {
         close()
-        if (agents.archive(chat)) onEvent(ChatEvent.Archived)
+        agents.archive(chat)
     }
 }
 
