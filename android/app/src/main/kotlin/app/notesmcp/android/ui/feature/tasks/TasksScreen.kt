@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -229,10 +230,15 @@ private fun ContentBody(
     val slide = rememberTabSlide(state.tabs.indexOfFirst { it.tab == state.query.tab })
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
-    // Back closes an open filter and empties it, since a field holding text stays open; a selection goes first.
+    // Back closes an open filter and empties it, since a field holding text stays open; a selection goes first. It
+    // empties it even when the query is still empty: text typed in the last 200 ms has not reached the query yet.
+    // Focus goes first, so the keyboard hands over what it was composing now, not after the text is emptied, which
+    // would put the text back and open the filter again.
+    val focusManager = LocalFocusManager.current
     BackHandler(enabled = filtering || state.query.text.isNotEmpty()) {
+        focusManager.clearFocus(force = true)
         filtering = false
-        if (state.query.text.isNotEmpty()) onEvent(TasksUiEvent.FilterChanged(""))
+        onEvent(TasksUiEvent.FilterChanged(""))
     }
     ClearSelectionOnBack(batch, onBatch)
     // A board with only hidden done tasks still shows, so its Done column can offer them.

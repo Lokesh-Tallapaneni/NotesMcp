@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android Tasks: pressing Back right after typing in the filter now empties and closes it. Before, the typed text came back and reopened the filter.
 - Android: after a batch where some items changed and some failed, Upcoming, Tasks and Archive now show the changed items in their new place instead of the old rows.
 - Android record form: a long "why this was refused" message now scrolls in its own area, so Save and Cancel stay on screen with large text, a phone held sideways or the keyboard open.
 - Android quick add: tapping a recognised time such as "at 4pm" now undoes it even when the draft has extra spaces or a tab between the words.

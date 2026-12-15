@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskStatus
@@ -105,5 +106,20 @@ class BackStepsTest {
         pressBack()
         rule.waitForIdle()
         assertTrue(rule.onAllNodes(hasText(PLACEHOLDER)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun backEmptiesTextTypedBeforeTheListCaughtUpWithIt() {
+        // The rows follow the typed text after a pause, so Back can come while the query is still empty; the text
+        // would otherwise land after Back and open the filter again.
+        val events = mutableListOf<TasksUiEvent>()
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { TasksScreen(content(), onEvent = { events += it }) }
+        }
+        rule.onNodeWithContentDescription("Filter tasks").performClick()
+        rule.onNodeWithText(PLACEHOLDER).performTextInput("ren")
+        pressBack()
+        rule.waitForIdle()
+        assertEquals(events.toString(), TasksUiEvent.FilterChanged(""), events.last())
     }
 }
