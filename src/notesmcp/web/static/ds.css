@@ -148,10 +148,6 @@
   gap: 6px !important;
   align-items: center !important;
 }
-/* Insights' two charts: equal halves while wide; below 1200 px .cols stacks them, as on every page. */
-.s-25fc3b8 {
-  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
-}
 .s-261ea5c {
   min-width: 130px !important;
   text-align: center !important;
@@ -725,9 +721,7 @@
 .s-c1fafc2 {
   margin: 6px 0 !important;
 }
-/* Tags beside Tidy up while wide; below 1200 px .cols stacks them. */
 .s-c25fd40 {
-  grid-template-columns: minmax(0,1fr) 280px;
   gap: 20px !important;
   padding: 0 !important;
   align-items: start !important;
@@ -2775,6 +2769,16 @@ a.title {
 }
 .cols > * {
   min-width: 0;
+}
+/* Page grids with their own columns: after .cols so they win, and only while wide; below 1200 px
+   .cols stacks them, as on every page. Insights' two charts are equal halves; Tags has Tidy up at 280 px. */
+@media (min-width: 1200px) {
+  .s-25fc3b8 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .s-c25fd40 {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
 }
 .cols:has(> aside[hidden]) {
   grid-template-columns: minmax(0, 1fr);
