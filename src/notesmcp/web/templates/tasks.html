@@ -1,35 +1,6 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head with context %}
-{% block head %}<style>
-.pop-anchor{position:relative}
-.pop-panel{position:absolute;left:0;top:calc(100% + 6px);z-index:30;min-width:260px;padding:14px}
-.pop-anchor.phone-hide .pop-panel{left:auto;right:0}
-.btn-n:not(:empty){margin-left:6px;color:var(--accent);font-variant-numeric:tabular-nums}
-dialog.sheet{border:0;padding:8px 16px 24px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
-dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
-.grab{width:40px;height:4px;border-radius:999px;background:var(--line-strong);margin:4px auto 12px}
-.sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.sheet-sec{padding:12px 0;border-top:1px solid var(--line)}
-.sheet-sec h3{margin:0 0 8px;font:var(--type-caption-strong);color:var(--ink-2)}
-.sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
-@media (max-width:599.98px){
-  .pop-anchor{flex:none}
-  /* The filter button sits beside the search field, so the header needs no row of actions. */
-  .desk-actions{display:none!important}
-  .filter-bar{flex-wrap:nowrap!important}
-  .filter-bar #filter{flex:1 1 0;min-width:0;width:auto!important}
-  .t-chk{display:none}
-  #save-view{display:none}
-  body.v3 .task input[type="checkbox"]{display:none}
-  body.v3 .task-list.selecting .task input[type="checkbox"]{display:inline-grid}
-  body.v3 .task-list.selecting .task{grid-template-columns:auto 22px minmax(0,1fr) auto}
-  .task{-webkit-touch-callout:none}
-  dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
-}
-@media (min-width:600px){dialog.sheet{display:none!important}}
-@keyframes sheet-in{from{transform:translateY(100%)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
-</style>{% endblock %}
+{% block page %}tasks{% endblock %}
 {% block content %}
 {% call page_head("Tasks") %}
   <div class="hstack desk-actions"><button type="button" class="btn" id="save-view">Save view</button></div>
