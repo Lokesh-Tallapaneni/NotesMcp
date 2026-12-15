@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Tasks can be grouped by Source (Display › Group by, offered when two or more sources are connected, and kept by saved views). A task's source chip now opens the item in its own app (GitHub, Notion, Todoist and so on) in a new tab, on Tasks, the board, Today, the peek and the item page. Task rows carry `external_url` for this.
 - An item page shows only the properties an item has. Due date, Plan for, Repeat, Priority, Assignee, Project and File wait under one Add property menu, and choosing one opens its control. Attachments appear once there is a file, and a file dropped anywhere on the item is added.
 - A project page opens on its tasks with Add task as the main button (on a phone the + button adds in that project). The figures, the burn-up chart, the updates, Set target and Post update sit under an Overview tab; `#overview` in the address reopens it.
 - Review, Agents and Records join the sidebar and the phone Menu only once they hold something: Agents and Review once an AI tool is connected or an agent runs here (Review also once an agent changed anything), Records once a record type exists. The page you are on always stays listed. `GET /api/ui/nav/counts` carries `pages_in_use`.

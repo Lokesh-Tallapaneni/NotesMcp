@@ -22,6 +22,8 @@ class TaskRowResponse(WireModel):
     project_name: str | None
     source: str
     ref: str | None
+    # The task in its own app; None for local tasks.
+    external_url: str | None
     waiting_on: int
     holds_up: int
     tag_names: list[str]

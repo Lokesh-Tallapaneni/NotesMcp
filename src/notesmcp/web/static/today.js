@@ -9,7 +9,7 @@
     var meta = [];
     if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
-    meta.push(NM.srcTag(t.source, t.ref));
+    meta.push(NM.srcTag(t.source, t.ref, t.external_url));
     if (t.project_name) meta.push(NM.esc(t.project_name));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);

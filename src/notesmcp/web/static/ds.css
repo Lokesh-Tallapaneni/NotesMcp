@@ -2550,6 +2550,17 @@ body.v3 #palette-input:focus-visible {
   color: var(--ink-2);
   text-align: center;
 }
+a.src-tag {
+  text-decoration: none;
+  transition: background-color var(--t-fast), border-color var(--t-fast);
+}
+@media (hover: hover) {
+  a.src-tag:hover {
+    background: var(--hover);
+    border-color: var(--ink-3);
+    color: var(--ink);
+  }
+}
 .who {
   width: 24px;
   height: 24px;

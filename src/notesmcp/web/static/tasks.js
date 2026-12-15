@@ -47,7 +47,12 @@
 
   var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
   var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
-  var GROUPS = [["project", "Project"], ["status", "Status"], ["due", "Due"], ["none", "None"]];
+  var GROUPS = [["project", "Project"], ["status", "Status"], ["source", "Source"], ["due", "Due"], ["none", "None"]];
+  /* With one source every row would share one group, so Source is offered only with two or more. */
+  function groups() {
+    var many = NM.sourceNames && NM.sourceNames.length > 1;
+    return GROUPS.filter(function (g) { return g[0] !== "source" || many || state.group === "source"; });
+  }
   function opts(attr, list, cur) {
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
   }
@@ -59,7 +64,7 @@
   function renderSheet() {
     var sources = sourceOptions();
     document.getElementById("sheet-body").innerHTML =
-      '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
+      '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", groups(), state.group) + "</div>" +
       (state.group === "status" ? '<div class="sheet-sec"><h3>Show as</h3>' + opts("data-sheet-layout", [["list", "List"], ["board", "Board"]], state.layout) + "</div>" : "") +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       // One source is nothing to choose between ("All" plus that one).
@@ -79,6 +84,7 @@
   function openPop(btnId) {
     closePops();
     renderPops();
+    syncGroupSeg();
     document.getElementById(POPS[btnId]).hidden = false;
     document.getElementById(btnId).setAttribute("aria-expanded", "true");
   }
@@ -101,7 +107,11 @@
     document.getElementById("open-filter").setAttribute("aria-label", n ? "Filter, " + n + " on" : "Filter");
   }
   function syncGroupSeg() {
-    document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false"); });
+    var offered = groups().map(function (g) { return g[0]; });
+    document.querySelectorAll("#group button").forEach(function (b) {
+      b.hidden = offered.indexOf(b.getAttribute("data-g")) === -1;
+      b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false");
+    });
   }
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
@@ -148,6 +158,7 @@
   function groupKey(t) {
     if (state.group === "project") return t.project_name || "No project";
     if (state.group === "status") return { overdue: "Overdue", waiting: "Waiting", open: "Open", done: "Done" }[t.status];
+    if (state.group === "source") return NM.srcName(t.source);
     if (state.group === "due") {
       if (!t.due_at) return "No due date";
       var d = NM.day(t.due_at);
@@ -187,7 +198,7 @@
       '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
-      '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
+      '<div class="t-src">' + NM.srcTag(t.source, t.ref, t.external_url) + "</div></div>"
     );
   }
 
@@ -336,7 +347,7 @@
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
-      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);
@@ -522,6 +533,8 @@
     var a = e.target.closest("[data-act]");
     if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one, undefined, a); return; }
     var r = e.target.closest(".task[data-id]");
+    // A link in a row (the source chip) opens its page, never the peek.
+    if (r && e.target.closest("a[href]")) return;
     if (r) {
       var id = r.getAttribute("data-id");
       if (isLiftClick(e)) return;

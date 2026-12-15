@@ -772,7 +772,8 @@
     var raw = document.body && document.body.getAttribute ? document.body.getAttribute("data-sources") : null;
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
-  NM.srcTag = function (name, ref) {
+  /* A row's source chip; given the item's address in its own app, the chip is a link that opens it there. */
+  NM.srcTag = function (name, ref, url) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
     if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
@@ -780,8 +781,9 @@
     var p = NM.provider(name);
     if (p && p.hide_ref) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    var title = NM.esc(NM.srcName(name));
-    return '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    var title = NM.esc(NM.srcName(name)), href = NM.safeUrl(url);
+    var chip = href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
+    return chip + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
