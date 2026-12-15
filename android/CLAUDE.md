@@ -190,7 +190,7 @@ The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of th
 - **Toasts name the action and the item** ("Completed: <title>", "Added to Inbox") and keep Undo; a new toast replaces the previous one. No "1 item updated".
 - **One primary add per screen, and it never covers content.** The + button is hidden on item, search, map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
 - **First screen:** the first list row starts in the top third on a phone; tab strips are one line (scroll sideways, never wrap); a screen header carries at most search plus one filter control.
-- **Phone navigation** is Today, Inbox, Tasks, Notes + Menu (same as the web phone bar); Search is a header icon; Upcoming and Map live in Menu. Do not reintroduce a configurable third tab.
+- **Phone navigation** is up to four chosen tabs + Menu, the same choice as the web phone bar (`/settings/phone-tabs`, kept in the Menu's order; Today, Inbox, Tasks, Notes until changed). Hold the bar or use Settings to choose; Menu lists every screen not on the bar; Search is a header icon.
 - **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.
 - **Large text:** titles may use two lines; labels in bars stay one line with a fixed weight; test at font scale 1.6.
 - **A filter or reload never moves the rows.** A notice that depends on the data (the cut-off note on Tasks) sits below the list next to Load more, never above it; a header keeps one position whatever its count text says (`ListScreensTest.theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem`).

@@ -115,11 +115,15 @@ class SettingsAuthMiddleware(Middleware):
     state-changing method also needs a matching CSRF token. Other paths exit at once.
     """
 
-    # The owner's name and palette are preferences, not admin settings: any key with the right
-    # scope may read or change them, like every other API route. A browser session still needs
-    # the CSRF token there (``_csrf_for_cookie``), as on every other settings route.
+    # The owner's name, palette and phone bar are preferences, not admin settings: any key with
+    # the right scope may read or change them, like every other API route. A browser session still
+    # needs the CSRF token there (``_csrf_for_cookie``), as on every other settings route.
     _PREFERENCE_PATHS: ClassVar[frozenset[str]] = frozenset(
-        {f"{API_PREFIX}/settings/me", f"{API_PREFIX}/settings/appearance"}
+        {
+            f"{API_PREFIX}/settings/me",
+            f"{API_PREFIX}/settings/appearance",
+            f"{API_PREFIX}/settings/phone-tabs",
+        }
     )
     _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})

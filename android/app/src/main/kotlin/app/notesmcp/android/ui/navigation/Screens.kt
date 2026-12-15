@@ -308,6 +308,7 @@ internal fun TopLevelScreen(
             val save: suspend (String) -> AppResult<Unit> = { name -> container.people.saveMyName(name) }
             val choose: suspend (Palette) -> AppResult<Unit> = { picked -> container.appearance.choose(picked) }
             val palette by container.appearance.palette.collectAsStateWithLifecycle()
+            val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
             val unavailable = when {
                 writable -> null
                 !online -> R.string.error_needs_connection
@@ -318,7 +319,13 @@ internal fun TopLevelScreen(
                 local,
                 onOpenQueue = { onOpen(DetailRoute.Queue) },
                 myName = MyName(me?.value.orEmpty(), save.takeIf { writable }, unavailable),
-                palette = PaletteChoice(palette, choose.takeIf { writable }, unavailable)
+                palette = PaletteChoice(palette, choose.takeIf { writable }, unavailable),
+                tabs = tabsChoice(
+                    container.phoneTabs.tabs.collectAsStateWithLifecycle().value,
+                    account.canAdmin,
+                    chooseTabs.takeIf { writable },
+                    unavailable
+                )
             )
         }
         Destination.SEARCH -> {

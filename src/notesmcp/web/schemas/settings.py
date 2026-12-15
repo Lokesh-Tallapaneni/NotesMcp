@@ -115,6 +115,12 @@ class AppearanceResponse(WireModel):
     palette: str
 
 
+class PhoneTabsResponse(WireModel):
+    """The tabs on the phone bar, in the Menu's order; Menu follows them."""
+
+    tabs: list[str]
+
+
 class MyNameResponse(WireModel):
     """The owner's name that "assigned to me" matches on local items (empty when not set)."""
 

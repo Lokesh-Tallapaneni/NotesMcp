@@ -59,7 +59,8 @@ internal fun TopLevelHost(
 /** Switching between top-level screens: fade, plus a slide of a fraction of the width along the bar's order. */
 private fun destinationTransition(from: Destination, to: Destination, reduced: Boolean): ContentTransform {
     val fade = Motion.feedback<Float>(Motion.FAST)
-    val bar = Destination.phoneBar()
+    // The Menu's order, which a chosen bar keeps, so a switch between two tabs slides the way the bar reads.
+    val bar = Destination.BAR_CHOICES
     val toward = if (from in bar && to in bar) (bar.indexOf(to) - bar.indexOf(from)).coerceIn(-1, 1) else 0
     if (reduced || toward == 0) return fadeIn(fade) togetherWith fadeOut(fade)
     val move = tween<androidx.compose.ui.unit.IntOffset>(Motion.FAST, easing = Motion.easing)

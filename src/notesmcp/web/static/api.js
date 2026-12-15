@@ -211,6 +211,7 @@
       changeMasterKey: function (body) { return post("/settings/master-key", body); },
       me: function () { return get("/settings/me"); },
       setAppearance: function (palette) { return send("PUT", "/settings/appearance", { palette: palette }); },
+      setPhoneTabs: function (tabs) { return send("PUT", "/settings/phone-tabs", { tabs: tabs }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       connectAi: function (client, kind) { return post("/settings/connect-ai", kind ? { client: client, kind: kind } : { client: client }); },
       connectAiClients: function () { return get("/settings/connect-ai"); },

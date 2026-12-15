@@ -516,7 +516,9 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         phone.goto(f"{seeded.base_url}/tasks")
         phone.locator(".tabbar").wait_for()
-        out["tabs"] = phone.locator(".tabbar a span:not(.count):not(.sr-only)").all_inner_texts()
+        out["tabs"] = phone.locator(
+            ".tabbar a:not([hidden]) span:not(.count):not(.sr-only)"
+        ).all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
         out["fab"] = phone.locator(".fab").is_visible()
         phone.locator(".fab").click()

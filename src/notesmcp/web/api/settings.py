@@ -56,6 +56,7 @@ from notesmcp.web.schemas import (
     MintedKeyResponse,
     MyNameResponse,
     PasswordStateResponse,
+    PhoneTabsResponse,
     ReloginResponse,
     SaveSourceResponse,
     SecuritySettingsResponse,
@@ -399,6 +400,20 @@ async def settings_appearance_put(
     out = await appearance_service.set_palette(svc, palette)
     app_state.set_palette(request.app, out["palette"])
     return AppearanceResponse(**out)
+
+
+@router.get("/phone-tabs")
+async def settings_phone_tabs_get(svc: Agg) -> PhoneTabsResponse:
+    return PhoneTabsResponse(**await appearance_service.get_phone_tabs(svc))
+
+
+@router.put("/phone-tabs", dependencies=[needs_scope("write")])
+async def settings_phone_tabs_put(
+    request: Request, svc: Agg, tabs: Annotated[list[str], Body(embed=True)]
+) -> PhoneTabsResponse:
+    out = await appearance_service.set_phone_tabs(svc, tabs)
+    app_state.set_phone_tabs(request.app, out["tabs"])
+    return PhoneTabsResponse(**out)
 
 
 # --- API keys ---------------------------------------------------------------------------------

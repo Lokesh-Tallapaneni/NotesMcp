@@ -48,9 +48,11 @@ def _body_tag(html: str) -> str:
 
 
 def _tabbar(html: str) -> str:
-    return html[
+    """The bar as a phone shows it: the tabs that are not chosen are drawn hidden, so they are dropped."""
+    bar = html[
         html.index('<nav class="tabbar"') : html.index("</nav>", html.index('<nav class="tabbar"'))
     ]
+    return re.sub(r"<a [^>]*\bhidden\b[^>]*>.*?</a>", "", bar, flags=re.S)
 
 
 def test_the_shell_names_the_enabled_sources_so_chips_are_decided_on_first_paint(client) -> None:  # noqa: F811

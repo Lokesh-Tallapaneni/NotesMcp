@@ -70,7 +70,8 @@ fun SettingsRoute(
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     myName: MyName? = null,
-    palette: PaletteChoice? = null
+    palette: PaletteChoice? = null,
+    tabs: TabsChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -99,7 +100,8 @@ fun SettingsRoute(
         onLocal,
         remindersDenied,
         myName,
-        palette
+        palette,
+        tabs
     )
 }
 
@@ -128,7 +130,8 @@ fun SettingsScreen(
     onLocal: (LocalSettingsEvent) -> Unit = {},
     remindersDenied: Boolean = false,
     myName: MyName? = null,
-    palette: PaletteChoice? = null
+    palette: PaletteChoice? = null,
+    tabs: TabsChoice? = null
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -152,6 +155,7 @@ fun SettingsScreen(
             ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
             myName?.let { YourNameRow(it) }
             if (palette != null) AppearancePanel(palette, local, onLocal)
+            tabs?.let { BottomBarPanel(it) }
             if (local != null) PhonePanel(local, onLocal, remindersDenied)
             if (state.account?.canWrite == false) {
                 Banner(stringResource(R.string.quick_add_view_only))
@@ -323,6 +327,22 @@ private fun AppearancePanel(
                     onCheckedChange = { onLocal(LocalSettingsEvent.SetBlackWhenDark(it)) }
                 )
             }
+        }
+    }
+}
+
+/** The phone bar's tabs, saved on the server so the web's phone bar follows. */
+@Composable
+private fun BottomBarPanel(tabs: TabsChoice) {
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
+            AppText(
+                stringResource(R.string.phone_tabs_about),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+            PhoneTabsPicker(tabs)
         }
     }
 }

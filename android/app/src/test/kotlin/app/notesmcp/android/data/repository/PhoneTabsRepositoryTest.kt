@@ -1,0 +1,93 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.settings.PhoneTabs
+import app.notesmcp.android.core.settings.PhoneTabsStore
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.AppearanceApi
+import app.notesmcp.android.data.remote.Connection
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class PhoneTabsRepositoryTest {
+    private class MemoryStore : PhoneTabsStore {
+        val seen = mutableListOf<List<String>>()
+        override val phoneTabs = MutableStateFlow(PhoneTabs.DEFAULT)
+
+        override fun setPhoneTabs(tabs: List<String>) {
+            seen += tabs
+            phoneTabs.value = tabs
+        }
+    }
+
+    private lateinit var server: MockWebServer
+    private lateinit var store: MemoryStore
+    private lateinit var repository: PhoneTabsRepository
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String = server.url("/").toString()
+
+            override fun apiKey(): String = "nmcp_abc.secret"
+        }
+        store = MemoryStore()
+        repository = PhoneTabsRepository(AppearanceApi(ApiClient(OkHttpClient(), connection, dispatchers)), store)
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun `tabs picked on the web become the phone's copy`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tabs":["today","review"]}"""))
+        assertEquals(AppResult.Success(listOf("today", "review")), repository.refresh())
+        assertEquals(listOf("today", "review"), repository.tabs.value)
+        assertEquals("/api/v1/settings/phone-tabs", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test
+    fun `when the server cannot be reached the bar keeps the tabs it has`() = runTest {
+        server.shutdown()
+        assertTrue(repository.refresh() is AppResult.Failure)
+        assertEquals(PhoneTabs.DEFAULT, repository.tabs.value)
+        assertTrue(store.seen.isEmpty())
+    }
+
+    @Test
+    fun `choosing shows the tabs at once, then keeps the server's order`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tabs":["today","upcoming"]}"""))
+        assertTrue(repository.choose(listOf("upcoming", "today")) is AppResult.Success)
+        assertEquals(listOf(listOf("upcoming", "today"), listOf("today", "upcoming")), store.seen)
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("""{"tabs":["upcoming","today"]}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a refused save puts the previous tabs back`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"forbidden","needed_scope":"write"}"""))
+        assertTrue(repository.choose(listOf("today")) is AppResult.Failure)
+        assertEquals(PhoneTabs.DEFAULT, repository.tabs.value)
+    }
+}

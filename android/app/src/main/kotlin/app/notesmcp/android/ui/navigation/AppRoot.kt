@@ -24,7 +24,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
@@ -78,7 +80,10 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
         LaunchedEffect(connectLink) { container.connectLink.value = null }
         // A palette picked on the web shows each time the app comes to the front; offline, the phone keeps its copy.
-        WhileVisible(accountScope(current)) { container.appearance.refresh() }
+        WhileVisible(accountScope(current)) {
+            container.appearance.refresh()
+            container.phoneTabs.refresh()
+        }
         ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
             Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
         }
@@ -156,6 +161,8 @@ private fun Shell(
         seenCounts = now
     }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+    val phoneTabs by container.phoneTabs.tabs.collectAsStateWithLifecycle()
+    val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
     val sourceList = remember(container) { container.readRepository.sources() }
     val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
     // Read once per session so rows know whether a source tag tells anything apart.
@@ -232,8 +239,11 @@ private fun Shell(
                 counts,
                 connection,
                 keyRejected,
-                account.canAdmin
+                account.canAdmin,
+                phoneTabs
             ),
+            // Offline or with a view-only key the bar cannot change, so holding it does nothing.
+            chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,

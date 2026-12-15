@@ -88,6 +88,7 @@ GET /api/v1/settings/database
 GET /api/v1/settings/master-key
 GET /api/v1/settings/mcp
 GET /api/v1/settings/me
+GET /api/v1/settings/phone-tabs
 GET /api/v1/settings/reach
 GET /api/v1/settings/security
 GET /api/v1/settings/sign-in-password
@@ -224,6 +225,7 @@ POST /webhooks/{source}
 PUT /api/v1/record-types/{type_id}
 PUT /api/v1/settings/appearance
 PUT /api/v1/settings/me
+PUT /api/v1/settings/phone-tabs
 PUT /api/v1/settings/reach
 PUT /api/v1/settings/security
 PUT /api/v1/settings/sign-in-password

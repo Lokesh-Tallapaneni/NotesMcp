@@ -372,8 +372,56 @@
     if (e.persisted && NM.live && NM.live.refreshAll) NM.live.refreshAll();
   });
 
+  /* --- phone bar: up to four tabs, chosen by holding the bar or in Settings › Appearance ---- */
+  var MAX_TABS = 4, HOLD_MS = 500;
+  function barTabs() { return Array.prototype.slice.call(document.querySelectorAll(".tabbar [data-tab-key]")); }
+  function chosenTabs() { return barTabs().filter(function (a) { return !a.hidden; }).map(function (a) { return a.getAttribute("data-tab-key"); }); }
+  function showTabs(tabs) {
+    barTabs().forEach(function (a) { a.hidden = tabs.indexOf(a.getAttribute("data-tab-key")) < 0; });
+    // Review's badge rides on Menu only while Review is not a tab of its own.
+    document.querySelectorAll("#tab-menu [data-count='review'], #tab-menu [data-count-label='review']").forEach(function (el) { el.hidden = tabs.indexOf("review") >= 0; });
+    var here = document.querySelector('.tabbar a[aria-current="page"]'), menu = document.getElementById("tab-menu");
+    if (here && menu) { if (here.hidden) menu.setAttribute("aria-current", "true"); else menu.removeAttribute("aria-current"); }
+  }
+  function paintTabPicker(host, note) {
+    var on = chosenTabs();
+    host.innerHTML = '<fieldset class="tab-pick"><legend class="meta">Pick up to four. Menu holds the rest.</legend>' + barTabs().map(function (a) {
+      var key = a.getAttribute("data-tab-key"), checked = on.indexOf(key) >= 0;
+      var locked = checked ? on.length === 1 : on.length >= MAX_TABS;
+      return '<label class="ac-pick"><input type="checkbox" value="' + key + '"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + "> " + NM.esc(a.querySelector("span").textContent) + "</label>";
+    }).join("") + '</fieldset><p class="meta" role="status" data-tabs-note>' + NM.esc(note || "") + "</p>";
+  }
+  function wireTabPicker(host) {
+    paintTabPicker(host);
+    host.addEventListener("change", function (e) {
+      if (!e.target.matches("input[type=checkbox]")) return;
+      var before = chosenTabs();
+      var next = Array.prototype.map.call(host.querySelectorAll("input:checked"), function (i) { return i.value; });
+      showTabs(next);
+      paintTabPicker(host, "Saved for every device you sign in from.");
+      NM.server.settings.setPhoneTabs(next).catch(function (err) { showTabs(before); paintTabPicker(host, "Not saved: " + err.message); });
+    });
+  }
+  function wireTabHold() {
+    var bar = document.querySelector(".tabbar"), dlg = document.getElementById("tabs-dialog");
+    if (!bar || !dlg || typeof dlg.showModal !== "function") return;
+    var timer = 0, held = false, start = null;
+    function open() { if (dlg.open) return; held = true; paintTabPicker(dlg.querySelector("[data-tab-picker]")); dlg.showModal(); }
+    function cancel() { clearTimeout(timer); timer = 0; }
+    bar.addEventListener("pointerdown", function (e) { held = false; start = [e.clientX, e.clientY]; cancel(); timer = setTimeout(open, HOLD_MS); });
+    bar.addEventListener("pointermove", function (e) { if (timer && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 10) cancel(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { bar.addEventListener(t, cancel); });
+    // A touch hold also raises the browser's own menu; the bar's choice replaces it.
+    bar.addEventListener("contextmenu", function (e) { e.preventDefault(); cancel(); open(); });
+    bar.addEventListener("click", function (e) { if (held) { e.preventDefault(); e.stopPropagation(); held = false; } }, true);
+    wireTabPicker(dlg.querySelector("[data-tab-picker]"));
+    dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-tabs]")) dlg.close(); });
+  }
+  NM.wireTabPicker = wireTabPicker;
+
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
+    wireTabHold();
     wireOffline();
     wireUpdate();
     NM.wireChanges();

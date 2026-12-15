@@ -162,8 +162,6 @@ fun AppCheckbox(
     enabled: Boolean = true,
     label: String? = null
 ) {
-    val colors = AppTheme.colors
-    val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
     TouchTarget(
         { onCheckedChange(!checked) },
         modifier,
@@ -171,18 +169,24 @@ fun AppCheckbox(
         Role.Checkbox,
         toggleState = ToggleableState(checked),
         description = label
+    ) { CheckboxMark(checked, enabled) }
+}
+
+/** The drawn box of [AppCheckbox], for a row that is itself the checkbox (its label is part of the target). */
+@Composable
+fun CheckboxMark(checked: Boolean, enabled: Boolean = true) {
+    val colors = AppTheme.colors
+    val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
+    Box(
+        Modifier
+            .disabledLook(enabled)
+            .size(BOX_SIZE)
+            .clip(Radii.small)
+            .background(fill)
+            .border(Sizes.hairline, if (checked) colors.ink else colors.lineStrong, Radii.small),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            Modifier
-                .disabledLook(enabled)
-                .size(BOX_SIZE)
-                .clip(Radii.small)
-                .background(fill)
-                .border(Sizes.hairline, if (checked) colors.ink else colors.lineStrong, Radii.small),
-            contentAlignment = Alignment.Center
-        ) {
-            if (checked) AppIcon(app.notesmcp.android.R.drawable.ic_check, tint = colors.onInk, size = 14.dp)
-        }
+        if (checked) AppIcon(app.notesmcp.android.R.drawable.ic_check, tint = colors.onInk, size = 14.dp)
     }
 }
 

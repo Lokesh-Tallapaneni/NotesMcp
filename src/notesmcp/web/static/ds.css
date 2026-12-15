@@ -6067,6 +6067,24 @@ button.ac-folder::after {
   gap: 8px;
   min-height: 32px;
 }
+/* The phone bar's tab choice: two columns of checkboxes under one line of guidance. */
+.tab-pick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tab-pick legend {
+  grid-column: 1 / -1;
+  margin-bottom: 8px;
+  padding: 0;
+}
+/* At four tabs the rest cannot be ticked, and the last tab cannot be cleared; both read as such. */
+.tab-pick label:has(input:disabled) {
+  color: var(--ink-3);
+}
 @media (max-width: 839.98px) {
   .ac {
     grid-template-columns: minmax(0, 1fr);

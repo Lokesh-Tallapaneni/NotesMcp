@@ -88,7 +88,7 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Toasts name the action and the item** ("Completed: Pay rent", "Added to Inbox: Buy milk") and keep Undo. Do not write "1 item updated".
 - **One primary add per screen, and it never covers content.** The floating + is hidden where adding is not the main action (item, notes, which has its own New note button, records, which have New record, map, insights, sources, settings, welcome, search, review, agents, activity, archive); lists reserve space for it.
 - **Phone first screen:** the first list row starts in the top third; tabs stay on one line (scroll sideways, never wrap); no table header on phones.
-- **Phone navigation** is Today, Inbox, Tasks, Notes + Menu on both surfaces; Search is a header icon, Upcoming and Map live in Menu.
+- **Phone navigation** is up to four chosen tabs + Menu on both surfaces (Today, Inbox, Tasks, Notes until changed; hold the bar or use Settings › Appearance; one choice on the server, `/settings/phone-tabs`, in the Menu's order); Menu holds every other page, Search is a header icon (`tests/web/test_phone_tabs.py`; Android `PhoneBarTest`).
 - **Highlight must be visible.** Hover and selection tint at least 1.3:1 against the surface; the J/K cursor row has a visible bar; every `:hover` rule sits inside `@media (hover: hover)`.
 - **Targets and sizes:** at least 24x24 CSS px (48 dp on Android) including checkboxes, toggles and remove buttons (enlarge the hit area, not the drawn size); selects share one height token; motion uses `--t-*` tokens, never `transition: all`.
 - **Repeated events collapse.** More than three identical events in a row are one line ("6 items created", `NM.groupRepeats`); never group changes that can still be undone.

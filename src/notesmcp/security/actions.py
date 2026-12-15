@@ -64,6 +64,8 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "set_rule",
         "settings_appearance_get",
         "settings_appearance_put",
+        "settings_phone_tabs_get",
+        "settings_phone_tabs_put",
         "settings_connect_ai",
         "settings_connect_ai_clients",
         "settings_connect_phone",

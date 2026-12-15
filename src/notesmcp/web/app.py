@@ -221,6 +221,13 @@ async def restore_palette(app: Veloce) -> None:
     app_state.set_palette(app, (await get_palette(app_state.service(app)))["palette"])
 
 
+async def restore_phone_tabs(app: Veloce) -> None:
+    """Draw the saved phone bar from the first request after a restart."""
+    from notesmcp.services.appearance import get_phone_tabs
+
+    app_state.set_phone_tabs(app, (await get_phone_tabs(app_state.service(app)))["tabs"])
+
+
 async def restore_pages_in_use(app: Veloce) -> None:
     """Hide Review, Agents and Records on the first page drawn when they hold nothing yet."""
     from notesmcp.services.nav import pages_in_use
@@ -263,6 +270,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
         context.setdefault("palette", app_state.palette(self._app))
+        context.setdefault("phone_tabs", app_state.phone_tabs(self._app))
         context.setdefault("pages_in_use", app_state.pages_in_use(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
@@ -647,6 +655,7 @@ def create_app(
         if templates is not None:
             await asyncio.to_thread(warm_templates, templates)
         await restore_palette(app)
+        await restore_phone_tabs(app)
         await restore_pages_in_use(app)
         try:
             yield
@@ -686,9 +695,10 @@ def create_app(
         app.config["EVENT_LOOP_WATCHDOG"] = True
     app.state.master_key = master_key
     app.state.setup_token = secrets.token_urlsafe(18)  # printed in the console; guards /setup
-    from notesmcp.services.appearance import DEFAULT_PALETTE
+    from notesmcp.services.appearance import DEFAULT_PALETTE, DEFAULT_PHONE_TABS
 
     app_state.set_palette(app, DEFAULT_PALETTE)  # replaced by the saved one at startup
+    app_state.set_phone_tabs(app, list(DEFAULT_PHONE_TABS))
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     # `safe_url` filter — for any URL derived from upstream provider payloads
     # (external_url on items, comment attachments, etc). Only http/https/mailto

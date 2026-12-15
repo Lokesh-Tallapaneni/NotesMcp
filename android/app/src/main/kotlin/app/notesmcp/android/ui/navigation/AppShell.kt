@@ -26,11 +26,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.settings.PhoneTabs
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.ConnectionChip
 import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.common.currentWindowSize
+import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
@@ -44,6 +47,8 @@ import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.settings.PhoneTabsPicker
+import app.notesmcp.android.ui.feature.settings.TabsChoice
 
 /** What the shell needs to draw; the stateful wrapper fills it from the app's state. */
 data class ShellState(
@@ -51,7 +56,8 @@ data class ShellState(
     val counts: NavCounts?,
     val connection: ConnectionState,
     val keyRejected: Boolean,
-    val canAdmin: Boolean = true
+    val canAdmin: Boolean = true,
+    val phoneTabs: List<String> = PhoneTabs.DEFAULT
 )
 
 /**
@@ -67,14 +73,16 @@ fun AppShell(
     windowSize: WindowSize = currentWindowSize(),
     onQuickAdd: (() -> Unit)? = null,
     sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+    chooseTabs: (suspend (List<String>) -> AppResult<Unit>)? = null,
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
     val pagesInUse = state.counts?.pagesInUse
     val all = navEntries(Destination.reachable(state.canAdmin, pagesInUse, state.destination), state.counts)
-    val barDestinations = Destination.phoneBar()
-    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts)
+    val barDestinations = Destination.phoneBar(state.phoneTabs, state.canAdmin)
+    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts, barDestinations)
     val onKey: (String) -> Unit = { key ->
         if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
     }
@@ -120,12 +128,25 @@ fun AppShell(
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f)) { body() }
-                    if (windowSize == WindowSize.COMPACT) BottomNavBar(phoneEntries, phoneSelected, onKey)
+                    if (windowSize == WindowSize.COMPACT) {
+                        BottomNavBar(
+                            phoneEntries,
+                            phoneSelected,
+                            onKey,
+                            onLongPress = { tabsOpen = true }.takeIf { chooseTabs != null },
+                            longPressLabel = stringResource(R.string.nav_choose_tabs)
+                        )
+                    }
                 }
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    groups = Destination.menuGroups(state.canAdmin, pagesInUse, state.destination).map {
+                    groups = Destination.menuGroups(
+                        state.canAdmin,
+                        pagesInUse,
+                        state.destination,
+                        barDestinations
+                    ).map {
                         MenuSection(it.title, navEntries(it.destinations, state.counts))
                     },
                     pinned = navEntries(listOf(Destination.MENU_PINNED), state.counts).single(),
@@ -135,6 +156,10 @@ fun AppShell(
                         onSelect(Destination.fromKey(it))
                     }
                 )
+            }
+            BottomSheet(visible = tabsOpen, onDismiss = { tabsOpen = false }) {
+                AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
+                PhoneTabsPicker(tabsChoice(state.phoneTabs, state.canAdmin, chooseTabs))
             }
         }
     }
@@ -175,10 +200,10 @@ private fun countMeaning(destination: Destination): Int? = when (destination) {
  * to Review and Agents is not hidden; TalkBack names which when only one kind is waiting.
  */
 @Composable
-private fun menuEntry(counts: NavCounts?): NavEntry {
-    val review = counts?.review ?: 0
-    val agents = counts?.agents ?: 0
-    val total = menuBadge(counts)
+private fun menuEntry(counts: NavCounts?, bar: List<Destination>): NavEntry {
+    val review = if (Destination.REVIEW in bar) 0 else counts?.review ?: 0
+    val agents = if (Destination.AGENTS in bar) 0 else counts?.agents ?: 0
+    val total = menuBadge(counts, bar)
     val meaning = when {
         agents == 0 -> R.plurals.nav_count_review
         review == 0 -> R.plurals.nav_count_agents
@@ -193,4 +218,22 @@ private fun menuEntry(counts: NavCounts?): NavEntry {
     )
 }
 
-internal fun menuBadge(counts: NavCounts?): Int = (counts?.review ?: 0) + (counts?.agents ?: 0)
+/** Review and Agents badge Menu only while they are behind it; a tab of their own carries its own count. */
+internal fun menuBadge(counts: NavCounts?, bar: List<Destination> = Destination.phoneBar()): Int =
+    (if (Destination.REVIEW in bar) 0 else counts?.review ?: 0) +
+        (if (Destination.AGENTS in bar) 0 else counts?.agents ?: 0)
+
+/** The bar's tab choice for the hold-the-bar sheet and Settings: tabs this key may open, labelled as in the Menu. */
+@Composable
+internal fun tabsChoice(
+    chosen: List<String>,
+    canAdmin: Boolean,
+    choose: (suspend (List<String>) -> AppResult<Unit>)?,
+    unavailable: Int? = null
+): TabsChoice = TabsChoice(
+    options = Destination.BAR_CHOICES.filter { canAdmin || it !in Destination.ADMIN_ONLY }
+        .map { it.wire to stringResource(it.label) },
+    chosen = Destination.phoneBar(chosen, canAdmin).map { it.wire },
+    choose = choose,
+    unavailable = unavailable
+)

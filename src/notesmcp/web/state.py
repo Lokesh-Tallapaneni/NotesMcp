@@ -111,6 +111,16 @@ def set_palette(app: Any, value: str) -> None:
     app.state.palette = value
 
 
+def phone_tabs(app: Any) -> list[str]:
+    """The tabs on the phone bar (the default, then the saved ones from startup)."""
+    value: list[str] = app.state.phone_tabs
+    return value
+
+
+def set_phone_tabs(app: Any, value: list[str]) -> None:
+    app.state.phone_tabs = value
+
+
 def pages_in_use(app: Any) -> list[str] | None:
     """Of review, agents and records, the pages the shell shows; None before the first look."""
     value: list[str] | None = app.state.get("pages_in_use")

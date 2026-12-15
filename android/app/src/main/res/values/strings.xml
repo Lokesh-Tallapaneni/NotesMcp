@@ -1143,6 +1143,10 @@
     <string name="settings_palette">Palette</string>
     <string name="settings_palette_saved">Saved for every device you sign in from.</string>
     <string name="settings_palette_not_saved">Not saved: %1$s</string>
+    <string name="phone_tabs_title">Bottom bar</string>
+    <string name="phone_tabs_hint">Pick up to four. Menu holds the rest.</string>
+    <string name="phone_tabs_about">The tabs along the bottom of the screen, here and in the browser on a phone. You can also hold the bar to change them.</string>
+    <string name="nav_choose_tabs">Choose tabs</string>
     <string name="palette_graphite">Graphite</string>
     <string name="palette_graphite_hint">Grey with one blue accent.</string>
     <string name="palette_paper">Paper</string>

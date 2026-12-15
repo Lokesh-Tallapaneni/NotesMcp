@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.navigation
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.notesmcp.android.R
+import app.notesmcp.android.core.settings.PhoneTabs
 
 /** The top-level screens reachable from the bar, rail, sidebar or the phone's Menu sheet. */
 enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
@@ -25,11 +26,30 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
     SEARCH(R.string.nav_search, R.drawable.ic_search),
     SETTINGS(R.string.nav_settings, R.drawable.ic_settings);
 
+    /** The name the server uses for this screen as a bar tab (`today`, `review`, ...). */
+    val wire: String get() = name.lowercase()
+
     companion object {
         const val MENU_KEY = "MENU"
 
-        /** The phone bar: Today, Inbox, Tasks, Notes, then Menu (added by the shell); Search is a header icon. */
-        fun phoneBar(): List<Destination> = listOf(TODAY, INBOX, TASKS, NOTES)
+        /** What can go on the phone bar, in the Menu's order (the server's `PHONE_TABS`); Search is a header icon. */
+        val BAR_CHOICES = listOf(
+            TODAY, INBOX, REVIEW, TASKS, NOTES, UPCOMING, PROJECTS, RECORDS, TREE, MAP, INSIGHTS, TAGS, ACTIVITY,
+            AGENTS, SOURCES, ARCHIVE
+        )
+
+        /** The destination a bar tab's wire name (`today`, `review`, ...) names, or null for one this app lacks. */
+        fun fromWire(wire: String): Destination? = BAR_CHOICES.firstOrNull { it.name.lowercase() == wire }
+
+        /**
+         * The phone bar: the [chosen] tabs (Today, Inbox, Tasks and Notes until others are picked) in the Menu's
+         * order, then Menu (added by the shell). A tab this key may never open, or one a newer server named, is left
+         * out; if none is left the default bar is drawn.
+         */
+        fun phoneBar(chosen: List<String> = PhoneTabs.DEFAULT, canAdmin: Boolean = true): List<Destination> {
+            val picked = chosen.mapNotNull(::fromWire).filter { canAdmin || it !in ADMIN_ONLY }.toSet()
+            return BAR_CHOICES.filter { it in picked }.ifEmpty { PhoneTabs.DEFAULT.mapNotNull(::fromWire) }
+        }
 
         /** Pinned under the Menu's list so it is reachable without scrolling. */
         val MENU_PINNED = SETTINGS
@@ -63,17 +83,20 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
             open: Destination? = null
         ): List<Destination> = entries.filter { offered(it, canAdmin, pagesInUse, open) }
 
-        /** The Menu sheet: what is not on the bar, grouped as the web sidebar groups it (Workspace, System). */
+        /** The Menu sheet: what is not on the [bar], grouped as the web sidebar groups it (Workspace, System). */
         fun menuGroups(
             canAdmin: Boolean = true,
             pagesInUse: Set<String>? = null,
-            open: Destination? = null
+            open: Destination? = null,
+            bar: List<Destination> = phoneBar()
         ): List<MenuGroup> = listOf(
-            MenuGroup(null, listOf(REVIEW, UPCOMING, SEARCH)),
+            MenuGroup(null, listOf(TODAY, INBOX, REVIEW, TASKS, NOTES, UPCOMING, SEARCH)),
             MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, RECORDS, TREE, MAP, INSIGHTS, TAGS)),
             MenuGroup(R.string.nav_group_system, listOf(ACTIVITY, AGENTS, SOURCES, ARCHIVE))
         ).map { group ->
-            group.copy(destinations = group.destinations.filter { offered(it, canAdmin, pagesInUse, open) })
+            group.copy(
+                destinations = group.destinations.filter { it !in bar && offered(it, canAdmin, pagesInUse, open) }
+            )
         }
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
