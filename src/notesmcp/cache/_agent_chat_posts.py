@@ -149,6 +149,17 @@ class AgentChatPostsMixin(AgentChatsMixin):
             grouped.setdefault(row.post_id, []).append(row)
         return {post_id: _post(posted) for post_id, posted in grouped.items()}
 
+    async def count_chat_posts(self, chat_id: str, *, before: str) -> int:
+        """How many of the chat's posts were written before post ``before``."""
+        async with self._db.query(
+            "SELECT COUNT(*) AS n FROM (SELECT c.post_id FROM agent_message_chat c "
+            "JOIN agent_message_order o ON o.message_id = c.message_id WHERE c.chat_id = ? "
+            f"GROUP BY c.post_id HAVING MIN(o.seq) < {POST_SEQ_OF}) AS older",
+            (chat_id, before),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["n"]) if row is not None else 0
+
     async def list_chat_posts(
         self, chat_id: str, *, before: str | None, limit: int
     ) -> list[StoredPost]:

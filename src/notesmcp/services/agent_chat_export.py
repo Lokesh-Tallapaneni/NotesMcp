@@ -30,9 +30,7 @@ async def export_chat(cache: UnifiedCache, chat_id: str, *, local_day: LocalDay)
     """Every post oldest first, each headed by its author and time in the server's zone."""
     views._require_sees_chats()
     summary = await views.get_chat_summary(cache, chat_id)
-    posts = await _posts(cache, chat_id)
-    cut = max(0, len(posts) - EXPORT_MAX_POSTS)
-    posts = posts[cut:]
+    posts, cut = await _posts(cache, chat_id)
     agents = await views._Agents.load(cache)
     names = await member_names(cache, chat_id)
     authors = {p.post_id: await views._author(agents, p, names) for p in posts}
@@ -61,14 +59,22 @@ async def export_chat(cache: UnifiedCache, chat_id: str, *, local_day: LocalDay)
     return ChatExport(f"chat-{slug}-{now:%Y-%m-%d}.md", "\n".join(lines).rstrip() + "\n")
 
 
-async def _posts(cache: UnifiedCache, chat_id: str) -> list[StoredPost]:
-    """Every post in the chat, oldest first (retention keeps chats small)."""
-    posts: list[StoredPost] = []
-    before: str | None = None
-    while page := await cache.list_chat_posts(chat_id, before=before, limit=_PAGE):
-        posts = page + posts
+async def _posts(cache: UnifiedCache, chat_id: str) -> tuple[list[StoredPost], int]:
+    """The chat's newest ``EXPORT_MAX_POSTS`` posts oldest first, and how many older ones there
+    are; bodies past the cap are never loaded."""
+    pages: list[list[StoredPost]] = []
+    kept, before = 0, None
+    while kept < EXPORT_MAX_POSTS:
+        page = await cache.list_chat_posts(
+            chat_id, before=before, limit=min(_PAGE, EXPORT_MAX_POSTS - kept)
+        )
+        if not page:
+            break
+        pages.append(page)
+        kept += len(page)
         before = page[0].post_id
-    return posts
+    older = await cache.count_chat_posts(chat_id, before=before) if before is not None else 0
+    return [post for page in reversed(pages) for post in page], older
 
 
 def _reply_line(reply_to: str, authors: dict[str, str], quotes: dict[str, str]) -> str:
