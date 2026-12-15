@@ -22,6 +22,7 @@ import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.model.UnreadAnswer
 import java.time.Instant
 import java.time.OffsetDateTime
 
@@ -69,7 +70,8 @@ fun AgentChatDto.toChat() = Chat(
     preview = preview,
     previewAuthor = previewAuthor,
     waiting = waiting,
-    unread = unread
+    unread = unread,
+    unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) }
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(

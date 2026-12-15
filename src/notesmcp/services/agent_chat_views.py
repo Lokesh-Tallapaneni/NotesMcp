@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
@@ -112,6 +112,16 @@ class PostView:
 
 
 @dataclass(frozen=True, slots=True)
+class UnreadAnswer:
+    """The newest message for the person they have not opened: what a phone alert names."""
+
+    id: str
+    at: str
+    author: str
+    preview: str
+
+
+@dataclass(frozen=True, slots=True)
 class ChatSummary:
     """A row of the chat list, and the header of an open chat."""
 
@@ -128,6 +138,8 @@ class ChatSummary:
     waiting: int
     # A message for the person they have not opened yet: a bold row with a dot, never a count.
     unread: bool = False
+    # That message itself, which the chat's latest post (the preview) may not be.
+    unread_answer: UnreadAnswer | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +248,11 @@ def _preview(body: str) -> str:
 
 
 async def _summary(
-    cache: UnifiedCache, agents: _Agents, chat: StoredChat, waiting: int
+    cache: UnifiedCache,
+    agents: _Agents,
+    chat: StoredChat,
+    waiting: int,
+    unread: StoredChatMessage | None = None,
 ) -> ChatSummary:
     names = await member_names(cache, chat.id)
     members = [agents.member(prefix, name) for prefix, name in names.items()]
@@ -256,7 +272,19 @@ async def _summary(
         preview=_preview(last[0].body) if last else None,
         preview_author=author,
         waiting=waiting,
+        unread=unread is not None,
+        unread_answer=await _unread_answer(agents, unread, names) if unread else None,
     )
+
+
+async def _unread_answer(
+    agents: _Agents, row: StoredChatMessage, names: dict[str, str]
+) -> UnreadAnswer:
+    if row.notice:
+        author = NOTICE_AUTHOR
+    else:
+        author = agents.member(row.from_prefix, names.get(row.from_prefix, row.from_prefix)).name
+    return UnreadAnswer(id=row.id, at=row.created_at, author=author, preview=_preview(row.body))
 
 
 async def _author(agents: _Agents, post: StoredPost, names: dict[str, str]) -> str:
@@ -324,10 +352,9 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     recent: list[ChatSummary] = []
     older: list[ChatSummary] = []
     started: set[str] = set()
-    unread = await cache.list_unread_chat_ids(chat_routing.LOOPBACK_PREFIX)
+    unread = await cache.newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
     for chat in await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
-        summary = await _summary(cache, agents, chat, waiting.get(chat.id, 0))
-        summary = replace(summary, unread=chat.id in unread)
+        summary = await _summary(cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id))
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
         (recent if is_recent else older).append(summary)
@@ -504,10 +531,10 @@ async def chat_view(
         summary = await _unstarted_summary(cache, chat_id)
         return ChatView(summary, [], [], [], _progress(sup, summary), None)
     agents = await _Agents.load(cache)
-    summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)))
+    newest = None
     if before is None:
-        unread = chat_id in await cache.list_unread_chat_ids(chat_routing.LOOPBACK_PREFIX)
-        summary = replace(summary, unread=unread)
+        newest = (await cache.newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
+    summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)), newest)
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
     else:

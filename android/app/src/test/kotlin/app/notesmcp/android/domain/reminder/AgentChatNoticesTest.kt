@@ -4,6 +4,7 @@ import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.UnreadAnswer
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,7 +21,8 @@ class AgentChatNoticesTest {
         archived: Boolean = false
     ) = Chat(
         id, ChatKind.DIRECT, "Planner", ChatMode.APPROVE, false, archived, emptyList(),
-        now.minusSeconds(minutesAgo * 60), "Done", "Planner", waiting, unread
+        now.minusSeconds(minutesAgo * 60), "Done", "Planner", waiting, unread,
+        if (unread) UnreadAnswer("m-$id-$minutesAgo", now.minusSeconds(minutesAgo * 60), "Planner", "Done") else null
     )
 
     private fun plan(vararg chats: Chat, shown: Set<String> = emptySet()) =
@@ -44,5 +46,23 @@ class AgentChatNoticesTest {
     fun newActivityInAShownChatIsAnnouncedAgain() {
         val shown = plan(chat("a", 10, unread = true)).map { it.key }.toSet()
         assertEquals(1, plan(chat("a", 1, unread = true), shown = shown).size)
+    }
+
+    @Test
+    fun yourOwnLaterMessageNeitherRepeatsTheAlertNorBecomesItsText() {
+        val answered = chat("a", 5, unread = true)
+        val shown = plan(answered).map { it.key }.toSet()
+        // You wrote again without opening the chat: its activity and preview are now yours, the answer is unchanged.
+        val later = answered.copy(lastActivityAt = now.minusSeconds(60), preview = "and?", previewAuthor = "You")
+        assertTrue(plan(later, shown = shown).isEmpty())
+        val alert = plan(later).single()
+        assertEquals("Planner" to "Done", alert.author to alert.preview)
+    }
+
+    @Test
+    fun anAnswerOlderThanTheWindowIsNotAnnouncedBecauseYouWroteRecently() {
+        val answer = UnreadAnswer("m-old", now.minusSeconds(45 * 60), "Planner", "Done")
+        val chat = chat("a", 1).copy(unread = true, unreadAnswer = answer, preview = "and?", previewAuthor = "You")
+        assertTrue(plan(chat).isEmpty())
     }
 }

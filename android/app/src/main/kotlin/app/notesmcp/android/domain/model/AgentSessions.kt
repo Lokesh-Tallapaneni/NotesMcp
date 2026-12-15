@@ -63,6 +63,9 @@ data class ChatMember(
     val job: String? get() = role ?: about
 }
 
+/** The newest message for you that you have not opened: what an alert about the chat names. */
+data class UnreadAnswer(val id: String, val at: Instant, val author: String, val preview: String)
+
 data class Chat(
     val id: String,
     val kind: ChatKind,
@@ -77,7 +80,9 @@ data class Chat(
     /** Agents' messages waiting for your approval. */
     val waiting: Int,
     /** A message for you that you have not opened yet: a bold row with a dot, never a count. */
-    val unread: Boolean = false
+    val unread: Boolean = false,
+    /** That message; the preview is the chat's latest post, which may be your own. */
+    val unreadAnswer: UnreadAnswer? = null
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }

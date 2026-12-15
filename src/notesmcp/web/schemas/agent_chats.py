@@ -63,6 +63,13 @@ class AgentChatPostResponse(WireModel):
     hop_limit: bool = False
 
 
+class AgentUnreadAnswerResponse(WireModel):
+    id: str
+    at: str
+    author: str
+    preview: str
+
+
 class AgentChatResponse(WireModel):
     id: str
     # direct, pair or group.
@@ -81,6 +88,8 @@ class AgentChatResponse(WireModel):
     waiting: int
     # A message for you that you have not opened yet.
     unread: bool = False
+    # That message, which the latest post (the preview) may not be; null when nothing is unread.
+    unread_answer: AgentUnreadAnswerResponse | None = None
 
 
 class AgentChatsResponse(PageFields):

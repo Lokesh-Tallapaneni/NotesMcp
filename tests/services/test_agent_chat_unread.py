@@ -38,6 +38,11 @@ async def _unread(cache: UnifiedCache) -> dict[str, bool]:
     return {c.title: c.unread for c in [*found.recent, *found.older]}
 
 
+async def _planner(cache: UnifiedCache) -> agent_chat_views.ChatSummary:
+    found = await agent_chat_views.list_chats(cache)
+    return next(c for c in [*found.recent, *found.older] if c.title == "Planner")
+
+
 async def _ask_and_answer(cache: UnifiedCache, wake: WakeRegistry) -> str:
     asked = await messaging.send_post(
         cache, wake, from_prefix=LOCAL, to_prefixes=["plan"], body="status?"
@@ -98,3 +103,23 @@ async def test_reading_leaves_the_message_unacked_for_any_inbox(
 async def test_reading_a_chat_that_does_not_exist_is_not_found(cache: UnifiedCache) -> None:
     with pytest.raises(NotFoundError):
         await agent_chats.mark_read(cache, "direct:nobody")
+
+
+async def test_the_unread_answer_is_the_agents_answer_not_the_persons_later_message(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _ask_and_answer(cache, wake)
+    answered = (await _planner(cache)).unread_answer
+    assert answered is not None
+    # The person writes again without opening the chat: the chat's latest post is now theirs.
+    await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["plan"], body="and?")
+    chat = await _planner(cache)
+    assert chat.preview == "and?"
+    assert chat.unread_answer == answered
+    assert (answered.author, answered.preview) == ("Planner", "done")
+
+
+async def test_a_read_chat_has_no_unread_answer(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _ask_and_answer(cache, wake)
+    await agent_chats.mark_read(cache, chat_id)
+    assert (await _planner(cache)).unread_answer is None

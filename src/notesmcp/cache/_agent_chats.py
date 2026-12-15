@@ -98,22 +98,21 @@ class AgentChatsMixin(AgentMessagesMixin):
         async with self._db.query(" ".join(sql), params) as cur:
             return [_chat(r) async for r in cur]
 
-    async def list_unread_chat_ids(self, loopback: str) -> set[str]:
-        """Chats with a message for the person (``loopback`` or a person key) after their read mark.
+    async def newest_unread_by_chat(self, loopback: str) -> dict[str, StoredChatMessage]:
+        """Per chat, the newest message for the person (``loopback`` or a person key) after their
+        read mark; a chat with none is left out.
 
         Held rows are the Waiting for you queue, not unread messages.
         """
         async with self._db.query(
-            "SELECT DISTINCT c.chat_id FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
             "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
             "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
             "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
-            "AND revoked_at IS NULL))",
+            "AND revoked_at IS NULL)) ORDER BY o.seq ASC",
             (loopback,),
         ) as cur:
-            return {str(r["chat_id"]) async for r in cur}
+            return {row.chat_id: row async for row in (_message(r) async for r in cur)}
 
     @writes
     async def mark_chat_seen(self, chat_id: str) -> None:

@@ -32,8 +32,12 @@ data class AgentChatDto(
     @SerialName("preview_author") val previewAuthor: String? = null,
     val waiting: Int,
     /** A message for you that you have not opened yet. */
-    val unread: Boolean = false
+    val unread: Boolean = false,
+    @SerialName("unread_answer") val unreadAnswer: AgentUnreadAnswerDto? = null
 )
+
+@Serializable
+data class AgentUnreadAnswerDto(val id: String, val at: String, val author: String, val preview: String)
 
 @Serializable
 data class AgentChatListDto(
