@@ -34,6 +34,9 @@ if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
 POSTS_PAGE: Final = 50
+# A view opened at a search hit holds every post from the hit to the newest, up to this many.
+REVEAL_MAX = 2000
+REVEAL_CONTEXT: Final = 10
 MAX_CHATS: Final = 500
 PREVIEW_CHARS: Final = 120
 # Search: the shortest text worth a scan, how many posts one search lists, a snippet's length.
@@ -487,9 +490,14 @@ async def chat_view(
     chat_id: str,
     *,
     before: str | None = None,
+    through: str | None = None,
     limit: int = POSTS_PAGE,
 ) -> ChatView:
-    """One chat a page at a time, newest page first; ``before`` is the oldest post id shown."""
+    """One chat a page at a time, newest page first; ``before`` is the oldest post id shown.
+
+    ``through`` (a search hit) instead shows every post from that one to the newest, with a few
+    before it for context, so the hit can be shown however far back it is.
+    """
     _require_sees_chats()
     chat = await cache.get_chat(chat_id)
     if chat is None:
@@ -500,9 +508,13 @@ async def chat_view(
     if before is None:
         unread = chat_id in await cache.list_unread_chat_ids(chat_routing.LOOPBACK_PREFIX)
         summary = replace(summary, unread=unread)
-    page = await cache.list_chat_posts(chat_id, before=before, limit=limit + 1)
-    more = len(page) > limit
-    page = page[1:] if more else page
+    if through is not None:
+        page, cursor = await _posts_through(cache, chat_id, through)
+    else:
+        page = await cache.list_chat_posts(chat_id, before=before, limit=limit + 1)
+        more = len(page) > limit
+        page = page[1:] if more else page
+        cursor = page[0].post_id if more and page else None
     reader = await _PostReader.load(cache, chat)
     views = await reader.read(cache, page)
     queued = [p for p in views if _is_queued(p)]
@@ -512,8 +524,28 @@ async def chat_view(
         queued=queued if before is None else [],
         held=[row.id for row in await cache.list_held(chat_id)],
         progress=_progress(sup, summary),
-        next_cursor=page[0].post_id if more and page else None,
+        next_cursor=cursor,
     )
+
+
+async def _posts_through(
+    cache: UnifiedCache, chat_id: str, post_id: str
+) -> tuple[list[StoredPost], str | None]:
+    """The chat's posts from ``REVEAL_CONTEXT`` before ``post_id`` to the newest, and the cursor
+    for the ones before those."""
+    post = await cache.get_post(post_id)
+    if post is None or post.chat_id != chat_id:
+        raise NotFoundError("That message is no longer in the chat.")
+    page = await cache.list_chat_posts(chat_id, before=None, limit=REVEAL_MAX + REVEAL_CONTEXT + 1)
+    at = next((n for n, p in enumerate(page) if p.post_id == post_id), None)
+    if at is None or len(page) - at - 1 > REVEAL_MAX:
+        raise ValidationError(
+            field="through",
+            reason=f"That message is more than {REVEAL_MAX} messages back; scroll up to it.",
+        )
+    page = page[max(0, at - REVEAL_CONTEXT) :]
+    older = await cache.count_chat_posts(chat_id, before=page[0].post_id)
+    return page, page[0].post_id if older else None
 
 
 def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, object]]:

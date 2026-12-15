@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agent chats: a search hit far back in a long chat opens at that message, however many messages came after it; the page no longer says the message is gone when it only stopped reading after ten pages. The chat view takes `through=<post id>` for this.
 - Projects: when starring or unstarring a project fails, the star button can be pressed again right away; it used to stay disabled until the list repainted.
 - Insights: opening the cell of a tag named `#ops` lists that tag's tasks, not those of `ops`. A due week past the last date the server can hold (9999-W52) is refused as a bad week instead of failing with a server error.
 - Search: sorted by due date, results follow the actual time, so a due time given with another offset (10:00 +05:30 is before 08:00 UTC) no longer lands in the wrong place. Under a sort, partial-word title matches are picked in that order and page together with the other results, so none is skipped or shown twice between pages.

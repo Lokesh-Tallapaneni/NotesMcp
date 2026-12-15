@@ -606,3 +606,48 @@ def test_an_answer_says_how_long_its_turn_took(server: Server) -> None:
     assert [(p["body"], p["took_s"]) for p in posts] == [("go", None), ("done", 63)]
     exported = server.client.get(f"{UI}/direct:nmcp_plan/export", headers=H).text
     assert "done\n\n_Took 1:03._" in exported
+
+
+def _long_chat(server: Server, count: int) -> list[str]:
+    """``count`` notes to the planner, oldest first, as post ids."""
+    server.agent("nmcp_plan", "Planner", managed=True)
+    return [server.post("direct:nmcp_plan", f"note {n}")["id"] for n in range(count)]
+
+
+def test_a_view_through_a_post_holds_every_post_from_it_to_the_newest(server: Server) -> None:
+    ids = _long_chat(server, 60)
+    plain = server.view("direct:nmcp_plan")
+    assert ids[0] not in [p["id"] for p in plain["posts"]] and plain["next_cursor"]
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[0]}, headers=H)
+    assert r.status_code == 200, r.text
+    assert [p["id"] for p in r.json()["posts"]] == ids
+    assert r.json()["next_cursor"] is None
+
+
+def test_a_view_through_a_post_keeps_a_few_earlier_ones_and_a_cursor(server: Server) -> None:
+    ids = _long_chat(server, 60)
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[20]}, headers=H)
+    shown = [p["id"] for p in r.json()["posts"]]
+    assert shown == ids[10:] and r.json()["next_cursor"] == ids[10]
+
+
+@pytest.mark.parametrize("chat_id", ["direct:nmcp_plan", "direct:nmcp_code"])
+def test_a_view_through_a_post_not_in_the_chat_is_not_found(server: Server, chat_id: str) -> None:
+    _long_chat(server, 2)
+    server.agent("nmcp_code", "Coder", managed=True)
+    other = server.post("direct:nmcp_code", "elsewhere")["id"]
+    target = other if chat_id == "direct:nmcp_plan" else "01JFNOPE00000000000000000"
+    r = server.client.get(f"{UI}/{chat_id}/view", params={"through": target}, headers=H)
+    assert r.status_code == 404, r.text
+
+
+def test_a_post_too_far_back_is_refused_by_name(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    ids = _long_chat(server, 8)
+    monkeypatch.setattr(agent_chat_views, "REVEAL_MAX", 5)
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[0]}, headers=H)
+    assert r.status_code == 422, r.text
+    assert "5" in r.text

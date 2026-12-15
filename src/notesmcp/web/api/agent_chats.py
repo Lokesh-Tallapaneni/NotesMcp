@@ -244,12 +244,18 @@ async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
 
 @ui_router.get("/{chat_id}/view", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_view(
-    request: Request, chat_id: str, before: Annotated[str | None, Query()] = None
+    request: Request,
+    chat_id: str,
+    before: Annotated[str | None, Query()] = None,
+    through: Annotated[str | None, Query()] = None,
 ) -> AgentChatViewResponse:
-    """One chat: a page of posts with statuses, your queued messages, approvals and progress."""
+    """One chat: a page of posts with statuses, your queued messages, approvals and progress.
+
+    ``through`` names a post (a search hit): the view then reaches back to it.
+    """
     cache, _wake = get_cache_and_wake(request)
     sup = app_state.agent_supervisor(request.app)
-    view = await views.chat_view(cache, sup, chat_id, before=before)
+    view = await views.chat_view(cache, sup, chat_id, before=before, through=through)
     return AgentChatViewResponse.model_validate(asdict(view))
 
 

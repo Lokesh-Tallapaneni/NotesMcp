@@ -274,11 +274,18 @@
       setScope(null);
       runSearch();
     }
-    /* Opens a hit's chat at its post, reading earlier pages until the post is there (at most 10). */
-    function reveal(postId, tries) {
+    /* Shows a hit's post in its open chat: one request reaches back to it, however far that is. */
+    function reveal(postId) {
       if (document.getElementById("post-" + postId)) { jump(postId); return; }
-      if (!view || !view.next_cursor || (tries || 0) >= 10) { NM.toast("That message is no longer in the chat"); return; }
-      loadEarlier().then(function () { reveal(postId, (tries || 0) + 1); }, NM.showError);
+      var id = openId;
+      if (!view) return;
+      NM.server.agentChats.view(id, { through: postId }).then(function (v) {
+        if (id !== openId) return;
+        view = v; repaint(view); jump(postId);
+      }, function (err) {
+        // Only the server's "not found" means the message is gone; anything else says what failed.
+        NM.toast(err.status === 404 ? "That message is no longer in the chat" : err.message);
+      });
     }
     function loadEarlier() {
       var id = openId;

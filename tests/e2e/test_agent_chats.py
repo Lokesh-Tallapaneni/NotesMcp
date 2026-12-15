@@ -936,6 +936,32 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
     assert out["cleared"] == ""
 
 
+async def test_a_search_hit_far_back_in_a_long_chat_still_opens_at_it(live: Live) -> None:
+    async def fill(prefix: str) -> None:
+        # More posts than ten pages of 50, the most the page used to read back.
+        for n in range(560):
+            body = "the lighthouse keeper" if n == 0 else f"filler {n}"
+            await messaging.send_post(
+                live.svc.cache, live.wake, from_prefix=prefix,
+                to_prefixes=[messaging.LOOPBACK_PREFIX], body=body,
+            )  # fmt: skip
+
+    def run(page: Any) -> dict[str, Any]:
+        live.call(fill(_agent(page, live, "Planner")["key_prefix"]))
+        page.goto(f"{live.base_url}/agents")
+        page.get_by_role("searchbox", name="Search chats").fill("lighthouse")
+        hits = page.get_by_role("navigation", name="Search results").locator("[data-ac-hit]")
+        expect(hits).to_have_count(1)
+        hits.first.click()
+        flash = page.locator(".ac-chat .ac-post", has_text="the lighthouse keeper")
+        expect(flash).to_be_visible()
+        return {"toasts": page.locator(".toast").all_inner_texts()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert not any("no longer" in t for t in out["toasts"])
+
+
 async def test_a_chat_downloads_as_markdown_from_its_menu(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")

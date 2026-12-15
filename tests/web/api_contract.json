@@ -208,7 +208,8 @@
   "GET /api/ui/agent-chats/{chat_id}/view": {
    "params": [
     "path:chat_id*",
-    "query:before"
+    "query:before",
+    "query:through"
    ],
    "body": [],
    "response": [
