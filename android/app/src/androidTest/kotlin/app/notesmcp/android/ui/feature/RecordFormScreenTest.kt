@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.result.AppError
@@ -175,6 +179,35 @@ class RecordFormScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Title is required.").assertExists()
         assertEquals(emptyList<RecordSaved>(), saved)
+    }
+
+    @Test
+    fun aLongRefusalAtLargeTextNeverPushesSaveOrCancelOffAShortScreen() {
+        // Breaks on fields this form has no place for are said once, above the buttons, joined into one message.
+        editor.result = AppResult.Failure(
+            AppError.RecordRejected(
+                (1..8).map { RecordRuleError("gone_field_$it", "required", null, null, emptyList()) }
+            )
+        )
+        // 360 dp tall is a phone on its side; 200 dp is what is left with the keyboard open.
+        val height = mutableStateOf(360.dp)
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Box(Modifier.width(600.dp).height(height.value)) { form() }
+                }
+            }
+        }
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Backend")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Gone field 1", substring = true).assertExists()
+        for (tall in listOf(360.dp, 200.dp)) {
+            height.value = tall
+            rule.waitForIdle()
+            rule.onNodeWithText("Save").assertIsDisplayed()
+            rule.onNodeWithText("Cancel").assertIsDisplayed()
+        }
     }
 
     private fun inList(title: String) = hasText(title) and hasAnyAncestor(hasTestTag(MATCHES_TAG))

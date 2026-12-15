@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -146,15 +147,21 @@ private fun RecordFormBody(
 
 /**
  * Cancel and Save, pinned under the fields so a long form never hides them; Save last, where the eye ends. Why a save
- * failed sits just above them, in view when Save is tapped (a field's own error sits under that field).
+ * failed sits just above them, in view when Save is tapped (a field's own error sits under that field). That message
+ * shares the height left with the fields, so a long one (several rules, large text, the keyboard open) takes at most
+ * half of it and scrolls, and never pushes Save or Cancel off the screen.
  */
 @Composable
-private fun FormActions(message: String?, saving: Boolean, onSave: () -> Unit, onCancel: () -> Unit) {
+private fun ColumnScope.FormActions(message: String?, saving: Boolean, onSave: () -> Unit, onCancel: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(AppTheme.colors.line))
+    message?.let {
+        Box(
+            Modifier.weight(1f, fill = false).fillMaxWidth().background(AppTheme.colors.bg)
+                .verticalScroll(rememberScrollState())
+                .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
+        ) { FieldError(it) }
+    }
     Column(Modifier.fillMaxWidth().background(AppTheme.colors.bg)) {
-        Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(AppTheme.colors.line))
-        message?.let {
-            Box(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)) { FieldError(it) }
-        }
         Row(
             // The bar is the bottom of the page, so it keeps the room the + button, the offline chip or a toast need.
             Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
