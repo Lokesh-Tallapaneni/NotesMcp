@@ -239,7 +239,12 @@ from notesmcp.web.schemas.sources import (
     SyncResultsMapResponse,
     SyncRulesResponse,
 )
-from notesmcp.web.schemas.tags import TagCountResponse, TagsListResponse
+from notesmcp.web.schemas.tags import (
+    TagChangedResponse,
+    TagCountResponse,
+    TagDeletedResponse,
+    TagsListResponse,
+)
 from notesmcp.web.schemas.tasks import (
     NextDueResponse,
     PlanResponse,
@@ -473,7 +478,9 @@ __all__ = [
     "SyncResultsMapResponse",
     "SyncRulesResponse",
     "TabCountsResponse",
+    "TagChangedResponse",
     "TagCountResponse",
+    "TagDeletedResponse",
     "TagsListResponse",
     "TaskRowResponse",
     "TaskStatusResponse",

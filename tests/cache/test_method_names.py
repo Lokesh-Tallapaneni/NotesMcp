@@ -17,6 +17,7 @@ WRITES = {
     "dismiss",
     "ensure", "insert", "link", "mark", "merge", "migrate", "open", "optimize", "pin", "prune",
     "purge", "rebuild", "reconcile", "record", "rekey", "remove", "rename", "replace", "resolve",
+    "restore",
     "save",
     "set", "stamp", "transaction", "unlink", "unpin", "update", "upsert", "verify",
 }  # fmt: skip

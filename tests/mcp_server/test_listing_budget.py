@@ -11,8 +11,9 @@ from typing import Any
 from tests.mcp_server._helpers import make_server, make_service
 
 # Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
-# by 50 when send_message named the waiting_for_usage_limit status.
-LISTING_MAX_CHARS = 101_550
+# by 50 when send_message named the waiting_for_usage_limit status, and by 350 when the tag rename,
+# merge and delete answers gained change_id (the change that undoes them).
+LISTING_MAX_CHARS = 101_900
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -68,7 +69,7 @@ TOOL_MAX_CHARS = {
     "create_tag": 700,
     "delete_dependency": 650,
     "delete_link": 550,
-    "delete_tag": 500,
+    "delete_tag": 700,
     "drain_messages": 1_550,
     "duplicate_item": 2_650,
     "edit_comment": 1_000,
@@ -98,10 +99,10 @@ TOOL_MAX_CHARS = {
     "list_record_types": 1_350,
     "list_sources": 1_550,
     "list_tags": 1_250,
-    "merge_tags": 800,
+    "merge_tags": 850,
     "receive_messages": 1_700,
     "register_agent": 1_600,
-    "rename_tag": 800,
+    "rename_tag": 900,
     "send_message": 1_650,
     "summarize_items": 1_550,
     "sync_sources": 1_450,

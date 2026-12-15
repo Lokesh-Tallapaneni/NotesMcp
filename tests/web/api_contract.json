@@ -152,7 +152,9 @@
     "path:tag_id*"
    ],
    "body": [],
-   "response": []
+   "response": [
+    "change_id"
+   ]
   },
   "GET /": {
    "params": [],
@@ -1532,6 +1534,7 @@
     "preview_author",
     "title",
     "unread",
+    "unread_answer",
     "waiting"
    ]
   },
@@ -1765,6 +1768,7 @@
     "name*"
    ],
    "response": [
+    "change_id",
     "id",
     "item_count",
     "name"
@@ -1789,6 +1793,7 @@
     "preview_author",
     "title",
     "unread",
+    "unread_answer",
     "waiting"
    ]
   },
@@ -2910,6 +2915,7 @@
     "into_id*"
    ],
    "response": [
+    "change_id",
     "id",
     "item_count",
     "name"

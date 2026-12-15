@@ -108,6 +108,7 @@ def test_a_rename_answers_the_renamed_tag(client: TestClient) -> None:  # noqa: 
         "id": tag_id(client, "beta", H),
         "name": "beta",
         "item_count": 1,
+        "change_id": _tag_events(client)[0]["id"],
     }
 
 
@@ -117,15 +118,15 @@ def test_tag_changes_in_activity_show_the_old_and_new_name(client: TestClient) -
     _rename(client, "alpha", "beta")
     _merge(client, "beta", "gamma")
     _delete(client, "delta")
-    diffs = {e["op"]: e["diff"] for e in _tag_events(client)}
-    assert diffs == {
-        "rename_tag": {"name": ["alpha", "beta"]},
-        "merge_tag": {"name": ["beta", "gamma"]},
-        "delete_tag": {"name": ["delta", None]},
+    names = {e["op"]: e["diff"]["name"] for e in _tag_events(client)}
+    assert names == {
+        "rename_tag": ["alpha", "beta"],
+        "merge_tag": ["beta", "gamma"],
+        "delete_tag": ["delta", None],
     }
 
 
-def test_an_agents_tag_change_is_shown_but_not_queued_for_review(
+def test_an_agents_tag_change_is_shown_and_undoable_but_not_queued_for_review(
     client: TestClient,  # noqa: F811
 ) -> None:
     import asyncio
@@ -138,5 +139,7 @@ def test_an_agents_tag_change_is_shown_but_not_queued_for_review(
     assert _rename(client, "alpha", "beta", headers).status_code == 200
     (event,) = _tag_events(client)
     assert event["is_agent"] and event["diff"] == {"name": ["alpha", "beta"]}
-    assert event["revertable"] is False
+    assert event["revertable"] is True
     assert client.get("/api/v1/inbox/changes", headers=H).json()["total"] == 0
+    assert client.post(f"/api/v1/inbox/changes/{event['id']}/revert", headers=H).status_code == 200
+    assert tag_id(client, "alpha", H)

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 # Which value of a diff's [before, after] pair a review sets or expects.
 _BEFORE, _AFTER = 0, 1
+_TAG_OPS = frozenset({"rename_tag", "merge_tag", "delete_tag"})
 
 
 class ReviewWrites(CallerCache):
@@ -37,6 +38,10 @@ class ReviewWrites(CallerCache):
     _clock: Callable[[], datetime]
 
     if TYPE_CHECKING:  # the item writes a revert replays, provided by the collaborator
+
+        async def _revert_tag_change(
+            self, change: dict[str, Any], diff: dict[str, Any]
+        ) -> None: ...
 
         async def update_item(
             self,
@@ -139,7 +144,9 @@ class ReviewWrites(CallerCache):
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be reverted")
         item_id = ItemId(str(change["item_id"]))
-        if "__created__" in diff:
+        if str(change["op"]) in _TAG_OPS:
+            await self._revert_tag_change(change, diff)
+        elif "__created__" in diff:
             await self.archive_item(item_id)
         else:
             await self._require_side(item_id, diff, _AFTER, "revert it by hand")
@@ -158,6 +165,8 @@ class ReviewWrites(CallerCache):
         diff = json.loads(change["diff"]) if change["diff"] else None
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be put back")
+        if str(change["op"]) in _TAG_OPS:
+            raise ConflictError("an undone tag change is not put back; make it again on Tags")
         item_id = ItemId(str(change["item_id"]))
         if "__created__" in diff:
             await self.restore_item(item_id)

@@ -115,10 +115,34 @@
 
   /* ---------------- tags ---------------- */
   state.tagFilter = "";
-  function confirmMerge(pair) {
-    var from = pair[0], into = pair[1], n = (state.tagCounts || {})[from] || 0, md = document.getElementById("merge-dialog");
-    md.innerHTML = '<h2 class="h2 u-text-18">Merge #' + NM.esc(from) + " into #" + NM.esc(into) + '?</h2><p class="meta s-2da9f59">' + n + (n === 1 ? " item moves" : " items move") + " to #" + NM.esc(into) + ". #" + NM.esc(from) + ' is removed. This cannot be undone.</p><div class="s-6e51eb0"><button type="button" class="btn quiet" data-merge-cancel>Cancel</button><button type="button" class="btn primary" data-merge-go data-from="' + NM.esc(from) + '" data-into="' + NM.esc(into) + '">Merge</button></div>';
-    md.showModal();
+  /* A tag change is logged; Undo reverts that entry, so Delete and Merge need no confirm. */
+  function runTagChange(call, said) {
+    clear();
+    return call.then(function (r) {
+      state.editing = null;
+      if (r && r.change_id != null) NM.toast(said(r), function () { return NM.server.inbox.revert(r.change_id).then(function () { return load(); }).then(NM.refreshNav).catch(fail); });
+      else if (r) NM.toast(said(r));
+      return load();
+    }).then(NM.refreshNav).catch(fail);
+  }
+  function itemsLine(n) { return n === 1 ? "1 item" : n + " items"; }
+  function deleteTag(name) {
+    var n = (tagPager.items.filter(function (x) { return x.name === name; })[0] || {}).item_count || 0;
+    runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
+  }
+  function mergeTag(from, into) {
+    runTagChange(NM.server.tags.merge(tagId(from), into.id), function () { return "Merged #" + from + " into #" + into.name; });
+  }
+  function pickMergeTarget(from) {
+    NM.paletteChoose({
+      placeholder: "Merge #" + from + " into which tag?",
+      choices: function (typed) {
+        return NM.server.tags.list({ q: typed.trim().replace(/^#/, ""), limit: 30 }).then(function (r) {
+          return r.items.filter(function (t) { return t.name !== from; }).map(function (t) { return { label: "#" + t.name, sub: itemsLine(t.item_count), value: t }; });
+        });
+      },
+      apply: function (into) { mergeTag(from, into); },
+    });
   }
   function similar(a, b) {
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
@@ -164,13 +188,14 @@
         ? '<form data-tagrename="' + NM.esc(t.name) + '" class="s-49cd092"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
         : '<a class="link" href="/search?q=' + encodeURIComponent("#" + t.name) + '">#' + NM.esc(t.name) + "</a>" + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
       var used = t.item_count + (t.item_count === 1 ? " item" : " items");
-      var del = state.confirm === t.name ? '<button class="btn danger" data-tagdel="' + NM.esc(t.name) + '">Remove #' + NM.esc(t.name) + " from " + used + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
+      // One menu per row; its entries click these hidden controls, as on the Inbox.
+      var tn = NM.esc(t.name), actions = '<span hidden><button type="button" data-tagedit="' + tn + '"></button><button type="button" data-tagmerge="' + tn + '"></button><button type="button" data-tagdel="' + tn + '"></button></span><button type="button" class="btn quiet row-more tag-more" data-tag-more="' + tn + '" aria-haspopup="menu" aria-label="Actions for #' + tn + ', used by ' + used + '">' + NM.MORE_ICON + "</button>";
       var from = fromOf[t.name];
-      return "<tr><td>" + name + '</td><td class="num">' + NM.cellLabel("Open") + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + c.overdue + '</td><td class="num">' + NM.cellLabel("Done") + c.done + '</td><td class="num">' + NM.cellLabel("Notes") + (notes[t.name] || 0) + '</td><td class="use-col"><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td>' + (showFrom ? "<td>" + (from ? NM.cellLabel("From") + from : "") + "</td>" : "") + '<td class="s-4ede699"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
+      return "<tr><td>" + name + '</td><td class="num">' + NM.cellLabel("Open") + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + c.overdue + '</td><td class="num">' + NM.cellLabel("Done") + c.done + '</td><td class="num">' + NM.cellLabel("Notes") + (notes[t.name] || 0) + '</td><td class="use-col"><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td>' + (showFrom ? "<td>" + (from ? NM.cellLabel("From") + from : "") + "</td>" : "") + '<td class="s-4ede699">' + actions + "</td></tr>";
     }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match “" + NM.esc(q) + "”." : "No tags yet. Add #tags to items.") + "</div>";
     var tidy = [];
-    all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
-    all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div>' + (state.confirm === t.name ? '<button class="btn danger" data-tagdel="' + NM.esc(t.name) + '">Delete #' + NM.esc(t.name) + "?</button>" : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>') + "</div>"); });
+    all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '" aria-label="Merge #' + NM.esc(drop.name) + " into #" + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
+    all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '" aria-label="Delete #' + NM.esc(t.name) + '">Delete</button></div>'); });
     // Tidy up is drawn only when it has a suggestion; otherwise the table takes the width.
     var main = '<div class="panel u-scroll-x">' + table + tagPager.footer() + "</div>";
     host.innerHTML = tidy.length ? '<div class="cols s-c25fd40">' + main + '<aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + tidy.join("") + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>' : main;
@@ -310,15 +335,14 @@
       var undoneEntry = (state.shownFeed || []).filter(function (x) { return String(x.id) === revertId; })[0];
       a.disabled = true;
       NM.server.inbox.revert(revertId).then(function () { NM.toast(NM.REVIEW.named(NM.REVIEW.undone, undoneEntry && undoneEntry.item_title)); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
-    if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
-    var md = document.getElementById("merge-dialog");
-    if (md && (t.closest("[data-merge-cancel]") || t === md)) { md.close(); return; }
-    if ((a = t.closest("[data-merge-go]"))) {
-      var from = a.getAttribute("data-from"), into = a.getAttribute("data-into");
-      a.disabled = true; md.close();
-      run(NM.server.tags.merge(tagId(from), tagId(into)), "Merged #" + from + " into #" + into);
+    if ((a = t.closest("[data-merge]"))) {
+      var pair = a.getAttribute("data-merge").split("|");
+      a.disabled = true;
+      mergeTag(pair[0], { id: tagId(pair[1]), name: pair[1] });
       return;
     }
+    if ((a = t.closest("[data-tag-more]"))) { NM.rowMenu(a, "Actions for #" + a.getAttribute("data-tag-more"), [["tagedit", "Rename"], ["tagmerge", "Merge into…"], ["tagdel", "Delete"]]); return; }
+    if ((a = t.closest("[data-tagmerge]"))) { pickMergeTarget(a.getAttribute("data-tagmerge")); return; }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
     if ((a = t.closest("[data-star]"))) {
       a.disabled = true;
@@ -356,10 +380,9 @@
     }
     if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
-    if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
-    // A double click on Delete would land its second click on the confirmation that replaced it.
+    // The second click of a double click must not delete the row that moved under it.
     if ((a = t.closest("[data-tagdel]")) && e.detail > 1) return;
-    if ((a = t.closest("[data-tagdel]"))) { run(NM.server.tags.remove(tagId(a.getAttribute("data-tagdel"))), "Deleted tag: #" + a.getAttribute("data-tagdel")); return; }
+    if ((a = t.closest("[data-tagdel]"))) { a.disabled = true; deleteTag(a.getAttribute("data-tagdel")); return; }
     if ((a = t.closest("[data-sync]"))) {
       var name = a.getAttribute("data-sync");
       a.disabled = true;
@@ -425,9 +448,9 @@
       run(NM.server.projects.update(f.getAttribute("data-move-form"), { parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
-      run(NM.server.tags.rename(tagId(from), f.elements.new_name.value.trim()).then(function (r) {
-        NM.toast(r.name === from ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.name);
-      }));
+      runTagChange(NM.server.tags.rename(tagId(from), f.elements.new_name.value.trim()), function (r) {
+        return r.change_id == null ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.name;
+      });
     }
   });
 

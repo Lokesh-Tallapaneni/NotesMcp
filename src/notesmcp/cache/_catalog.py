@@ -198,9 +198,14 @@ class CatalogMixin(CacheHost):
             await db.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
             await db.search.reindex_tag_items(tag_id)
 
-    async def merge_tag(self, source_id: str, target_id: str) -> None:
-        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
+    async def merge_tag(self, source_id: str, target_id: str) -> tuple[list[str], list[str]]:
+        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``.
+
+        Answers the items that carried ``source_id`` and those of them that gained ``target_id``.
+        """
         async with self.transaction() as db:
+            carried = await self._tag_item_ids(source_id)
+            had_target = set(await self._tag_item_ids(target_id))
             await db.execute(
                 "UPDATE item_tags SET tag_id = ? WHERE tag_id = ? AND item_id NOT IN "
                 "(SELECT item_id FROM item_tags WHERE tag_id = ?)",
@@ -209,11 +214,54 @@ class CatalogMixin(CacheHost):
             await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
             await db.execute("DELETE FROM tags WHERE id = ?", (source_id,))
             await db.search.reindex_tag_items(target_id)
+        return carried, [i for i in carried if i not in had_target]
 
-    async def delete_tag(self, tag_id: str) -> None:
+    async def delete_tag(self, tag_id: str) -> list[str]:
+        """Remove the tag from every item; answers the items that carried it."""
         async with self.transaction() as db:
+            carried = await self._tag_item_ids(tag_id)
             await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
             await db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        return carried
+
+    async def restore_tag(
+        self,
+        tag_id: str,
+        name: str,
+        item_ids: list[str],
+        *,
+        taken_from: tuple[str, list[str]] | None = None,
+    ) -> None:
+        """Put a deleted or merged tag back with its id, on the items it was on that still exist.
+
+        ``taken_from`` is ``(tag_id, item_ids)``: the merge target, taken off the items that only
+        carried it because of the merge.
+        """
+        async with self.transaction() as db:
+            await db.execute("INSERT INTO tags (id, name) VALUES (?, ?)", (tag_id, name))
+            for start in range(0, len(item_ids), 500):
+                chunk = item_ids[start : start + 500]
+                await db.execute(
+                    "INSERT INTO item_tags (item_id, tag_id) SELECT id, ? FROM items "
+                    f"WHERE id IN ({','.join('?' * len(chunk))})",
+                    (tag_id, *chunk),
+                )
+            if taken_from is not None:
+                into_id, gained = taken_from
+                for start in range(0, len(gained), 500):
+                    chunk = gained[start : start + 500]
+                    await db.execute(
+                        "DELETE FROM item_tags WHERE tag_id = ? "
+                        f"AND item_id IN ({','.join('?' * len(chunk))})",
+                        (into_id, *chunk),
+                    )
+            await db.search.reindex_tag_items(tag_id)
+
+    async def _tag_item_ids(self, tag_id: str) -> list[str]:
+        async with self._db.query(
+            "SELECT item_id FROM item_tags WHERE tag_id = ? ORDER BY item_id", (tag_id,)
+        ) as cur:
+            return [str(row["item_id"]) async for row in cur]
 
     def _fenced_tags_sql(self) -> tuple[str, list[Any]]:
         """`` AND ...`` keeping to tags that an item inside the fence carries."""

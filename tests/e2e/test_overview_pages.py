@@ -199,10 +199,6 @@ def _small_shell_items(seeded: Seeded, project_id: str) -> dict[str, Any]:
         expect(page.locator("[data-search-in=tasks] .count")).to_be_visible()
         out["search_tasks_count"] = page.locator("[data-search-in=tasks] .count").inner_text()
 
-        page.goto(f"{seeded.base_url}/tags")
-        page.locator("[data-tagconfirm=lonely]").first.click()
-        out["tag_delete_class"] = page.locator("[data-tagdel=lonely]").first.get_attribute("class")
-
         page.goto(f"{seeded.base_url}/agents")
         tiles = page.locator(".tile-strip")
         # The page draws placeholder tiles first; wait for the filled tool set, not the label.
@@ -244,6 +240,5 @@ async def test_the_small_shell_items(seeded: Seeded) -> None:
     # SHELL-31: page sizes read as totals ("Everyone 50", "Tasks 41").
     assert out["activity_count"].endswith("+")
     assert out["search_tasks_count"].endswith("+")
-    # SHELL-33: the destructive tag confirm was the accent "go" button; Agents showed an env var.
-    assert "danger" in out["tag_delete_class"] and "primary" not in out["tag_delete_class"]
+    # SHELL-33: Agents showed an env var (a tag delete no longer confirms: it has Undo).
     assert "NOTESMCP_" not in out["agents_tiles"] and "All tools" in out["agents_tiles"]

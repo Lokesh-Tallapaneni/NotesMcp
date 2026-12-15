@@ -59,8 +59,9 @@ class ChangesMixin(CacheHost):
         request_id: str | None,
         by_agent: bool,
         diff: dict[str, Any] | None = None,
-    ) -> None:
-        """Append one row to the change log (the ``prune_change_log`` job drops old ones).
+    ) -> int:
+        """Append one row to the change log and answer its id (the ``prune_change_log`` job drops
+        old ones).
 
         A reviewable change made in the same request, by the same key, to the same item as an
         earlier one still awaiting review is folded into that row, so one ``update_item`` that
@@ -86,7 +87,7 @@ class ChangesMixin(CacheHost):
                     (json.dumps(kept) if kept else None, now.isoformat(), earlier["id"]),
                 )
                 await self._announce_change(item_id, op, actor_label, by_agent)
-                return
+                return int(earlier["id"])
         await db.execute(
             "INSERT INTO item_changes "
             "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
@@ -102,7 +103,13 @@ class ChangesMixin(CacheHost):
                 int(by_agent),
             ),
         )
+        # Under the write lock, so the newest row for this item is the one just written.
+        async with db.query(
+            "SELECT MAX(id) AS id FROM item_changes WHERE item_id = ?", (item_id,)
+        ) as cur:
+            row = await cur.fetchone()
         await self._announce_change(item_id, op, actor_label, by_agent)
+        return int(row["id"]) if row else 0
 
     @writes
     async def record_sync_changes(

@@ -271,55 +271,100 @@ class CatalogWrites(CallerCache):
             )
         return row
 
-    async def rename_tag(self, tag_id: str, name: str) -> Tag:
-        """Rename a local tag to a name no other tag has (a case-only rename changes nothing)."""
+    async def rename_tag(self, tag_id: str, name: str) -> tuple[Tag, int | None]:
+        """Rename a local tag to a name no other tag has (a case-only rename changes nothing).
+
+        Answers the tag and the logged change (None when nothing changed).
+        """
         row = await self._require_local_tag(tag_id)
         new_name, old_name = normalize_tag_name(name), str(row["name"])
         if new_name == old_name:
-            return row_to_tag(row)
+            return row_to_tag(row), None
         existing = await self._cache.get_tag_by_name(new_name)
         if existing is not None:
             raise ConflictError(f"tag {new_name!r} already exists; merge into it instead")
         await self._cache.rename_tag(tag_id, new_name)
-        await self._log_tag_change("rename", tag_id, old_name, new_name)
-        return row_to_tag({**row, "name": new_name})
+        change = await self._log_tag_change("rename", tag_id, {"name": [old_name, new_name]})
+        return row_to_tag({**row, "name": new_name}), change
 
-    async def merge_tags(self, tag_id: str, into_id: str) -> Tag:
-        """Fold a local tag into another existing tag; answers the tag that remains."""
+    async def merge_tags(self, tag_id: str, into_id: str) -> tuple[Tag, int]:
+        """Fold a local tag into another existing tag; answers the tag that remains and the
+        logged change."""
         row = await self._require_local_tag(tag_id)
         if into_id == tag_id:
             raise ValidationError(field="into_id", reason="cannot merge a tag into itself")
         into = await self._cache.get_tag_row(into_id)
         if into is None:
             raise NotFoundError(f"tag not found: {into_id}")
-        await self._cache.merge_tag(tag_id, into_id)
-        await self._log_tag_change("merge", tag_id, str(row["name"]), str(into["name"]))
-        return row_to_tag(into)
+        carried, gained = await self._cache.merge_tag(tag_id, into_id)
+        change = await self._log_tag_change(
+            "merge",
+            tag_id,
+            {
+                "name": [str(row["name"]), str(into["name"])],
+                "tag_id": [tag_id, into_id],
+                "items": [carried, gained],
+            },
+        )
+        return row_to_tag(into), change
 
-    async def delete_tag(self, tag_id: str) -> None:
-        """Remove a local tag from every item."""
+    async def delete_tag(self, tag_id: str) -> int:
+        """Remove a local tag from every item; answers the logged change."""
         row = await self._require_local_tag(tag_id)
         await guard(self._cache, "delete_tag", item_id=f"tag:{tag_id}", synced=False, is_note=False)
-        await self._cache.delete_tag(tag_id)
-        await self._log_tag_change("delete", tag_id, str(row["name"]), None)
+        carried = await self._cache.delete_tag(tag_id)
+        return await self._log_tag_change(
+            "delete", tag_id, {"name": [str(row["name"]), None], "items": [carried, []]}
+        )
 
-    async def _log_tag_change(
-        self, action: str, tag_id: str, old_name: str, new_name: str | None
-    ) -> None:
+    async def _revert_tag_change(self, change: dict[str, Any], diff: dict[str, Any]) -> None:
+        """Undo a logged tag rename, merge or delete, refusing when it would clobber later work.
+
+        A deleted or merged tag comes back with its id on the items it was on that still exist;
+        undoing a merge also takes the target off the items that only had it from the merge.
+        """
+        tag_id = str(change["item_id"]).removeprefix("tag:")
+        old_name, new_name = diff["name"]
+        if change["op"] == "rename_tag":
+            row = await self._cache.get_tag_row(tag_id)
+            if row is None or row["name"] != new_name:
+                raise ConflictError(f"tag #{new_name} changed since; rename it by hand")
+            await self._require_free_tag_name(old_name)
+            await self._cache.rename_tag(tag_id, old_name)
+            return
+        if await self._cache.get_tag_row(tag_id) is not None:
+            raise ConflictError(f"tag #{old_name} exists again; change it by hand")
+        await self._require_free_tag_name(old_name)
+        carried, gained = diff["items"]
+        if change["op"] == "delete_tag":
+            await self._cache.restore_tag(tag_id, old_name, carried)
+            return
+        into_id = diff["tag_id"][1]
+        if await self._cache.get_tag_row(into_id) is None:
+            raise ConflictError(f"tag #{new_name} was deleted since; tag the items by hand")
+        await self._cache.restore_tag(tag_id, old_name, carried, taken_from=(into_id, gained))
+
+    async def _require_free_tag_name(self, name: str) -> None:
+        if await self._cache.get_tag_by_name(name) is not None:
+            raise ConflictError(f"another tag is named #{name} now; rename or merge it by hand")
+
+    async def _log_tag_change(self, action: str, tag_id: str, diff: dict[str, Any]) -> int:
         """One Activity entry for the whole tag change, not one per item that carries the tag.
 
-        The diff names the tag before and after; tag changes are not item edits, so the review
-        queue leaves them out.
+        ``name`` holds the tag's name before and after; a delete or merge also keeps ``items``
+        (the items that carried the tag, then those that gained the merge target) and a merge
+        ``tag_id`` (this tag, then the target), so the change can be undone. Tag changes are not
+        item edits, so the review queue leaves them out.
         """
         actor = current_actor()
-        await self._cache.record_item_change(
+        return await self._cache.record_item_change(
             item_id=f"tag:{tag_id}",
             op=f"{action}_tag",
             actor_prefix=actor.prefix if actor else "system",
             actor_label=actor.label if actor else "system",
             request_id=current_request_id(),
             by_agent=is_agent(actor),
-            diff={"name": [old_name, new_name]},
+            diff=diff,
         )
 
     async def create_tag(self, name: str) -> tuple[Tag, bool]:
