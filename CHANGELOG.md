@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Agent chats: a `~~~` or shorter fence line inside a longer code block no longer ends the block, in the live answer on the web or in the phone's rendering; a fence closes only on the same character, at least as long, with nothing after it.
 - Settings keys: a tool's or phone's key that is first used while a new key for it is being made is no longer revoked as "never used". The check and the revoke are now one database write.
 - Notes: text typed while a save that then conflicts is still in flight now shows as "Yours", and Keep mine and Keep both save it; before, it was dropped. Finishing a note while you are already editing the next one no longer closes that editor, and its Saved toast and Undo now name and restore the note you finished, not the one you opened.
 - Tree: a child or "No parent" list that arrives after you switch project or filter is dropped. Before, it could put the previous project's rows under the new project's "No parent".

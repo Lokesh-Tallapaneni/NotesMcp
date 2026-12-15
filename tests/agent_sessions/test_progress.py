@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
+
 from notesmcp.agent_sessions.progress import (
     MAX_STEPS,
     MAX_TEXT_BYTES,
@@ -167,6 +169,23 @@ def test_a_blank_line_inside_an_open_code_fence_does_not_end_a_block() -> None:
     assert (first.html, first.stable_lines) == ("", 0)
     second = _drain(progress, "```\n\nDone")
     assert 'class="language-py"' in second.html and "<pre" in second.html
+    assert second.stable_lines == 6
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        pytest.param("~~~", id="other-character"),
+        pytest.param("``", id="too-short"),
+        pytest.param("```` x", id="text-after-the-fence"),
+    ],
+)
+def test_a_line_that_cannot_close_the_fence_keeps_it_open(inner: str) -> None:
+    progress = _turn()
+    first = _drain(progress, f"````md\n{inner}\n\nstill code\n")
+    assert (first.html, first.stable_lines) == ("", 0)
+    second = _drain(progress, "````\n\nDone")
+    assert "still code" in second.html and "<pre" in second.html
     assert second.stable_lines == 6
 
 

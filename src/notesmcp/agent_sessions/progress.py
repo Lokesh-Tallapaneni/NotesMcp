@@ -66,13 +66,26 @@ _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 def _stable_lines(text: str) -> int:
-    """How many whole lines of ``text`` end in a blank line outside a code fence."""
-    stable, in_fence = 0, False
+    """How many whole lines of ``text`` end in a blank line outside a code fence.
+
+    A fence closes only on the same character, at least as long, with nothing after it
+    (CommonMark), so a shorter or ``~~~`` line inside a ```` block stays code.
+    """
+    stable, opener = 0, ""
     for n, line in enumerate(text.split("\n")[:-1]):
-        if _FENCE.match(line):
-            in_fence = not in_fence
-        elif not in_fence and not line.strip():
-            stable = n + 1
+        fence = _FENCE.match(line)
+        if not opener:
+            if fence:
+                opener = fence.group(1)
+            elif not line.strip():
+                stable = n + 1
+        elif (
+            fence
+            and fence.group(1)[0] == opener[0]
+            and len(fence.group(1)) >= len(opener)
+            and not line[fence.end() :].strip()
+        ):
+            opener = ""
     return stable
 
 
