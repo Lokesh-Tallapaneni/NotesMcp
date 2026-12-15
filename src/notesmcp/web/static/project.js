@@ -31,8 +31,11 @@
   function tile(label, value, sub, cls) {
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + ' s-4bdfdaa">' + value + (sub ? ' <span class="meta s-57a3141">' + sub + "</span>" : "") + "</div></div>";
   }
+  /* A task row: its circle completes it, as on Today, Tasks and Inbox (X does the same on the focused row). */
   function line(t, detail) {
-    return '<div class="row s-fdd09d8">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
+    var lead = t.status === "done" ? NM.status(t.status)
+      : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>";
+    return '<div class="row s-fdd09d8">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
   function burnup(points, width) {
     // Drawn at the real width, so text keeps the type scale instead of scaling with the SVG; the right pad keeps the last date inside.
@@ -161,8 +164,24 @@
     if (tab !== "tasks") showTab("tasks", true);
     $("add-task-input").focus();
   });
+  function titleOf(id) {
+    var hit = view ? view.tasks.concat(view.blocking).filter(function (t) { return t.id === id; })[0] : null;
+    return hit ? hit.title : "";
+  }
+  function complete(id, b) {
+    var untick = NM.itemActions.tick(b);
+    if (!untick) return;
+    var title = titleOf(id);
+    NM.itemActions.run("done", [id], b).then(function (res) {
+      if (!res.ok.length) untick();
+      NM.itemActions.report(res, load, { title: title, retry: function () { complete(id, b); } });
+      load(); NM.refreshNav();
+    });
+  }
   var dlg = $("update-dialog");
   document.addEventListener("click", function (e) {
+    var done = e.target.closest('#main [data-act="done"]');
+    if (done) { complete(done.getAttribute("data-id"), done); return; }
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
     if (e.target.id === "ud-cancel") { dlg.close(); return; }
     if (e.target.id === "restore-project") {
