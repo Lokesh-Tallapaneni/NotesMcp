@@ -3727,6 +3727,11 @@ bdi {
   color: var(--ink-2);
   font: var(--type-caption);
 }
+.keys-btn {
+  margin-top: 12px;
+  gap: 6px;
+  color: var(--ink-2);
+}
 
 /* --- responsive --------------------------------------------------------------------------- */
 @media (max-width: 1199.98px) {
@@ -4155,6 +4160,7 @@ dialog[open] {
 /* Keyboard shortcuts mean nothing on a touch-only screen. */
 @media (hover: none) and (pointer: coarse) {
   .hints,
+  .keys-btn,
   #side kbd {
     display: none;
   }

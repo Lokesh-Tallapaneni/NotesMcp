@@ -220,6 +220,7 @@
       }
     });
     dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-keymap]")) dlg.close(); });
+    document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-open-keymap]")) dlg.showModal(); });
   }
   NM.wirePalette = wirePalette;
   NM.wireHoverCard = wireHoverCard;

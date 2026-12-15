@@ -81,7 +81,9 @@
   <div id="sheet-body"></div>
 </dialog>
 
-<div class="hints" aria-label="Keyboard shortcuts">
+{#- Shown until a row key has been used once; after that one button leads to the full list (?). #}
+<button type="button" class="btn quiet keys-btn" data-open-keymap hidden><kbd>?</kbd> Keyboard shortcuts</button>
+<div class="hints" id="task-keys" aria-label="Keyboard shortcuts">
   <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> select</span><span><kbd>E</kbd> archive</span>
   <span><kbd>H</kbd> snooze</span><span><kbd>Space</kbd> peek</span><span><kbd>↵</kbd> open</span><span><kbd>C</kbd> new item</span><span><kbd data-mod="K">Ctrl K</kbd> search</span>
 </div>

@@ -602,7 +602,22 @@
       searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
     }
   });
+  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them. */
+  var KEYS_USED = "nm-task-keys-used";
+  function keysUsed() { try { return localStorage.getItem(KEYS_USED) === "1"; } catch (_) { return false; } }
+  function rememberKeysUsed() { try { localStorage.setItem(KEYS_USED, "1"); } catch (_) { /* nothing to keep it in */ } }
+  if (keysUsed()) {
+    document.getElementById("task-keys").hidden = true;
+    document.querySelector("[data-open-keymap]").hidden = false;
+  }
+  // Space and Enter also press buttons, so they count only on a task row.
+  function isRowKey(e) {
+    if (NM.isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === "j" || e.key === "k" || e.key === "x" || e.key === "e") return true;
+    return (e.key === " " || e.key === "Enter") && !!(e.target.closest && e.target.closest(".task[data-id]"));
+  }
   document.addEventListener("keydown", function (e) {
+    if (state.data && isRowKey(e) && !keysUsed()) rememberKeysUsed();
     if (e.key === "Escape") { var opener = closePops(); if (opener) { opener.focus(); return; } }
     // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
     if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
