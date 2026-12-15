@@ -183,7 +183,7 @@ private class Reader(
     private fun readTimeAlone(words: List<String>, index: Int, length: Int): Int {
         val used = words.subList(index, index + length)
         val at = if (words[index].equals("at", ignoreCase = true)) 1 else 0
-        val time = timeAt(words, index + at) ?: return 0
+        val time = timeAt(words, index + at)?.time ?: return 0
         dueTime = time
         if (due == null) {
             due = if (now != null && !time.isAfter(now)) today.plusDays(1) else today
@@ -207,8 +207,8 @@ private class Reader(
         val start = index + date.words
         val at = if (words.getOrNull(start).equals("at", ignoreCase = true)) 1 else 0
         val time = if (dueTime == null) timeAt(words, start + at) else null
-        val used = date.words + if (time != null) at + timeSpan(words.subList(start + at, words.size)) else 0
-        if (time != null) dueTime = time
+        val used = date.words + if (time != null) at + time.words else 0
+        if (time != null) dueTime = time.time
         recognised += Recognised(words.subList(index, index + used).joinToString(" "), Recognised.Kind.DUE)
         return used
     }
@@ -250,11 +250,15 @@ private fun repeatLength(words: List<String>, index: Int): Int {
     }
 }
 
-/** The time written at [index]: "4pm", "16:00", "!3pm", or two words "9:30 am"; null when there is none. */
-private fun timeAt(words: List<String>, index: Int): LocalTime? {
+/** A time and how many words it took: two for "9:30 am", one otherwise. */
+private data class TimeWords(val time: LocalTime, val words: Int)
+
+/** The time written at [index]: "4pm", "16:00", "!3pm", or two words "9:30 am" / "!9:30 pm"; null when none. */
+private fun timeAt(words: List<String>, index: Int): TimeWords? {
     val word = words.getOrNull(index)?.removePrefix("!") ?: return null
     val half = words.getOrNull(index + 1)?.lowercase(Locale.ROOT)
-    return if (half in HALF_DAY) clockTime(word + half) else clockTime(word)
+    val split = if (half in HALF_DAY) clockTime(word + half) else null
+    return split?.let { TimeWords(it, 2) } ?: clockTime(word)?.let { TimeWords(it, 1) }
 }
 
 /** A time of day; with am or pm the hour is 1 to 12, so "13pm" is not a time. */
@@ -267,17 +271,13 @@ private fun clockTime(text: String): LocalTime? {
     }
 }
 
-/** How many words the time at the start of [words] takes: two for "9:30 am", one otherwise. */
-private fun timeSpan(words: List<String>): Int =
-    if (words.getOrNull(1)?.lowercase(Locale.ROOT) in HALF_DAY && clockTime(words[0] + words[1]) != null) 2 else 1
-
 /**
  * How many words from [index] are a time that stands without a day: "!14:00" (any time), "4pm" or "at 9:30 am"
  * (a time with am or pm, after an optional "at"); 0 when there is none. "John 3:16" and "4 apples" stay text.
  */
 private fun timeLength(words: List<String>, index: Int): Int {
     val word = words[index]
-    if (word.startsWith("!")) return if (clockTime(word.removePrefix("!")) != null) 1 else 0
+    if (word.startsWith("!")) return timeAt(words, index)?.words ?: 0
     val at = if (word.equals("at", ignoreCase = true)) 1 else 0
     val first = words.getOrNull(index + at)?.lowercase(Locale.ROOT) ?: return 0
     val half = words.getOrNull(index + at + 1)?.lowercase(Locale.ROOT)

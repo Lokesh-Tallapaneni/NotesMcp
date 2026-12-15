@@ -16,11 +16,14 @@ object PickDate {
     val DEFAULT_DUE_TIME: LocalTime = LocalTime.MIDNIGHT
 
     /** The day [text] names, or null when it is not only a date (anything left over means it was not understood). */
-    fun dayOf(text: String, today: LocalDate): LocalDate? = whenOf(text, today)?.day
+    fun dayOf(text: String, today: LocalDate, now: LocalTime): LocalDate? = whenOf(text, today, now)?.day
 
-    /** The day and (in a date field, as words: "dec 4 3pm") time [text] names, or null when it is not only that. */
-    fun whenOf(text: String, today: LocalDate): PickedDue? {
-        val parsed = QuickAddParser.parse(text, today)
+    /**
+     * The day and (in a date field, as words: "dec 4 3pm") time [text] names, or null when it is not only that. A time
+     * alone is today, or tomorrow once [now] is past it, as in quick add.
+     */
+    fun whenOf(text: String, today: LocalDate, now: LocalTime): PickedDue? {
+        val parsed = QuickAddParser.parse(text, today, now = now)
         val day = parsed.due ?: return null
         return PickedDue(day, parsed.dueTime).takeIf {
             parsed.title.isBlank() && parsed.tags.isEmpty() && parsed.priority == null

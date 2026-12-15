@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: typing a time that has already passed today ("3pm" at 4 pm) in Pick a date now sets tomorrow, as quick add does. "!9:30 pm" is read as a time in both places, with no "pm" left in the title. A saved answer's title is never cut through the middle of an emoji.
 - Agent chats on Android: an alert about an agent's answer names that answer. Writing again without opening the chat no longer announces the same answer a second time with your own message as its text. The chat list now carries `unread_answer`.
 - Android: signing out also deletes shared chat exports from the app's cache, and a chat or reminder check running in the background at that moment can no longer write the old account's chats or tasks back, or post their notifications, after the wipe.
 - Android: a phone-tab or palette choice is still saved if you close the picker before the server answers, and a refresh that runs during the save no longer brings back the old tabs or palette. Two refused palette saves in a row return to the palette the server holds, not to the first unsaved choice.

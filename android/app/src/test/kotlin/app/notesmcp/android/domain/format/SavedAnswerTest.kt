@@ -24,4 +24,10 @@ class SavedAnswerTest {
         val body = savedAnswerBody("Done.", "Planner", Instant.parse("2026-12-15T10:00:00Z"))
         assertEquals("Done.\n\n---\n*Saved from a chat with Planner on 2026-12-15.*", body)
     }
+
+    @Test
+    fun aCutNeverSplitsAnEmojiInHalf() {
+        assertEquals("a".repeat(119) + "…", savedAnswerTitle("a".repeat(119) + "\uD83D\uDE00 b", "Planner"))
+        assertEquals("a".repeat(118) + "\uD83D\uDE00…", savedAnswerTitle("a".repeat(118) + "\uD83D\uDE00 b", "Planner"))
+    }
 }

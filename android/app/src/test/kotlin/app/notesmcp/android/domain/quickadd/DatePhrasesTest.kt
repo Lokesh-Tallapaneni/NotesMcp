@@ -68,7 +68,7 @@ class DatePhrasesTest {
         assertEquals("Call Sam", capture.title)
         // C24: capture reads "3pm" after a day too, as the web does.
         assertEquals(LocalTime.of(15, 0), QuickAddParser.parse("dec 4 3pm", today).dueTime)
-        val field = app.notesmcp.android.domain.edit.PickDate.whenOf("dec 4 3pm", today)
+        val field = app.notesmcp.android.domain.edit.PickDate.whenOf("dec 4 3pm", today, java.time.LocalTime.NOON)
         assertEquals(LocalTime.of(15, 0), field?.time)
         assertEquals(LocalTime.of(9, 30), DatePhrases.timeOf("9:30am"))
         assertNull(DatePhrases.timeOf("25:00"))

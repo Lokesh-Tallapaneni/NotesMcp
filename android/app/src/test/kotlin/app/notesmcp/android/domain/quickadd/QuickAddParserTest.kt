@@ -246,4 +246,11 @@ class QuickAddParserTest {
         assertNull(unknown.projectWord)
         assertEquals("Call Sam project:Home", parse("Call Sam project:Home").title)
     }
+
+    @Test
+    fun `a marked time in two words takes both words out of the title`() {
+        val result = parse("Call !9:30 pm")
+        assertEquals("Call", result.title)
+        assertEquals(LocalTime.of(21, 30), result.dueTime)
+    }
 }

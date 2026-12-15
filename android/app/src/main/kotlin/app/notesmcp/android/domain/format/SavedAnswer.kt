@@ -13,7 +13,10 @@ fun savedAnswerTitle(body: String, author: String): String {
         .map { Markdown.plainTitle(it.replace(BLOCK_MARK, "")) }
         .firstOrNull { it.isNotEmpty() }
         ?: return "Answer from $author"
-    return if (line.length > TITLE_CHARS) line.take(TITLE_CHARS).trimEnd() + "…" else line
+    if (line.length <= TITLE_CHARS) return line
+    // Never end on the first half of a surrogate pair (an emoji): that half alone is not a character.
+    val cut = if (Character.isHighSurrogate(line[TITLE_CHARS - 1])) TITLE_CHARS - 1 else TITLE_CHARS
+    return line.take(cut).trimEnd() + "…"
 }
 
 /** The answer itself, then where it came from, so the note still makes sense away from the chat. */

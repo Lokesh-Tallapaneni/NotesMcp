@@ -43,7 +43,8 @@ fun DueChoices(now: Instant, zone: ZoneId, canClear: Boolean, choose: (ItemActio
 @Composable
 private fun PickADate(now: Instant, zone: ZoneId, onPick: (PickedDue) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    val picked = PickDate.whenOf(text, now.atZone(zone).toLocalDate())
+    val local = now.atZone(zone)
+    val picked = PickDate.whenOf(text, local.toLocalDate(), local.toLocalTime())
     val day = picked?.day
     AppTextField(
         text,
