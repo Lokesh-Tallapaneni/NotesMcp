@@ -81,9 +81,10 @@ fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
 private fun Outcome(state: ConnectUiState) {
     val requester = remember { BringIntoViewRequester() }
     LaunchedEffect(state.failure) { if (state.failure != null) requester.bringIntoView() }
-    Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         if (state.showSteps) Steps(state)
-        state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
+        // The error itself is brought into view: the checklist above it may be taller than the room the keyboard leaves.
+        state.failure?.let { Banner(it.message(), Modifier.bringIntoViewRequester(requester), tone = BannerTone.ERROR) }
     }
 }
 

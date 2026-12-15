@@ -33,6 +33,7 @@ import org.junit.runner.RunWith
 
 private const val DIALOG_EXIT_WAIT_MS = 3000L
 private val SHORT_SCREEN = 360.dp
+private val TINY_SCREEN = 140.dp
 
 @RunWith(AndroidJUnit4::class)
 class ConnectScreenTest {
@@ -97,6 +98,20 @@ class ConnectScreenTest {
             }
         }
         state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.Unreachable)
+        rule.onNodeWithText("Can't reach the server", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theErrorIsShownEvenWhenTheChecklistAndErrorAreTallerThanTheScreen() {
+        // A keyboard leaves less room than the checklist plus the error: the error is what must come into view.
+        var state by mutableStateOf(ConnectUiState(address = "a", key = "b"))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.height(TINY_SCREEN)) { ConnectScreen(state, onEvent = { events += it }) }
+            }
+        }
+        state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.Unreachable)
+        rule.waitForIdle()
         rule.onNodeWithText("Can't reach the server", substring = true).assertIsDisplayed()
     }
 
