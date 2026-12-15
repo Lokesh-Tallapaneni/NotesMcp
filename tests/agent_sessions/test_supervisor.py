@@ -665,14 +665,20 @@ async def test_a_group_turn_names_the_other_members_and_their_runtimes(env: Env)
     planner = await env.add_agent("Planner")
     await env.add_agent("Coder")
     await messaging.register(env.cache, prefix="nmcp_alice", display_name="Alice")
+    await messaging.register(
+        env.cache, prefix="nmcp_rex", display_name="Rex", about="Reviews pull requests"
+    )
     chat = await env.cache.create_group_chat(
-        "Launch", ["nmcp_planner", "nmcp_coder", "nmcp_alice"], mode="auto", now=NOW
+        "Launch", ["nmcp_planner", "nmcp_coder", "nmcp_alice", "nmcp_rex"], mode="auto", now=NOW
     )
     await _post(env, chat.id, "nmcp_alice", "nmcp_planner", "@Planner ask Coder for tests")
     await env.make_supervisor().start()
     await until(lambda: _done(env, planner, 1))
     text = env.scripts["Planner"].texts[0]
-    assert 'Members of "Launch" besides you: Alice, Coder (fake).' in text
+    assert (
+        'Members of "Launch" besides you: Alice, Coder (fake), '
+        'Rex (says it: "Reviews pull requests").'
+    ) in text
     assert "The person using NotesMCP on this computer reads the chat too." in text
 
 

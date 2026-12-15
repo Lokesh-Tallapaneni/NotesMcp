@@ -155,6 +155,15 @@ def test_a_member_carries_its_folder_so_chats_can_be_told_apart(server: Server) 
     assert server.view("direct:nmcp_far")["chat"]["members"][0]["workdir"] is None
 
 
+def test_a_member_carries_what_it_says_it_does_beside_the_persons_role(server: Server) -> None:
+    server.agent("nmcp_far", "Far")
+    server.run(
+        messaging.register(server.cache, prefix="nmcp_far", display_name="Far", about="Runs tests")
+    )
+    member = server.view("direct:nmcp_far")["chat"]["members"][0]
+    assert (member["role"], member["about"]) == (None, "Runs tests")
+
+
 def test_a_member_at_its_usage_limit_says_until_when(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True)
     at = "2026-12-14T14:30:00+00:00"

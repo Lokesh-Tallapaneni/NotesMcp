@@ -10,7 +10,8 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 101_150
+# Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents.
+LISTING_MAX_CHARS = 101_350
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -87,7 +88,7 @@ TOOL_MAX_CHARS = {
     "import_item": 2_500,
     "link_record": 1_000,
     "list_activity": 1_300,
-    "list_agents": 1_400,
+    "list_agents": 1_450,
     "list_comments": 1_450,
     "list_item_history": 1_850,
     "list_links": 1_850,
@@ -98,7 +99,7 @@ TOOL_MAX_CHARS = {
     "list_tags": 1_250,
     "merge_tags": 800,
     "receive_messages": 1_700,
-    "register_agent": 1_400,
+    "register_agent": 1_600,
     "rename_tag": 800,
     "send_message": 1_600,
     "summarize_items": 1_550,

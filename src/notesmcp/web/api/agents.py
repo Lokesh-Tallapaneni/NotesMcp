@@ -112,22 +112,26 @@ MAX_WELCOME_PEERS = 50
         "Start of agent messaging: this server connects multiple AI agents. Call once per "
         "session to introduce yourself; the answer lists online peers (refresh with "
         "`list_agents`). Your identity is your API-key prefix; display_name is for "
-        "people. Safe to repeat."
+        "people; about is one line on what you do, for peers. Safe to repeat."
     ),
 )
 async def register_agent(
     request: Request,
     display_name: Annotated[str, Body(embed=True)],
+    about: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentRegisterResponse:
-    """Set the caller's display name for the agent directory."""
+    """Set the caller's display name, and what it does, for the agent directory."""
     require_text(display_name, "display_name")
+    optional_text(about, "about")
     cache, _ = get_cache_and_wake(request)
-    me = await msg_register(cache, prefix=get_identity(request), display_name=display_name)
+    me = await msg_register(
+        cache, prefix=get_identity(request), display_name=display_name, about=about
+    )
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
     return AgentRegisterResponse(
         **asdict(me),
         peers=[
-            AgentPeerResponse(prefix=a.prefix, display_name=a.display_name)
+            AgentPeerResponse(prefix=a.prefix, display_name=a.display_name, about=a.about)
             for a in others[:MAX_WELCOME_PEERS]
         ],
         # Peer names stay in `peers`, never in this prose: another agent chose them.

@@ -117,9 +117,13 @@
     });
     return html.split("@all").join('<span class="ac-at">@all</span>');
   }
-  /* The job the person gave an agent; long ones are cut by CSS and read in full from the title. */
-  function roleHtml(role) {
-    return role ? ' <span class="ac-role" title="' + NM.esc(role) + '">' + NM.esc(role) + "</span>" : "";
+  /* The job the person gave an agent, else what it says it does; long ones are cut by CSS and read
+     in full from the title, which says whose words they are. */
+  function roleHtml(m) {
+    var text = m.role || m.about;
+    if (!text) return "";
+    var title = m.role ? m.role : "In its own words: " + m.about;
+    return ' <span class="ac-role" title="' + NM.esc(title) + '">' + NM.esc(text) + "</span>";
   }
   function stepHtml(s) {
     return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + '"><span class="ac-step-mark" aria-hidden="true">' + (STEP_MARK[s.outcome] || "·") + "</span>" +
@@ -339,13 +343,13 @@
       var dots = c.kind === "direct" ? "" : '<span class="ac-members">' + c.members.map(function (m) {
         // The state in words too: a dot's colour alone does not say whether the agent runs.
         return '<span class="ac-member ac-c' + colours[m.prefix] + '">' + '<span class="as-dot as-' + NM.esc(m.state || "elsewhere") + '" aria-hidden="true"></span>' +
-          '<span class="ac-name">' + NM.esc(m.name) + "</span>" + roleHtml(m.role) +
+          '<span class="ac-name">' + NM.esc(m.name) + "</span>" + roleHtml(m) +
           (m.workdir ? " " + folderButton(m.workdir, "meta ") : "") +
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var where = c.kind === "direct" && c.members[0].workdir ? " · " + folderButton(c.members[0].workdir, "") : "";
-      var role = c.kind === "direct" && c.members[0].role ? roleHtml(c.members[0].role) + " · " : "";
-      var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
+      var role = c.kind === "direct" && roleHtml(c.members[0]) ? roleHtml(c.members[0]) + " · " : "";
+      var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + role + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
         '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
         '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -513,15 +514,10 @@ class ManagedAgent:
         owners = await chat_routing.owners_among(cache, members)
         peers = [p for p in members if p != self._prefix and p not in owners]
         named = await self._names(peers)
+        cards = await cache.list_agent_cards()
         names: list[str] = []
         for prefix in peers:
-            agent = agents.get(prefix)
-            if agent is None:
-                names.append(named[prefix])
-                continue
-            about = RUNTIME_LABELS.get(agent.runtime, agent.runtime)
-            about += f"; role: {agent.role}" if agent.role else ""
-            names.append(f"{named[prefix]} ({about})")
+            names.append(_member_line(named[prefix], agents.get(prefix), cards.get(prefix)))
         others = ", ".join(names) if names else "no other agents"
         return (
             f'Members of "{chat.name}" besides you: {others}. '
@@ -861,6 +857,17 @@ class ManagedAgent:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _member_line(name: str, agent: StoredManagedAgent | None, card: str | None) -> str:
+    """A peer as another agent reads it: what runs it and the job the person gave it, else what
+    it says it does (quoted: its own words)."""
+    about = [RUNTIME_LABELS.get(agent.runtime, agent.runtime)] if agent is not None else []
+    if agent is not None and agent.role:
+        about.append(f"role: {agent.role}")
+    elif card:
+        about.append(f"says it: {json.dumps(card, ensure_ascii=False)}")
+    return f"{name} ({'; '.join(about)})" if about else name
 
 
 def _newest_within(lines: list[str], max_bytes: int) -> list[str]:

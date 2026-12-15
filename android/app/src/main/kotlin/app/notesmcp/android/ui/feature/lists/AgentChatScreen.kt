@@ -261,9 +261,10 @@ private fun membersLine(chat: Chat): String {
     val one = chat.members.singleOrNull()
     return when {
         one == null -> chat.members.joinToString(" · ") { it.name }
-        one.agentId == null -> one.stateText ?: stringResource(R.string.agents_chat_outside)
+        one.agentId == null ->
+            listOfNotNull(one.job, one.stateText ?: stringResource(R.string.agents_chat_outside)).joinToString(" · ")
         else ->
-            listOf(one.role.orEmpty(), memberState(one).orEmpty(), folderName(one.workdir))
+            listOf(one.job.orEmpty(), memberState(one).orEmpty(), folderName(one.workdir))
                 .filter { it.isNotEmpty() }
                 .joinToString(" · ")
     }
@@ -296,7 +297,7 @@ private fun MemberChips(chat: Chat) {
             ) {
                 AgentStateMark(member.state ?: AgentState.UNKNOWN)
                 AppText(member.name, style = AppTheme.type.captionLabel, color = text, maxLines = 1)
-                member.role?.let {
+                member.job?.let {
                     AppText(
                         it,
                         Modifier.widthIn(max = Sizes.tableCellMax),

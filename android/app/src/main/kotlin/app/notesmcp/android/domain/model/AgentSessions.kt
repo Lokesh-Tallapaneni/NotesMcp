@@ -55,8 +55,13 @@ data class ChatMember(
     /** When a usage limit lets it answer again; null unless [AgentState.LIMITED] with a known reset. */
     val resumeAt: Instant? = null,
     /** What the person said it does ("Writes and runs tests"); set on the server's computer. */
-    val role: String? = null
-)
+    val role: String? = null,
+    /** What the agent says it does, in its own words, when it registered. */
+    val about: String? = null
+) {
+    /** The line shown beside its name: the person's [role], else the agent's own [about]. */
+    val job: String? get() = role ?: about
+}
 
 data class Chat(
     val id: String,

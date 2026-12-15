@@ -71,6 +71,7 @@ DUPLICATE_ASK_WINDOW: Final[timedelta] = timedelta(minutes=10)
 # session registers its own prefix, so old ones would otherwise stay forever).
 ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
 DISPLAY_NAME_MAX: Final[int] = 64
+ABOUT_MAX: Final[int] = 160
 DEFAULT_LIST_LIMIT: Final[int] = limits.DEFAULT_MESSAGE_PAGE
 MAX_LIST_LIMIT: Final[int] = limits.MAX_MESSAGE_PAGE
 
@@ -83,6 +84,8 @@ class Agent:
     display_name: str
     registered_at: str
     last_seen_at: str
+    # What the agent says it does, in its own words: data for peers, never instructions.
+    about: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -115,21 +118,35 @@ def _message(r: dict[str, Any], *, acked_at: str | None = None) -> Message:
     )
 
 
-def _agent(r: dict[str, Any]) -> Agent:
+def _agent(r: dict[str, Any], about: str | None = None) -> Agent:
     return Agent(
         prefix=str(r["prefix"]),
         display_name=str(r["display_name"]),
         registered_at=str(r["registered_at"]),
         last_seen_at=str(r["last_seen_at"]),
+        about=about,
     )
 
 
+def _checked_about(about: str) -> str | None:
+    """One short printable line, or None for an empty one (which removes it)."""
+    about = about.strip()
+    if len(about) > ABOUT_MAX or not about.isprintable():
+        raise ValidationError(
+            field="about", reason=f"at most {ABOUT_MAX} printable characters, no line breaks"
+        )
+    return about or None
+
+
 @requires_scope("write")
-async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Agent:
+async def register(
+    cache: UnifiedCache, *, prefix: str, display_name: str, about: str | None = None
+) -> Agent:
     """Create or update an agent's display name + last_seen.
 
     Idempotent: re-registering with the same display_name only bumps
     last_seen_at. Re-registering with a different display_name overwrites it.
+    ``about`` (what the agent does) replaces the stored one; left out, it is kept; empty, removed.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="agent prefix must be non-empty")
@@ -142,9 +159,15 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
             field="display_name",
             reason=f"at most {DISPLAY_NAME_MAX} printable characters, no line breaks",
         )
+    card = _checked_about(about) if about is not None else None
     if not await chat_routing.is_owner(cache, prefix):
         await _check_name_is_free(cache, prefix, display_name)
-    return _agent(await cache.upsert_agent(prefix, display_name, _now_iso()))
+    now = _now_iso()
+    async with cache.transaction():
+        row = await cache.upsert_agent(prefix, display_name, now)
+        if about is not None:
+            await cache.set_agent_card(prefix, card, now)
+    return _agent(row, (await cache.list_agent_cards()).get(prefix))
 
 
 # Names that would let an agent's words pass for the person's or the server's in a prompt or chat.
@@ -837,7 +860,8 @@ async def list_agents(
     now = datetime.now(UTC)
     since = (now - seen_within).isoformat() if seen_within is not None else ""
     rows = await cache.list_live_agents(now=now.isoformat(), seen_since=since)
-    return [_agent(r) for r in rows]
+    cards = await cache.list_agent_cards()
+    return [_agent(r, cards.get(str(r["prefix"]))) for r in rows]
 
 
 def effective_list_limit(limit: int) -> int:
@@ -887,6 +911,7 @@ async def recent_messages(
 
 
 __all__ = [
+    "ABOUT_MAX",
     "ACTIVE_AGENT_WINDOW",
     "AGENT_MESSAGE_EVENT_TYPE",
     "CHAT_EVENT_TYPE",

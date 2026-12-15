@@ -62,6 +62,24 @@ class AgentMessagesMixin(CacheHost):
         return dict(row)
 
     @writes
+    async def set_agent_card(self, prefix: str, about: str | None, now: str) -> None:
+        """Store what ``prefix`` says it does, or forget it when ``about`` is None."""
+        if about is None:
+            await self._db.execute("DELETE FROM agent_cards WHERE prefix = ?", (prefix,))
+            return
+        await self._db.execute(
+            "INSERT INTO agent_cards (prefix, about, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(prefix) DO UPDATE SET about = excluded.about, "
+            "updated_at = excluded.updated_at",
+            (prefix, about, now),
+        )
+
+    async def list_agent_cards(self) -> dict[str, str]:
+        """What each agent says it does, by prefix (only agents that said something)."""
+        async with self._db.query("SELECT prefix, about FROM agent_cards") as cur:
+            return {str(r["prefix"]): str(r["about"]) async for r in cur}
+
+    @writes
     async def stamp_agent_seen(self, prefix: str, at: str) -> None:
         await self._db.execute("UPDATE agents SET last_seen_at = ? WHERE prefix = ?", (at, prefix))
 

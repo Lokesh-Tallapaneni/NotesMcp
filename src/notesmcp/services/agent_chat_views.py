@@ -65,6 +65,8 @@ class MemberView:
     resume_at: str | None = None
     # What the person said a managed agent does ("Writes and runs tests").
     role: str | None = None
+    # What the agent says it does, in its own words, when it registered.
+    about: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,11 +175,13 @@ class _Agents:
         managed: Iterable[StoredManagedAgent],
         dead: set[str],
         waiting: dict[str, str],
+        cards: dict[str, str],
     ) -> None:
         self._cache = cache
         self.managed = {m.key_prefix: m for m in managed}
         self._dead = dead
         self._waiting = waiting
+        self._cards = cards
         self._owner: dict[str, bool] = {}
 
     @classmethod
@@ -188,7 +192,8 @@ class _Agents:
             text = await waiting_text(cache, row.key_prefix) if row.state == "idle" else None
             if text is not None:
                 waiting[row.key_prefix] = text
-        return cls(cache, managed, await messaging.dead_key_prefixes(cache), waiting)
+        dead = await messaging.dead_key_prefixes(cache)
+        return cls(cache, managed, dead, waiting, await cache.list_agent_cards())
 
     async def is_owner(self, prefix: str) -> bool:
         if prefix not in self._owner:
@@ -212,6 +217,7 @@ class _Agents:
             state_since=row.state_since if row is not None else None,
             resume_at=row.resume_at if row is not None and state == "limited" else None,
             role=row.role if row is not None else None,
+            about=self._cards.get(prefix),
         )
 
 

@@ -2077,9 +2077,11 @@
   "POST /api/v1/agents/register": {
    "params": [],
    "body": [
+    "about",
     "display_name*"
    ],
    "response": [
+    "about",
     "display_name",
     "last_seen_at",
     "peers",

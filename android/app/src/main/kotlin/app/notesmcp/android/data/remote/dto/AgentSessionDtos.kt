@@ -14,7 +14,8 @@ data class AgentChatMemberDto(
     @SerialName("waiting_for") val waitingFor: String? = null,
     @SerialName("state_since") val stateSince: String? = null,
     @SerialName("resume_at") val resumeAt: String? = null,
-    val role: String? = null
+    val role: String? = null,
+    val about: String? = null
 )
 
 @Serializable

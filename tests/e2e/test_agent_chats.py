@@ -268,6 +268,24 @@ async def test_an_agent_picked_from_the_menu_gets_it_after_a_rename(live: Live) 
     assert out["builder_turns"] == 0
 
 
+async def test_an_agent_without_a_role_shows_what_it_says_it_does(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner = _agent(page, live, "Planner")
+        said = messaging.register(
+            live.svc.cache, prefix=planner["key_prefix"], display_name="Planner",
+            about="Plans releases",
+        )  # fmt: skip
+        live.call(said)
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        card = chat.locator(".ac-head .ac-role")
+        return {"text": card.inner_text(), "title": card.get_attribute("title")}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert (out["text"], out["title"]) == ("Plans releases", "In its own words: Plans releases")
+
+
 async def test_reply_quotes_and_jumps(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")

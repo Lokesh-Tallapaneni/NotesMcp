@@ -23,6 +23,7 @@ class AgentChatMemberResponse(WireModel):
     resume_at: str | None = None
     # What the person said a managed agent does ("Writes and runs tests"), else null.
     role: str | None = None
+    about: str | None = None
 
 
 class AgentChatRecipientResponse(WireModel):

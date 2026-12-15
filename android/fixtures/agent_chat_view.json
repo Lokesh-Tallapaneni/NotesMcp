@@ -8,7 +8,7 @@
     "archived": false,
     "members": [
       {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "working", "state_text": "Answering a message", "workdir": "C:/work/launch", "role": "Plans the work"},
-      {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+      {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch", "about": "Builds and ships the app"}
     ],
     "last_activity_at": "2026-12-13T10:05:00.000000+00:00",
     "preview": "Builder, does the build pass?",
