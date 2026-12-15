@@ -17,6 +17,7 @@ import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeableTaskRow
@@ -61,7 +62,7 @@ fun SelectableTaskRow(
             } else {
                 null
             },
-            selected = selection != null && id in selection.state.selected,
+            selected = selection != null && id in selection.state.selected || id == LocalOpenItem.current,
             onComplete = if (actable) {
                 { run(ItemAction.Complete()) }
             } else {

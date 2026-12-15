@@ -1,17 +1,27 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -32,9 +42,11 @@ import app.notesmcp.android.domain.record.RecordFieldChange
 import app.notesmcp.android.domain.record.RecordTableQuery
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.records.MATCHES_TAG
+import app.notesmcp.android.ui.feature.records.RECORD_FORM_TAG
 import app.notesmcp.android.ui.feature.records.RecordFormRoute
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,15 +109,36 @@ class RecordFormScreenTest {
     private val editor = FakeEditor(job)
     private val saved = mutableListOf<RecordSaved>()
 
-    private fun show() = rule.setContent {
+    private fun show(frame: Modifier = Modifier.fillMaxSize()) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            RecordFormRoute(
-                viewModel = RecordFormViewModel(editor, "p1", "Job", null) { AppResult.Failure(AppError.NotFound) },
-                typeName = "Job",
-                onBack = {},
-                onSaved = { record, _ -> saved += record }
-            )
+            Box(frame) { form() }
         }
+    }
+
+    @Composable
+    private fun form() {
+        RecordFormRoute(
+            viewModel = RecordFormViewModel(editor, "p1", "Job", null) { AppResult.Failure(AppError.NotFound) },
+            typeName = "Job",
+            onBack = {},
+            onSaved = { record, _ -> saved += record }
+        )
+    }
+
+    @Test
+    fun saveAndCancelStayOnScreenUnderALongForm() {
+        show(Modifier.width(600.dp).height(360.dp))
+        rule.onNodeWithText("Save").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").assertIsDisplayed()
+    }
+
+    @Test
+    fun onAWideScreenTheFormIsNoWiderThanItsColumn() {
+        // Wider than the test screen: requiredWidth lays it out at a tablet width all the same.
+        show(Modifier.requiredWidth(1000.dp).height(700.dp))
+        val bounds = rule.onNodeWithTag(RECORD_FORM_TAG).getUnclippedBoundsInRoot()
+        val width = bounds.right - bounds.left
+        assertTrue("form is $width wide", width <= 480.dp)
     }
 
     @Test
@@ -125,7 +158,7 @@ class RecordFormScreenTest {
         show()
         rule.onAllNodes(hasSetTextAction())[0].performTextInput("Backend")
         rule.onNodeWithText("offer").performScrollTo().performClick()
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performClick()
         rule.waitForIdle()
         assertEquals(FieldInput.Text("Backend"), editor.sent.single()["title"])
         assertEquals(FieldInput.Text("offer"), editor.sent.single()["status"])
@@ -138,7 +171,7 @@ class RecordFormScreenTest {
             AppError.RecordRejected(listOf(RecordRuleError("title", "required", null, null, emptyList())))
         )
         show()
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Title is required.").assertExists()
         assertEquals(emptyList<RecordSaved>(), saved)

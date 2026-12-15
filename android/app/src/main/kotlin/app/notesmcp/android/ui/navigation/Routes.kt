@@ -28,6 +28,10 @@ internal object BackStack {
 
     fun pop(stack: List<DetailRoute>): List<DetailRoute> = stack.dropLast(1)
 
+    /** A page opened from the list pane replaces whatever was open beside it, keeping the [depth] pages of the list. */
+    fun openBeside(stack: List<DetailRoute>, depth: Int, route: DetailRoute): List<DetailRoute> =
+        stack.take(depth) + route
+
     /**
      * Whether [route] is opened from a list (a top-level screen, a record type, or the list beside an item), so the
      * list it names becomes the one to step through; opened from a page, the list stays as it was.

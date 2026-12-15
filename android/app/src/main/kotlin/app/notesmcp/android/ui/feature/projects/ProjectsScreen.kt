@@ -32,6 +32,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
@@ -221,7 +222,8 @@ internal fun LazyListScope.projectRows(
                     iconRes = R.drawable.ic_projects
                 ),
                 { onOpen(node.project.id) },
-                Modifier.weight(1f).padding(start = Spacing.md + Spacing.xl * node.depth)
+                Modifier.weight(1f).padding(start = Spacing.md + Spacing.xl * node.depth),
+                selected = node.project.id == LocalOpenItem.current
             )
             StarToggle(node.project, node.project.id in starred, available, onCatalog)
         }

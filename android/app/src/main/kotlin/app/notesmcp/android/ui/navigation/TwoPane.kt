@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -23,22 +24,88 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 private const val LIST_WEIGHT = 0.42f
 private const val DETAIL_WEIGHT = 1f - LIST_WEIGHT
 
-/** List and detail side by side: Tasks and Notes in a wide content area, with nothing deeper than one item open. */
-object TwoPane {
-    fun applies(destination: Destination, stack: List<DetailRoute>, width: Dp): Boolean =
-        destination in PANED && width >= Sizes.twoPaneMin && stack.size <= 1 && stack.all { it is DetailRoute.Item }
+/**
+ * The two pages shown side by side: [list] on the left (null for the top-level screen) and [detail] on the right (null
+ * while nothing is open, which shows a hint).
+ */
+data class PaneSplit(val list: DetailRoute?, val detail: DetailRoute?) {
+    /** How many pages of the stack the list pane holds, so a page it opens replaces the one beside it. */
+    val listDepth: Int get() = if (list == null) 0 else 1
 
-    private val PANED = setOf(Destination.TASKS, Destination.NOTES)
+    /** The open page's id, so its row in the list is marked; a new record's form has none. */
+    val openId: String? get() = when (detail) {
+        is DetailRoute.Item -> detail.id
+        is DetailRoute.Project -> detail.id
+        is DetailRoute.Record -> detail.id
+        is DetailRoute.RecordType -> "${detail.projectId}/${detail.typeName}"
+        is DetailRoute.RecordForm -> detail.recordId
+        else -> null
+    }
 }
 
 /**
- * [list] on the left; [detail] on the right for the open item, or a hint to pick one. The open item's id is given to
+ * List and detail side by side in a wide content area (Material's list-detail layout from its expanded width), one
+ * level deep: an item beside Tasks, Notes, Inbox, Upcoming or Search; a project beside Projects; a record type beside
+ * Records, then a record or its form beside the type. Deeper pages take the whole width again.
+ */
+object TwoPane {
+    fun applies(destination: Destination, stack: List<DetailRoute>, width: Dp): Boolean =
+        split(destination, stack, width) != null
+
+    fun split(destination: Destination, stack: List<DetailRoute>, width: Dp): PaneSplit? {
+        val opens = OPENS[destination]
+        return when {
+            opens == null || width < Sizes.twoPaneMin -> null
+            stack.isEmpty() -> PaneSplit(null, null)
+            stack.size == 1 && opens(stack[0]) -> PaneSplit(null, stack[0])
+            destination == Destination.RECORDS && stack[0] is DetailRoute.RecordType && besideType(stack.drop(1)) ->
+                PaneSplit(stack[0], stack.last())
+            else -> null
+        }
+    }
+
+    /** What the pane beside the list asks for while nothing is open. */
+    @StringRes
+    fun hint(destination: Destination, split: PaneSplit): Int = when {
+        split.list is DetailRoute.RecordType -> R.string.two_pane_pick_record
+        destination == Destination.NOTES -> R.string.two_pane_pick_note
+        destination == Destination.SEARCH -> R.string.two_pane_pick_result
+        destination == Destination.PROJECTS -> R.string.two_pane_pick_project
+        destination == Destination.RECORDS -> R.string.two_pane_pick_record_type
+        else -> R.string.two_pane_pick_task
+    }
+
+    /**
+     * Beside a record type: a record, a new record's form, or a record's edit form over that record (so Back after
+     * editing shows the record again, still beside its list).
+     */
+    private fun besideType(pages: List<DetailRoute>): Boolean = when (pages.size) {
+        1 -> pages[0] is DetailRoute.Record || pages[0] is DetailRoute.RecordForm
+        2 -> pages[0] is DetailRoute.Record && pages[1] is DetailRoute.RecordForm
+        else -> false
+    }
+
+    private val item: (DetailRoute) -> Boolean = { it is DetailRoute.Item }
+    private val OPENS: Map<Destination, (DetailRoute) -> Boolean> = mapOf(
+        Destination.TASKS to item,
+        Destination.NOTES to item,
+        Destination.INBOX to item,
+        Destination.UPCOMING to item,
+        Destination.SEARCH to item,
+        Destination.PROJECTS to { it is DetailRoute.Project },
+        Destination.RECORDS to { it is DetailRoute.RecordType }
+    )
+}
+
+/**
+ * [list] on the left; [detail] on the right for the open page, or [hint] while none is. The open page's id is given to
  * the list ([LocalOpenItem]) so its row is marked.
  */
 @Composable
 fun TwoPaneLayout(
-    destination: Destination,
+    @StringRes hint: Int,
     openItem: String?,
+    showsDetail: Boolean,
     list: @Composable () -> Unit,
     detail: @Composable () -> Unit
 ) {
@@ -51,21 +118,7 @@ fun TwoPaneLayout(
             Modifier.weight(DETAIL_WEIGHT).fillMaxHeight().testTag("pane-detail"),
             contentAlignment = Alignment.Center
         ) {
-            if (openItem != null) {
-                detail()
-            } else {
-                EmptyState(
-                    stringResource(
-                        if (destination ==
-                            Destination.NOTES
-                        ) {
-                            R.string.two_pane_pick_note
-                        } else {
-                            R.string.two_pane_pick_task
-                        }
-                    )
-                )
-            }
+            if (showsDetail) detail() else EmptyState(stringResource(hint))
         }
     }
 }

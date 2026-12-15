@@ -37,6 +37,7 @@ import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -74,7 +75,8 @@ fun RecordsRoute(
                 ListRow(
                     RowContent(Names.human(type.name), ItemStatus.NOTE, typeMeta(type), statusSaid = false),
                     { onOpenType(project.id, type.name) },
-                    Modifier.padding(horizontal = Spacing.md)
+                    Modifier.padding(horizontal = Spacing.md),
+                    selected = "${project.id}/${type.name}" == LocalOpenItem.current
                 )
             }
         }
@@ -186,7 +188,7 @@ fun RecordTypeRoute(
                     { if (picking.selecting) batch.toggle(row.id, row.title) else open(row.id) },
                     Modifier.padding(horizontal = Spacing.md),
                     onLongClick = { batch.toggle(row.id, row.title) },
-                    selected = row.id in picking.selected
+                    selected = row.id in picking.selected || row.id == LocalOpenItem.current
                 )
             }
             if (page.hasMore) {

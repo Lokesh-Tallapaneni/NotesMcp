@@ -52,6 +52,14 @@ class RoutesTest {
     }
 
     @Test
+    fun `a page opened from the list pane replaces whatever was open beside it`() {
+        val type = DetailRoute.RecordType("p1", "Job")
+        val stack = listOf(type, DetailRoute.Record("r1"))
+        assertEquals(listOf(type, DetailRoute.Record("r2")), BackStack.openBeside(stack, 1, DetailRoute.Record("r2")))
+        assertEquals(listOf(DetailRoute.Project("p2")), BackStack.openBeside(stack, 0, DetailRoute.Project("p2")))
+    }
+
+    @Test
     fun `back drops only the top page, and nothing when none is open`() {
         assertEquals(listOf(DetailRoute.Item("i1")), BackStack.pop(listOf(DetailRoute.Item("i1"), DetailRoute.Queue)))
         assertEquals(emptyList<DetailRoute>(), BackStack.pop(emptyList()))

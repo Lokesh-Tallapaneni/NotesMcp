@@ -651,6 +651,10 @@
     <string name="action_refresh">Refresh</string>
     <string name="two_pane_pick_task">Select a task to see it here.</string>
     <string name="two_pane_pick_note">Select a note to read it here.</string>
+    <string name="two_pane_pick_result">Select a result to see it here.</string>
+    <string name="two_pane_pick_project">Select a project to see it here.</string>
+    <string name="two_pane_pick_record_type">Select a record type to see its records here.</string>
+    <string name="two_pane_pick_record">Select a record to see it here.</string>
     <string name="tree_no_parent">No parent</string>
     <plurals name="tree_items">
         <item quantity="one">%1$d item</item>

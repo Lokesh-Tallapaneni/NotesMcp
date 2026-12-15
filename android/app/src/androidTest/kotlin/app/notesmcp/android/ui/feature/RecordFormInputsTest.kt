@@ -101,7 +101,7 @@ class RecordFormInputsTest {
         val typed = rule.onAllNodes(hasSetTextAction())
         typed[0].performTextInput("2026-12-03")
         typed[1].performTextInput("Lisbon")
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performClick()
         rule.waitForIdle()
         val inputs = sent.single()
         assertEquals(FieldInput.Flag(true), inputs["remote"])

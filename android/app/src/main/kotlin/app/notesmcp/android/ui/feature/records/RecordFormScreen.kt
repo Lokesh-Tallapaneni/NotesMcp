@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.records
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +11,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +61,7 @@ import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What a field's input needs from the form: the search results and the two things a person can do. */
@@ -66,6 +72,9 @@ internal class FormHandle(
     /** The server's time zone, named under a datetime input. */
     val zone: String
 )
+
+/** The form's column, for tests that measure it. */
+const val RECORD_FORM_TAG = "record-form"
 
 /** The form that adds a record or changes one: one input per field of the type, built from its definition. */
 @Composable
@@ -85,14 +94,17 @@ fun RecordFormRoute(
         }
     }
     val title = if (edited) R.string.record_edit_title else R.string.record_new_title
-    Column(modifier.fillMaxSize()) {
-        PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = onBack)
-        val loadError = state.loadError
-        val definition = state.definition
-        when {
-            loadError != null -> ErrorState(loadError, viewModel::load)
-            definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
-            else -> RecordFormBody(state, definition.fields, viewModel, onBack)
+    // A form reads best in one column of a set width, so on a tablet it sits centred rather than edge to edge.
+    Box(modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = Sizes.formMaxWidth).fillMaxSize().testTag(RECORD_FORM_TAG)) {
+            PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = onBack)
+            val loadError = state.loadError
+            val definition = state.definition
+            when {
+                loadError != null -> ErrorState(loadError, viewModel::load)
+                definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
+                else -> RecordFormBody(state, definition.fields, viewModel, onBack)
+            }
         }
     }
 }
@@ -111,25 +123,47 @@ private fun RecordFormBody(
     LaunchedEffect(state.refusals) {
         if (state.refusals > 0) state.firstInError?.let { goTo[it]?.bringIntoView() }
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.lg)
-            .padding(bottom = listBottomPadding()),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-    ) {
-        fields.forEach { field ->
-            Box(Modifier.bringIntoViewRequester(goTo.getValue(field.name))) {
-                FieldEditor(field, listOf(field.name), state.inputs[field.name], form, state.fieldErrors[field.name])
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        ) {
+            fields.forEach { field ->
+                Box(Modifier.bringIntoViewRequester(goTo.getValue(field.name))) {
+                    FieldEditor(
+                        field,
+                        listOf(field.name),
+                        state.inputs[field.name],
+                        form,
+                        state.fieldErrors[field.name]
+                    )
+                }
             }
         }
-        (state.formMessage ?: state.error?.message())?.let { FieldError(it) }
-        AppButton(
-            stringResource(R.string.action_save),
-            viewModel::submit,
-            style = ButtonStyle.PRIMARY,
-            fillWidth = true,
-            loading = state.saving
-        )
-        AppButton(stringResource(R.string.action_cancel), onBack, style = ButtonStyle.QUIET, fillWidth = true)
+        FormActions(state.formMessage ?: state.error?.message(), state.saving, viewModel::submit, onBack)
+    }
+}
+
+/**
+ * Cancel and Save, pinned under the fields so a long form never hides them; Save last, where the eye ends. Why a save
+ * failed sits just above them, in view when Save is tapped (a field's own error sits under that field).
+ */
+@Composable
+private fun FormActions(message: String?, saving: Boolean, onSave: () -> Unit, onCancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(AppTheme.colors.bg)) {
+        Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(AppTheme.colors.line))
+        message?.let {
+            Box(Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)) { FieldError(it) }
+        }
+        Row(
+            // The bar is the bottom of the page, so it keeps the room the + button, the offline chip or a toast need.
+            Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
+                .padding(bottom = listBottomPadding()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)
+        ) {
+            AppButton(stringResource(R.string.action_cancel), onCancel, style = ButtonStyle.QUIET)
+            AppButton(stringResource(R.string.action_save), onSave, style = ButtonStyle.PRIMARY, loading = saving)
+        }
     }
 }
 

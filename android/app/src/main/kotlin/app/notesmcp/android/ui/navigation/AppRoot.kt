@@ -178,6 +178,12 @@ private fun Shell(
         stackText = BackStack.encode(BackStack.push(stack, route, twoPaneShown))
     }
 
+    /** Opened from the list pane: the page replaces the one beside it, and the list becomes the one to step through. */
+    fun openBeside(depth: Int, route: DetailRoute) {
+        openedText = opening.take()?.let { OpenedList.of(it).encode() }.orEmpty()
+        stackText = BackStack.encode(BackStack.openBeside(stack, depth, route))
+    }
+
     fun step(id: String) {
         BackStack.step(stack, id)?.let { stackText = BackStack.encode(it) }
     }
@@ -271,32 +277,46 @@ private fun Shell(
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val paned = TwoPane.applies(destination, stack, maxWidth)
-                    SideEffect { twoPaneShown = paned }
-                    if (paned) {
-                        val item = stack.firstOrNull() as? DetailRoute.Item
+                    val split = TwoPane.split(destination, stack, maxWidth)
+                    SideEffect { twoPaneShown = split != null }
+                    if (split != null) {
+                        val besideList: (DetailRoute) -> Unit = { openBeside(split.listDepth, it) }
                         TwoPaneLayout(
-                            destination,
-                            item?.id,
+                            TwoPane.hint(destination, split),
+                            split.openId,
+                            showsDetail = split.detail != null,
                             list = {
-                                TopLevelScreen(
-                                    container = container,
-                                    account = account,
-                                    scope = scope,
-                                    destination = destination,
-                                    pendingText = pendingText,
-                                    onPendingTextApplied = { pendingText = null },
-                                    onOpen = ::open,
-                                    onJump = ::jump
-                                )
+                                val listPage = split.list
+                                if (listPage == null) {
+                                    TopLevelScreen(
+                                        container = container,
+                                        account = account,
+                                        scope = scope,
+                                        destination = destination,
+                                        pendingText = pendingText,
+                                        onPendingTextApplied = { pendingText = null },
+                                        onOpen = besideList,
+                                        onJump = ::jump
+                                    )
+                                } else {
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        listPage,
+                                        onBack = { stackText = "" },
+                                        onOpen = besideList,
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
+                                    )
+                                }
                             },
                             detail = {
-                                item?.let {
+                                split.detail?.let {
                                     DetailScreen(
                                         container,
                                         scope,
                                         it,
-                                        onBack = { stackText = "" },
+                                        onBack = ::back,
                                         onOpen = ::open,
                                         onAdded = { item -> added = item },
                                         onJump = ::jump

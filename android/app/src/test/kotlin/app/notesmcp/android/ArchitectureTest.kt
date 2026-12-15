@@ -2,6 +2,7 @@ package app.notesmcp.android
 
 import com.lemonappdev.konsist.api.Konsist
 import com.lemonappdev.konsist.api.ext.list.withNameEndingWith
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +41,7 @@ class ArchitectureTest {
         val offenders = files
             .filter { it.packagee?.name?.startsWith("app.notesmcp.android.ui.feature") == true }
             .filterNot { it.packagee?.name?.endsWith(".connect") == true } // shown before the shell exists
+            .filterNot { it.name in PINNED_ACTIONS } // the bar under the scroll keeps the room instead
             .flatMap { file ->
                 scroll.findAll(file.text).filterNot { match ->
                     val head = file.text.substring(match.range.first).substringBefore("{")
@@ -47,6 +49,13 @@ class ArchitectureTest {
                 }.map { "${file.name}:${file.text.take(it.range.first).lines().size}" }
             }
         assertTrue("use listBottomPadding(): $offenders", offenders.isEmpty())
+    }
+
+    @Test
+    fun `a screen with actions pinned under its scroll keeps the room in that bar`() {
+        val pinned = files.filter { it.name in PINNED_ACTIONS }
+        assertEquals(PINNED_ACTIONS, pinned.map { it.name }.toSet())
+        assertTrue(pinned.all { it.text.contains("listBottomPadding()") })
     }
 
     @Test
@@ -61,5 +70,10 @@ class ArchitectureTest {
             .withNameEndingWith("ViewModel")
             .filter { it.packagee?.name?.let { name -> ".ui.feature." in name || name.endsWith(".ui.common") } != true }
         assertTrue("misplaced view models: ${misplaced.map { it.name }}", misplaced.isEmpty())
+    }
+
+    private companion object {
+        /** Screens whose Save and Cancel sit in a bar under the scroll, so the list never reaches the bottom. */
+        val PINNED_ACTIONS = setOf("RecordFormScreen")
     }
 }
