@@ -27,7 +27,8 @@ def _flow(server: Server) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "access")
         for tab, last in (
-            ("access", "Sign-in password"),
+            ("profile", "Sign-in password"),
+            ("access", "Signed-in browsers"),
             ("keys", "Create a key"),
             ("master", "Master key"),
             ("webhooks", "Webhooks"),
@@ -46,7 +47,7 @@ async def test_settings_panels_have_matching_titles(unlocked: Server) -> None:  
         "Who can reach NotesMCP?",
         "Who can open NotesMCP?",
         "Signed-in browsers",
-        "Sign-in password",
     ], access
+    assert [h[0] for h in out["profile"]] == ["Your name", "Sign-in password"]
     sizes = {(h[1], h[2]) for tab in out.values() for h in tab}
     assert len(sizes) == 1, out

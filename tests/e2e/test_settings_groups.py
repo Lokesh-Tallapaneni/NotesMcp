@@ -1,0 +1,89 @@
+# ruff: noqa: E501
+"""C29: Settings opens on Profile, and its tabs sit under Account, Connections, Security and System."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_connect_wizard import PASSPHRASE, Server, locked  # noqa: E402,F401
+from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
+
+pytestmark = pytest.mark.e2e
+
+GROUPS = {
+    "Account": ["Profile", "Appearance", "Reminders"],
+    "Connections": ["Sources", "MCP server", "Webhooks"],
+    "Security": ["Access", "API keys", "Master key"],
+    "System": ["Data"],
+}
+
+
+def _sign_in(page: Any, server: Server) -> None:
+    page.goto(f"{server.base_url}/settings/login?next=/settings")
+    page.fill("input[name=passphrase]", PASSPHRASE)
+    page.keyboard.press("Enter")
+    page.locator("#tabs .tab").first.wait_for()
+
+
+def _flow(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server)
+        out["selected"] = page.locator('#tabs [role="tab"][aria-selected="true"]').inner_text()
+        out["url_tab"] = page.evaluate("new URL(location.href).searchParams.get('tab')")
+        expect(page.locator("#pane").get_by_role("heading", name="Your name")).to_be_visible()
+        out["password"] = page.locator("#pane #password-form").count()
+        out["groups"] = page.evaluate(
+            """() => [...document.querySelectorAll('#tabs .tab-group')].map(g => [
+                g.querySelector('.tab-group-h').textContent,
+                [...g.querySelectorAll('[role="tab"]')].map(t => t.textContent.trim())])"""
+        )
+        out["tab_count"] = page.locator('#tabs [role="tab"]').count()
+        # The arrow keys walk across the groups: from Reminders (end of Account) down to Sources.
+        page.get_by_role("tab", name="Reminders").click()
+        page.get_by_role("tab", name="Reminders").press("ArrowDown")
+        out["after_arrow"] = page.locator('#tabs [role="tab"][aria-selected="true"]').inner_text()
+        page.get_by_role("tab", name="Appearance").click()
+        expect(page.locator("#pane").get_by_role("heading", name="Theme")).to_be_visible()
+        out["name_in_appearance"] = page.locator("#pane #me-form").count()
+        page.get_by_role("tab", name="Access").click()
+        expect(page.locator("#pane #access-form")).to_be_visible()
+        out["password_in_access"] = page.locator("#pane #password-form").count()
+        # A link to an old tab still opens it.
+        page.goto(f"{server.base_url}/settings?tab=mcp")
+        expect(page.get_by_role("tab", name="MCP server")).to_have_attribute(
+            "aria-selected", "true"
+        )
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        _sign_in(phone, server)
+        out["phone_heads_hidden"] = phone.evaluate(
+            "[...document.querySelectorAll('#tabs .tab-group-h')].every(h => !h.offsetParent)"
+        )
+        out["phone_one_line"] = phone.evaluate(
+            """() => { const t = [...document.querySelectorAll('#tabs [role="tab"]')];
+                return t.every(x => Math.abs(x.getBoundingClientRect().top - t[0].getBoundingClientRect().top) < 2); }"""
+        )
+        out["phone_no_overflow"] = phone.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        )
+        browser.close()
+    return out
+
+
+async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> None:  # noqa: F811
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(locked))
+    assert out["selected"] == "Profile" and out["url_tab"] == "profile"
+    assert out["password"] == 1, "the sign-in password is on Profile"
+    assert out["groups"] == [[k, v] for k, v in GROUPS.items()]
+    assert out["tab_count"] == 10
+    assert out["after_arrow"] == "Sources"
+    assert out["name_in_appearance"] == 0 and out["password_in_access"] == 0
+    assert out["phone_heads_hidden"] and out["phone_one_line"] and out["phone_no_overflow"]

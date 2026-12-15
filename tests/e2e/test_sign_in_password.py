@@ -23,14 +23,14 @@ def _flow(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Daccess")
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dprofile")
         out["asks_for"] = page.locator("label[for=passphrase]").inner_text()
         out["key_path_shown"] = (
             "master.key" in page.content() or "file" in page.locator("p.meta").last.inner_text()
         )
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.wait_for_url("**/settings?tab=access")
+        page.wait_for_url("**/settings?tab=profile")
         card = page.locator("#password-form")
         expect(card).to_contain_text("Not set")
         card.locator("input[name=new_password]").fill(MINE)

@@ -4,7 +4,7 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pane = $("pane");
-  var tab = "mcp";
+  var tab = "profile";
   var minted = null;
 
   function clearMessages() { $("err").textContent = ""; $("ok").textContent = ""; }
@@ -77,12 +77,29 @@
     else if (openSource === card.getAttribute("data-source-card")) openSource = null;
   }, true);
 
+  /* ---------------- profile ---------------- */
+  // Who you are here: the name "Assigned to me" counts, and the password you sign in with.
+  function fetchProfile() {
+    return Promise.all([NM.server.settings.me(), NM.server.settings.signInPassword()]);
+  }
+  function paintProfile(r) {
+    var pw = r[1];
+    pane.innerHTML =
+      '<form class="panel u-pad-16" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>' +
+      '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
+      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
+      (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
+      field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
+      field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
+      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
+    $("me-name").value = r[0].name;
+  }
+
   /* ---------------- access ---------------- */
   function fetchAccess() {
-    return Promise.all([NM.server.settings.security(), NM.server.settings.signInPassword()]);
+    return NM.server.settings.security();
   }
-  function paintAccess(r) {
-    var c = r[0], pw = r[1];
+  function paintAccess(c) {
     var gated = c.require_master_key_for_dashboard;
     pane.innerHTML = '<div id="reach-panel"></div>' +
       '<form id="access-form" class="panel u-pad-16 u-mt-12">' +
@@ -95,13 +112,7 @@
       '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
-      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
-      '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
-      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
-      (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
-      field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
-      field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
+      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
     NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
   }
 
@@ -233,9 +244,7 @@
       '<h2 class="h2 u-mb-8 palette-head">Palette</h2><div class="seg" id="palette-seg" role="group" aria-label="Palette">' +
       PALETTES.map(function (p) { return '<button type="button" data-palette-set="' + p[0] + '" aria-pressed="' + (pal === p[0]) + '">' + p[1] + "</button>"; }).join("") + "</div>" +
       '<p class="meta palette-note" id="palette-note" role="status">' + NM.esc(PALETTES.filter(function (p) { return p[0] === pal; })[0][2]) + " Saved for every device you sign in from.</p></div>" +
-      '<section class="panel s-7995b8d" aria-labelledby="h-tabs"><h2 class="h2 u-mb-8" id="h-tabs">Bottom bar</h2><p class="meta u-mb-12">The tabs along the bottom of the screen on a phone, here and in the Android app. On a phone you can also hold the bar to change them.</p><div id="tab-picker"></div></section>' +
-      '<form class="panel s-7995b8d" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
-    NM.server.settings.me().then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
+      '<section class="panel s-7995b8d" aria-labelledby="h-tabs"><h2 class="h2 u-mb-8" id="h-tabs">Bottom bar</h2><p class="meta u-mb-12">The tabs along the bottom of the screen on a phone, here and in the Android app. On a phone you can also hold the bar to change them.</p><div id="tab-picker"></div></section>';
     NM.wireTabPicker(document.getElementById("tab-picker"));
     NM.ink.sync(pane, true);
   }
@@ -274,8 +283,8 @@
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
-  var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
+  var FETCH = { profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
+  var PAINT = { profile: paintProfile, mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     tab = t; clearMessages();
@@ -493,5 +502,6 @@
   }
 
   var wanted = new URLSearchParams(location.search).get("tab");
-  show(PAINT[wanted] ? wanted : "mcp");
+  // Settings opens on Profile; a link may name any other tab.
+  show(PAINT[wanted] ? wanted : "profile");
 })();
