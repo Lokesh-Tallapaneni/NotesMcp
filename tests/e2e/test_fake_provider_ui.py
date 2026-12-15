@@ -113,7 +113,7 @@ def _flow(base: str) -> dict[str, Any]:
         expect(page.locator("#meta")).to_contain_text("Status")
         out["meta"] = page.locator("#meta").inner_text()
         out["due_button"] = page.locator("#due-btn").count()
-        out["edit_body_hidden"] = page.locator("#edit-body").is_hidden()
+        out["edit_body_hidden"] = page.locator("#body-view.editable").count() == 0
         out["title_disabled"] = page.locator("#title").is_disabled()
         out["complete"] = page.get_by_role("button", name="Complete").count()
         out["snooze"] = page.get_by_role("button", name="Snooze").count()

@@ -54,7 +54,8 @@ def _assign(seeded: Seeded, item_id: str) -> dict[str, Any]:
 def _mention(seeded: Seeded, item_id: str) -> str:
     with sync_api.sync_playwright() as pw:
         browser, page = _page(pw, seeded, item_id)
-        page.click("#edit-body")
+        page.locator("#body-view.editable").focus()
+        page.keyboard.press("Enter")
         area = page.locator("#body-text")
         area.fill("")
         area.type("ask @as")

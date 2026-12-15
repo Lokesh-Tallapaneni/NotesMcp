@@ -161,9 +161,10 @@ def _edit_note(seeded: Seeded) -> dict[str, object]:
         page.locator("#title").press("Tab")
         expect(page.locator("#saved")).to_have_text("Title saved")
         out["toast"] = page.locator("#saved").inner_text()
-        page.locator("#edit-body").click()
+        page.locator("#body-view.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#body-text").fill("Edited body with [[Write spec]].")
-        page.locator("#save-body").click()
+        page.locator("#body-text").press("Escape")
         page.locator("#body-view").filter(has_text="Edited body").wait_for()
         page.reload()
         page.wait_for_selector("#title:not([disabled])")
@@ -1411,7 +1412,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         out["open_link"] = page.get_by_role(
             "link", name="Open in Azure DevOps"
         ).first.get_attribute("href")
-        out["edit_hidden"] = not page.locator("#edit-body").is_visible()
+        out["edit_hidden"] = not page.locator("#body-view.editable").is_visible()
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
@@ -1420,7 +1421,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         page.locator("#title").wait_for()
         page.wait_for_timeout(400)
         out["normal_panel"] = page.locator("#no-access").is_visible()
-        out["normal_edit"] = page.locator("#edit-body").is_visible()
+        out["normal_edit"] = page.locator("#body-view.editable").is_visible()
         browser.close()
     return out
 

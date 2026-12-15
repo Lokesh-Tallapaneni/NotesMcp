@@ -6357,12 +6357,42 @@ body[data-page="item"] .title-in:focus {
   background: var(--surface);
   outline: none;
 }
-body[data-page="item"].v3 textarea.edit {
-  width: 100%;
-  min-height: 260px;
-  font: var(--type-code-block);
+/* The body is edited where it reads. The reading view and the editor share one box (the same inset, padding
+   and border), so the text stays where it was when one replaces the other; the insert tools sit below it. */
+body[data-page="item"] #body-view.editable,
+body[data-page="item"].v3 #body-edit textarea.edit {
+  margin: 0 -13px;
+  width: calc(100% + 26px);
   padding: 12px;
-  border: 1px solid var(--line-ctl);
+  border-width: 1px;
+  border-style: solid;
+  border-radius: var(--r-ctl);
+}
+body[data-page="item"] #body-view.editable {
+  cursor: text;
+  border-color: transparent;
+}
+body[data-page="item"] #body-view.editable a {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  body[data-page="item"] #body-view.editable:hover {
+    border-color: var(--line);
+  }
+}
+body[data-page="item"] #body-edit:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+body[data-page="item"] #body-edit #body-tools {
+  order: 1;
+  margin-top: 8px;
+}
+body[data-page="item"].v3 textarea.edit {
+  min-height: 120px;
+  resize: vertical;
+  font: var(--type-code-block);
+  border-color: var(--line-ctl);
   border-radius: var(--r-ctl);
   background: var(--surface);
 }

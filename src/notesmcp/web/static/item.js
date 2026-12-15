@@ -40,7 +40,7 @@
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
-    document.querySelectorAll("#edit-body, #meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
+    document.querySelectorAll("#meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
     if (!on) return;
     var name = NM.srcName(view.source);
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
@@ -170,9 +170,13 @@
     $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
     renderMeta(project);
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
-    $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
+    // The body is edited where it reads: a click on its text (not a link) or Enter on it opens the editor in place.
+    var writable = bodyEditable();
+    $("body-view").innerHTML = v.rendered_body || '<p class="muted">' + (writable ? "Add notes…" : "No notes yet.") + "</p>";
+    $("body-view").classList.toggle("editable", writable);
+    if (writable) $("body-view").setAttribute("tabindex", "0"); else $("body-view").removeAttribute("tabindex");
+    $("body-hint").textContent = writable ? "Click the notes or press Enter to edit them. They save as you type." : "";
     NM.codeCopy($("body-view"));
-    $("edit-body").hidden = !can.body;
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
@@ -313,6 +317,12 @@
     el.style.height = el.scrollHeight + 2 + "px";
   }
   $("title").addEventListener("input", fitTitle);
+  /* The body editor grows with its text, as the reading view it replaces does. */
+  function fitBody() {
+    var el = $("body-text");
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + 2 + "px";
+  }
   $("title").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   window.addEventListener("resize", fitTitle);
   $("title").addEventListener("change", function () {
@@ -320,12 +330,17 @@
     if (!t) { $("err").textContent = "Title cannot be empty."; this.value = v.item.title; return; }
     if (t !== v.item.title) save({ title: t }, "Title saved");
   });
-  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved or cancelled. */
-  var bodyBase = null;
+  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved. ``sessionStart`` is the
+   * saved text when this editing began: Undo after finishing puts it back. */
+  var bodyBase = null, sessionStart = null;
+  function bodyEditable() { return !!v && !!v.can.body && !v.item.archived && !v.placeholder; }
   function editBody(draft) {
+    if (!$("body-edit").hidden) return;
+    sessionStart = v.item.body || "";
     bodyBase = draft ? draft.base : v.item.updated_at;
     $("body-text").value = draft ? draft.body : v.item.body;
-    $("body-view").hidden = true; $("body-edit").hidden = false; $("edit-body").hidden = true;
+    $("body-view").hidden = true; $("body-edit").hidden = false;
+    fitBody();
     if (draft) $("saved").textContent = "Restored your unsaved draft from this tab.";
     if (draft && draft.base !== v.item.updated_at && draft.body !== v.item.body) showConflict();
     $("body-text").focus();
@@ -339,7 +354,7 @@
     $("conflict-theirs").textContent = v.item.body;
     $("conflict").hidden = false;
     $("saved").textContent = "";
-    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Save replaces it with yours; Cancel keeps theirs.";
+    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep mine replaces theirs with your text; Keep theirs drops yours.";
   }
   function conflict() { return load().then(showConflict); }
   var draftChecked = false;
@@ -349,7 +364,7 @@
     var draft = NM.draft.get(id);
     if (draft && v.can.body && !v.item.archived) editBody(draft);
   }
-  function closeBody() { conflicted = false; $("conflict").hidden = true; $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
+  function closeBody() { conflicted = false; $("conflict").hidden = true; $("body-edit").hidden = true; $("body-view").hidden = false; }
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
   // The same insert toolbar and [[ picker as the Notes page.
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
@@ -378,27 +393,67 @@
     return autoInflight;
   }
   $("body-text").addEventListener("input", function () {
+    fitBody();
     if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
     else NM.draft.clear(id);
     clearTimeout(autoTimer);
     autoTimer = setTimeout(autosave, AUTOSAVE_MS);
   });
   $("body-text").addEventListener("blur", function () { if (NM.unsaved()) autosave(); });
-  $("edit-body").addEventListener("click", function () { editBody(null); });
-  $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
-  $("save-body").addEventListener("click", function () {
+  /* Finish editing: flush the autosave, then show the reading view fresh from the server. It stays open while a
+   * conflict waits for Keep mine or Keep theirs, or while a failed save still holds unsaved text. A session that
+   * changed the text ends with a toast whose Undo puts the text from before it back. */
+  function finishBody(refocus) {
+    if ($("body-edit").hidden) return Promise.resolve();
     clearTimeout(autoTimer);
-    var alreadyShown = conflicted;
-    autoInflight.then(function () {
-      // The autosave this very click triggered (by blurring the box) may have just found a conflict:
-      // show it first, so a click the person has not seen the result of never replaces their version.
-      if (conflicted && !alreadyShown) return null;
-      return save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
-        if ($("err").textContent) return;
-        NM.draft.clear(id);
-        closeBody();
+    return autoInflight.then(autosave).then(function () {
+      if (conflicted || NM.unsaved() || $("body-edit").hidden) return null;
+      var before = sessionStart, after = v.item.body || "", title = v.item.title;
+      closeBody();
+      if (refocus) $("body-view").focus();
+      return load().then(function () {
+        if (before === null || before === after) return;
+        NM.toast("Saved: " + NM.plainTitle(title), function () {
+          NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load).catch(function (e) {
+            NM.reportError(e);
+            return load();
+          });
+        });
       });
     });
+  }
+  $("body-view").addEventListener("click", function (e) {
+    if (!bodyEditable() || e.target.closest("a, button, input, summary, label")) return;
+    // Selecting text to copy it is reading, not editing.
+    var picked = window.getSelection ? String(window.getSelection()) : "";
+    if (picked) return;
+    editBody(null);
+  });
+  $("body-view").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target === this && bodyEditable()) { e.preventDefault(); editBody(null); }
+  });
+  // Esc finishes (the [[ and @ pickers take their own Esc first); so does a click or focus anywhere else on the page.
+  $("body-text").addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); finishBody(true); }
+  });
+  function outsideEditor(el) { return !el.closest("#body-edit, .menu, [role=listbox], dialog, .toast"); }
+  document.addEventListener("pointerdown", function (e) { if (!$("body-edit").hidden && outsideEditor(e.target)) finishBody(false); });
+  document.addEventListener("focusin", function (e) { if (!$("body-edit").hidden && outsideEditor(e.target)) finishBody(false); });
+  $("keep-mine").addEventListener("click", function () {
+    clearTimeout(autoTimer);
+    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
+      if ($("err").textContent) return;
+      NM.draft.clear(id);
+      closeBody();
+      $("body-view").focus();
+    });
+  });
+  $("keep-theirs").addEventListener("click", function () {
+    clearTimeout(autoTimer);
+    NM.draft.clear(id);
+    $("err").textContent = "";
+    closeBody();
+    load().then(function () { $("body-view").focus(); });
   });
   /* A local item keeps its tags here; a provider item's tags are its labels at the provider. */
   function tagEdit(add, name) {

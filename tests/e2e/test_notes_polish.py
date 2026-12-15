@@ -58,8 +58,8 @@ def _autosave(seeded: Seeded, note_id: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{note_id}")
-        page.wait_for_selector("#edit-body:not([hidden])")
-        page.locator("#edit-body").click()
+        page.locator("#body-view.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#body-text").fill("typed without pressing save")
         expect(page.locator("#saved")).to_have_text("Saved", timeout=6000)
         out["still_editing"] = page.locator("#body-edit").is_visible()
@@ -68,8 +68,9 @@ def _autosave(seeded: Seeded, note_id: str) -> dict[str, Any]:
         )
         # a second edit goes through the fresh version (no conflict with itself)
         page.locator("#body-text").fill("second edit")
-        page.locator("#title").focus()  # blur saves at once
-        expect(page.locator("#saved")).to_have_text("Saved", timeout=6000)
+        page.locator("#title").focus()  # leaving the editor saves at once and finishes it
+        expect(page.locator(".toast.show", has_text="Autosave me")).to_contain_text("Saved")
+        expect(page.locator("#body-edit")).to_be_hidden()
         out["stored2"] = page.evaluate(
             f"fetch('/api/v1/items/{note_id}').then(r => r.json()).then(j => j.item.body)"
         )
@@ -174,8 +175,8 @@ def _item_editor(seeded: Seeded, item_id: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
-        page.wait_for_selector("#edit-body:not([hidden])")
-        page.locator("#edit-body").click()
+        page.locator("#body-view.editable").focus()
+        page.keyboard.press("Enter")
         out["tools"] = [
             b.get_attribute("aria-label") for b in page.locator("#body-tools [data-insert]").all()
         ]

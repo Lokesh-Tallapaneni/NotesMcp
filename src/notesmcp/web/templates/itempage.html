@@ -21,17 +21,17 @@
     <section id="no-access" class="panel s-8fcdd72" hidden aria-labelledby="na-h"></section>
     <div id="err" class="due-over" role="alert"></div>
     <dl class="panel metacard" id="meta"></dl>
-    <div id="body-view" class="body md"></div>
+    <div id="body-view" class="body md" aria-describedby="body-hint"></div>
+    <span class="sr-only" id="body-hint"></span>
     <div id="body-edit" hidden>
       <div id="conflict" class="panel s-dacbc70" hidden>
         <p class="meta s-ad7f18b">Their saved version (copy anything you want to keep):</p>
         <pre class="mono s-6c4c5e5" id="conflict-theirs"></pre>
+        <div class="hstack wrap u-mt-8"><button class="btn primary" id="keep-mine" type="button">Keep mine</button><button class="btn" id="keep-theirs" type="button">Keep theirs</button></div>
       </div>
       <div id="body-tools"></div>
       <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
-      <div class="s-a7d4afc"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>
     </div>
-    <div class="u-mt-12"><button class="btn" id="edit-body" type="button">Edit body</button></div>
 
     <section class="section" id="attachments" aria-labelledby="h-att" hidden>
       <div class="section-head"><h2 class="h2" id="h-att">Attachments <span class="meta" id="att-count"></span></h2><button type="button" class="btn" id="att-add">Add file</button><input type="file" id="att-file" multiple hidden></div>
