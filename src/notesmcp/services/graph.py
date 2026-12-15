@@ -9,6 +9,7 @@ from typing import Any, TypedDict
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import open_blockers
+from notesmcp.core.wikilinks import plain_title
 from notesmcp.services._shared import (
     days_overdue,
     project_path,
@@ -194,6 +195,7 @@ async def tree_level(
     limit: int = TREE_PAGE,
     cursor: str | None = None,
     project_id: str | None = None,
+    q: str | None = None,
 ) -> TreeLevel:
     """One level of the parent/child tree, a page at a time, with roll-ups for each row.
 
@@ -203,9 +205,12 @@ async def tree_level(
     shown, so an item added or renamed between pages is neither skipped nor repeated.
     ``project_id`` keeps one project's items (``"none"`` for items without one): an item whose
     parent is in another project is a top row here, and roll-ups count only these items.
+    ``q`` keeps the items whose title, read as it shows, holds every word, with their parents
+    and everything under them; ``match_below`` marks a row with a match further down.
     """
     limit = clip_limit(limit, TREE_PAGE_MAX)
-    fingerprint = query_fingerprint("tree", parent_id, loose, attention, project_id)
+    words = (q or "").casefold().split()
+    fingerprint = query_fingerprint("tree", parent_id, loose, attention, project_id, words)
     after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     rows, _edges, graph = await agg.relationship_snapshot()
@@ -245,8 +250,32 @@ async def tree_level(
         below[item_id] = (done, total, hit)
         return below[item_id]
 
+    def matches(item_id: str) -> bool:
+        title = plain_title(str(by_id[item_id]["title"])).casefold()
+        return all(word in title for word in words)
+
+    found_below: dict[str, bool] = {}
+
+    def match_below(item_id: str) -> bool:
+        if item_id not in found_below:
+            found_below[item_id] = False  # a parent cycle stops here
+            found_below[item_id] = any(matches(c) or match_below(c) for c in kids.get(item_id, []))
+        return found_below[item_id]
+
+    def match_above(item_id: str) -> bool:
+        seen = {item_id}
+        parent = by_id[item_id]["parent_item_id"]
+        while parent and str(parent) in by_id and str(parent) not in seen:
+            if matches(str(parent)):
+                return True
+            seen.add(str(parent))
+            parent = by_id[str(parent)]["parent_item_id"]
+        return False
+
     def kept(item_id: str) -> bool:
-        return not attention or roll_up(item_id)[2]
+        if attention and not roll_up(item_id)[2]:
+            return False
+        return not words or matches(item_id) or match_below(item_id) or match_above(item_id)
 
     if parent_id is not None:
         level = [i for i in kids.get(parent_id, []) if kept(i)]
@@ -288,6 +317,7 @@ async def tree_level(
                 "holds_up": brief(holds),
                 "waits_on_count": len(waits),
                 "holds_up_count": len(holds),
+                "match_below": bool(words) and match_below(item_id),
             }
         )
     loose_total = None

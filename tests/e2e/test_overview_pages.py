@@ -131,7 +131,8 @@ def _tree_icons(seeded: Seeded) -> dict[str, Any]:
             row = page.locator("table.tree-grid tr", has=page.locator("a.title", has_text=title))
             expect(row).to_be_visible()
             out[title] = row.locator("svg.st").first.get_attribute("aria-label")
-        out["legend"] = page.locator(".s-96dce40").inner_text()
+        page.get_by_role("button", name="Key").click()
+        out["legend"] = page.get_by_role("dialog", name="Key").inner_text()
         browser.close()
     return out
 

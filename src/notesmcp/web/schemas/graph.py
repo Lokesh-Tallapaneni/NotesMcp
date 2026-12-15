@@ -89,6 +89,8 @@ class TreeNodeResponse(WireModel):
     holds_up: list[TreeBriefResponse]
     waits_on_count: int
     holds_up_count: int
+    # Under a search (q): a match lies further down, so the page opens this row.
+    match_below: bool
 
 
 class TreeLevelResponse(PageFields):

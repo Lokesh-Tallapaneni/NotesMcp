@@ -125,3 +125,40 @@ def test_none_keeps_the_items_without_a_project(client) -> None:  # noqa: F811
     _item(client, "Nowhere")
     loose = _tree(client, "project_id=none&loose=true")
     assert [n["title"] for n in loose["items"]] == ["Nowhere"]
+
+
+def test_a_search_keeps_each_match_with_its_parents_and_children(client) -> None:  # noqa: F811
+    ids = _seed(client)
+    _item(client, "Late follow-up", ids["story"])
+    top = _tree(client, "q=late")
+    assert [n["title"] for n in top["items"]] == ["Epic"]
+    assert top["items"][0]["match_below"] is True and top["loose_total"] == 0
+    story = _tree(client, f"q=late&parent_id={ids['epic']}")["items"]
+    assert [(n["title"], n["match_below"]) for n in story] == [("Story", True)]
+    found = _tree(client, f"q=late&parent_id={ids['story']}")["items"]
+    assert [(n["title"], n["match_below"]) for n in found] == [
+        ("Late follow-up", False),
+        ("Late task", False),
+    ]
+    # A matching parent keeps everything under it, so its children show without matching.
+    under = _tree(client, f"q=story&parent_id={ids['story']}")["items"]
+    assert [n["title"] for n in under] == ["Done task", "Late follow-up", "Late task"]
+
+
+def test_a_search_reads_a_title_as_it_shows_and_finds_loose_items(client) -> None:  # noqa: F811
+    _seed(client)
+    _item(client, "Read [the spec](https://example.com/spec) first")
+    top = _tree(client, "q=the+spec")
+    assert top["items"] == [] and top["loose_total"] == 1
+    loose = _tree(client, "q=the+spec&loose=true")["items"]
+    assert [n["title"] for n in loose] == ["Read [the spec](https://example.com/spec) first"]
+    assert _tree(client, "q=example.com")["loose_total"] == 0
+
+
+def test_a_search_cursor_belongs_to_its_search(client) -> None:  # noqa: F811
+    for n in range(3):
+        _item(client, f"Loose {n}")
+    first = _tree(client, "loose=true&q=loose&limit=2")
+    assert first["next_cursor"]
+    r = client.get(f"/api/ui/tree?loose=true&q=other&cursor={first['next_cursor']}", headers=H)
+    assert r.status_code == 422

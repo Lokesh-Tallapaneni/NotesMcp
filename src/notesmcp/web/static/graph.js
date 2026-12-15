@@ -19,6 +19,7 @@
      shared link (the project page opens /tree?project=…) shows the same thing. */
   var address = new URLSearchParams(location.search);
   var filter = address.get("show") === "attention" ? "attention" : "all";
+  var treeQ = (address.get("q") || "").trim();
   var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, mapZoom = 1;
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
@@ -49,7 +50,12 @@
     });
   }
   function treeQuery(extra, cursor) {
-    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, project_id: project || null, cursor: cursor }, extra);
+    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, project_id: project || null, q: treeQ || null, cursor: cursor }, extra);
+  }
+  // Under a search the rows on the way to a match open by themselves.
+  function openMatches(nodes) {
+    if (!treeQ) return;
+    nodes.forEach(function (n) { if (n.match_below && !open[n.id]) { open[n.id] = true; fetchKids(n.id, false); } });
   }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
@@ -70,6 +76,7 @@
     return fetchPart(id, treeQuery({ parent_id: id }, more && have ? have.next : null), function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
+      openMatches(d.items);
     });
   }
   function fetchLoose(more) {
@@ -94,6 +101,8 @@
         if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
         d.items.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
+      if (treeQ && d.loose_total) open.__loose = true;
+      openMatches(d.items);
       // A refresh re-reads what was open, so the rows a person opened stay open.
       Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
       if (open.__loose) fetchLoose(false);
@@ -116,7 +125,7 @@
       var toggle = n.children ? '<button class="btn quiet s-54fd089" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
       var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -142,8 +151,8 @@
         }
       }
     }
-    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + '<span class="meta s-4676fd4">' + NM.noteIcon() + "Note</span></div>";
-    host.innerHTML = body ? legend + '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta s-412dcce">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
+    var empty = treeQ ? "Nothing in the tree matches “" + NM.esc(treeQ) + "”." : filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.";
+    host.innerHTML = body ? '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + "</tbody></table></section>" : '<div class="panel"><div class="empty">' + empty + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
   }
@@ -167,6 +176,7 @@
     if (project) q.set("project", project);
     if (kind === "map" && address.get("view") !== null) q.set("view", view);
     if (kind === "tree" && filter === "attention") q.set("show", "attention");
+    if (kind === "tree" && treeQ) q.set("q", treeQ);
     var s = q.toString();
     history.replaceState(null, "", location.pathname + (s ? "?" + s : ""));
   }
@@ -368,6 +378,37 @@
     if (e.target.id === "collapse") { open = {}; tree.autoOpen = 0; render(); }
   });
   document.addEventListener("change", function (e) { if (e.target.id === "graph-project") pickProject(e.target.value); });
+  /* Find in tree: the server keeps each match with its parents and children, so a search reads
+     the matches, not the whole tree. */
+  var treeSearch = document.getElementById("tree-q"), searchTimer = null;
+  if (treeSearch) {
+    treeSearch.value = treeQ;
+    treeSearch.addEventListener("input", function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        var next = treeSearch.value.trim();
+        if (next === treeQ) return;
+        treeQ = next; tree = newTree(); open = {};
+        keepAddress(); loadTree(false);
+      }, 250);
+    });
+  }
+  /* The key is shown on demand: what each icon means, and how progress counts. */
+  var keyButton = document.getElementById("tree-key"), keyClosedAt = 0;
+  if (keyButton) keyButton.addEventListener("click", function () {
+    // A second press closes it: the popover's outside-click handler has just done so.
+    if (Date.now() - keyClosedAt < 400) return;
+    var panel = document.createElement("div");
+    panel.className = "menu tree-key-pop"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Key");
+    panel.innerHTML = '<ul class="tree-key-list">' + LEGEND.map(function (l) { return "<li>" + NM.status(l[0]) + l[1] + "</li>"; }).join("") + "<li>" + NM.noteIcon() + "Note</li></ul>" +
+      '<p class="meta">Progress counts the tasks underneath, checklist tasks inside a story included.</p>';
+    keyButton.setAttribute("aria-expanded", "true");
+    NM.popover(panel, {
+      anchor: keyButton, arrows: false,
+      at: function (m) { var r = keyButton.getBoundingClientRect(); return { left: r.right - m.offsetWidth, top: r.bottom + 6 }; },
+      onClose: function () { keyClosedAt = Date.now(); keyButton.setAttribute("aria-expanded", "false"); },
+    });
+  });
   if (kind === "map") {
     paintViewSwitch();
     RAIL.addEventListener("change", function (e) { narrow = e.matches; view = pickedView(); paintViewSwitch(); render(); });
