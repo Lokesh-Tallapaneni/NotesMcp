@@ -1484,6 +1484,29 @@ async def test_a_turn_finished_after_the_claim_was_taken_writes_nothing(env: Env
     assert turn.outcome != "done"
 
 
+async def test_stop_waits_for_agents_a_lost_claim_is_still_shutting_down(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The server shuts down while a takeover is ending the sessions: it must not close the
+    # service under them.
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    stopping, release = threading.Event(), threading.Event()
+    script = Script(on_stop=lambda: (stopping.set(), release.wait(5)))
+    agent = await env.add_agent("Planner", script)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    await env.cache.set_app_setting("agent_supervisor", _claim(os.getppid(), until=later))
+    await until(lambda: stopping.is_set(), timeout=5)
+    stopped = asyncio.create_task(sup.stop())
+    await asyncio.sleep(0.2)
+    assert not stopped.done()
+    release.set()
+    await asyncio.wait_for(stopped, 5)
+    assert script.stopped == 1
+
+
 async def test_a_server_that_cannot_renew_stops_its_agents_before_its_lease_ends(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

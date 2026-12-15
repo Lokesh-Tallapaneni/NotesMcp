@@ -122,6 +122,8 @@ class Supervisor:
         # Workers stopped because the claim could not be renewed; they start again on renewal.
         self._paused = False
         self._renewer: asyncio.Task[None] | None = None
+        # Ending sessions taken out of the map (a lost or unrenewable claim); stop() awaits them.
+        self._cleanups: set[asyncio.Task[None]] = set()
 
     @property
     def pair_limit(self) -> int:
@@ -150,6 +152,8 @@ class Supervisor:
             with contextlib.suppress(asyncio.CancelledError):
                 await renewer
         await self._halt_all()
+        while self._cleanups:
+            await asyncio.gather(*self._cleanups, return_exceptions=True)
         if self._claimed:
             self._claimed = False
             stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
@@ -293,7 +297,9 @@ class Supervisor:
             if await self._host.cache.stamp_app_setting(CLAIM_KEY, value):
                 return
             self._claimed = False
-            asyncio.get_running_loop().create_task(self._give_up(), name="agent-claim-lost")
+            self._track(
+                asyncio.get_running_loop().create_task(self._give_up(), name="agent-claim-lost")
+            )
         raise ClaimLostError("another NotesMCP server runs the managed agents on this database")
 
     async def _renew(self) -> None:
@@ -337,9 +343,23 @@ class Supervisor:
 
     async def _drop_workers(self) -> None:
         """Cancel every worker and end its session, writing nothing (the database is not ours,
-        or not reachable); the next owner closes the turns they left."""
+        or not reachable); the next owner closes the turns they left.
+
+        The ending runs as its own tracked task: cancelling the caller (stop() cancels the
+        renewer) cannot cut it short, and stop() waits for it.
+        """
         async with self._lock:
             entries, self._workers = list(self._workers.values()), {}
+        if entries:
+            await asyncio.shield(self._track(asyncio.create_task(self._end_workers(entries))))
+
+    def _track(self, task: asyncio.Task[None]) -> asyncio.Task[None]:
+        self._cleanups.add(task)
+        task.add_done_callback(self._cleanups.discard)
+        return task
+
+    @staticmethod
+    async def _end_workers(entries: list[tuple[ManagedAgent, asyncio.Task[None]]]) -> None:
         for worker, task in entries:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, ClaimLostError):
