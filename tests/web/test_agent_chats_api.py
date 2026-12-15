@@ -106,10 +106,10 @@ class Server:
         assert wake is not None
         return wake
 
-    def held(self, sender: str, to: str) -> str:
+    def held(self, sender: str, to: str, body: str = "ship it?") -> str:
         sent = self.run(
             messaging.send_post(
-                self.cache, self.wake, from_prefix=sender, to_prefixes=[to], body="ship it?"
+                self.cache, self.wake, from_prefix=sender, to_prefixes=[to], body=body
             )
         )
         assert sent.held == "approval"
@@ -245,7 +245,7 @@ def test_decline_and_send_edited_routes(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     server.agent("nmcp_zed", "Reviewer")
     one = server.held("nmcp_amy", "nmcp_zed")
-    two = server.held("nmcp_amy", "nmcp_zed")
+    two = server.held("nmcp_amy", "nmcp_zed", "ship it today?")
     assert server.client.post(f"{P}/messages/{one}/decline", headers=H).status_code == 200
     r = server.client.post(f"{P}/messages/{two}/send-edited", json={"body": "ok"}, headers=H)
     assert r.status_code == 200, r.text

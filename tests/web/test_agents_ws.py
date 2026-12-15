@@ -189,10 +189,10 @@ def test_ws_drain_race_no_lost_messages_under_concurrent_send() -> None:
         # of everything sent.
         all_sent: list[str] = []
         all_drained: list[str] = []
-        for _ in range(20):
+        for n in range(20):
             msgs = await asyncio.gather(
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="x"),
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="y"),
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"x{n}"),
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"y{n}"),
             )
             all_sent.extend(m.id for m in msgs)
             drained = await asyncio.gather(

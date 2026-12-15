@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final
 from notesmcp.agents import chat_routing
 from notesmcp.agents.chat_routing import LOOPBACK_PREFIX, MAX_HOPS, Mentions
 from notesmcp.core import limits
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import DuplicateAskError, NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
 from notesmcp.security.scope import requires_scope
 
@@ -64,6 +64,9 @@ ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
 UNREAD_TO_GONE_RETENTION: Final[timedelta] = timedelta(days=30)
 # How long a drained message stays handed out before a drain gives it out again.
 DRAIN_LEASE: Final[timedelta] = timedelta(minutes=10)
+# An agent's identical message to the same agents within this window is refused, not sent
+# again (Hermes and Claude Code drop repeats too): a model that loses track resends its ask.
+DUPLICATE_ASK_WINDOW: Final[timedelta] = timedelta(minutes=10)
 # An agent not seen for this long is left out of the roster and broadcasts (each keyless stdio
 # session registers its own prefix, so old ones would otherwise stay forever).
 ACTIVE_AGENT_WINDOW: Final[timedelta] = timedelta(days=7)
@@ -330,9 +333,10 @@ async def send_post(
     answered = None
     if reply_to is not None:
         answered = await _check_reply_to(cache, reply_to, sender=from_prefix, chat=chat)
-    hop = chat_routing.hop_after(
-        answered, sender_is_owner=await chat_routing.is_owner(cache, from_prefix)
-    )
+    sender_is_owner = await chat_routing.is_owner(cache, from_prefix)
+    if chat is not None and not sender_is_owner:
+        await _refuse_repeat(cache, chat.id, from_prefix, recipients, body, reply_to)
+    hop = chat_routing.hop_after(answered, sender_is_owner=sender_is_owner)
     holds = {
         await chat_routing.hold_for(cache, chat, sender=from_prefix, recipient=r, hop=hop)
         for r in recipients
@@ -446,6 +450,41 @@ def _check_send(
     if reply_to is not None and not reply_to:
         raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
     return body_bytes
+
+
+def _same_words(body: str) -> str:
+    return " ".join(body.split()).casefold()
+
+
+async def _refuse_repeat(
+    cache: UnifiedCache,
+    chat_id: str,
+    sender: str,
+    recipients: Sequence[str],
+    body: str,
+    reply_to: str | None,
+) -> None:
+    """Refuse a message that repeats one ``sender`` sent in the chat within DUPLICATE_ASK_WINDOW:
+    the same words to the same agents, answering the same message."""
+    now = datetime.now(UTC)
+    since = (now - DUPLICATE_ASK_WINDOW).isoformat()
+    words, to = _same_words(body), set(recipients)
+    for post in await cache.list_posts_from(chat_id, sender, since=since):
+        if (
+            not post.notice
+            and post.reply_to == reply_to
+            and {m.to_prefix for m in post.messages} == to
+            and _same_words(post.body) == words
+        ):
+            names = await cache.list_agent_names(list(recipients))
+            who = ", ".join(names.get(p, p) for p in recipients)
+            minutes = int((now - datetime.fromisoformat(post.created_at)).total_seconds() // 60)
+            when = "under a minute" if minutes < 1 else f"{minutes} min"
+            raise DuplicateAskError(
+                f"duplicate_ask: you sent the same message to {who} {when} ago; it was not sent "
+                "again. Wait for the answer instead of repeating it.",
+                details={"post_id": post.post_id},
+            )
 
 
 async def _check_reply_to(
@@ -822,6 +861,7 @@ __all__ = [
     "DEFAULT_LIST_LIMIT",
     "DISPLAY_NAME_MAX",
     "DRAIN_LEASE",
+    "DUPLICATE_ASK_WINDOW",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
     "MAX_HOPS",

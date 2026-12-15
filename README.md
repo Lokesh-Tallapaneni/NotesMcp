@@ -496,6 +496,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `person_key_required` | 403 | an agent key, of any scope, asked to mint a person key, make a phone key, disconnect a source or sign out the browsers |
 | `action_not_allowed` | 403 | the key's action list leaves this tool out (`details.action` names it) |
+| `duplicate_ask` | 409 | an agent sent the same message to the same agents, answering the same message, within 10 minutes; it was not sent again (`details.post_id` is the first) |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
 | `confirm_required` | 409 | the change is allowed but has consequences (a record type edit that breaks records; `details.affected` is how many); repeat it with `confirm` to apply it |
 | `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |

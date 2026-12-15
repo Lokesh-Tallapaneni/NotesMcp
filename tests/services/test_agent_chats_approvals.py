@@ -36,10 +36,10 @@ def wake() -> WakeRegistry:
     return WakeRegistry()
 
 
-async def _held(cache: UnifiedCache, wake: WakeRegistry) -> messaging.Message:
-    sent = await messaging.send_post(
-        cache, wake, from_prefix="amy", to_prefixes=["zed"], body="please review"
-    )
+async def _held(
+    cache: UnifiedCache, wake: WakeRegistry, body: str = "please review"
+) -> messaging.Message:
+    sent = await messaging.send_post(cache, wake, from_prefix="amy", to_prefixes=["zed"], body=body)
     assert sent.held == "approval"
     return sent.messages[0]
 
@@ -236,8 +236,8 @@ async def test_a_declined_message_frees_its_place_under_the_pair_cap(
 ) -> None:
     # A declined row is never delivered or acked, so counting it closed the pair for good.
     monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
-    for _ in range(2):
-        await agent_chats.decline(cache, (await _held(cache, wake)).id)
+    for i in range(2):
+        await agent_chats.decline(cache, (await _held(cache, wake, f"please look at {i}")).id)
     again = await _held(cache, wake)
     assert again.body == "please review"
 
@@ -247,8 +247,8 @@ async def test_a_message_waiting_for_approval_still_counts_under_the_cap(
 ) -> None:
     # It may still be sent, and the cap keeps one agent from filling the person's queue.
     monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
-    for _ in range(2):
-        await _held(cache, wake)
+    for i in range(2):
+        await _held(cache, wake, f"please look at {i}")
     with pytest.raises(ValidationError, match="pending_limit_exceeded"):
         await _held(cache, wake)
 

@@ -48,6 +48,16 @@
       "details": {}
     }
   },
+  "notesmcp.core.errors.DuplicateAskError": {
+    "status": 409,
+    "body": {
+      "code": "duplicate_ask",
+      "message": "duplicate_ask: you sent the same message to Reviewer 2 min ago; it was not sent again. Wait for the answer instead of repeating it.",
+      "details": {
+        "post_id": "01JF1POST00000000000000001"
+      }
+    }
+  },
   "notesmcp.core.errors.ConfirmRequiredError": {
     "status": 409,
     "body": {

@@ -86,6 +86,21 @@ class AgentChatPostsMixin(AgentChatsMixin):
             row = await cur.fetchone()
         return _message(row) if row is not None else None
 
+    async def list_posts_from(
+        self, chat_id: str, from_prefix: str, *, since: str
+    ) -> list[StoredPost]:
+        """The posts ``from_prefix`` wrote in a chat from ``since`` on, oldest first."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
+            "WHERE c.chat_id = ? AND m.from_prefix = ? AND m.created_at >= ? ORDER BY o.seq",
+            (chat_id, from_prefix, since),
+        ) as cur:
+            rows = [_message(r) async for r in cur]
+        posts: dict[str, list[StoredChatMessage]] = {}
+        for row in rows:
+            posts.setdefault(row.post_id, []).append(row)
+        return [_post(p) for p in posts.values()]
+
     async def get_post(self, post_id: str) -> StoredPost | None:
         async with self._db.query(
             f"SELECT {_ROW_COLUMNS} {_ROW_FROM} WHERE c.post_id = ? ORDER BY o.seq",

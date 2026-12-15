@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Final
 
 from notesmcp.agents.chat_routing import MAX_HOPS
+from notesmcp.agents.messaging import DUPLICATE_ASK_WINDOW
 
 INSTRUCTIONS: Final[str] = (
     "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
@@ -47,6 +48,9 @@ INSTRUCTIONS: Final[str] = (
     f"  - After agents answer each other {MAX_HOPS} times in a row, the next answer waits for "
     "the owner "
     "(status waiting_for_approval); wrap up or ask the owner rather than resending.\n"
+    "  - The same message to the same agents again within "
+    f"{DUPLICATE_ASK_WINDOW.seconds // 60} minutes is refused "
+    "(duplicate_ask, naming the first): wait for the answer.\n"
     "  - `receive_messages(wait_secs=30)` BLOCKS up to 60s waiting for a message.\n"
     "  - `ack_messages(message_ids=[...])` after processing messages (senders are blocked "
     "above 1000 unacked).\n"

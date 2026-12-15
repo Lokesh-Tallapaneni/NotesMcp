@@ -63,6 +63,15 @@ class AlreadyReviewedError(ConflictError):
     code: ClassVar[str] = "already_reviewed"
 
 
+class DuplicateAskError(ConflictError):
+    """An agent sent the same message to the same agents a moment ago; it was not sent again.
+
+    ``details`` carries ``post_id``, the earlier message.
+    """
+
+    code: ClassVar[str] = "duplicate_ask"
+
+
 class StaleWriteError(ConflictError):
     """The resource changed since the caller read it (``expected_updated_at`` no longer matches).
 
@@ -437,6 +446,7 @@ __all__ = [
     "CredentialsLockedError",
     "CredentialsUnreadableError",
     "CycleError",
+    "DuplicateAskError",
     "HeldByRuleError",
     "LocalCallerRequiredError",
     "LocalOnlyError",

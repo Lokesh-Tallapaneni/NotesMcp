@@ -47,6 +47,11 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         ),
         "notesmcp.core.errors.ConfigError": lambda: e.ConfigError("notion auth failed"),
         "notesmcp.core.errors.ConflictError": lambda: e.ConflictError("clash"),
+        "notesmcp.core.errors.DuplicateAskError": lambda: e.DuplicateAskError(
+            "duplicate_ask: you sent the same message to Reviewer 2 min ago; it was not sent "
+            "again. Wait for the answer instead of repeating it.",
+            details={"post_id": "01JF1POST00000000000000001"},
+        ),
         "notesmcp.core.errors.ConfirmRequiredError": lambda: e.ConfirmRequiredError(
             "this edit would break 2 record(s); confirm to apply it", details={"affected": 2}
         ),
