@@ -540,6 +540,11 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Added
 
+- Usage-limit awareness:
+  - A message to an agent waiting out its usage limit shows **Waiting · Usage limit** on the web and Android, where it used to show Sent.
+  - `send_message` returns `waiting_for_usage_limit` for one, and `notesmcp agent channel` says it is read once the limit resets.
+  - In a group chat, each turn's member line tells the other agents that a peer is "at its usage limit until 14:30", so they can ask someone else.
+  - On the web, a limited agent's chat header offers **Switch runtime** when another runtime is installed; the handoff memo carries the chat over.
 - Agent cards: `register_agent` takes `about`, one printable line (up to 160 characters) on what the agent does. Leaving it out keeps the stored line and an empty one removes it. `list_agents` and the register peers list return it. In a group chat, each turn's member line quotes it for a peer the person gave no role (`Rex (says it: "Reviews pull requests")`), so agents ask the right peer. On the web and Android, the member chip and a direct chat's header show the person's role, else the agent's own line, with a tooltip on the web saying whose words they are.
 - Managed agents can switch runtime (Claude Code, Codex, Hermes) from the chat's menu (Change runtime; `runtime` on `PATCH /api/v1/agent-sessions/{id}`). The switch starts a new session and clears a model chosen for the old provider, and each chat's first answer on the new runtime carries a handoff memo: who it takes over from and the chat's recent history (up to 16 KB, fenced as untrusted). A switch older than 7 days is not repeated. Agent settings are now written while the agent is stopped, so a run that was starting cannot overwrite them.
 - Managed agents answer a burst in one turn: an idle agent waits 250 ms after a wake-up (`admission_delay_s` in its settings) so messages arriving together are read together, and an agent's several unread messages in one chat that serve the same request are answered in one turn (as the person's already were), the answer threading to the last. Messages from different agents keep their own turns.

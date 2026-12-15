@@ -56,6 +56,7 @@ _SENT: Final = {
     "delivered": "Sent to {to}.",
     "queued": "Sent to {to}; it is busy and reads it after its current turn.",
     "waiting_for_approval": "Sent to {to}; it waits for the owner's approval first.",
+    "waiting_for_usage_limit": "Sent to {to}; it reads it once its usage limit resets.",
 }
 _NOT_REACHED: Final = (
     "Not sent: cannot reach the server. Call reply again with the same message_id and text."

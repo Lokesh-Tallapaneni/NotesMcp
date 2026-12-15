@@ -53,6 +53,10 @@ def test_status_waiting_names_the_agent_state(state: str, reason: str) -> None:
     assert _status(agent_state=state) == StatusView("waiting", reason)
 
 
+def test_status_waiting_out_a_usage_limit() -> None:
+    assert _status(agent_state="limited") == StatusView("waiting", "Usage limit")
+
+
 def test_status_waiting_on_a_paused_chat() -> None:
     assert _status(chat_paused=True) == StatusView("waiting", "Paused after replies in a row")
 

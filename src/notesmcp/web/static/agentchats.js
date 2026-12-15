@@ -348,6 +348,8 @@
           ' <span class="meta">' + NM.esc(m.state_text || "Runs outside this server") + "</span></span>";
       }).join("") + "</span>";
       var where = c.kind === "direct" && c.members[0].workdir ? " · " + folderButton(c.members[0].workdir, "") : "";
+      // Out of quota: another provider can carry on now (the handoff memo takes the chat along).
+      if (agent && agent.state === "limited" && canSwitchRuntime()) where += ' · <button type="button" class="link" data-ac-switch-runtime>Switch runtime</button>';
       var role = c.kind === "direct" && roleHtml(c.members[0]) ? roleHtml(c.members[0]) + " · " : "";
       var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + role + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
       var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
@@ -695,6 +697,11 @@
         }).then(function () { loadList(); loadView(); });
       }, { label: "Role", max: 120, note: "Sent with every message, so it knows its job. Takes effect from its next answer." });
     }
+    /* Only the person on this computer changes agents, and only when another runtime is installed. */
+    function canSwitchRuntime() {
+      var d = sessions.data();
+      return !!(d && d.can_manage && (d.runtimes || []).filter(function (r) { return r.available; }).length > 1);
+    }
     function changeRuntime(agent) {
       var runtimes = sessions.data().runtimes || [];
       var choices = runtimes.map(function (r) { return { value: r.runtime, label: r.label + (r.available ? "" : " (not installed)"), disabled: !r.available }; });
@@ -836,7 +843,7 @@
       if (agent && agent.state !== "stopped") items.push(["restart", "Restart"]);
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
-      if (agent && sessions.data() && sessions.data().can_manage && (sessions.data().runtimes || []).filter(function (r) { return r.available; }).length > 1) items.push(["runtime", "Change runtime"]);
+      if (agent && canSwitchRuntime()) items.push(["runtime", "Change runtime"]);
       items.push(["search", "Search this chat"]);
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
@@ -919,6 +926,7 @@
       if (!view) return;
       var c = view.chat;
       if (btn.hasAttribute("data-ac-back")) back();
+      else if (btn.hasAttribute("data-ac-switch-runtime")) changeRuntime(sessions.byId(c.members[0].agent_id));
       else if (btn.hasAttribute("data-ac-pill")) { var log = chatHost.querySelector(".ac-log"); log.scrollTop = log.scrollHeight; unseen = 0; paintPill(); }
       else if (btn.hasAttribute("data-ac-jump")) jump(btn.getAttribute("data-ac-jump"));
       else if (btn.hasAttribute("data-ac-save")) saveMenu(btn, postOf(btn.getAttribute("data-ac-save")));

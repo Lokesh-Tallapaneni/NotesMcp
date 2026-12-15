@@ -313,6 +313,18 @@ class AgentChatsMixin(AgentMessagesMixin):
         ) as cur:
             return [_chat(r) async for r in cur]
 
+    async def find_limited_prefixes(self, prefixes: Sequence[str]) -> set[str]:
+        """Which of ``prefixes`` belong to a managed agent waiting out a usage limit."""
+        if not prefixes:
+            return set()
+        marks = ", ".join("?" for _ in prefixes)
+        async with self._db.query(
+            "SELECT key_prefix FROM managed_agents "
+            f"WHERE state = 'limited' AND key_prefix IN ({marks})",
+            list(prefixes),
+        ) as cur:
+            return {str(r["key_prefix"]) async for r in cur}
+
     async def find_working_prefixes(self, prefixes: Sequence[str]) -> set[str]:
         """Which of ``prefixes`` belong to a managed agent that is in a turn right now."""
         if not prefixes:

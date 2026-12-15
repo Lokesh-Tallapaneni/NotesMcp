@@ -517,12 +517,22 @@ class ManagedAgent:
         cards = await cache.list_agent_cards()
         names: list[str] = []
         for prefix in peers:
-            names.append(_member_line(named[prefix], agents.get(prefix), cards.get(prefix)))
+            agent = agents.get(prefix)
+            line = _member_line(named[prefix], agent, cards.get(prefix), self._limit_text(agent))
+            names.append(line)
         others = ", ".join(names) if names else "no other agents"
         return (
             f'Members of "{chat.name}" besides you: {others}. '
             f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
         )
+
+    def _limit_text(self, agent: StoredManagedAgent | None) -> str | None:
+        """'at its usage limit until 14:30' for a peer waiting out its quota, else None."""
+        if agent is None or agent.state != "limited":
+            return None
+        if agent.resume_at is None:
+            return "at its usage limit"
+        return f"at its usage limit until {self._local_time(agent.resume_at)}"
 
     async def _role_line(self) -> str:
         """The role the person gave this agent, read on every turn so a change needs no restart."""
@@ -859,14 +869,18 @@ class ManagedAgent:
             await cache.defer_until_commit(lambda: self._host.publish(event))
 
 
-def _member_line(name: str, agent: StoredManagedAgent | None, card: str | None) -> str:
+def _member_line(
+    name: str, agent: StoredManagedAgent | None, card: str | None, limit: str | None
+) -> str:
     """A peer as another agent reads it: what runs it and the job the person gave it, else what
-    it says it does (quoted: its own words)."""
+    it says it does (quoted: its own words), and whether it waits out a usage limit."""
     about = [RUNTIME_LABELS.get(agent.runtime, agent.runtime)] if agent is not None else []
     if agent is not None and agent.role:
         about.append(f"role: {agent.role}")
     elif card:
         about.append(f"says it: {json.dumps(card, ensure_ascii=False)}")
+    if limit:
+        about.append(limit)
     return f"{name} ({'; '.join(about)})" if about else name
 
 

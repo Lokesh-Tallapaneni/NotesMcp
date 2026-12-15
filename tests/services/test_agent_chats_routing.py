@@ -177,6 +177,23 @@ async def test_send_status_reports_waiting_for_approval(
     assert await chat_routing.delivery_status(cache, direct) == "delivered"
 
 
+async def test_send_status_says_the_agent_waits_out_a_usage_limit(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await cache.add_managed_agent(
+        agent_id="ag-amy", name="Builder", runtime="claude", workdir=".",
+        permission_mode="read-only", key_prefix="amy", settings={},
+    )  # fmt: skip
+    await cache.update_managed_agent("ag-amy", state="limited")
+    sent = await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="hi")
+    assert await chat_routing.delivery_status(cache, sent) == "waiting_for_usage_limit"
+    await cache.update_managed_agent("ag-amy", state="idle")
+    again = await messaging.send_post(
+        cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="yo"
+    )
+    assert await chat_routing.delivery_status(cache, again) == "delivered"
+
+
 async def test_broadcast_is_held_per_pair_chat_in_approve(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:

@@ -158,8 +158,9 @@ async def register_agent(
     mcp_description=(
         "Send a message to another agent (to_prefix from `list_agents`); reply_to threads it, "
         "chat picks the chat (default: your current one). Body up to 64 KiB. status: "
-        "delivered, queued, or waiting_for_approval (held until the person approves; don't "
-        "wait for a reply). idempotency_key stops a retry sending twice."
+        "delivered, queued, waiting_for_approval (held until the person approves; don't "
+        "wait for a reply) or waiting_for_usage_limit (answered after its quota resets). "
+        "idempotency_key stops a retry sending twice."
     ),
 )
 async def send_message(

@@ -269,3 +269,12 @@ async def test_a_sent_reply_whose_ack_is_lost_is_still_sent_and_acked_later(
     _reply(s, 4, second, "still good")
     await until(lambda: s.answer(4))
     assert await messaging.recv(svc.cache, WakeRegistry(), recipient_prefix=me.prefix) == []
+
+
+def test_every_send_status_has_its_own_words() -> None:
+    from typing import get_args
+
+    from notesmcp.agent_sessions import channel
+    from notesmcp.agents.chat_routing import DeliveryStatus
+
+    assert set(channel._SENT) == set(get_args(DeliveryStatus))

@@ -24,7 +24,7 @@ NEW_PAIR_CHAT_MODE: Final[str] = "approve"
 MAX_HOPS: Final[int] = 4
 
 Mentions = list[str] | Literal["all"] | None
-DeliveryStatus = Literal["delivered", "queued", "waiting_for_approval"]
+DeliveryStatus = Literal["delivered", "queued", "waiting_for_approval", "waiting_for_usage_limit"]
 
 # A tag starts the text or follows a space or bracket, so an email address is not one.
 _TAG_START = re.compile(r"(?:^|(?<=[\s(\[]))@", re.MULTILINE)
@@ -153,10 +153,14 @@ def hop_after(answered: StoredChatMessage | None, *, sender_is_owner: bool) -> i
 
 
 async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus:
-    """What the sender is told: held for the owner, queued behind a turn, or delivered."""
+    """What the sender is told: held for the owner, waiting out a recipient's usage limit, queued
+    behind a turn, or delivered."""
     if sent.held == "approval":
         return "waiting_for_approval"
-    if await cache.find_working_prefixes([m.to_prefix for m in sent.messages]):
+    to = [m.to_prefix for m in sent.messages]
+    if await cache.find_limited_prefixes(to):
+        return "waiting_for_usage_limit"
+    if await cache.find_working_prefixes(to):
         return "queued"
     return "delivered"
 

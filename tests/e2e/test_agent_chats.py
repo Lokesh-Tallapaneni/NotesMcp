@@ -864,6 +864,25 @@ async def test_the_runtime_is_switched_from_the_chat_menu(live: Live) -> None:
     assert out["runtime"] == "codex"
 
 
+async def test_an_agent_at_its_usage_limit_offers_another_runtime(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner = _agent(page, live, "Planner")
+        limited = live.svc.cache.update_managed_agent(planner["id"], state="limited")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        live.call(limited)
+        page.reload()
+        chat = _open_chat(page, "Planner")
+        chat.locator(".ac-head").get_by_role("button", name="Switch runtime").click()
+        dialog = page.locator("#agent-chat-dialog")
+        expect(dialog.get_by_role("combobox", name="Runtime")).to_be_visible()
+        return {"title": dialog.locator("h2").inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["title"] == "Runtime for Planner"
+
+
 async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> None:
     live.scripts["planner"] = Script(behaviour=lambda text, n: "The release is on Friday")
     live.scripts["builder"] = Script(behaviour=lambda text, n: "Release notes are drafted")

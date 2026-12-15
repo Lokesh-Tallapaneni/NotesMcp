@@ -10,8 +10,9 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-# Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents.
-LISTING_MAX_CHARS = 101_350
+# Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
+# by 50 when send_message named the waiting_for_usage_limit status.
+LISTING_MAX_CHARS = 101_400
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -101,7 +102,7 @@ TOOL_MAX_CHARS = {
     "receive_messages": 1_700,
     "register_agent": 1_600,
     "rename_tag": 800,
-    "send_message": 1_600,
+    "send_message": 1_650,
     "summarize_items": 1_550,
     "sync_sources": 1_450,
     "unlink_record": 500,

@@ -1496,3 +1496,19 @@ async def test_an_old_handoff_is_not_repeated(env: Env) -> None:
     await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
     await until(lambda: _done(env, agent, 1))
     assert "You take over" not in env.scripts["Planner"].texts[0]
+
+
+async def test_a_group_turn_says_which_peer_waits_out_a_usage_limit(env: Env) -> None:
+    planner = await env.add_agent("Planner")
+    coder = await env.add_agent("Coder", enabled=False)
+    await messaging.register(env.cache, prefix="nmcp_alice", display_name="Alice")
+    chat = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner", "nmcp_coder", "nmcp_alice"], mode="auto", now=NOW
+    )
+    await env.make_supervisor().start()
+    reset = datetime.now(UTC) + timedelta(hours=2)
+    await env.cache.update_managed_agent(coder, state="limited", resume_at=reset.isoformat())
+    await _post(env, chat.id, "nmcp_alice", "nmcp_planner", "@Planner who can test this?")
+    await until(lambda: _done(env, planner, 1))
+    at = reset.astimezone(env.agg.local_day.zone)
+    assert f"Coder (fake; at its usage limit until {at:%H:%M})" in env.scripts["Planner"].texts[0]

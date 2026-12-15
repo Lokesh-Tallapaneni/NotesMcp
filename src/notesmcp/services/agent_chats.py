@@ -24,7 +24,8 @@ DECLINED_NOTICE: Final = "The person did not send your message to {name}."
 DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
 DECLINE_REASON_MAX: Final = 500
 PAUSED_REASON: Final = "Paused after replies in a row"
-_AGENT_DOWN: Final = frozenset({"stopped", "failed"})
+# States in which a managed agent does not answer now, whatever the message's turn.
+_AGENT_NOT_ANSWERING: Final = frozenset({"stopped", "failed", "limited"})
 _TURN_FAILED: Final = frozenset({"failed", "timed_out"})
 
 
@@ -400,7 +401,7 @@ def message_status(
             return StatusView("failed", turn.error)
     elif row.acked_at is not None or row.delivered_at is not None:
         return StatusView("answered" if replied else "read", None)
-    if agent_state in _AGENT_DOWN:
+    if agent_state in _AGENT_NOT_ANSWERING:
         return StatusView("waiting", STATE_TEXT[agent_state])
     if chat_paused:
         return StatusView("waiting", PAUSED_REASON)
