@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Map: a shared `?view=graph` link opens as the List on a phone, where the Graph / List switch is hidden (a wider window follows the link again). Choosing Graph or List while a picked project is still loading no longer fails; the view is drawn when the project arrives.
 - Tasks: widening the window past a sheet's breakpoint closes the Filter sheet (600 px) or the task sheet (1200 px) instead of leaving a hidden dialog that blocked the page and its shortcuts; the task moves to the side panel and focus goes to a visible control.
 - Insights and Tags on wide screens: Insights' two charts are equal halves again and Tags' Tidy up column is 280 px; the shared two-column rule had been overriding both with a 220 px column.
 - Welcome: when an agent list fails to load (a network error or a server error), the page says so instead of marking Connect an agent as not done; only a list the key may not read counts as empty. Connect: a Reconnect or Edit sign-in link opened while the credential store is locked shows how to unlock it instead of a sign-in form the server would refuse.

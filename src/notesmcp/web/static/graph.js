@@ -152,8 +152,16 @@
   var MAX_CARDS = 120;
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
-  var narrow = NM.below("rail").matches, project = address.get("project") || "";
-  var view = ["graph", "list"].indexOf(address.get("view")) >= 0 ? address.get("view") : narrow ? "list" : "graph";
+  var RAIL = NM.below("rail"), narrow = RAIL.matches, project = address.get("project") || "";
+  /* A phone hides the Graph / List switch, so it always shows List; a wider screen follows the link's choice. */
+  function pickedView() {
+    if (narrow) return "list";
+    return ["graph", "list"].indexOf(address.get("view")) >= 0 ? address.get("view") : "graph";
+  }
+  var view = pickedView();
+  function paintViewSwitch() {
+    document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
+  }
   function keepAddress() {
     var q = new URLSearchParams();
     if (project) q.set("project", project);
@@ -199,6 +207,8 @@
 
   function renderMap() {
     if (clusters && !data) { host.innerHTML = clusterCards(); return; }
+    // A picked project's map is still on its way; its answer draws it.
+    if (!data) return;
     var D = scoped(), L = links(D), blockers = {}, hasEdge = {};
     D.blocks.forEach(function (e) {
       if (!L.map[e[0]] || !L.map[e[1]]) return;
@@ -345,7 +355,7 @@
     if (x) { pickProject(x.getAttribute("data-expand")); return; }
     if (e.target.closest("[data-clusters]")) { pickProject(""); return; }
     var v = e.target.closest("[data-view]");
-    if (v) { view = v.getAttribute("data-view"); address.set("view", view); keepAddress(); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
+    if (v) { view = v.getAttribute("data-view"); address.set("view", view); keepAddress(); paintViewSwitch(); render(); return; }
     // Expand all opens every row now on screen that has children; theirs open on demand in turn.
     var more = e.target.closest("[data-row-more]");
     if (more) { NM.rowMenu(more, "Tree actions", [["expand-all", "Expand all"], ["collapse-all", "Collapse all"]]); return; }
@@ -358,7 +368,10 @@
     if (e.target.id === "collapse") { open = {}; tree.autoOpen = 0; render(); }
   });
   document.addEventListener("change", function (e) { if (e.target.id === "graph-project") pickProject(e.target.value); });
-  if (kind === "map") document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
+  if (kind === "map") {
+    paintViewSwitch();
+    RAIL.addEventListener("change", function (e) { narrow = e.matches; view = pickedView(); paintViewSwitch(); render(); });
+  }
   document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-filter") === filter)); });
   NM.server.projects.all({ include_archived: false }).then(function (r) {
     var sel = document.getElementById("graph-project");
