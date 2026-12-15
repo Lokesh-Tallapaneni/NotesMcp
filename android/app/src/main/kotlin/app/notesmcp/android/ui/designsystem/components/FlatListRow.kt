@@ -170,7 +170,8 @@ class RowText internal constructor(
  * tag and the Pending badge, all measured and drawn by this node at a height fixed by the font scale. Same look,
  * semantics and actions as [ListRow], without a tree of rows, columns and texts to compose and lay out for every new
  * row (the cost a changed filter pays for a screenful at once). Rows with an icon instead of a status use [ListRow].
- * With [onComplete] an open task starts with the same 48 dp circle as [ListRow], a target laid over the drawn glyph.
+ * With [completeLane] a task starts with the same 48 dp lane as [ListRow]; [onComplete] lays a tap target
+ * over its glyph.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -180,11 +181,13 @@ fun FlatListRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
-    onComplete: (() -> Unit)? = null
+    onComplete: (() -> Unit)? = null,
+    completeLane: Boolean = onComplete != null
 ) {
     val colors = AppTheme.colors
     val type = AppTheme.type
-    val circle = content.showsCircle(onComplete)
+    val circle = content.keepsLane(completeLane)
+    val taps = content.tapsToComplete(completeLane, onComplete)
     val density = LocalDensity.current
     val cache = LocalRowTextCache.current ?: rememberRowTextCache()
     val sourceShown = content.source != null && showsSourceTag(LocalSourceCount.current)
@@ -231,9 +234,7 @@ fun FlatListRow(
                 }
             }
     ) {
-        if (circle &&
-            onComplete != null
-        ) {
+        if (taps && onComplete != null) {
             CompleteCircle(content.title, onComplete, Modifier.align(Alignment.CenterStart))
         }
     }

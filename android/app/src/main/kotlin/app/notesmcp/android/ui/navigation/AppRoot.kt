@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
@@ -203,6 +204,10 @@ private fun Shell(
         is JumpTarget.Screen -> destinationAt(target.path)?.let(::select) ?: Unit
     }
 
+    // With no page open, Back on any screen but Today goes to Today; a screen's own Back (a selection, an open
+    // filter) is registered later and so runs first.
+    val backTo = Destination.backFrom(destination).takeIf { stack.isEmpty() }
+    BackHandler(enabled = backTo != null) { backTo?.let(::select) }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = stack.isNotEmpty()) { gesture ->
         try {

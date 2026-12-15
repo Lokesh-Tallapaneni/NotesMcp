@@ -31,7 +31,7 @@ private const val WARM_ROWS = 30
 /**
  * The state the list shows. When the rows change, the first [WARM_ROWS] rows' text is measured into [cache] on [work]
  * first, so the frame that shows the new list only draws; a newer state cancels an older warm-up. Without [work] (or
- * before any row has been drawn) the state is shown at once. [canComplete] says whether open rows get the circle,
+ * before any row has been drawn) the state is shown at once. [canComplete] says whether rows keep the circle's lane,
  * which narrows their text.
  */
 @Composable
@@ -58,7 +58,7 @@ internal fun warmedState(
                 rows.take(WARM_ROWS).forEach { task ->
                     val content = task.rowContent(words)
                     val text = rowText(content, content.source != null && sources, pending, catalog)
-                    val circle = circles && !content.done && !isLocalRef(task.id)
+                    val circle = circles && !isLocalRef(task.id)
                     warmRow(cache, text, if (content.done) done else open, density, circle)
                 }
             }

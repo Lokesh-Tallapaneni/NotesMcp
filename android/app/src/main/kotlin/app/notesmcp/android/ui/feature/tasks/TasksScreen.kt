@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -223,6 +224,12 @@ private fun ContentBody(
     val slide = rememberTabSlide(state.tabs.indexOfFirst { it.tab == state.query.tab })
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
+    // Back closes an open filter and empties it, since a field holding text stays open; a selection goes first.
+    BackHandler(enabled = filtering || state.query.text.isNotEmpty()) {
+        filtering = false
+        if (state.query.text.isNotEmpty()) onEvent(TasksUiEvent.FilterChanged(""))
+    }
+    ClearSelectionOnBack(batch, onBatch)
     // A board with only hidden done tasks still shows, so its Done column can offer them.
     val boardHasDone = state.query.onBoard && state.totals.done > 0
     val showEmpty = state.rows.isEmpty() && !searchingAll() && !boardHasDone
@@ -322,7 +329,7 @@ internal fun LazyListScope.taskSections(
 
 /**
  * One task in the list: tap opens (or toggles while selecting), long press selects, swipe runs the set action and the
- * circle completes it. The circle works when a swipe would, so it is a plain mark while selecting.
+ * circle completes it. The circle works when a swipe would; while selecting it is a plain mark in the same lane.
  */
 @Composable
 private fun TaskListRow(
@@ -358,7 +365,8 @@ private fun TaskListRow(
                 { run(ItemAction.Complete()) }
             } else {
                 null
-            }
+            },
+            completeLane = selectable
         )
     }
 }

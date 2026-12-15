@@ -4,11 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -62,7 +64,8 @@ data class RowContent(
 /**
  * The shared list row: 56 dp minimum, status glyph, one-line title (two at large font), a muted meta line,
  * optional source tag and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour
- * at 40%. With [onComplete] an open task starts with a 48 dp circle that completes it in one tap.
+ * at 40%. With [completeLane] a task starts with a 48 dp lane whose circle completes it in one tap ([onComplete]);
+ * without an action (selecting, done) the lane keeps its width and the glyph is only a mark.
  */
 @Composable
 fun ListRow(
@@ -73,10 +76,12 @@ fun ListRow(
     selected: Boolean = false,
     /** False when the caller draws the divider itself, so it can run under something beside the row. */
     divider: Boolean = true,
-    onComplete: (() -> Unit)? = null
+    onComplete: (() -> Unit)? = null,
+    completeLane: Boolean = onComplete != null
 ) {
     val colors = AppTheme.colors
-    val circle = content.showsCircle(onComplete)
+    val circle = content.keepsLane(completeLane)
+    val taps = content.tapsToComplete(completeLane, onComplete)
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val tint by animateColorAsState(
@@ -114,8 +119,11 @@ fun ListRow(
             val icon = content.iconRes
             when {
                 icon != null -> AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
-                circle && onComplete != null -> CompleteCircle(content.title, onComplete) {
+                taps && onComplete != null -> CompleteCircle(content.title, onComplete) {
                     StatusIcon(content.status, description = null)
+                }
+                circle -> Box(Modifier.size(Sizes.touchTarget), contentAlignment = Alignment.Center) {
+                    StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
                 }
                 else -> StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
             }

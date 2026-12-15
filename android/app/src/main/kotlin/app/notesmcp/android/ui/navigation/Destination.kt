@@ -101,6 +101,12 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
 
+        /**
+         * Where Back goes from a top-level screen with no page open: Today, the app's start, as a bottom-bar app's
+         * Back returns to its start before leaving. Null on Today, where the system closes the app.
+         */
+        fun backFrom(destination: Destination): Destination? = TODAY.takeIf { destination != TODAY }
+
         /** Screens where adding an item is not the natural action, so the + button is not drawn over them. */
         val WITHOUT_ADD_BUTTON =
             setOf(REVIEW, SEARCH, RECORDS, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)

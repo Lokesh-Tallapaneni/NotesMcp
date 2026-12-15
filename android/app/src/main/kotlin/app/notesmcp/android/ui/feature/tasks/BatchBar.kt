@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,15 @@ fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
     val clear = rememberUpdatedState { onEvent(BatchEvent.ClearSelection) }
     LaunchedEffect(key) { clear.value() }
     DisposableEffect(Unit) { onDispose { clear.value() } }
+}
+
+/**
+ * Back clears a selection before it does anything else. Call it from the screen, outside the scrolling list (a header
+ * scrolled away leaves composition), and after the screen's other Back handlers, so this one runs first.
+ */
+@Composable
+fun ClearSelectionOnBack(state: BatchUiState, onEvent: (BatchEvent) -> Unit) {
+    BackHandler(enabled = state.selecting) { onEvent(BatchEvent.ClearSelection) }
 }
 
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */

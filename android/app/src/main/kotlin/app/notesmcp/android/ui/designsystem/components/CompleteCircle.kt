@@ -7,8 +7,15 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
-/** True when a row draws the tap-to-complete circle: an open task whose caller can complete it. */
-internal fun RowContent.showsCircle(onComplete: (() -> Unit)?): Boolean = onComplete != null && iconRes == null && !done
+/**
+ * True when a row keeps the circle's 48 dp lane: a task in a list whose tasks can be completed. The lane stays while
+ * the circle cannot be tapped (selecting, busy) and on done rows, so a title never moves between rows or states.
+ */
+internal fun RowContent.keepsLane(completeLane: Boolean): Boolean = completeLane && iconRes == null
+
+/** True when the lane's circle completes the task on a tap: an open task and an action to run. */
+internal fun RowContent.tapsToComplete(completeLane: Boolean, onComplete: (() -> Unit)?): Boolean =
+    keepsLane(completeLane) && !done && onComplete != null
 
 /**
  * The 48 dp target at the start of a task row that completes it in one tap, named "Complete: <title>" as the web's

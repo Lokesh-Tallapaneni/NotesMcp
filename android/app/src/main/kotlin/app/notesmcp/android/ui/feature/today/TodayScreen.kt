@@ -59,6 +59,7 @@ import app.notesmcp.android.ui.feature.tasks.BatchSheet
 import app.notesmcp.android.ui.feature.tasks.BatchSheets
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
+import app.notesmcp.android.ui.feature.tasks.ClearSelectionOnBack
 import app.notesmcp.android.ui.feature.tasks.ClearSelectionWhenRowsChange
 import app.notesmcp.android.ui.feature.tasks.SelectionHeader
 import java.time.Instant
@@ -153,6 +154,7 @@ fun TodayScreen(
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
         }
         BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
+        ClearSelectionOnBack(batch, onBatch)
     }
 }
 
@@ -345,7 +347,8 @@ private fun TodayTaskRow(
                 { run(ItemAction.Complete()) }
             } else {
                 null
-            }
+            },
+            completeLane = selectable
         )
     }
 }
