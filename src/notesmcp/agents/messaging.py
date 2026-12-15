@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agents import chat_routing
-from notesmcp.agents.chat_routing import LOOPBACK_PREFIX, Mentions
+from notesmcp.agents.chat_routing import LOOPBACK_PREFIX, MAX_HOPS, Mentions
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -34,7 +34,7 @@ from notesmcp.security.scope import requires_scope
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache import StoredChat
+    from notesmcp.cache import StoredChat, StoredChatMessage
     from notesmcp.cache.unified import UnifiedCache
 
 # Signature of the event-bus publish callable — matches
@@ -327,10 +327,14 @@ async def send_post(
     chat = await chat_routing.chat_for_send(
         cache, sender=from_prefix, recipient=recipients[0], chat_id=chat_id
     )
+    answered = None
     if reply_to is not None:
-        await _check_reply_to(cache, reply_to, sender=from_prefix, chat=chat)
+        answered = await _check_reply_to(cache, reply_to, sender=from_prefix, chat=chat)
+    hop = chat_routing.hop_after(
+        answered, sender_is_owner=await chat_routing.is_owner(cache, from_prefix)
+    )
     holds = {
-        await chat_routing.hold_for(cache, chat, sender=from_prefix, recipient=r)
+        await chat_routing.hold_for(cache, chat, sender=from_prefix, recipient=r, hop=hop)
         for r in recipients
     }
     if len(holds) > 1:
@@ -362,6 +366,7 @@ async def send_post(
             notice=False,
             created_at=now,
             max_unacked=MAX_UNACKED_PER_PAIR,
+            hop=hop,
         )
     if not inserted:
         for to_prefix in recipients:
@@ -404,6 +409,7 @@ async def send_post(
             "held": held,
             "bytes": len(body_bytes),
             "is_reply": reply_to is not None,
+            "hop": hop,
         },
     )
     return SentPost(
@@ -444,12 +450,14 @@ def _check_send(
 
 async def _check_reply_to(
     cache: UnifiedCache, reply_to: str, *, sender: str, chat: StoredChat | None
-) -> None:
-    """Refuse a reply to a message the sender cannot see: one in another chat, or still held.
+) -> StoredChatMessage | None:
+    """The chat message being answered (None between people); refuse a reply to a message the
+    sender cannot see: one in another chat, or still held.
 
     The chat holds the sender, so a message in it is one the sender saw; between people (no
     chat) the sender must be one of the message's two ends.
     """
+    target = None
     if chat is None:
         ends = await cache.get_agent_message_ends(reply_to)
         visible = ends is not None and sender in ends
@@ -466,6 +474,7 @@ async def _check_reply_to(
         )
     if not visible:
         raise NotFoundError(f"message not found in this chat: {reply_to}")
+    return target
 
 
 def check_body(body: str) -> bytes:
@@ -815,6 +824,7 @@ __all__ = [
     "DRAIN_LEASE",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
+    "MAX_HOPS",
     "MAX_LIST_LIMIT",
     "MAX_UNACKED_PER_PAIR",
     "MAX_WAIT_SECS",

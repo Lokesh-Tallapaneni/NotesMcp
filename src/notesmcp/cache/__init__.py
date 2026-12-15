@@ -1,6 +1,6 @@
 """Async SQLite-backed unified cache for the multi-source aggregator."""
 
-from notesmcp.cache._agent_chats import (
+from notesmcp.cache._agent_chat_rows import (
     StoredChat,
     StoredChatMessage,
     StoredMember,

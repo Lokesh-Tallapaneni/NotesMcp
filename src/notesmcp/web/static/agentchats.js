@@ -14,6 +14,8 @@
     ["waiting", "waiting for"], ["queued", "queued for"], ["sent", "sent to"], ["read", "read by"], ["answered", "answered by"]
   ];
   var MARK = { sent: "✓", read: "✓✓", answered: "✓✓", queued: "◷", waiting: "◷", failed: "!", not_sent: "✕", waiting_for_approval: "◷" };
+  // Why a message waits when the chat is not in Approve each (the server holds it past MAX_HOPS).
+  var HOP_LIMIT = "These agents keep answering each other";
   var AT_BOTTOM = 48;
   var STEP_MARK = { done: "✓", running: "⟳", failed: "✕" };
   var STEP_WORD = { done: "done", running: "running", failed: "failed" };
@@ -413,7 +415,8 @@
       var quote = p.reply_to ? quoteHtml(p.reply_to) : "";
       var card = "";
       if (p.held === "approval") {
-        card = '<div class="ac-approve" role="group" aria-label="Waiting for your approval"><span class="meta">Waiting for your approval</span>' +
+        var why = p.hop_limit ? "Waiting for your approval: " + HOP_LIMIT.toLowerCase() : "Waiting for your approval";
+        card = '<div class="ac-approve" role="group" aria-label="' + why + '"><span class="meta">' + why + "</span>" +
           '<button type="button" class="btn primary" data-ac-send="' + NM.esc(p.recipients[0].message_id) + '">Send</button>' +
           '<button type="button" class="btn" data-ac-edit="' + NM.esc(p.recipients[0].message_id) + '">Edit</button>' +
           '<button type="button" class="btn quiet" data-ac-decline="' + NM.esc(p.recipients[0].message_id) + '">Don\'t send</button></div>';
@@ -751,6 +754,7 @@
           return '<div class="ac-queue-item"><button type="button" class="ac-queue-where meta" data-ac-goto="' + NM.esc(h.chat_id) + '" title="Open ' + NM.esc(h.chat_title) + '">' +
             NM.esc(h.author) + " → " + NM.esc(h.to) + group + "</button>" +
             '<p class="ac-queue-body">' + NM.esc(NM.plainTitle(h.body)) + "</p>" +
+            (h.hop_limit ? '<p class="meta">' + HOP_LIMIT + "</p>" : "") +
             '<span class="hstack"><button type="button" class="btn" data-ac-q-send="' + id + '">Send</button>' +
             '<button type="button" class="btn quiet" data-ac-q-decline="' + id + '">Don\'t send</button></span></div>';
         }).join("") + "</section>";

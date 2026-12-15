@@ -102,6 +102,8 @@ class PostView:
     after_restart: bool = False
     # How long the turn that wrote this answer took, in whole seconds; None for anything else.
     took_s: int | None = None
+    # Held because agents kept answering each other (chat_routing.MAX_HOPS), not by chat mode.
+    hop_limit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +136,8 @@ class HeldView:
     to: str
     body: str
     created_at: str
+    # Held because agents kept answering each other, not by the chat's mode.
+    hop_limit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +333,10 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     return ChatList(recent=recent, older=older, archived=archived, held=held)
 
 
+def _over_hop_limit(held: str | None, hop: int) -> bool:
+    return held == "approval" and hop > chat_routing.MAX_HOPS
+
+
 async def _held_queue(
     cache: UnifiedCache, rows: Sequence[StoredChatMessage], titles: dict[str, str]
 ) -> list[HeldView]:
@@ -343,6 +351,7 @@ async def _held_queue(
             to=names.get(r.to_prefix, r.to_prefix),
             body=r.body,
             created_at=r.created_at,
+            hop_limit=_over_hop_limit(r.held, r.hop),
         )
         for r in rows
     ]
@@ -425,6 +434,7 @@ class _PostReader:
             steps=reply.steps if reply is not None else 0,
             after_restart=reply is not None and reply.attempt >= 2,
             took_s=reply.took_s if reply is not None else None,
+            hop_limit=_over_hop_limit(post.held, post.hop),
         )
 
     async def _recipients(

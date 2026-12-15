@@ -108,7 +108,9 @@ data class HeldMessage(
     val chatTitle: String,
     val author: String,
     val to: String,
-    val body: String
+    val body: String,
+    /** Held because the agents kept answering each other, not because the chat asks first. */
+    val hopLimit: Boolean = false
 )
 
 data class Recipient(
@@ -144,7 +146,9 @@ data class ChatPost(
     /** The server refused it, so it waits in the queue for you to retry or discard it. */
     val stuckOnPhone: Boolean = false,
     /** Whole seconds the turn behind an agent's answer took; null for anything else. */
-    val tookS: Long? = null
+    val tookS: Long? = null,
+    /** Held because the agents kept answering each other, not because the chat asks first. */
+    val hopLimit: Boolean = false
 ) {
     /** An agent's answer to you: not yours, not a notice, not a message between agents, and on the server. */
     val isAnswer: Boolean get() = !mine && !notice && recipients.isEmpty() && queuedOnPhone == null

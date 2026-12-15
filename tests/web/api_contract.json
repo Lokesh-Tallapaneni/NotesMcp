@@ -1839,6 +1839,7 @@
     "created_at",
     "edited_by",
     "held",
+    "hop_limit",
     "id",
     "mentions",
     "mentions_all",

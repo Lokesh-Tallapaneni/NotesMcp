@@ -1254,3 +1254,56 @@ async def test_every_turn_says_the_agents_role_and_a_group_names_the_others(env:
     framed = env.scripts["Planner"].texts[0]
     assert "Your role here: Plans the work." in framed
     assert "Coder (fake; role: Writes and runs tests)" in framed
+
+
+async def _chain_to_planner(env: Env, hop: int) -> None:
+    """Writer and Planner answering each other until Writer's message to Planner is at ``hop``;
+    Planner has read every earlier one."""
+    parties = ("nmcp_writer", "nmcp_planner")
+    if not await env.cache.has_agent("nmcp_writer"):
+        await messaging.register(env.cache, prefix="nmcp_writer", display_name="Writer")
+    last: str | None = None
+    for i in range(hop + 1):
+        sender = parties[(hop - i) % 2]
+        to = parties[1 - (hop - i) % 2]
+        sent = await messaging.send_post(
+            env.cache, env.wake, from_prefix=sender, to_prefixes=[to], body=f"m{i}",
+            reply_to=last,
+        )  # fmt: skip
+        if to == "nmcp_planner" and i < hop:
+            await messaging.ack(env.cache, prefix="nmcp_planner", message_id=sent.post_id)
+        last = sent.post_id
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+async def test_framing_warns_on_the_last_answer_agents_may_trade(env: Env) -> None:
+    await env.add_agent("Planner")
+    await _chain_to_planner(env, messaging.MAX_HOPS - 1)
+    await env.make_supervisor().start()
+    await until(lambda: env.scripts["Planner"].texts)
+    assert (
+        "After this answer, more messages between you and Writer wait for the owner to send "
+        "them, so wrap up or say what you need from the owner."
+    ) in env.scripts["Planner"].texts[0]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+async def test_framing_says_nothing_of_hops_below_the_last(env: Env) -> None:
+    await env.add_agent("Planner")
+    await _chain_to_planner(env, messaging.MAX_HOPS - 2)
+    await env.make_supervisor().start()
+    await until(lambda: env.scripts["Planner"].texts)
+    assert "wait for the owner" not in env.scripts["Planner"].texts[0]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+async def test_an_answer_past_the_hop_limit_waits_for_the_owner(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await _chain_to_planner(env, messaging.MAX_HOPS)
+    await env.make_supervisor().start()
+    turns = await until(lambda: _done(env, agent, 1))
+    held = await env.cache.get_chat_message(turns[0].reply_message_id)
+    assert (held.held, held.hop) == ("approval", messaging.MAX_HOPS + 1)
+    assert [m.body for m in await env.inbox("nmcp_writer")] == [
+        f"m{i}" for i in range(messaging.MAX_HOPS) if (messaging.MAX_HOPS - i) % 2 == 1
+    ]

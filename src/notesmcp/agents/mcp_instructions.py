@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from notesmcp.agents.chat_routing import MAX_HOPS
+
 INSTRUCTIONS: Final[str] = (
     "NotesMCP holds the owner's notes and tasks from every connected source (the local store "
     "and each service the owner connected; `list_sources` lists them), plus a channel for "
@@ -42,6 +44,9 @@ INSTRUCTIONS: Final[str] = (
     "  - `list_agents` refreshes the roster.\n"
     "  - `send_message(to_prefix=..., body=...)` messages one agent; "
     "`broadcast_message(body=...)` messages every peer.\n"
+    f"  - After agents answer each other {MAX_HOPS} times in a row, the next answer waits for "
+    "the owner "
+    "(status waiting_for_approval); wrap up or ask the owner rather than resending.\n"
     "  - `receive_messages(wait_secs=30)` BLOCKS up to 60s waiting for a message.\n"
     "  - `ack_messages(message_ids=[...])` after processing messages (senders are blocked "
     "above 1000 unacked).\n"

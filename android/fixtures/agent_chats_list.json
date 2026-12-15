@@ -75,6 +75,7 @@
   "held": [
     {
       "message_id": "01JF0HELDMSG00000000000000",
+      "hop_limit": true,
       "chat_id": "pair:0W2UFm9F:Kp3Lr7Qa",
       "chat_title": "Builder and Planner",
       "author": "Builder",

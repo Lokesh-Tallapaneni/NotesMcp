@@ -54,7 +54,8 @@ data class AgentHeldMessageDto(
     val author: String,
     val to: String,
     val body: String,
-    @SerialName("created_at") val createdAt: String
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("hop_limit") val hopLimit: Boolean = false
 )
 
 @Serializable
@@ -84,7 +85,8 @@ data class AgentChatPostDto(
     val recipients: List<AgentChatRecipientDto>,
     val steps: Int,
     @SerialName("after_restart") val afterRestart: Boolean = false,
-    @SerialName("took_s") val tookS: Long? = null
+    @SerialName("took_s") val tookS: Long? = null,
+    @SerialName("hop_limit") val hopLimit: Boolean = false
 )
 
 @Serializable

@@ -31,6 +31,8 @@ class AgentChatMapperTest {
         assertEquals(ChatKind.PAIR, pair.kind)
         assertEquals(ChatMode.APPROVE, pair.mode)
         assertEquals(1, pair.waiting)
+        // Held because the two agents kept answering each other, not because the chat asks first.
+        assertEquals(listOf(true), list.held.map { it.hopLimit })
         assertEquals(AgentState.WORKING, pair.members[0].state)
         assertNull(pair.members[1].agentId)
         // Each managed agent's folder, so the list can show which project a chat is about.
@@ -87,6 +89,7 @@ class AgentChatMapperTest {
         assertNull(mine.tookS)
         assertEquals(mine.id, answer.replyTo)
         assertEquals(HeldReason.APPROVAL, held.held)
+        assertEquals(listOf(false, false, true), chat.posts.map { it.hopLimit })
         assertEquals(listOf("01JF1MSG000000000000000004"), chat.held)
         assertEquals("Also add the Android changes", chat.queued.single().body)
         val progress = chat.progress.single()

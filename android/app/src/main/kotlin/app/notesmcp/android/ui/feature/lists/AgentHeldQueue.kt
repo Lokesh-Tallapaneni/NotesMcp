@@ -96,6 +96,7 @@ private fun HeldRow(held: HeldMessage, actions: HeldActions) {
             style = ButtonStyle.LINK
         )
         AppText(held.body, style = AppTheme.type.body, maxLines = 2)
+        if (held.hopLimit) AppText(stringResource(R.string.chat_hop_limit), style = AppTheme.type.caption)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             AppButton(
                 stringResource(R.string.agents_chat_send),

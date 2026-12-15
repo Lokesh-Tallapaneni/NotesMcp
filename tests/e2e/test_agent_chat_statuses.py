@@ -297,3 +297,38 @@ async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) ->
     assert out["errors"] == []
     assert "no answer" not in out["before"]
     assert out["after"].endswith("· no answer for 6 min")
+
+
+def _bounce_past_the_hop_limit(live: Live) -> None:
+    """Builder and Reviewer answer each other in an Auto chat until one answer is held."""
+    for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
+        live.call(messaging.register(live.svc.cache, prefix=prefix, display_name=name))
+    live.call(live.svc.cache.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z"))
+    last = None
+    for i in range(messaging.MAX_HOPS + 2):
+        sender, to = ("amy", "zed") if i % 2 == 0 else ("zed", "amy")
+        send = messaging.send_post(
+            live.svc.cache, live.wake, from_prefix=sender, to_prefixes=[to],
+            body=f"round {i}", reply_to=last,
+        )  # fmt: skip
+        last = live.call(send).post_id
+
+
+async def test_a_message_held_at_the_hop_limit_says_why(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _bounce_past_the_hop_limit(live)
+        page.goto(f"{live.base_url}/agents")
+        queue = page.get_by_role("region", name="Waiting for you")
+        expect(queue.locator(".ac-queue-item")).to_have_count(1)
+        chat = _open_chat(page, "Builder and Reviewer")
+        card = chat.locator(".ac-approve")
+        expect(card).to_have_count(1)
+        return {
+            "queue": queue.locator(".ac-queue-item .meta").last.inner_text(),
+            "card": card.locator(".meta").inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["queue"] == "These agents keep answering each other"
+    assert out["card"] == "Waiting for your approval: these agents keep answering each other"

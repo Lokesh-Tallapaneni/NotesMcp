@@ -58,6 +58,7 @@
     },
     {
       "id": "01JF1POSTHELD000000000001",
+      "hop_limit": true,
       "chat_id": "group:01JF1GROUP0000000000000001",
       "author": "Planner",
       "author_prefix": "Kp3Lr7Qa",

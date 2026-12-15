@@ -10,7 +10,7 @@ from notesmcp.core.errors import NotFoundError, ValidationError
 
 if TYPE_CHECKING:
     from notesmcp.agents.messaging import SentPost
-    from notesmcp.cache import StoredChat
+    from notesmcp.cache import StoredChat, StoredChatMessage
     from notesmcp.cache.unified import UnifiedCache
 
 # The person at this computer; every person API key is the same owner.
@@ -18,6 +18,10 @@ LOOPBACK_PREFIX: Final[str] = "__local__"
 
 # Two agents' own chat starts here: their messages wait for the owner until it is set to Auto.
 NEW_PAIR_CHAT_MODE: Final[str] = "approve"
+
+# How many times agents may answer each other before the next answer waits for the owner
+# (Hermes caps its bot chains at 4 too); a message from the person starts the count again.
+MAX_HOPS: Final[int] = 4
 
 Mentions = list[str] | Literal["all"] | None
 DeliveryStatus = Literal["delivered", "queued", "waiting_for_approval"]
@@ -129,14 +133,23 @@ async def _member_prefixes(cache: UnifiedCache, chat_id: str) -> set[str]:
 
 
 async def hold_for(
-    cache: UnifiedCache, chat: StoredChat | None, *, sender: str, recipient: str
+    cache: UnifiedCache, chat: StoredChat | None, *, sender: str, recipient: str, hop: int = 0
 ) -> str | None:
-    """``approval`` for an agent's message to another agent in an Approve-each chat."""
-    if chat is None or chat.mode != "approve":
+    """``approval`` for an agent's message to another agent in an Approve-each chat, or in any
+    chat once agents have answered each other more than ``MAX_HOPS`` times."""
+    if chat is None or (chat.mode != "approve" and hop <= MAX_HOPS):
         return None
     if await is_owner(cache, sender) or await is_owner(cache, recipient):
         return None
     return "approval"
+
+
+def hop_after(answered: StoredChatMessage | None, *, sender_is_owner: bool) -> int:
+    """The hop of a message answering ``answered``: the person's messages, and one that answers
+    nothing, start at 0."""
+    if sender_is_owner or answered is None:
+        return 0
+    return answered.hop + 1
 
 
 async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus:
@@ -150,12 +163,14 @@ async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus
 
 __all__ = [
     "LOOPBACK_PREFIX",
+    "MAX_HOPS",
     "NEW_PAIR_CHAT_MODE",
     "DeliveryStatus",
     "Mentions",
     "chat_for_send",
     "delivery_status",
     "hold_for",
+    "hop_after",
     "is_owner",
     "parse_mentions",
     "resolve_recipients",

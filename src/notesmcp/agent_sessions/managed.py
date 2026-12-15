@@ -88,6 +88,11 @@ _MAY_END_THREAD: Final = (
     f" If it needs no answer, such as thanks or an acknowledgement, answer only {NO_REPLY} "
     "and nothing is sent."
 )
+# Warned one answer ahead, so the agent wraps up instead of being cut off (as LibreChat does).
+_LAST_HOP: Final = (
+    " After this answer, more messages between you and {to} wait for the owner to send them, "
+    "so wrap up or say what you need from the owner."
+)
 _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
     "cap": "it stopped responding",
@@ -505,6 +510,8 @@ class ManagedAgent:
         where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
         where += await self._role_line()
         # Without this an agent hunts for a way to send its answer back.
+        if not batch.person and _reply_hop(batch) == chat_routing.MAX_HOPS:
+            ending += _LAST_HOP.format(to=to)
         return (
             f"{fence_note(marker)}{where}{notices}{context}{asked}{body}\n\n"
             f"{_ANSWER_GOES_BACK.format(to=to)}{ending}"
@@ -697,7 +704,7 @@ class ManagedAgent:
         by_hold: dict[str | None, list[str]] = {}
         for prefix in to:
             hold = await chat_routing.hold_for(
-                cache, batch.chat, sender=self._prefix, recipient=prefix
+                cache, batch.chat, sender=self._prefix, recipient=prefix, hop=_reply_hop(batch)
             )
             by_hold.setdefault(hold, []).append(prefix)
         first = None
@@ -750,6 +757,11 @@ class ManagedAgent:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _reply_hop(batch: Batch) -> int:
+    """The hop of this agent's answer to ``batch``."""
+    return chat_routing.hop_after(batch.answers, sender_is_owner=False)
 
 
 def _minutes(seconds: float) -> str:

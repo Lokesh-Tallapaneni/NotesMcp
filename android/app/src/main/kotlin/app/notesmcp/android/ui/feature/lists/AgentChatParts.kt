@@ -207,7 +207,9 @@ private fun ApprovalCard(post: ChatPost, busy: Boolean, actions: PostActions) {
         Modifier.fillMaxWidth().background(AppTheme.colors.waitSoft, Radii.small).padding(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        AppText(stringResource(R.string.chat_status_waiting_for_approval), style = AppTheme.type.captionLabel)
+        val why =
+            if (post.hopLimit) R.string.chat_status_waiting_hop_limit else R.string.chat_status_waiting_for_approval
+        AppText(stringResource(why), style = AppTheme.type.captionLabel)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             AppButton(
                 stringResource(R.string.agents_chat_send),

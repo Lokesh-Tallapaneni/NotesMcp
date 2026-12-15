@@ -58,6 +58,8 @@ class AgentChatPostResponse(WireModel):
     after_restart: bool = False
     # Whole seconds the turn behind an agent's answer took; null for anything else.
     took_s: int | None = None
+    # Held because agents kept answering each other, not by the chat's mode.
+    hop_limit: bool = False
 
 
 class AgentChatResponse(WireModel):
@@ -93,6 +95,8 @@ class AgentHeldMessageResponse(WireModel):
     to: str
     body: str
     created_at: str
+    # Held because agents kept answering each other, not by the chat's mode.
+    hop_limit: bool = False
 
 
 class AgentChatListResponse(WireModel):

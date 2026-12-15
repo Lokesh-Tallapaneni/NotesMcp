@@ -11,6 +11,9 @@ import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.HeldReason
+import app.notesmcp.android.domain.model.MessageStatus
+import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import java.time.Instant
 import org.junit.Rule
@@ -68,5 +71,50 @@ class AgentChatBodyTest {
         rule.onNodeWithText("Running").assertIsDisplayed()
         rule.onNodeWithText("Answering a message").assertIsDisplayed()
         rule.onNodeWithText("Builder").assertIsDisplayed()
+    }
+
+    @Test
+    fun aMessageHeldBecauseAgentsKeepAnsweringEachOtherSaysSo() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AgentChatScreen(
+                    AgentChatState(view = heldBetweenAgents(hopLimit = true)),
+                    {},
+                    AgentActions(allowed = true, onCatalog = {}),
+                    {}
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Waiting for your approval: these agents keep answering each other").assertIsDisplayed()
+    }
+
+    @Test
+    fun aMessageHeldByAChatThatAsksFirstSaysOnlyThatItWaits() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AgentChatScreen(
+                    AgentChatState(view = heldBetweenAgents(hopLimit = false)),
+                    {},
+                    AgentActions(allowed = true, onCatalog = {}),
+                    {}
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Waiting for your approval").assertIsDisplayed()
+        rule.onNodeWithText("keep answering", substring = true).assertDoesNotExist()
+    }
+
+    private fun heldBetweenAgents(hopLimit: Boolean): ChatView {
+        val pair = chat.copy(id = "pair:Bd4Qx9Lm:Kp3Lr7Qa", kind = ChatKind.PAIR, title = "Builder and Planner")
+        val held = ChatPost(
+            "p2", pair.id, "Builder", "Bd4Qx9Lm", false, "one more round?", at,
+            replyTo = null, mentions = emptyList(), mentionsAll = false, held = HeldReason.APPROVAL,
+            editedBy = null, notice = false,
+            recipients = listOf(Recipient("p2", planner.prefix, "Planner", MessageStatus.WAITING_FOR_APPROVAL, null)),
+            steps = 0, hopLimit = hopLimit
+        )
+        return ChatView(pair, listOf(held), emptyList(), emptyList(), emptyList(), null)
     }
 }

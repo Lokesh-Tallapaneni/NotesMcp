@@ -5,17 +5,17 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from notesmcp.cache._agent_chats import (
+from notesmcp.cache._agent_chat_rows import (
     _ROW_COLUMNS,
     _ROW_FROM,
     SEQ_OF,
-    AgentChatsMixin,
     Mentions,
     StoredChatMessage,
     StoredPost,
     _message,
     _post,
 )
+from notesmcp.cache._agent_chats import AgentChatsMixin
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import contains_pattern, fold_function
 
@@ -38,6 +38,7 @@ class AgentChatPostsMixin(AgentChatsMixin):
         notice: bool,
         created_at: str,
         max_unacked: int,
+        hop: int = 0,
     ) -> bool:
         """Write one inbox row per recipient, or nothing when any recipient's backlog is full."""
         if len(message_ids) != len(to_prefixes) or not message_ids:
@@ -63,6 +64,11 @@ class AgentChatPostsMixin(AgentChatsMixin):
                         "VALUES (?, ?, ?, ?, ?, ?)",
                         (message_id, chat_id, post_id, raw_mentions, held, int(notice)),
                     )
+                    if hop > 0:
+                        await self._db.execute(
+                            "INSERT INTO agent_message_hops (message_id, hop) VALUES (?, ?)",
+                            (message_id, hop),
+                        )
                 await self._db.execute(
                     "UPDATE agent_chats SET last_activity_at = ? "
                     "WHERE id = ? AND last_activity_at < ?",

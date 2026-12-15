@@ -30,7 +30,7 @@ fun AgentChatListDto.toChatList() = ChatList(
     older.map { it.toChat() },
     allowed,
     archived.map { it.toChat() },
-    held.map { HeldMessage(it.messageId, it.chatId, it.chatTitle, it.author, it.to, it.body) }
+    held.map { HeldMessage(it.messageId, it.chatId, it.chatTitle, it.author, it.to, it.body, it.hopLimit) }
 )
 
 fun AgentChatSearchDto.toHits() = items.map {
@@ -92,7 +92,8 @@ fun AgentChatPostDto.toPost() = ChatPost(
     recipients = recipients.map { Recipient(it.messageId, it.prefix, it.name, messageStatusOf(it.status), it.reason) },
     steps = steps,
     afterRestart = afterRestart,
-    tookS = tookS
+    tookS = tookS,
+    hopLimit = hopLimit
 )
 
 fun AgentChatStepDto.toStep() = TurnStep(
