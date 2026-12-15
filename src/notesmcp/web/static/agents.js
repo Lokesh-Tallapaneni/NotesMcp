@@ -21,6 +21,13 @@
     return chats && chats.canManage() && !chats.any() ? '<button type="button" class="link" data-new-agent>New agent</button>' : "";
   }
   var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };
+  /* A key's last change, with no item named, as a sentence: "Edited an item", "Renamed a tag" (an op that
+     names its own object), or an unknown op's words alone. */
+  function actionSentence(op) {
+    var v = NM.verb(op), known = Object.prototype.hasOwnProperty.call(NM.VERBS, op);
+    var s = v + (known && !/ a tag$/.test(v) ? " an item" : "");
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
   // Display names from the last paint, for naming the peers a broadcast could not reach.
   var agentNames = {};
   function paintAgents(r) {
@@ -32,12 +39,12 @@
     var modeLine = '<p class="meta u-mt-8"><b>Review mode: ' + NM.esc(NM.REVIEW.mode) + '.</b> ' + NM.esc(NM.REVIEW.modeNote) + '</p>';
     var tiles = '<div class="panel s-bb4503a tile-strip">' +
       kpi("Active now", live, "keys used in the last 5 minutes") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", TOOLSETS[k.toolset] || NM.esc(k.toolset), "Set by the server") + "</div>";
-    var table = k.items.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Status</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.items.map(function (x) {
-      return '<tr><td><div class="s-5a5e368">' + NM.actorBadge({ actor_kind: x.kind, actor: x.label }) + '<div><div class="u-weight-500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + "</div>" + (x.reach ? '<div class="meta">Reaches ' + NM.esc(x.reach) + "</div>" : "") + '</div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.status === "active" ? '<span class="s-e66b7f0">● Active now</span>' : x.status === "idle" ? "Idle · last seen " + NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">Never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
+    var table = k.items.length ? '<table class="grid stack-grid"><thead><tr><th>Key</th><th>Access</th><th>Status</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.items.map(function (x) {
+      return '<tr><td><div class="s-5a5e368">' + NM.actorBadge({ actor_kind: x.kind, actor: x.label }) + '<div><div class="u-weight-500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + "</div>" + (x.reach ? '<div class="meta">Reaches ' + NM.esc(x.reach) + "</div>" : "") + '</div></div></td><td>' + NM.cellLabel("Access") + '<span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + NM.cellLabel("Status") + (x.status === "active" ? '<span class="s-e66b7f0">● Active now</span>' : x.status === "idle" ? "Idle · last seen " + NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">Never used</span>') + '</td><td class="num">' + NM.cellLabel("Changes today") + x.changes_today + "</td><td>" + NM.cellLabel("Last action") + (x.last_change ? NM.esc(actionSentence(x.last_change.op)) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">None yet</span>') + "</td></tr>";
     }).join("") + "</tbody></table>" : "";
-    var reg = d.items.length ? '<div class="section-head s-84aaa2b"><h2 class="h2">Registered agents</h2><span class="meta">' + d.items.length + " · you are " + NM.esc(d.you) + '</span></div><table class="grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th></tr></thead><tbody>' + d.items.map(function (a) {
+    var reg = d.items.length ? '<div class="section-head s-84aaa2b"><h2 class="h2">Registered agents</h2><span class="meta">' + d.items.length + " · you are " + NM.esc(d.you) + '</span></div><table class="grid stack-grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th></tr></thead><tbody>' + d.items.map(function (a) {
       var on = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
-      return "<tr><td>" + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (on ? '<span class="s-e66b7f0">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td></tr>";
+      return "<tr><td>" + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.cellLabel("Prefix") + NM.esc(a.prefix) + "</td><td>" + NM.cellLabel("Last seen") + (on ? '<span class="s-e66b7f0">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td></tr>";
     }).join("") + "</tbody></table>" : "";
     agentNames = {};
     d.items.forEach(function (a) { agentNames[a.prefix] = a.display_name; });
