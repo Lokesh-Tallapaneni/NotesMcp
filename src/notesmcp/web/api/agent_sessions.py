@@ -131,13 +131,16 @@ async def agent_sessions_update(
     role: Annotated[str | None, Body(None, embed=True)] = None,
     idle_s: Annotated[int | None, Body(None, embed=True)] = None,
     cap_s: Annotated[int | None, Body(None, embed=True)] = None,
+    runtime: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
-    """Change the name, folder, mode, model, role or time limits.
+    """Change the name, folder, mode, model, role, time limits or runtime.
 
     A running agent restarts to use them, except for the role, which every turn reads afresh. An
-    empty ``model`` goes back to the runtime's own default; an empty ``role`` removes it.
+    empty ``model`` goes back to the runtime's own default; an empty ``role`` removes it. A new
+    ``runtime`` starts a new session, and each chat's first turn on it gets the chat's history.
     """
     for value, field in (
+        (runtime, "runtime"),
         (name, "name"),
         (workdir, "workdir"),
         (permission_mode, "permission_mode"),
@@ -155,6 +158,7 @@ async def agent_sessions_update(
         role=role,
         idle_s=idle_s,
         cap_s=cap_s,
+        runtime=runtime,
     )
     return _agent(view)
 

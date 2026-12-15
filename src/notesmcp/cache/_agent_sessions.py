@@ -18,8 +18,8 @@ else:
     CacheHost = object
 
 _AGENT_FIELDS = frozenset(
-    {"name", "workdir", "permission_mode", "settings", "session_ref", "enabled", "state",
-     "last_error", "resume_at"}
+    {"name", "runtime", "workdir", "permission_mode", "settings", "session_ref", "enabled",
+     "state", "last_error", "resume_at"}
 )  # fmt: skip
 # Every read of an agent carries its status row.
 _SELECT_AGENT = (
@@ -316,6 +316,16 @@ class AgentSessionsMixin(CacheHost):
         ) as cur:
             rows = await cur.fetchall()
         return [row["error"] for row in rows]
+
+    async def has_agent_answered_in_chat(self, agent_id: str, chat_id: str, *, since: str) -> bool:
+        """Whether a turn of this agent on a message in ``chat_id`` finished from ``since`` on."""
+        async with self._db.query(
+            "SELECT 1 FROM agent_turns t JOIN agent_message_chat c ON c.message_id = t.message_id "
+            "WHERE t.agent_id = ? AND c.chat_id = ? AND t.outcome = 'done' AND t.started_at >= ? "
+            "LIMIT 1",
+            (agent_id, chat_id, since),
+        ) as cur:
+            return await cur.fetchone() is not None
 
     @writes
     async def link_turn_messages(self, turn_id: str, message_ids: Sequence[str]) -> None:

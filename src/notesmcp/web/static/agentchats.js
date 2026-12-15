@@ -667,12 +667,15 @@
       newDialog.showModal();
       newDialog.querySelector("[name=name]").focus();
     }
-    /* field: { label, max, note } makes it one line (a role, a name) instead of a message box. */
+    /* field: { label, max, note } makes it one line (a role, a name) instead of a message box;
+       field.choices ([{ value, label, disabled }]) makes it a select with text as the current value. */
     function editDialog(title, text, label, done, field) {
-      var box = field
-        ? '<input class="field" name="body" aria-label="' + NM.esc(field.label) + '" maxlength="' + field.max + '" autocomplete="off" value="' + NM.esc(text) + '">' +
-          (field.note ? '<p class="meta">' + NM.esc(field.note) + "</p>" : "")
-        : '<textarea class="field ac-edit-box" name="body" rows="6" aria-label="Message">' + NM.esc(text) + "</textarea>";
+      var box = !field ? '<textarea class="field ac-edit-box" name="body" rows="6" aria-label="Message">' + NM.esc(text) + "</textarea>"
+        : field.choices ? '<select class="field" name="body" aria-label="' + NM.esc(field.label) + '">' + field.choices.map(function (c) {
+          return '<option value="' + NM.esc(c.value) + '"' + (c.value === text ? " selected" : "") + (c.disabled ? " disabled" : "") + ">" + NM.esc(c.label) + "</option>";
+        }).join("") + "</select>"
+        : '<input class="field" name="body" aria-label="' + NM.esc(field.label) + '" maxlength="' + field.max + '" autocomplete="off" value="' + NM.esc(text) + '">';
+      if (field && field.note) box += '<p class="meta">' + NM.esc(field.note) + "</p>";
       newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc(title) + "</h2>" + box +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
         '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">' + NM.esc(label) + "</button></div></form>";
@@ -687,6 +690,17 @@
           return sessions.load();
         }).then(function () { loadList(); loadView(); });
       }, { label: "Role", max: 120, note: "Sent with every message, so it knows its job. Takes effect from its next answer." });
+    }
+    function changeRuntime(agent) {
+      var runtimes = sessions.data().runtimes || [];
+      var choices = runtimes.map(function (r) { return { value: r.runtime, label: r.label + (r.available ? "" : " (not installed)"), disabled: !r.available }; });
+      editDialog("Runtime for " + agent.name, agent.runtime, "Switch runtime", function (runtime) {
+        if (runtime === agent.runtime) return Promise.resolve();
+        return NM.server.agentSessions.update(agent.id, { runtime: runtime }).then(function (v) {
+          NM.toast("Runtime changed: " + agent.name + " now runs on " + v.runtime_label);
+          return sessions.load();
+        }).then(function () { loadList(); loadView(); });
+      }, { label: "Runtime", choices: choices, note: "It starts a new session without the old one's memory: each chat's recent messages go with its first answer there. A model chosen for the old runtime is cleared." });
     }
     function askSendWaiting(c, switchTo) {
       var n = c.waiting;
@@ -818,6 +832,7 @@
       if (agent && agent.state !== "stopped") items.push(["restart", "Restart"]);
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
+      if (agent && sessions.data() && sessions.data().can_manage && (sessions.data().runtimes || []).filter(function (r) { return r.available; }).length > 1) items.push(["runtime", "Change runtime"]);
       items.push(["search", "Search this chat"]);
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
@@ -837,6 +852,7 @@
         else if (choice === "attach") sessions.attach(agent.id);
         else if (choice === "delete") sessions.confirmDelete(agent.id);
         else if (choice === "role") editRole(agent);
+        else if (choice === "runtime") changeRuntime(agent);
         else if (choice === "export") {
           var link = document.createElement("a");
           // A link, not a call: the browser downloads the file the server names.

@@ -38,12 +38,16 @@ class Env:
         self.tmp = tmp
         self.wake = WakeRegistry()
         self.script = Script()
+        self.codex = Script()
         self.sup = Supervisor(
             agg,
             wake=self.wake,
             mcp_url="http://127.0.0.1:8765/mcp",
             state_root=tmp / "agents",
-            runtimes={"claude": lambda cfg: FakeRuntime(cfg, self.script)},
+            runtimes={
+                "claude": lambda cfg: FakeRuntime(cfg, self.script),
+                "codex": lambda cfg: FakeRuntime(cfg, self.codex),
+            },
         )
 
     async def create(self, name: str = "Planner", **over: Any) -> svc.AgentView:
@@ -208,6 +212,44 @@ async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
     await until(lambda: len(env.script.configs) == 2)
     agent = await env.agg.cache.get_agent(view.key_prefix)
     assert agent["display_name"] == "Writer"
+
+
+async def test_switching_the_runtime_starts_a_new_session_and_records_the_handoff(
+    env: Env,
+) -> None:
+    view = await env.create(model="opus")
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    await env.agg.cache.update_managed_agent(view.id, session_ref="claude-session")
+    changed = await svc.update_agent(env.agg, env.sup, view.id, runtime="codex")
+    assert (changed.runtime, changed.runtime_label, changed.model) == ("codex", "Codex", None)
+    row = await env.agg.cache.get_managed_agent(view.id)
+    assert row is not None and row.session_ref is None
+    assert row.settings["handoff"]["from"] == "Claude Code"
+    await until(lambda: env.codex.configs)
+    assert env.codex.configs[0].session_ref is None
+
+
+async def test_a_model_given_with_the_switch_is_kept(env: Env) -> None:
+    view = await env.create(model="opus")
+    changed = await svc.update_agent(env.agg, env.sup, view.id, runtime="codex", model="gpt-5")
+    assert changed.model == "gpt-5"
+
+
+async def test_the_same_runtime_again_changes_nothing(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    await env.agg.cache.update_managed_agent(view.id, session_ref="claude-session")
+    await svc.update_agent(env.agg, env.sup, view.id, runtime="claude")
+    row = await env.agg.cache.get_managed_agent(view.id)
+    assert row is not None and row.session_ref == "claude-session"
+    assert "handoff" not in row.settings
+
+
+async def test_an_unknown_runtime_is_refused(env: Env) -> None:
+    view = await env.create()
+    with pytest.raises(ValidationError) as caught:
+        await svc.update_agent(env.agg, env.sup, view.id, runtime="gemini")
+    assert caught.value.field == "runtime"
 
 
 async def test_update_checks_the_time_limits(env: Env) -> None:

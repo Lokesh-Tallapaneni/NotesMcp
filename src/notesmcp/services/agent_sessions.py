@@ -233,6 +233,12 @@ def _checked_role(role: str) -> str:
     return role
 
 
+def _checked_runtime(runtime: str) -> str:
+    if runtime not in RUNTIMES:
+        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    return runtime
+
+
 def _checked_name(name: str) -> str:
     name = name.strip()
     if not name:
@@ -293,8 +299,7 @@ async def create_agent(
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents)."""
     name = _checked_name(name)
-    if runtime not in RUNTIMES:
-        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    runtime = _checked_runtime(runtime)
     folder = _checked_workdir(workdir)
     mode = _checked_mode(permission_mode)
     role = _checked_role(role) if role is not None else None
@@ -348,10 +353,13 @@ async def update_agent(
     role: str | None = None,
     idle_s: int | None = None,
     cap_s: int | None = None,
+    runtime: str | None = None,
 ) -> AgentView:
     """Change an agent's settings; a running agent restarts (resuming its session) to use them.
 
-    The role alone needs no restart: every turn reads it afresh.
+    The role alone needs no restart: every turn reads it afresh. A new ``runtime`` starts a new
+    session (another provider cannot resume this one) and drops the old provider's model; each
+    chat's first turn after it carries a handoff memo of the chat's recent history.
     """
     row = await _row(agg, agent_id)
     fields: dict[str, Any] = {}
@@ -363,6 +371,13 @@ async def update_agent(
     if permission_mode is not None:
         fields["permission_mode"] = _checked_mode(permission_mode)
     settings = dict(row.settings)
+    if runtime is not None and _checked_runtime(runtime) != row.runtime:
+        fields.update(runtime=runtime, session_ref=None)
+        settings.pop("model", None)
+        settings["handoff"] = {
+            "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
+            "at": datetime.now(UTC).isoformat(),
+        }
     if model is not None:
         settings.pop("model", None)
         if model.strip():
@@ -376,12 +391,17 @@ async def update_agent(
             settings[key] = value
     if settings != row.settings:
         fields["settings"] = settings
-    if fields:
-        await agg.cache.update_managed_agent(agent_id, **fields)
+
+    async def apply() -> None:
+        if fields:
+            await agg.cache.update_managed_agent(agent_id, **fields)
+
+    if _needs_restart(row, fields) and sup is not None and row.enabled:
+        await sup.restart_agent(agent_id, before_start=apply)
+    else:
+        await apply()
     if "name" in fields:
         await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
-    if _needs_restart(row, fields) and sup is not None and row.enabled:
-        await sup.restart_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=True)
 
 

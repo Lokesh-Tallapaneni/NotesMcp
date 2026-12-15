@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -182,9 +182,15 @@ class Supervisor:
         await self._host.cache.update_managed_agent(agent_id, enabled=False)
         await self._halt(agent_id, STOPPED_MID_TURN)
 
-    async def restart_agent(self, agent_id: str) -> None:
+    async def restart_agent(
+        self, agent_id: str, *, before_start: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
+        """Stop the agent and start it again; ``before_start`` runs while it is stopped, so a
+        change it writes (a new runtime clears the session) is never overwritten by the old run."""
         await self._require(agent_id)
         await self._halt(agent_id, RESTARTED_MID_TURN)
+        if before_start is not None:
+            await before_start()
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 

@@ -80,6 +80,15 @@ _CONTEXT_WRITERS: Final = "the chat, one message per line, each after its writer
 _ASK_CHAIN_MAX: Final = 5
 CONTEXT_MAX_POSTS: Final = 20
 CONTEXT_MAX_BYTES: Final = 8 * 1024
+# After a runtime switch, each chat's first turn gets this much of its history (as Goose's ACP
+# handoff memo does); a switch older than HANDOFF_WINDOW is not repeated.
+HANDOFF_MAX_POSTS: Final = 60
+HANDOFF_MAX_BYTES: Final = 16 * 1024
+HANDOFF_WINDOW: Final = timedelta(days=7)
+_HANDOFF_HEAD: Final = (
+    "You take over as {name} from {source}, which answered for it until {when}. You start a new "
+    "session without its memory, so here is {where}'s recent history, oldest first:"
+)
 _ANSWER_GOES_BACK: Final = (
     "Your answer is delivered to {to} automatically, so just answer here. "
     "Use NotesMCP's send_message only to write to a different agent."
@@ -451,24 +460,48 @@ class ManagedAgent:
         rows = await cache.list_chat_context(
             chat.id, self._prefix, after=seen, before=batch.first.id, limit=CONTEXT_MAX_POSTS
         )
-        lines: list[str] = []
-        room = CONTEXT_MAX_BYTES
         names = await self._names([row.from_prefix for row in rows])
-        for row in reversed(rows):
-            line = f"{names[row.from_prefix]}: {' '.join(row.body.split())}"
-            size = len(line.encode("utf-8")) + 1
-            if size > room:
-                if not lines:
-                    lines.append(_cut_to(line, room - 1))
-                break
-            lines.append(line)
-            room -= size
+        lines = _newest_within(
+            [f"{names[row.from_prefix]}: {' '.join(row.body.split())}" for row in rows],
+            CONTEXT_MAX_BYTES,
+        )
         if not lines:
             return ""
         where = chat.name or await self._pair_label(chat)
         # One body per line (whitespace collapsed), so a body cannot start a line of its own.
-        block = fence("\n".join(reversed(lines)), marker=marker, writer=_CONTEXT_WRITERS)
+        block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
         return f"Messages in {where} {CONTEXT_HEAD}\n{block}\n\n"
+
+    async def _handoff(self, batch: Batch, marker: str) -> str:
+        """After a runtime switch, the chat's history for the first turn there on the new one."""
+        handoff = self._row.settings.get("handoff")
+        if not isinstance(handoff, dict) or not isinstance(handoff.get("at"), str):
+            return ""
+        at = handoff["at"]
+        cache = self._host.cache
+        if datetime.fromisoformat(at) < datetime.now(UTC) - HANDOFF_WINDOW:
+            return ""
+        if await cache.has_agent_answered_in_chat(self.agent_id, batch.chat.id, since=at):
+            return ""
+        posts = await cache.list_chat_posts(
+            batch.chat.id, before=batch.first.post_id, limit=HANDOFF_MAX_POSTS
+        )
+        posts = [p for p in posts if p.held is None and not p.notice]
+        if not posts:
+            return ""
+        names = await self._names([p.from_prefix for p in posts])
+        lines = _newest_within(
+            [f"{names[p.from_prefix]}: {' '.join(p.body.split())}" for p in posts],
+            HANDOFF_MAX_BYTES,
+        )
+        head = _HANDOFF_HEAD.format(
+            name=self._row.name,
+            source=handoff.get("from") or "another runtime",
+            when=self._local_time(at),
+            where=batch.chat.name or await self._pair_label(batch.chat),
+        )
+        block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
+        return f"{head}\n{block}\n\n"
 
     async def _members(self, chat: StoredChat) -> str:
         """In a group, who else is in it and what runs each, so a name the person uses resolves."""
@@ -543,7 +576,8 @@ class ManagedAgent:
                 for r in batch.rows
             ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
-        context = await self._members(batch.chat) + await self._context(batch, marker)
+        handoff = await self._handoff(batch, marker)
+        context = await self._members(batch.chat) + (handoff or await self._context(batch, marker))
         if batch.person:
             rows = [r.body for r in batch.rows]
             context += await mentioned_items(self._host.cache, rows, marker=marker)
@@ -827,6 +861,22 @@ class ManagedAgent:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _newest_within(lines: list[str], max_bytes: int) -> list[str]:
+    """The newest of ``lines`` (oldest first) that fit in ``max_bytes``, still oldest first; the
+    newest alone is cut to fit when it is too long."""
+    kept: list[str] = []
+    room = max_bytes
+    for line in reversed(lines):
+        size = len(line.encode("utf-8")) + 1
+        if size > room:
+            if not kept:
+                kept.append(_cut_to(line, room - 1))
+            break
+        kept.append(line)
+        room -= size
+    return kept[::-1]
 
 
 def _why_not_sent(error: NotesMCPError) -> str:

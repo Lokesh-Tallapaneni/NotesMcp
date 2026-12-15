@@ -69,7 +69,7 @@ async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
         wake=wake,
         mcp_url="http://127.0.0.1:1/mcp",
         state_root=tmp_path / "agents",
-        runtimes={"claude": runtime},
+        runtimes={"claude": runtime, "codex": runtime},
     )
     app.state.agent_supervisor = sup
     await sup.start()
@@ -817,6 +817,33 @@ async def test_a_role_is_set_from_the_chat_menu_and_shown_in_a_group(live: Live)
     assert out["errors"] == []
     assert out["change"] == 1
     assert out["chip"] == "Writes and runs tests"
+
+
+async def test_the_runtime_is_switched_from_the_chat_menu(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner = _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        chat.get_by_role("button", name="More actions for Planner").click()
+        page.get_by_role("menuitem", name="Change runtime").click()
+        dialog = page.locator("#agent-chat-dialog")
+        picker = dialog.get_by_role("combobox", name="Runtime")
+        current = picker.input_value()
+        picker.select_option("codex")
+        dialog.get_by_role("button", name="Switch runtime").click()
+        expect(
+            page.locator(".toast", has_text="Runtime changed: Planner now runs on Codex")
+        ).to_be_visible()
+        expect(dialog).to_be_hidden()
+        stored = page.request.get(
+            f"{live.base_url}/api/v1/agent-sessions/{planner['id']}", headers=H
+        )
+        return {"current": current, "runtime": stored.json()["runtime"]}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["current"] == "claude"
+    assert out["runtime"] == "codex"
 
 
 async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> None:

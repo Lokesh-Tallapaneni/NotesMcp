@@ -1458,3 +1458,35 @@ async def test_a_turn_cut_by_a_restart_is_told_so_and_keeps_its_retry(env: Env) 
     assert [(t.attempt, t.outcome) for t in turns] == [
         (1, "failed"), (1, "timed_out"), (2, "done"),
     ]  # fmt: skip
+
+
+async def test_after_a_runtime_switch_each_chat_first_gets_its_history(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "what is the plan")
+    await until(lambda: _done(env, agent, 1))
+    await sup.stop_agent(agent)
+    handoff = {"from": "Claude Code", "at": datetime.now(UTC).isoformat()}
+    await env.cache.update_managed_agent(agent, settings={"handoff": handoff})
+    await sup.start_agent(agent)
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "and the next step")
+    await until(lambda: _done(env, agent, 2))
+    memo = env.scripts["Planner"].texts[1]
+    assert "You take over as Planner from Claude Code" in memo
+    assert memo.index("what is the plan") < memo.index("re:") < memo.index("and the next step")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "thanks")
+    await until(lambda: _done(env, agent, 3))
+    assert "You take over" not in env.scripts["Planner"].texts[2]
+
+
+async def test_an_old_handoff_is_not_repeated(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    long_ago = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    await env.cache.update_managed_agent(
+        agent, settings={"handoff": {"from": "Claude Code", "at": long_ago}}
+    )
+    await env.make_supervisor().start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")
+    await until(lambda: _done(env, agent, 1))
+    assert "You take over" not in env.scripts["Planner"].texts[0]
