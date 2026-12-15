@@ -111,7 +111,8 @@
       p.tags.forEach(function (t) { chips.push(chip("#" + t, "Tag " + NM.esc(t), "tag", t)); });
       function show() { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; }
       if (!p.dateWord && !p.timeWord && !p.projectWord) return show();
-      var undo = p.timeWord && !p.dateWord ? "!" + p.timeWord : p.dateWord;
+      // One Due chip stands for the day and the time ("tomorrow 16:00"), so undoing it keeps both as words.
+      var undo = [p.dateWord, p.timeWord && "!" + p.timeWord].filter(Boolean).join("\n");
       // A date or project that cannot be read shows no chip, so it stays in the title when the item is made.
       Promise.all([
         p.dateWord || p.timeWord ? NM.dateFor(p.dateWord, p.timeWord) : null,
@@ -131,7 +132,7 @@
     chipsEl.addEventListener("click", function (e) {
       var b = e.target.closest("[data-ignore]");
       if (!b) return;
-      ignored.push(b.getAttribute("data-ignore"));
+      ignored.push.apply(ignored, b.getAttribute("data-ignore").split("\n"));
       paint();
       input.focus();
     });
