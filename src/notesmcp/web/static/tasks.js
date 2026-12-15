@@ -364,6 +364,16 @@
   function peekSheet() { return document.getElementById("peek-sheet"); }
   function openPeekSheet() { var s = peekSheet(); if (s && !s.open && state.focus) s.showModal(); }
   function closePeekSheet() { var s = peekSheet(); if (s && s.open) s.close(); }
+  // From 1200 px the sheet is hidden and the peek is the side panel: close the sheet (a hidden modal leaves
+  // the page inert) and show the same task beside the list, with focus on its row.
+  NARROW.addEventListener("change", function (e) {
+    var s = peekSheet();
+    if (e.matches || !s || !s.open) return;
+    s.close();
+    peek(state.focus); renderList();
+    var row = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    if (row) row.focus();
+  });
   function peek(id) {
     state.focus = id;
     var narrow = NARROW.matches;
@@ -594,6 +604,14 @@
 
   /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
   var PHONE = NM.below("rail"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  // From 600 px the Filter sheet is hidden (Filter and Display are menus there): close it, focus Filter.
+  PHONE.addEventListener("change", function (e) {
+    var sheet = document.getElementById("sheet");
+    if (e.matches || !sheet || !sheet.open) return;
+    sheet.close();
+    var filter = document.getElementById("open-filter");
+    if (filter) filter.focus();
+  });
   // held: a press that selected and is still down; lifted: where it was let go, until its own click arrives.
   var press = null, held = null, lifted = null;
   function near(e, at) { return Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) <= PRESS_SLOP_PX; }
