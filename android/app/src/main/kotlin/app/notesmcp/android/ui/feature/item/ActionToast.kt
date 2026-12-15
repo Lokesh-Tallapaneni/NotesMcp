@@ -5,7 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.inverse
+import app.notesmcp.android.domain.edit.inverseOnItem
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
@@ -39,7 +39,7 @@ fun ActionToast(
     }
     ToastHost(
         message = notice?.let { shown ->
-            val back = (shown as? ActionNotice.Done)?.action?.inverse()
+            val back = (shown as? ActionNotice.Done)?.action?.inverseOnItem()
             ToastMessage(shown.id, text.orEmpty(), undo = back?.let { { onEvent(ItemActionsEvent.Run(it)) } })
         },
         onDismiss = { id -> onEvent(ItemActionsEvent.DismissNotice(id)) },

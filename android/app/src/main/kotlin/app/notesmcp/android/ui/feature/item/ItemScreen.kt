@@ -2,15 +2,17 @@ package app.notesmcp.android.ui.feature.item
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,7 @@ import app.notesmcp.android.ui.designsystem.components.showsSourceTag
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.NameDialog
 import app.notesmcp.android.ui.feature.search.SearchViewModel
@@ -91,6 +94,8 @@ fun ItemRoute(
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
     onOpenAttachment: (ItemAttachment) -> Unit = {},
+    /** Opens the tasks with a tag (a tap on a tag chip). */
+    onOpenTag: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     /** Drawn at the end of the header: the steps through the list the item was opened from. */
     headerEnd: (@Composable () -> Unit)? = null
@@ -98,6 +103,16 @@ fun ItemRoute(
     val actionState by actions.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf(ItemSheet.NONE) }
+    var editing by rememberSaveable { mutableStateOf<EditField?>(null) }
+    // More › Edit opens the title where it is shown rather than a sheet.
+    val openSheet = { next: ItemSheet ->
+        if (next == ItemSheet.EDIT) {
+            sheet = ItemSheet.NONE
+            editing = EditField.TITLE
+        } else {
+            sheet = next
+        }
+    }
     val historyState by history.state.collectAsStateWithLifecycle()
     val commentState by comments.state.collectAsStateWithLifecycle()
     val projectState by projects.state.collectAsStateWithLifecycle()
@@ -159,6 +174,22 @@ fun ItemRoute(
             onAttach = { picker.launch("*/*") },
             onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) },
             onOpen = onOpenAttachment
+        ),
+        onOpenTag = onOpenTag,
+        edits = InlineEdits(
+            editing = editing,
+            // A synced item's words belong to its source, and an archived one is read until it is restored.
+            available = canAct &&
+                !actionState.providerItem &&
+                detail != null &&
+                !detail.archived &&
+                !detail.placeholder,
+            onStart = { editing = it },
+            onCancel = { editing = null },
+            onSave = {
+                actions.onEvent(ItemActionsEvent.Run(it))
+                editing = null
+            }
         )
     )
     Box(modifier) {
@@ -170,11 +201,11 @@ fun ItemRoute(
             headerEnd = headerEnd
         ) { detail ->
             itemContent(detail, onOpenItem, onOpenProject, extras) {
-                ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = { sheet = it })
+                ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = openSheet)
             }
         }
         detail?.let {
-            ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
+            ItemActionSheets(it, actionState, clock(), sheet, openSheet, actions::onEvent)
             ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
             editingComment?.let { comment ->
                 EditCommentDialog(it.projectId, comment, { editingComment = null }, actions::onEvent)
@@ -197,19 +228,9 @@ fun LazyListScope.itemContent(
     extras: ItemExtras,
     actionBar: @Composable () -> Unit = {}
 ) {
-    item(key = "headline", contentType = "headline") { Headline(detail) }
+    item(key = "headline", contentType = "headline") { Headline(detail, extras.edits) }
     item(key = "actions", contentType = "actions") { actionBar() }
-    if (detail.body.isNotBlank()) {
-        // Block by block: a 500 KB body composed as one item froze the page for seconds.
-        items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
-            MarkdownBlockView(
-                detail.blocks[index],
-                extras.checklist,
-                Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
-            )
-        }
-        if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
-    }
+    notes(detail, extras)
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }
     tagChips(detail, extras)
@@ -236,6 +257,43 @@ fun LazyListScope.itemContent(
     }
 }
 
+/**
+ * The notes, block by block (a 500 KB body composed as one item froze the page for seconds). A tap on a block that
+ * is not a link, a box or a button edits them in place; with none, "Add notes…" starts them. A cut-off body is
+ * only read here, since saving it would drop the part that was not sent.
+ */
+private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras) {
+    val edits = extras.edits
+    val editable = edits.available && !detail.bodyTruncated
+    when {
+        edits.editing == EditField.BODY -> item(key = "body-edit") { BodyEditor(detail, edits) }
+        detail.body.isNotBlank() -> {
+            items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
+                val top = Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
+                MarkdownBlockView(
+                    detail.blocks[index],
+                    extras.checklist,
+                    if (editable) top.editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) } else top
+                )
+            }
+            if (detail.bodyTruncated) {
+                item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
+            }
+        }
+        editable -> item(key = "add-notes") {
+            MutedText(
+                stringResource(R.string.item_add_notes),
+                Modifier.fillMaxWidth().editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) }
+            )
+        }
+    }
+}
+
+/** A tap that opens a field for editing, with TalkBack's action named ("Edit notes") and the 48 dp minimum height. */
+@Composable
+private fun Modifier.editsOnTap(label: Int, onTap: () -> Unit): Modifier =
+    heightIn(min = Sizes.touchTarget).clickable(onClickLabel = stringResource(label), onClick = onTap)
+
 private fun LazyListScope.progressRow(detail: ItemDetail) {
     val progress = detail.progress ?: return
     item(key = "progress") {
@@ -254,7 +312,7 @@ private fun LazyListScope.progressRow(detail: ItemDetail) {
 }
 
 @Composable
-private fun Headline(detail: ItemDetail) {
+private fun Headline(detail: ItemDetail, edits: InlineEdits) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -276,9 +334,18 @@ private fun Headline(detail: ItemDetail) {
         }
         if (showsSourceTag(LocalSourceCount.current)) SourceTag(detail.source)
     }
+    if (edits.editing == EditField.TITLE) {
+        TitleEditor(detail, edits)
+        return
+    }
+    val tap = if (edits.available) {
+        Modifier.editsOnTap(R.string.item_edit_title) { edits.onStart(EditField.TITLE) }
+    } else {
+        Modifier
+    }
     AppText(
         Markdown.plainTitle(detail.title),
-        modifier = Modifier.padding(horizontal = Spacing.lg),
+        modifier = tap.fillMaxWidth().padding(horizontal = Spacing.lg),
         style = titleStyle(AppTheme.type)
     )
 }
@@ -489,33 +556,38 @@ private fun ItemPickers(
     }
 }
 
-/** Tags as chips; with a write key each chip carries an x and removing is a tap on it. */
+/**
+ * Tags as chips that wrap. A tap opens the tasks with that tag; with a write key each chip also has an x, its own
+ * button, that removes the tag (the toast offers Undo). Before, a tap anywhere on the chip removed it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.tagChips(detail: ItemDetail, extras: ItemExtras) {
     if (detail.tags.isEmpty()) return
     item(key = "tags", contentType = "tags") {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            AppText(stringResource(R.string.item_tags), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+            // As tall as a chip's 48 dp target, so the word sits level with the pills.
+            Box(Modifier.heightIn(min = Sizes.touchTarget), contentAlignment = Alignment.CenterStart) {
+                AppText(
+                    stringResource(R.string.item_tags),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3
+                )
+            }
             detail.tags.forEach { tag ->
-                if (extras.canEdit) {
-                    Chip(
-                        "#$tag",
-                        onClick = { extras.onRemoveTag(tag) },
-                        trailing = REMOVE_MARK,
-                        description = stringResource(R.string.item_remove_tag, tag)
-                    )
-                } else {
-                    Guarded(false, extras.onExplain) { Chip("#$tag") }
-                }
+                Chip(
+                    "#$tag",
+                    onClick = { extras.onOpenTag(tag) },
+                    description = stringResource(R.string.item_open_tag, tag),
+                    onRemove = { extras.onRemoveTag(tag) }.takeIf { extras.canEdit },
+                    removeDescription = stringResource(R.string.item_remove_tag, tag)
+                )
             }
         }
     }
 }
-
-private const val REMOVE_MARK = "×"
 
 /** Move to a project (or out of any) and add a tag: the two edits that need a choice or a word. */
 @Composable

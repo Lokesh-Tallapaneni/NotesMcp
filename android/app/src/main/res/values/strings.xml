@@ -858,6 +858,9 @@
     <string name="toast_pinned">Pinned: %1$s</string>
     <string name="toast_unpinned">Unpinned: %1$s</string>
     <string name="toast_assigned">Assigned to %1$s: %2$s</string>
+    <!-- The web's words for a tag added from the palette ("Tagged #tag: title"), and its opposite. -->
+    <string name="toast_tagged">Tagged #%1$s: %2$s</string>
+    <string name="toast_untagged">Untagged #%1$s: %2$s</string>
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
@@ -1109,6 +1112,12 @@
     <string name="item_add_tag">Add a tag</string>
     <string name="item_tag_label">Tag</string>
     <string name="item_remove_tag">Remove tag #%1$s</string>
+    <!-- Read for a tag chip: a tap opens Tasks filtered to the tag. -->
+    <string name="item_open_tag">Tasks tagged #%1$s</string>
+    <!-- The item page edits in place, as the web's: a tap on the title or the notes, or this row when there are none. -->
+    <string name="item_add_notes">Add notes…</string>
+    <string name="item_edit_title">Edit title</string>
+    <string name="item_edit_notes">Edit notes</string>
     <string name="tasks_assigned_to_me">Assigned to me</string>
     <string name="item_attachments">Attachments</string>
     <string name="item_add_attachment">Attach a file</string>

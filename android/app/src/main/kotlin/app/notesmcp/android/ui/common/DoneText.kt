@@ -10,15 +10,15 @@ import app.notesmcp.android.domain.format.dueDay
 /** "Completed: Call Sam": what [action] did to the item called [title], or null when it has no named form. */
 @Composable
 fun namedDoneText(action: ItemAction, title: String): String? {
-    if (action is ItemAction.Snooze) {
-        dueDay(action.until, LocalServerZone.current)?.let {
-            return stringResource(R.string.toast_snoozed_until, dayText(it), title)
-        }
+    val snoozedDay = (action as? ItemAction.Snooze)?.let { dueDay(it.until, LocalServerZone.current) }
+    return when {
+        snoozedDay != null -> stringResource(R.string.toast_snoozed_until, dayText(snoozedDay), title)
+        action is ItemAction.SetAssignee && action.name != null ->
+            stringResource(R.string.toast_assigned, action.name, title)
+        action is ItemAction.AddTag -> stringResource(R.string.toast_tagged, action.name, title)
+        action is ItemAction.RemoveTag -> stringResource(R.string.toast_untagged, action.name, title)
+        else -> action.namedDoneRes()?.let { stringResource(it, title) }
     }
-    if (action is ItemAction.SetAssignee && action.name != null) {
-        return stringResource(R.string.toast_assigned, action.name, title)
-    }
-    return action.namedDoneRes()?.let { stringResource(it, title) }
 }
 
 /** The "<Done>: %1$s" wording for [this], the same words as the web's toasts; null for edits that have none. */

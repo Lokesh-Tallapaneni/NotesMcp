@@ -104,6 +104,7 @@ private fun Gallery() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Chip("backend", trailing = "7")
             Chip("design", selected = true, onClick = {})
+            Chip("#urgent", onClick = {}, onRemove = {}, removeDescription = "Remove tag #urgent")
             PendingBadge()
             Avatar("LT", isAgent = false)
             Avatar("AG", isAgent = true)

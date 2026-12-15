@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,21 +26,17 @@ import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.MentionSuggestions
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.label
 import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppDialog
-import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.MenuGroupTitle
 import app.notesmcp.android.ui.designsystem.components.MenuItem
-import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.Instant
 import java.time.ZoneId
@@ -52,6 +47,8 @@ enum class ItemSheet {
     SNOOZE,
     MORE,
     DUE,
+
+    /** Not a sheet: the item page opens the title for editing in place. */
     EDIT,
     PICK_LINK,
     PICK_WAITS,
@@ -252,7 +249,6 @@ private fun ActionSheets(
             ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
         }
     }
-    if (sheet == ItemSheet.EDIT) EditDialog(detail, close) { action -> choose(action) }
 }
 
 /** Edit: the words and the links between items. */
@@ -321,40 +317,5 @@ private fun PickADate(clock: ClockContext, onPick: (PickedDue) -> Unit) {
             style = ButtonStyle.PRIMARY,
             fillWidth = true
         )
-    }
-}
-
-@Composable
-private fun EditDialog(detail: ItemDetail, onClose: () -> Unit, onSave: (ItemAction) -> Unit) {
-    var title by rememberSaveable(detail.id) { mutableStateOf(detail.title) }
-    var body by rememberSaveable(detail.id) { mutableStateOf(detail.body) }
-    AppDialog(stringResource(R.string.action_edit), onClose) {
-        AppTextField(title, { title = it }, label = stringResource(R.string.edit_title_label))
-        if (detail.bodyTruncated) {
-            AppText(stringResource(R.string.edit_body_truncated), style = AppTheme.type.secondary)
-        } else {
-            AppTextField(body, { body = it }, label = stringResource(R.string.edit_body_label), singleLine = false)
-            MentionSuggestions(body, detail.projectId) { body = it }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppButton(stringResource(R.string.action_cancel), onClose, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.action_save),
-                { onSave(editFor(detail, title, body)) },
-                style = ButtonStyle.PRIMARY,
-                enabled = title.isNotBlank() && (title != detail.title || body != detail.body)
-            )
-        }
-    }
-}
-
-/** Only what changed is sent; a changed title and body travel together so neither is dropped. */
-internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {
-    val bodyChanged = body != detail.body && !detail.bodyTruncated
-    val titleChanged = title != detail.title
-    return when {
-        bodyChanged && titleChanged -> ItemAction.EditTitleAndBody(title, body, detail.updatedAt)
-        bodyChanged -> ItemAction.EditBody(body, detail.updatedAt)
-        else -> ItemAction.Rename(title, detail.updatedAt)
     }
 }

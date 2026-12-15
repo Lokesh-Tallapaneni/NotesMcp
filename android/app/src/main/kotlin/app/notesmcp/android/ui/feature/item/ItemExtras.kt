@@ -59,7 +59,10 @@ class ItemExtras(
     val projectPath: String? = null,
     /** Sets (or with null clears) the assignee; null when the item takes none here (a note, archived, synced). */
     val onAssign: ((String?) -> Unit)? = null,
-    val files: AttachmentEdits
+    val files: AttachmentEdits,
+    /** Opens the tasks with a tag, as a tap on a tag chip. */
+    val onOpenTag: (String) -> Unit = {},
+    val edits: InlineEdits = InlineEdits()
 ) {
     val canEdit: Boolean get() = checklist.available
     val onExplain: () -> Unit get() = checklist.onExplain

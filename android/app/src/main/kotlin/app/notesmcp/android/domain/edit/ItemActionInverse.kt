@@ -18,3 +18,11 @@ fun ItemAction.inverse(): ItemAction? = when (this) {
     is ItemAction.RestoreComment -> ItemAction.DeleteComment(commentId)
     else -> null
 }
+
+/**
+ * [inverse], plus what is exact only on one item's page: a tag removed there was one the item had (its chip was
+ * shown), so adding it back undoes it. Not in a batch, where some items may never have had the tag, nor for an added
+ * tag, which the item may already have had.
+ */
+fun ItemAction.inverseOnItem(): ItemAction? =
+    inverse() ?: (this as? ItemAction.RemoveTag)?.let { ItemAction.AddTag(it.name) }

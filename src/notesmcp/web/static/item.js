@@ -191,7 +191,11 @@
     $("actions").classList.toggle("action-bar", !!(completes || reopens));
     applySourceState();
 
-    $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
+    // A tag opens the tasks that carry it (as on the phone); its × is a separate button that removes it.
+    $("tags").innerHTML = v.tag_names.map(function (t) {
+      var open = '<a class="tag-link" href="/tasks?tag=' + encodeURIComponent(t) + "&amp;label=" + encodeURIComponent("#" + t) + '" title="Tasks tagged #' + NM.esc(t) + '">#' + NM.esc(t) + "</a>";
+      return '<span class="pill">' + open + (can.tags ? '<button type="button" data-rmtag="' + NM.esc(t) + '" aria-label="Remove tag #' + NM.esc(t) + '">×</button>' : "") + "</span>";
+    }).join("") || '<span class="meta">No tags</span>';
     $("tag-form").hidden = !can.tags;
 
     group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
@@ -611,7 +615,15 @@
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");
-    if (rm) { save(tagEdit(false, rm.getAttribute("data-rmtag"))); return; }
+    if (rm) {
+      // Undo puts back a tag this item had: its pill was shown, so adding it again is the exact opposite.
+      var tag = rm.getAttribute("data-rmtag"), title = v.item.title;
+      save(tagEdit(false, tag)).then(function () {
+        if ($("err").textContent) return;
+        NM.toast("Untagged #" + tag + ": " + NM.plainTitle(title), function () { save(tagEdit(true, tag)); });
+      });
+      return;
+    }
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");

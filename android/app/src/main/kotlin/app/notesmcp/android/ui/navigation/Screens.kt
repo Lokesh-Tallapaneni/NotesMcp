@@ -104,7 +104,9 @@ internal fun DetailScreen(
     route: DetailRoute,
     onBack: () -> Unit,
     onOpen: (DetailRoute) -> Unit,
-    onAdded: (AddedItem) -> Unit = {}
+    onAdded: (AddedItem) -> Unit = {},
+    /** Leaves the page for another screen, as a tag opening Tasks filtered to it. */
+    onJump: (JumpTarget) -> Unit = {}
 ) {
     val reads = container.readRepository
     when (route) {
@@ -164,6 +166,7 @@ internal fun DetailScreen(
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) },
                 onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) },
+                onOpenTag = { onJump(JumpTarget.Tag(it)) },
                 headerEnd = { ListStepper(route.id) }
             )
         }

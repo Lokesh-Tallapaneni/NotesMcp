@@ -298,7 +298,8 @@ private fun Shell(
                                         it,
                                         onBack = { stackText = "" },
                                         onOpen = ::open,
-                                        onAdded = { item -> added = item }
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
                                     )
                                 }
                             }
@@ -327,7 +328,8 @@ private fun Shell(
                                         detail,
                                         onBack = ::back,
                                         onOpen = ::open,
-                                        onAdded = { item -> added = item }
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
                                     )
                                 }
                             } else {
