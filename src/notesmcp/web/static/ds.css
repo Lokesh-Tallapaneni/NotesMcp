@@ -2128,6 +2128,12 @@ h2.h2 {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
+/* A head with the controls for its panel: the title left, the controls right, wrapping as one group. */
+.section-head.head-tools {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .link {
   color: var(--ink);
   text-underline-offset: 3px;

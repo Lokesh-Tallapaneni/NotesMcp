@@ -337,11 +337,15 @@
    "params": [
     "query:assignee",
     "query:cursor",
+    "query:due_week",
     "query:include_done",
+    "query:include_snoozed",
     "query:limit",
+    "query:project_id",
     "query:q",
     "query:source",
-    "query:tab"
+    "query:tab",
+    "query:tag"
    ],
    "body": [],
    "response": [

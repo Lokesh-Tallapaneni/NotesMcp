@@ -10,15 +10,7 @@
 @media (max-width:599.98px){.week-grid{grid-template-columns:1fr 1fr}}
 </style>{% endblock %}
 {% block content %}
-{% call page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") %}
-  <div class="hstack center">
-    <div class="seg" id="range" role="group" aria-label="Range">
-      <button type="button" data-days="28" aria-pressed="true">4 weeks</button>
-      <button type="button" data-days="90" aria-pressed="false">Quarter</button>
-    </div>
-    <button type="button" class="btn" id="export-csv">Export CSV</button>
-  </div>
-{% endcall %}
+{{ page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") }}
 {#- The week's figures moved here from Today; a dash holds each place until its answer arrives. #}
 <section class="panel s-f63ff09" aria-labelledby="h-week" id="week-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-week">Last 7 days</h2></div>
@@ -30,9 +22,13 @@
   </div>
 </section>
 <section class="panel s-f63ff09" aria-labelledby="h-open" id="open-sec">
-  <div class="section-head u-mb-12"><h2 class="h2" id="h-open">Open work</h2>
+  <div class="section-head head-tools u-mb-12"><h2 class="h2" id="h-open">Open work</h2>
+    {#- Export and the range sit in the panel each one changes. #}
+    <div class="hstack center wrap">
     <label class="meta hstack center">Rows
       <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
+    <button type="button" class="btn" id="export-csv">Export CSV</button>
+    </div>
   </div>
   <div id="pivot" class="insights-pivot"></div>
   <p class="meta s-d870e82" id="pivot-note">Darker shading means more, compared within each column. Overdue is the only column in red.</p>
@@ -40,8 +36,12 @@
 </section>
 <div class="cols s-25fc3b8">
   <section class="panel s-01b9273" aria-labelledby="h-flow">
-    <div class="section-head s-df67184"><h2 class="h2" id="h-flow">Created vs done</h2>
-      <div class="legend meta"><span><i class="sw s-b74debe"></i>Created <b id="lg-c"></b></span><span><i class="sw s-0e8de29"></i>Done <b id="lg-d"></b></span></div></div>
+    <div class="section-head head-tools s-df67184"><h2 class="h2" id="h-flow">Created vs done</h2>
+      <div class="seg" id="range" role="group" aria-label="Range">
+        <button type="button" data-days="28" aria-pressed="true">4 weeks</button>
+        <button type="button" data-days="90" aria-pressed="false">Quarter</button>
+      </div></div>
+    <div class="legend meta u-mb-8"><span><i class="sw s-b74debe"></i>Created <b id="lg-c"></b></span><span><i class="sw s-0e8de29"></i>Done <b id="lg-d"></b></span></div>
     <div id="flow" class="insights-flow"></div>
     <p class="meta" id="flow-note"></p>
   </section>

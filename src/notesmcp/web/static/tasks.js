@@ -13,7 +13,26 @@
     ["today", "Due today", function (t) { return !t.done && t.due_at && NM.day(t.due_at) === "Today"; }],
     ["waiting", "Waiting", function (t) { return t.status === "waiting"; }],
     ["nodue", "No due date", function (t) { return !t.done && !t.due_at; }],
+    // Shown only while chosen: the Ready column of Insights (neither overdue nor waiting) opens it.
+    ["open", "Ready", function (t) { return t.status === "open"; }, true],
   ];
+  /* One Insights cell (/tasks?project_id=…&tab=…&label=…): the server narrows every page to it, as
+     Insights counted it, and a chip names it until it is cleared. */
+  var CELL_KEYS = ["project_id", "tag", "due_week", "assignee", "include_snoozed"];
+  state.cell = (function () {
+    var url = new URLSearchParams(location.search), cell = {}, any = false;
+    CELL_KEYS.forEach(function (k) { if (url.get(k)) { cell[k] = url.get(k); any = true; } });
+    if (url.get("source")) state.source = url.get("source");
+    if (TABS.some(function (t) { return t[0] === url.get("tab"); })) state.tab = url.get("tab");
+    if (!any) return null;
+    cell.label = url.get("label") || "the cell you opened";
+    return cell;
+  })();
+  function paintCell() {
+    var host = document.getElementById("cell-chip");
+    host.hidden = !state.cell;
+    host.innerHTML = state.cell ? '<span class="pill">' + (state.cell.include_snoozed === "false" ? "As counted in Insights: " : "Only ") + "<b>" + NM.esc(state.cell.label) + '</b><button type="button" data-cell-clear aria-label="Show every task">×</button></span>' : "";
+  }
 
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
@@ -140,9 +159,10 @@
   var STALE_MS = 30000;
   function renderTabs() {
     var host = document.getElementById("tabs");
-    host.innerHTML = TABS.map(function (t) {
+    host.innerHTML = TABS.filter(function (t) { return !t[3] || state.tab === t[0]; }).map(function (t) {
       // Tabs count open tasks, also with Show done on; a paged or server-narrowed list uses the server's counts.
       var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(function (r) { return !r.done && t[2](r); }).length;
+      if (n === undefined) n = state.data.total;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
@@ -255,6 +275,7 @@
       if (state.q) filters.push("“" + state.q + "”");
       if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
       if (state.mine) filters.push("Assigned to me");
+      if (state.cell) filters.push(state.cell.label);
       if (state.source !== "all") filters.push(state.source);
       // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
       host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
@@ -310,7 +331,9 @@
   }
   // The cursor is bound to the filters, so every page of one list sends the same ones.
   function pageQuery(cursor, tab) {
-    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
+    var query = { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
+    if (state.cell) CELL_KEYS.forEach(function (k) { if (state.cell[k] && !(k === "assignee" && state.mine)) query[k] = state.cell[k]; });
+    return query;
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
@@ -479,8 +502,9 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
       var hadSearch = !!state.q;
-      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all";
+      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all" || !!state.cell;
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
+      clearCell();
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
       if (hadSearch || wasNarrowed) { searched = ""; load(true); } else paint();
       return;
@@ -740,6 +764,20 @@
     document.getElementById("vd-save").disabled = true;
     NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
+  function clearCell() {
+    if (!state.cell) return;
+    state.cell = null;
+    history.replaceState(null, "", location.pathname);
+    paintCell();
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-cell-clear]")) return;
+    if (state.tab === "open") state.tab = "all";
+    clearCell();
+    document.getElementById("filter").focus();
+    narrow();
+  });
+  paintCell();
   loadViews();
   load();
   /* Ctrl+K acts on the selected rows, or the row you are on. */
