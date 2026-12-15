@@ -637,7 +637,7 @@
   // Space and Enter also press buttons, so they count only on a task row.
   function isRowKey(e) {
     if (NM.isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
-    if (e.key === "j" || e.key === "k" || e.key === "x" || e.key === "e") return true;
+    if (e.key === "j" || e.key === "k" || e.key === "x" || e.key === "X" || e.key === "e") return true;
     return (e.key === " " || e.key === "Enter") && !!(e.target.closest && e.target.closest(".task[data-id]"));
   }
   document.addEventListener("keydown", function (e) {
@@ -654,9 +654,14 @@
     if (e.key === "j" || e.key === "k") {
       var n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)))];
       if (n) { peek(n.getAttribute("data-id")); renderList(); var f = document.querySelector('.task[data-id="' + state.focus + '"]'); if (f) f.scrollIntoView({ block: "nearest" }); }
-    } else if (e.key === "x" && state.focus) {
+    } else if ((e.key === "x" || e.key === "X") && state.focus && e.shiftKey) {
+      // Shift X picks the row for bulk actions; plain X completes it, as on Today, Inbox and a project.
       if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
       renderList(); renderBulk();
+    } else if ((e.key === "x" || e.key === "X") && state.focus) {
+      // A task that is already done has no Complete control, so X leaves it alone, as the other lists do.
+      var tick = document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"] [data-act="done"]');
+      if (tick) act("done", [state.focus], null, tick);
     } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
       e.preventDefault(); peek(t.getAttribute("data-id")); renderList(); if (NARROW.matches) openPeekSheet();
     } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }

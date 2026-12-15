@@ -800,7 +800,7 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 15 and out["has_search"] == 1
+    assert out["rows"] == 16 and out["has_search"] == 1
     assert out["has_steps"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
