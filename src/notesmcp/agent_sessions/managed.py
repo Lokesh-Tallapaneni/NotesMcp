@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -53,6 +52,8 @@ DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
 RECHECK_S: Final = 5.0
+# After a wake-up, an idle agent waits this long so a burst of messages becomes one turn.
+ADMISSION_DELAY_S: Final = 0.25
 # A usage limit that names no reset time is tried again after this; a named one waits at most
 # a day, so a wrong reset time cannot park the agent for good.
 LIMIT_RECHECK_S: Final = 30 * 60.0
@@ -215,8 +216,12 @@ class ManagedAgent:
                 async with self._host.wake.waiting(self._prefix) as wakeup:
                     batch = await self._next_batch()
                     if batch is None:
-                        with contextlib.suppress(TimeoutError):
+                        try:
                             await asyncio.wait_for(wakeup.wait(), RECHECK_S)
+                        except TimeoutError:
+                            continue
+                        # Let the rest of a burst land, so it is one turn (as LibreChat does).
+                        await asyncio.sleep(self._setting("admission_delay_s", ADMISSION_DELAY_S))
                         continue
                 await self._answer(batch)
                 await self._wait_out_limit()
@@ -335,7 +340,8 @@ class ManagedAgent:
         """The oldest unread message, with the person's later ones in its chat (paused chats are
         left out by the query).
 
-        Messages from agents get a turn each; notices are never answered on their own.
+        An agent's later messages in the same chat that serve the same request ride along too;
+        notices are never answered on their own.
         """
         cache = self._host.cache
         rows = await cache.list_unread_chat_rows(self._prefix, limit=messaging.MAX_LIST_LIMIT)
@@ -352,17 +358,38 @@ class ManagedAgent:
             if row.notice or chat is None:
                 continue
             person = owners[row.from_prefix]
-            batch: tuple[StoredChatMessage, ...] = (row,)
             if person:
                 batch = tuple(
                     r for r in rows
                     if r.chat_id == row.chat_id and not r.notice and owners[r.from_prefix]
                 )  # fmt: skip
-            for_person = None if person else await self._asked_for_person(row)
+                return Batch(chat=chat, rows=batch, notices=notices, person=True)
+            for_person = await self._asked_for_person(row)
+            batch = await self._same_request(row, rows, for_person)
             return Batch(
-                chat=chat, rows=batch, notices=notices, person=person, for_person=for_person
+                chat=chat, rows=batch, notices=notices, person=False, for_person=for_person
             )
         return None
+
+    async def _same_request(
+        self,
+        first: StoredChatMessage,
+        rows: list[StoredChatMessage],
+        for_person: StoredChatMessage | None,
+    ) -> tuple[StoredChatMessage, ...]:
+        """``first`` and its writer's later unread messages in the chat that serve the same
+        person's request, so a burst is one turn and not one per message."""
+        serving = for_person.id if for_person is not None else None
+        batch = [first]
+        for row in rows:
+            if row.seq <= first.seq or row.notice or row.chat_id != first.chat_id:
+                continue
+            if row.from_prefix != first.from_prefix:
+                continue
+            asked = await self._asked_for_person(row)
+            if (asked.id if asked is not None else None) == serving:
+                batch.append(row)
+        return tuple(batch)
 
     async def _open_question(self, row: StoredChatMessage) -> str | None:
         """The question ``row`` answers when its writer sent a new message instead of a reply.
@@ -828,6 +855,7 @@ def _retention_cutoff() -> str:
 
 
 __all__ = [
+    "ADMISSION_DELAY_S",
     "CONTEXT_HEAD",
     "DEFAULT_PAIR_LIMIT",
     "INTERRUPTED",

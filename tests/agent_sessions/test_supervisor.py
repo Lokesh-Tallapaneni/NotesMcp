@@ -450,14 +450,43 @@ async def test_missing_working_folder_fails(env: Env) -> None:
     assert "working folder" in row.last_error
 
 
-async def test_backlog_from_an_agent_answered_in_order_after_start(env: Env) -> None:
-    await env.add_agent("Planner")
-    for body in ("one", "two", "three"):
-        await env.send("nmcp_peer", "nmcp_planner", body)
+async def test_backlog_from_an_agent_is_answered_in_one_turn_in_order(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sent = [await env.send("nmcp_peer", "nmcp_planner", b) for b in ("one", "two", "three")]
     await env.make_supervisor().start()
-    await until(lambda: len(env.scripts["Planner"].texts) == 3)
-    bodies = [t.split(">>\n", 1)[1].split("\n<<end", 1)[0] for t in env.scripts["Planner"].texts]
-    assert bodies == ["one", "two", "three"]
+    turns = await until(lambda: _done(env, agent, 1))
+    await asyncio.sleep(0.3)
+    assert len(env.scripts["Planner"].texts) == 1
+    text = env.scripts["Planner"].texts[0]
+    assert "Messages from" in text
+    assert text.index("one") < text.index("two") < text.index("three")
+    assert await env.cache.list_turn_message_ids(turns[0].id) == sent
+    replies = await env.inbox("nmcp_peer")
+    assert [r.reply_to for r in replies] == [sent[-1]]
+
+
+async def test_a_burst_that_lands_while_the_agent_waits_is_one_turn(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    await env.send("nmcp_peer", "nmcp_planner", "first")
+    await asyncio.sleep(0.05)
+    await env.send("nmcp_peer", "nmcp_planner", "second")
+    await until(lambda: _done(env, agent, 1))
+    await asyncio.sleep(0.4)
+    assert len(env.scripts["Planner"].texts) == 1
+    assert "first" in env.scripts["Planner"].texts[0]
+    assert "second" in env.scripts["Planner"].texts[0]
+
+
+async def test_messages_from_two_agents_keep_their_own_turns(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.send("nmcp_peer", "nmcp_planner", "from peer")
+    await env.send("nmcp_other", "nmcp_planner", "from other")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, agent, 2))
+    assert len(env.scripts["Planner"].texts) == 2
 
 
 async def test_loop_guard_pauses_the_chat_after_20(env: Env) -> None:
