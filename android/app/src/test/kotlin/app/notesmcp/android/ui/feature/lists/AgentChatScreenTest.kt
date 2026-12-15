@@ -21,6 +21,7 @@ import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedPlace
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -124,7 +125,14 @@ class AgentChatScreenTest {
 
         override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
 
-        override suspend fun markRead(chatId: String) = ok("read $chatId")
+        /** While set, a read mark waits for it: a request still on its way to the server. */
+        var markGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun markRead(chatId: String): AppResult<Unit> {
+            val answer = ok("read $chatId")
+            markGate?.await()
+            return answer
+        }
 
         override suspend fun earlier(chatId: String, before: String) = AppResult.Success(view(emptyList()))
 
@@ -225,6 +233,23 @@ class AgentChatScreenTest {
         val grown = answer.plus(event(1, "# Plan\n\nHal", 2))!!.plus(event(2, "f", 0))!!
         assertEquals("# Plan\n\nHalf", grown.text)
         assertEquals(2, grown.stableLines)
+    }
+
+    @Test
+    fun `a message that arrives while a read mark is on its way is marked once that mark is done`() {
+        val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
+        open(unread)
+        val gate = CompletableDeferred<Unit>()
+        store.markGate = gate
+        model.onEvent(ChatEvent.Shown(true))
+        val answer = post("p7", "Done", mine = false, status = MessageStatus.ANSWERED)
+        resource.next = view(listOf(answer)).let { it.copy(chat = it.chat.copy(unread = true)) }
+        live.tryEmit(LiveEvent.AgentChat(chat.id, "post"))
+        assertEquals(listOf("p7"), model.state.value.view?.posts?.map { it.id })
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+        gate.complete(Unit)
+        // One more mark for the update it skipped, and no loop on the stale unread flag after that.
+        assertEquals(listOf("read ${chat.id}", "read ${chat.id}"), store.calls)
     }
 
     @Test

@@ -197,7 +197,7 @@ class AgentChatViewModel(
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
     private var noticeIds = 0L
     private var shown = false
-    private var markingRead = false
+    private val readMarks = ReadMarks(viewModelScope) { store.markRead(chatId) }
 
     /** Asks to read the chat again; asks that arrive while a read is under way become one more read. */
     private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -437,12 +437,7 @@ class AgentChatViewModel(
 
     /** What is on show is read; a failed mark is left for the next read of the chat to try again. */
     private fun markReadIfSeen() {
-        if (!shown || markingRead || state.value.chat?.unread != true) return
-        markingRead = true
-        viewModelScope.launch {
-            store.markRead(chatId)
-            markingRead = false
-        }
+        if (shown && state.value.chat?.unread == true) readMarks.request()
     }
 
     private fun showNotes(found: List<NoteSuggestion>) = mutableState.update { it.copy(notes = found) }
