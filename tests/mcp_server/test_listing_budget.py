@@ -12,7 +12,7 @@ from tests.mcp_server._helpers import make_server, make_service
 
 # Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
 # by 50 when send_message named the waiting_for_usage_limit status.
-LISTING_MAX_CHARS = 101_400
+LISTING_MAX_CHARS = 101_550
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -69,7 +69,7 @@ TOOL_MAX_CHARS = {
     "delete_dependency": 650,
     "delete_link": 550,
     "delete_tag": 500,
-    "drain_messages": 1_400,
+    "drain_messages": 1_550,
     "duplicate_item": 2_650,
     "edit_comment": 1_000,
     "find_items": 7_550,

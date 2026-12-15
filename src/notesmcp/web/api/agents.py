@@ -405,27 +405,29 @@ async def list_messages(
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(
-        "Unread messages (max_messages 1-500) for a /api/v1/agents/ws push handler. The next "
-        "drain acks them, else back in 10 min. ack_through=<last id handled> acks to "
-        "it, resends the rest. truncated=true: more remain."
+        "Unread messages (max_messages 1-500) for a /api/v1/agents/ws push handler. ack=<lease "
+        "returned> acks them, else back in 10 min; ack_through=<last id handled> acks to it, "
+        "resends the rest. truncated=true: more remain."
     ),
 )
 async def drain_messages(
     request: Request,
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
+    ack: Annotated[str | None, Body(None, embed=True)] = None,
     ack_through: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentDrainResponse:
-    """Lease the caller's next unread messages, acking what its last drain returned."""
+    """Lease the caller's next unread messages, acking the batch the caller names."""
     cache, _ = get_cache_and_wake(request)
     prefix = get_identity(request)
     # Above 500 is read as 500; under 1 is refused.
     cap = min(max_messages, 500)
-    msgs, truncated = await msg_drain_page(
-        cache, prefix=prefix, max_messages=cap, ack_through=ack_through
+    page = await msg_drain_page(
+        cache, prefix=prefix, max_messages=cap, ack=ack, ack_through=ack_through
     )
     return AgentDrainResponse(
-        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        truncated=truncated,
+        messages=[AgentMessageResponse(**asdict(m)) for m in page.messages],
+        truncated=page.more,
+        lease=page.lease,
     )
 
 

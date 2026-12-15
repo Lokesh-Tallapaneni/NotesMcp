@@ -432,9 +432,9 @@ async def test_drain_inbox_leases_what_it_returns(cache: UnifiedCache, wake: Wak
 
     drained = await drain_inbox(cache, prefix="b")
     assert [m.id for m in drained] == [m1.id, m2.id]
-    # Second drain immediately after is empty: the first one's messages are leased, then acked.
+    # Second drain immediately after is empty: the first one's messages are still leased.
     assert await drain_inbox(cache, prefix="b") == []
-    # Returned under lease, not yet acked: the next drain acks them.
+    # Returned under lease, not yet acked: only naming the lease (ack=) acks them.
     assert all(m.acked_at is None for m in drained)
 
 

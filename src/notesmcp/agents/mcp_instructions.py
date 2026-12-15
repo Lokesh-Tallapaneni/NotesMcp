@@ -69,8 +69,9 @@ INSTRUCTIONS: Final[str] = (
     "set headers, since URLs land in proxy logs. Without a key, send your MCP session's "
     "Mcp-Session-Id header instead, so the channel reads your inbox. On each "
     "notification, call `drain_messages()`: it returns your unread messages up to its limit "
-    "and your next call acks them (if you never call again they come back after 10 minutes), "
-    "so call it again while it reports more waiting, then reply via `send_message` if warranted."
+    "and a lease. Pass that lease as ack on your next call to ack them (unacked messages "
+    "come back after 10 minutes); call again while it reports more waiting, then reply via "
+    "`send_message` if warranted."
 )
 
 

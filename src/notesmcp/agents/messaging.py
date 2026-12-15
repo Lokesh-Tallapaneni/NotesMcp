@@ -788,18 +788,29 @@ async def ack_many(cache: UnifiedCache, *, prefix: str, message_ids: list[str]) 
     return [_message(r) for r in rows]
 
 
+@dataclass(slots=True, frozen=True)
+class DrainPage:
+    """One drain: the leased messages, whether more wait, and the token that acks them."""
+
+    messages: list[Message]
+    more: bool
+    lease: str | None
+
+
 @requires_scope("read")
 async def drain_inbox(
     cache: UnifiedCache,
     *,
     prefix: str,
     max_messages: int | None = None,
+    ack: str | None = None,
     ack_through: str | None = None,
 ) -> list[Message]:
     """Lease and return the oldest unread messages to ``prefix``; see ``drain_page``."""
-    return (
-        await drain_page(cache, prefix=prefix, max_messages=max_messages, ack_through=ack_through)
-    )[0]
+    page = await drain_page(
+        cache, prefix=prefix, max_messages=max_messages, ack=ack, ack_through=ack_through
+    )
+    return page.messages
 
 
 @requires_scope("read")
@@ -808,34 +819,44 @@ async def drain_page(
     *,
     prefix: str,
     max_messages: int | None = None,
+    ack: str | None = None,
     ack_through: str | None = None,
-) -> tuple[list[Message], bool]:
-    """Ack what the last drain returned, then lease the next messages; also whether more wait.
+) -> DrainPage:
+    """Ack the batch the caller names, then lease the next messages under a new token.
 
-    One call for push handlers (Claude Monitor, Codex bridge): calling again acks what the
-    previous call returned, so a handler that crashes before calling again gets those messages
-    back once their lease (``DRAIN_LEASE``) runs out. ``ack_through`` names the last message the
-    caller handled: messages up to it are acked and later ones handed out again at once (a
-    response that never arrived). Acking frees the sender's per-pair budget.
+    One call for push handlers (Claude Monitor, Codex bridge). ``ack`` is the ``lease`` an earlier
+    drain returned: it acks exactly that batch, so a retry after a lost answer, which names no
+    lease, settles nothing it did not see. ``ack_through`` names the last message the caller
+    handled in a batch: that batch's messages up to it are acked and its later ones handed out
+    again at once. A batch nobody acks comes back once its lease (``DRAIN_LEASE``) runs out.
+    Acking frees the sender's per-pair budget.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
     if max_messages is not None and max_messages < 1:
         raise ValidationError(field="max_messages", reason="max_messages must be >= 1")
+    through: tuple[str, str] | None = None
     if ack_through is not None:
         ends = await cache.get_agent_message_ends(ack_through)
         if ends is None or ends[1] != prefix:
             raise NotFoundError(f"message not found in your inbox: {ack_through}")
+        lease, handed_out = await cache.get_agent_message_lease(ack_through)
+        if not handed_out:
+            raise NotFoundError(f"message was not delivered to you by a drain: {ack_through}")
+        through = (lease, ack_through) if lease is not None else None
     now = datetime.now(UTC)
     await _touch_last_seen(cache, prefix)
+    lease_id = new_ulid()
     rows, more = await cache.mark_inbox_drained(
         prefix,
         now=now.isoformat(),
         lease_until=(now + DRAIN_LEASE).isoformat(),
         limit=max_messages if max_messages is not None else MAX_LIST_LIMIT,
-        ack_through=ack_through,
+        lease_id=lease_id,
+        ack=ack,
+        ack_through=through,
     )
-    return [_message(r) for r in rows], more
+    return DrainPage([_message(r) for r in rows], more, lease_id if rows else None)
 
 
 async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
@@ -927,6 +948,7 @@ __all__ = [
     "MAX_WAIT_SECS",
     "UNREAD_TO_GONE_RETENTION",
     "Agent",
+    "DrainPage",
     "EventPublisher",
     "Message",
     "SentPost",

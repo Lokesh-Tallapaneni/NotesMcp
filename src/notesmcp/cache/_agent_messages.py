@@ -282,6 +282,21 @@ class AgentMessagesMixin(CacheHost):
             row["acked_at"] = row["acked_at"] or at
         return rows, []
 
+    async def get_agent_message_lease(self, message_id: str) -> tuple[str | None, bool]:
+        """The lease a message is held under (None when none holds it) and whether it was ever
+        handed to its recipient (delivered or acked)."""
+        async with self._db.query(
+            "SELECT l.lease_id, m.acked_at IS NOT NULL OR d.message_id IS NOT NULL "
+            "FROM agent_messages m "
+            "LEFT JOIN agent_message_leases l ON l.message_id = m.id "
+            "LEFT JOIN agent_message_deliveries d ON d.message_id = m.id WHERE m.id = ?",
+            (message_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None, False
+        return (str(row[0]) if row[0] is not None else None), bool(row[1])
+
     @writes
     async def mark_inbox_drained(
         self,
@@ -290,37 +305,42 @@ class AgentMessagesMixin(CacheHost):
         now: str,
         lease_until: str,
         limit: int,
-        ack_through: str | None,
+        lease_id: str,
+        ack: str | None = None,
+        ack_through: tuple[str, str] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Ack what the last drain handed out, then lease and return the oldest ``limit`` unread
-        messages to ``prefix`` that no live lease holds; also whether more are waiting.
+        """Ack the batch the caller names, then lease and return the oldest ``limit`` unread
+        messages to ``prefix`` that no live lease holds under ``lease_id``; also whether more wait.
 
-        Without ``ack_through`` every message still under lease is acked: the caller came back,
-        so it got them. With it, leased messages up to that id are acked and later ones are
-        released, to be handed out again now. A lease that ran out is released, so a client
-        that never came back gets its messages again.
+        ``ack`` acks every message leased under that token. ``ack_through`` (lease, message id)
+        acks that lease's messages up to the id and releases its later ones, to be handed out
+        again now. Nothing else is acked: a lease that runs out is released, so a batch nobody
+        acked comes back.
         """
         db = self._db
-        mine = "message_id IN (SELECT id FROM agent_messages WHERE to_prefix = ?)"
-        handled = (
-            "id IN (SELECT message_id FROM agent_message_leases WHERE leased_until > ?)",
-            (now,),
-        )
+        acks: list[tuple[str, tuple[str, ...]]] = []
+        if ack is not None:
+            acks.append(("lease_id = ?", (ack,)))
         if ack_through is not None:
-            handled = (
-                "id IN (SELECT message_id FROM agent_message_leases) AND id IN ("
-                f"SELECT message_id FROM agent_message_order WHERE seq <= {_SEQ_OF})",
-                (ack_through,),
+            acks.append(
+                (
+                    "lease_id = ? AND message_id IN (SELECT message_id FROM agent_message_order "
+                    f"WHERE seq <= {_SEQ_OF})",
+                    ack_through,
+                )
             )
-        await db.execute(
-            "UPDATE agent_messages SET acked_at = ? WHERE to_prefix = ? AND acked_at IS NULL "
-            f"AND {handled[0]}",
-            (now, prefix, *handled[1]),
-        )
+        for where, params in acks:
+            await db.execute(
+                "UPDATE agent_messages SET acked_at = ? WHERE to_prefix = ? AND acked_at IS NULL "
+                f"AND id IN (SELECT message_id FROM agent_message_leases WHERE {where})",
+                (now, prefix, *params),
+            )
+        mine = "message_id IN (SELECT id FROM agent_messages WHERE to_prefix = ?)"
         await db.execute(
             f"DELETE FROM agent_message_leases WHERE {mine} AND (leased_until <= ? OR "
-            "message_id IN (SELECT id FROM agent_messages WHERE acked_at IS NOT NULL) OR ? = 1)",
-            (prefix, now, 1 if ack_through is not None else 0),
+            "message_id IN (SELECT id FROM agent_messages WHERE acked_at IS NOT NULL) "
+            "OR lease_id = ?)",
+            (prefix, now, ack_through[0] if ack_through is not None else ""),
         )
         free = (
             "to_prefix = ? AND acked_at IS NULL "
@@ -336,8 +356,9 @@ class AgentMessagesMixin(CacheHost):
         more = len(rows) > limit
         rows = rows[:limit]
         await db.executemany(
-            "INSERT INTO agent_message_leases (message_id, leased_until) VALUES (?, ?)",
-            [(str(r["id"]), lease_until) for r in rows],
+            "INSERT INTO agent_message_leases (message_id, lease_id, leased_until) "
+            "VALUES (?, ?, ?)",
+            [(str(r["id"]), lease_id, lease_until) for r in rows],
         )
         await self.mark_agent_messages_delivered([str(r["id"]) for r in rows], at=now)
         return rows, more

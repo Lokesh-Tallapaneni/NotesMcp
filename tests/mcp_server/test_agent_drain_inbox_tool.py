@@ -19,7 +19,7 @@ async def test_drain_inbox_no_args_returns_empty() -> None:
     svc = await make_service()
     server = await make_server(svc)
     payload = await mcp_call(server, "drain_messages")
-    assert payload == {"messages": [], "truncated": False}
+    assert payload == {"messages": [], "truncated": False, "lease": None}
 
 
 async def test_drain_inbox_explicit_max_messages_returns_empty() -> None:
@@ -27,4 +27,4 @@ async def test_drain_inbox_explicit_max_messages_returns_empty() -> None:
     svc = await make_service()
     server = await make_server(svc)
     payload = await mcp_call(server, "drain_messages", max_messages=10)
-    assert payload == {"messages": [], "truncated": False}
+    assert payload == {"messages": [], "truncated": False, "lease": None}

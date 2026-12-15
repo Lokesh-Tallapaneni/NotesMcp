@@ -2054,10 +2054,12 @@
   "POST /api/v1/agents/drain": {
    "params": [],
    "body": [
+    "ack",
     "ack_through",
     "max_messages"
    ],
    "response": [
+    "lease",
     "messages",
     "truncated"
    ]

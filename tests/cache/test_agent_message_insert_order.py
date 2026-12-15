@@ -70,12 +70,17 @@ async def test_recent_messages_are_newest_written_first_and_page_by_it(
 async def test_a_drain_hands_out_and_acks_in_written_order(cache: UnifiedCache) -> None:
     await _direct(cache)
     rows, _ = await cache.mark_inbox_drained(
-        "zed", now=NOW, lease_until="2026-12-14T10:10:00+00:00", limit=2, ack_through=None
+        "zed", now=NOW, lease_until="2026-12-14T10:10:00+00:00", limit=2, lease_id="L1"
     )
     assert [r["id"] for r in rows] == ["m9", "m5"]
     # ack_through m9 acks only what was written up to it; m5 comes back now.
     rows, _ = await cache.mark_inbox_drained(
-        "zed", now=NOW, lease_until="2026-12-14T10:10:00+00:00", limit=5, ack_through="m9"
+        "zed",
+        now=NOW,
+        lease_until="2026-12-14T10:10:00+00:00",
+        limit=5,
+        lease_id="L2",
+        ack_through=("L1", "m9"),
     )
     assert [r["id"] for r in rows] == ["m5", "m1"]
 

@@ -107,6 +107,8 @@ class AgentAckResponse(WireModel):
 class AgentDrainResponse(WireModel):
     messages: list[AgentMessageResponse]
     truncated: bool
+    # Pass as ``ack`` on the next drain to ack these messages; None when none were returned.
+    lease: str | None
 
 
 class AgentListResponse(PageFields):

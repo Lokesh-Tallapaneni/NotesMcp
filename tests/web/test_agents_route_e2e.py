@@ -192,15 +192,24 @@ def test_truncated_drains_deliver_every_message_exactly_once(
         )
         assert r.status_code == 201, r.text
     received: list[str] = []
+    lease = None
     for _ in range(10):
         r = client.post(
-            "/api/v1/agents/drain", json={"max_messages": 2}, headers=_auth(claude_token)
+            "/api/v1/agents/drain",
+            json={"max_messages": 2, "ack": lease},
+            headers=_auth(claude_token),
         )
         assert r.status_code == 200, r.text
         received += [m["body"] for m in r.json()["messages"]]
+        lease = r.json()["lease"]
         if not r.json()["truncated"]:
             break
     assert received == sent
+    # The last batch is acked by naming its lease; then nothing is left to hand out.
+    r = client.post("/api/v1/agents/drain", json={"ack": lease}, headers=_auth(claude_token))
+    assert r.json() == {"messages": [], "truncated": False, "lease": None}
+    unread = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    assert unread.json()["messages"] == []
 
 
 def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
