@@ -1,8 +1,6 @@
 package app.notesmcp.android.data.reminder
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -18,11 +16,10 @@ private const val CHANNEL_ID = "agent_chats"
 
 /** Says when an agent answered you or its messages wait for your approval; one notification per chat. */
 class AgentChatNotifier(private val context: Context) {
-    /** Returns false when notifications are switched off, so the notices are kept for later. */
+    /** Returns false when the app's notifications or this channel are switched off, so the notices are kept. */
     fun show(notices: List<ChatAlert>): Boolean {
+        if (!openChannel(context, CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return false
-        ensureChannel()
         notices.forEach { notice ->
             val link = Uri.parse(DeepLink.chatUri(notice.chatId))
             val intent = Intent(Intent.ACTION_VIEW, link, context, MainActivity::class.java)
@@ -33,15 +30,6 @@ class AgentChatNotifier(private val context: Context) {
             manager.notify(CHANNEL_ID, notice.chatId.hashCode(), chatNotification(context, notice, open))
         }
         return true
-    }
-
-    private fun ensureChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.agents_notice_channel),
-            NotificationManager.IMPORTANCE_DEFAULT
-        )
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 }
 

@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android: if you switch off only the agent chats or reminders notification channel, those notices are kept and offered again when you switch it back on, instead of being counted as shown.
 - Agents: the Archived shelf you opened stays open when the chat list refreshes in the background, instead of closing under you (and hiding Restore) whenever an agent answers or another chat changes.
 - Webhooks: a slow New secret can no longer be started twice by reopening its question (the button says "Making a new secret…" until the first finishes), so the page never shows a secret the server has already replaced. A late save, delete or new secret no longer closes a different webhook dialog you opened since.
 - Tasks opened from an Insights count that has no tasks left says "Nothing matches", names the count and offers Clear filters, instead of "No tasks yet".

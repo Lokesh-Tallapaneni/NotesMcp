@@ -1,8 +1,6 @@
 package app.notesmcp.android.data.reminder
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -20,12 +18,9 @@ private const val REQUEST_SPREAD = 31
 
 /** Shows the due-task notifications. Nothing leaves the phone: the text is the task title and "Due now". */
 class ReminderNotifier(private val context: Context) {
-    fun canShow(): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
-
-    /** Returns false when notifications are switched off, so the reminders are kept for later. */
+    /** Returns false when the app's notifications or this channel are switched off, so the reminders are kept. */
     fun show(reminders: List<Reminder>): Boolean {
-        if (!canShow()) return false
-        ensureChannel()
+        if (!openChannel(context, CHANNEL_ID, context.getString(R.string.reminder_channel))) return false
         val manager = NotificationManagerCompat.from(context)
         reminders.forEach { reminder ->
             val open = PendingIntent.getActivity(
@@ -42,15 +37,6 @@ class ReminderNotifier(private val context: Context) {
     /** Takes every shown reminder off the screen (sign-out: they are the old server's tasks). */
     fun clearAll() {
         NotificationManagerCompat.from(context).cancelAll()
-    }
-
-    private fun ensureChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.reminder_channel),
-            NotificationManager.IMPORTANCE_DEFAULT
-        )
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 }
 
