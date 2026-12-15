@@ -1005,6 +1005,29 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
     assert out["cleared"] == ""
 
 
+async def test_a_search_answered_after_its_text_was_cleared_is_ignored(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        expect(page.locator(".ac-rows[aria-label='Chats']")).to_be_visible()
+        held: list[Any] = []
+        page.route("**/agent-chats/search**", lambda route: held.append(route))
+        search = page.get_by_role("searchbox", name="Search chats")
+        search.fill("release")
+        page.wait_for_function("() => document.querySelector('[data-ac-body][aria-busy]')")
+        search.fill("")
+        # The cleared box puts the chat list back (and stops dimming it) before the answer comes.
+        page.wait_for_function("() => !document.querySelector('[data-ac-body][aria-busy]')")
+        rows = page.locator(".ac-rows[aria-label='Chats']")
+        expect(rows).to_be_visible()
+        held[0].fulfill(status=503, content_type="application/json", body="{}")
+        page.wait_for_timeout(300)
+        return {"rows": rows.count(), "body": page.locator("[data-ac-body]").inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["rows"] == 1 and "did not run" not in out["body"]
+
+
 async def test_a_search_hit_far_back_in_a_long_chat_still_opens_at_it(live: Live) -> None:
     async def fill(prefix: str) -> None:
         # More posts than ten pages of 50, the most the page used to read back.

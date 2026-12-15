@@ -228,8 +228,9 @@
     function runSearch() {
       var body = listHost.querySelector("[data-ac-body]");
       if (!body) return;
-      if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
+      // Every run, even one that only puts the list back, retires the answers still on their way.
       var mine = ++search.seq;
+      if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
       // The old rows dim in place while the server answers, so the list never jumps.
       body.setAttribute("aria-busy", "true");
       NM.server.agentChats.search(search.q, search.chat && search.chat.id).then(function (d) {
@@ -261,6 +262,7 @@
     }
     function setScope(chat) {
       search.chat = chat;
+      search.seq++;
       var chip = listHost.querySelector("[data-ac-unscope]");
       if (!chip) return;
       chip.hidden = !chat;
@@ -299,6 +301,7 @@
     listHost.addEventListener("input", function (e) {
       if (!e.target.hasAttribute("data-ac-search")) return;
       search.q = e.target.value.trim();
+      search.seq++;
       soon("search", runSearch);
     });
     listHost.addEventListener("keydown", function (e) {
