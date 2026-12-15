@@ -31,7 +31,7 @@
     var agents = r[1].items.length + r[2].items.length + r[3].items.length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
-      { done: remote > 0, skipped: !remote && sourcesSkipped(), title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use. Optional.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a><button type="button" class="btn quiet" data-skip-sources>Skip this step</button>' },
+      { done: remote > 0, skipped: !remote && sourcesSkipped(), title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use. Optional.", cta: '<a class="btn" href="/settings/connect">Connect a source</a><button type="button" class="btn quiet" data-skip-sources>Skip this step</button>' },
       { done: agents > 0, title: "Connect an agent", body: "AI tools connect over MCP: on this computer with no key, from elsewhere with one. They show up under Agents.", cta: '<a class="btn" href="/settings?tab=mcp">Connect an AI tool</a>' },
       { done: NM.searchUsed(), title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
@@ -57,7 +57,7 @@
     $("sub").textContent = "Every step is done.";
     host.innerHTML = '<section class="panel welcome-done" aria-labelledby="h-set-up"><h2 class="h2" id="h-set-up">You\'re set up</h2>' +
       '<p class="meta">Today is where each day starts: what is late, what is waiting, and what your agents changed for you to Keep or Undo.</p>' +
-      (skippedSources ? '<p class="meta">Connect a source any time in <a class="link" href="/settings?tab=sources">Settings › Sources</a>.</p>' : "") +
+      (skippedSources ? '<p class="meta"><a class="link" href="/settings/connect">Connect a source</a> any time.</p>' : "") +
       '<a class="btn primary" href="/today">Open Today</a></section>';
   }
   if (kind === "welcome") {
@@ -72,8 +72,10 @@
     });
   }
 
-  var chosen = null;
-  var stage = "choose", checked = null, synced = null;
+  // ?source=<name> (Edit sign-in, Reconnect, Finish setup) opens the wizard on that source's sign-in step;
+  // a name that is not a source with a sign-in falls back to the list.
+  var chosen = new URLSearchParams(location.search).get("source");
+  var stage = chosen ? "signin" : "choose", checked = null, synced = null;
   var STEPS = ["Choose", "Sign in", "Check", "First sync"];
   function stepper() {
     var at = { choose: 0, signin: 1, check: 2, sync: 3 }[stage];

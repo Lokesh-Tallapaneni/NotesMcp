@@ -203,6 +203,7 @@
       mcp: function () { return get("/settings/mcp"); },
       database: function () { return get("/settings/database"); },
       sources: function () { return get("/settings/sources"); },
+      disconnectSource: function (name, purgeItems) { return send("DELETE", "/settings/sources/" + enc(name) + (purgeItems ? "?purge_items=true" : "")); },
       connectSource: function (name, values, clear) { return post("/settings/sources/" + enc(name), clear && clear.length ? { values: values, clear: clear } : { values: values }); },
       security: function () { return get("/settings/security"); },
       saveSecurity: function (body) { return send("PUT", "/settings/security", body); },

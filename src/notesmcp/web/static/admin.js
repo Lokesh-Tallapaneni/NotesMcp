@@ -239,6 +239,11 @@
   function fetchSources() {
     return Promise.all([NM.server.sources.list(), NM.server.sources.syncRules()]);
   }
+  /* A connected source's ⋯ menu: Edit sign-in and Disconnect, through the row's own hidden controls. */
+  function sourceMenu(s, wizard) {
+    return '<a hidden data-edit-signin href="' + wizard + '"></a><button type="button" hidden data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + s.items_total + '"></button>' +
+      '<button type="button" class="btn quiet" data-src-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(NM.srcName(s.name)) + '">' + NM.MORE_ICON + "</button>";
+  }
   function paintSources(r) {
     var d = r[0], rules = r[1], rows = d.sources;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
@@ -251,7 +256,9 @@
       var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
       // A source that never synced has no count to report; "0 items (from last sync)" beside "Never" contradicts itself.
       var unsynced = s.is_remote && (s.state === "not_configured" || s.state === "never_synced");
-      var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.state === "failing" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
+      // Connecting, reconnecting and editing a sign-in all open the one wizard, on this source.
+      var wizard = "/settings/connect?source=" + encodeURIComponent(s.name);
+      var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="' + wizard + '">Finish setup</a>' : (s.state === "failing" ? '<a class="btn primary" href="' + wizard + '">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>') + sourceMenu(s, wizard);
       return "<tr><td><div class='src-cell'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div class='u-weight-500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + (unsynced ? "Not synced yet" : s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "")) + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='src-state " + color + "'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
     }).join("") + "</tbody></table>";
     var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
@@ -318,6 +325,11 @@
       state.showArchived = a.getAttribute("data-show") === "archived";
       history.replaceState(history.state, "", window.location.pathname + (state.showArchived ? "?show=archived" : ""));
       load();
+      return;
+    }
+    if ((a = t.closest("[data-src-more]"))) { NM.rowMenu(a, "Source actions", [["edit-signin", "Edit sign-in"], ["disconnect-ask", "Disconnect…"]]); return; }
+    if ((a = t.closest("[data-disconnect-ask]"))) {
+      NM.disconnectSource({ name: a.getAttribute("data-disconnect-ask"), items: Number(a.getAttribute("data-items")) }).then(function (done) { if (done) load(); });
       return;
     }
     if ((a = t.closest("[data-row-more]"))) { NM.rowMenu(a, "Project actions", [["edit", "Rename"], ["move", "Move"], ["archive-ask", "Archive…"]]); return; }

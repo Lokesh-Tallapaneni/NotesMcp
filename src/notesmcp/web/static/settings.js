@@ -39,8 +39,14 @@
   var STATE = { env: "set by environment", saved: "saved" };
   // One source's form is open at a time; the name survives the 30-second refresh.
   var openSource = null;
+  // The source list says how many items each holds, which Disconnect names before it asks.
   function fetchSources() {
-    return NM.server.settings.sources();
+    return Promise.all([NM.server.settings.sources(), NM.server.sources.list()]).then(function (r) {
+      var held = {};
+      r[1].sources.forEach(function (s) { held[s.name] = s.items_total; });
+      r[0].held = held;
+      return r[0];
+    });
   }
   function sourceState(s) {
     var needed = s.fields.filter(function (f) { return f.required; });
@@ -66,7 +72,10 @@
           // An empty box already says "not set", so only a saved or environment value is named.
           var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
           return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, help);
-        }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button></form></details>";
+        }).join("") + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
+          // A saved sign-in can be forgotten here too; one set in the environment can only be removed there.
+          (st.label === "Saved" && !d.locked ? '<button type="button" class="btn danger" data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + ((d.held || {})[s.name] || 0) + '">Disconnect…</button>' : "") +
+          "</div></form></details>";
     }).join("");
   }
   document.addEventListener("toggle", function (e) {
@@ -335,6 +344,12 @@
     if (e.target.id !== "rem-lead") return;
     NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });
     NM.toast("Saved: reminder time");
+  });
+  document.addEventListener("click", function (e) {
+    var ask = e.target.closest("[data-disconnect-ask]");
+    if (!ask || !pane.contains(ask)) return;
+    NM.disconnectSource({ name: ask.getAttribute("data-disconnect-ask"), items: Number(ask.getAttribute("data-items")) })
+      .then(function (done) { if (done) { openSource = null; sources(); } });
   });
   document.addEventListener("click", function (e) {
     var copyKey = e.target.closest("[data-key-copy]");
