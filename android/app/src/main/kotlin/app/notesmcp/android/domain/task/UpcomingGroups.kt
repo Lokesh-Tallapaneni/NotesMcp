@@ -17,6 +17,9 @@ data class Upcoming(
     val overdueMore: Boolean = false
 ) {
     val isEmpty: Boolean get() = overdue.isEmpty() && days.isEmpty() && later.isEmpty()
+
+    /** Every task shown, in screen order. */
+    val allTasks: List<TaskSummary> get() = overdue + days.flatMap { it.second } + later
 }
 
 /** The server's overdue and coming dated tasks; [overdueMore]: more overdue tasks wait past those read. */

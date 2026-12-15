@@ -844,6 +844,31 @@
         <item quantity="one">%1$d change saved. It is sent when you are back online.</item>
         <item quantity="other">%1$d changes saved. They are sent when you are back online.</item>
     </plurals>
+    <string name="batch_clear">Clear selection</string>
+    <string name="batch_due">Set due date</string>
+    <string name="batch_move">Move to project</string>
+    <string name="batch_more">More actions</string>
+    <string name="batch_select_all">Select all %1$d</string>
+    <string name="toast_moved_to">Moved to %1$s: %2$s</string>
+    <string name="toast_moved_out">Removed from its project: %1$s</string>
+    <string name="toast_due_set">Due date set: %1$s</string>
+    <string name="toast_due_cleared">Due date cleared: %1$s</string>
+    <plurals name="batch_moved">
+        <item quantity="one">Moved %1$d item to %2$s</item>
+        <item quantity="other">Moved %1$d items to %2$s</item>
+    </plurals>
+    <plurals name="batch_moved_out">
+        <item quantity="one">Removed %1$d item from its project</item>
+        <item quantity="other">Removed %1$d items from their projects</item>
+    </plurals>
+    <plurals name="batch_due_set">
+        <item quantity="one">Due date set on %1$d item</item>
+        <item quantity="other">Due date set on %1$d items</item>
+    </plurals>
+    <plurals name="batch_due_cleared">
+        <item quantity="one">Due date cleared on %1$d item</item>
+        <item quantity="other">Due date cleared on %1$d items</item>
+    </plurals>
     <plurals name="batch_done">
         <item quantity="one">%1$d item updated.</item>
         <item quantity="other">%1$d items updated.</item>

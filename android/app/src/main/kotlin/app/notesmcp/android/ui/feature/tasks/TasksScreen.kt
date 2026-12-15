@@ -30,6 +30,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
@@ -93,7 +94,8 @@ fun TasksRoute(
     initialFilter: String?,
     onFilterApplied: () -> Unit,
     modifier: Modifier = Modifier,
-    work: CoroutineDispatcher? = null
+    work: CoroutineDispatcher? = null,
+    projects: List<ProjectSummary> = emptyList()
 ) {
     val latest by viewModel.state.collectAsStateWithLifecycle()
     // One cache of row text for the list; a new result is measured into it off the main thread before it shows.
@@ -133,7 +135,8 @@ fun TasksRoute(
             sheet,
             catalog::onEvent,
             { typed.value },
-            { searching.value }
+            { searching.value },
+            projects = projects
         )
     }
 }
@@ -150,7 +153,8 @@ fun TasksScreen(
     viewSheet: TaskViewSheetState? = null,
     onCatalog: (CatalogEvent) -> Unit = {},
     filterText: (() -> String)? = null,
-    searchingAll: () -> Boolean = { false }
+    searchingAll: () -> Boolean = { false },
+    projects: List<ProjectSummary> = emptyList()
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
@@ -181,7 +185,8 @@ fun TasksScreen(
                 ) { viewOpen = true }
             }
         }
-        BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
+        val shown = (state as? TasksUiState.Content)?.rows.orEmpty()
+        BatchSheets(sheet, clock(), { sheet = it }, onBatch, batch, projects, selectableIds(shown))
         BoardMoveSheet(moves)
         if (viewSheet != null) {
             TaskViewSheet(viewOpen, viewSheet, onEvent, onCatalog, { naming = true }) { viewOpen = false }

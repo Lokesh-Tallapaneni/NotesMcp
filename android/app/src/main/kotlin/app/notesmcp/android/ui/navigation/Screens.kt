@@ -82,6 +82,7 @@ import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.PaletteChoice
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.TaskSelecting
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
@@ -96,6 +97,14 @@ private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     LaunchedEffect(resource) { resource.refresh() }
     return saved?.value.orEmpty()
 }
+
+/** What a read-only task list needs to select rows: the account's batch runner, the server clock, projects for Move. */
+@Composable
+private fun rememberTaskSelecting(container: AppContainer, scope: String): TaskSelecting = TaskSelecting(
+    batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+    clock = { container.serverClock() },
+    projects = rememberProjects(container)
+)
 
 @Composable
 internal fun DetailScreen(
@@ -250,7 +259,8 @@ internal fun DetailScreen(
             projects = rememberProjects(container),
             viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
             onBack = onBack,
-            onOpenItem = { onOpen(DetailRoute.Item(it)) }
+            onOpenItem = { onOpen(DetailRoute.Item(it)) },
+            selecting = rememberTaskSelecting(container, scope)
         )
     }
 }
@@ -281,7 +291,8 @@ internal fun TopLevelScreen(
                 onOpenItem = openItem,
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
                 onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) },
-                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) }
+                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) },
+                projects = rememberProjects(container)
             )
         }
         Destination.TASKS -> {
@@ -295,7 +306,8 @@ internal fun TopLevelScreen(
                 onOpenItem = openItem,
                 initialFilter = pendingText,
                 onFilterApplied = onPendingTextApplied,
-                work = container.dispatchers.default
+                work = container.dispatchers.default,
+                projects = rememberProjects(container)
             )
         }
         Destination.SETTINGS -> {
@@ -348,7 +360,8 @@ internal fun TopLevelScreen(
         Destination.INBOX -> InboxTasksRoute(
             resourceModel("inbox-tasks", scope, container, reads.inboxTasks()),
             openItem,
-            onLoadMore = { reads.loadMoreInbox() }
+            onLoadMore = { reads.loadMoreInbox() },
+            selecting = rememberTaskSelecting(container, scope)
         )
         Destination.REVIEW -> InboxRoute(
             resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
@@ -370,7 +383,8 @@ internal fun TopLevelScreen(
                     )
                 }
             ),
-            openItem
+            openItem,
+            selecting = rememberTaskSelecting(container, scope)
         )
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),

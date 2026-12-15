@@ -25,8 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
-import app.notesmcp.android.data.outbox.isLocalRef
-import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.ui.common.ErrorState
@@ -34,17 +33,14 @@ import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.SearchIcon
-import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
-import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
@@ -61,7 +57,10 @@ import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.feature.tasks.ClearSelectionOnBack
 import app.notesmcp.android.ui.feature.tasks.ClearSelectionWhenRowsChange
+import app.notesmcp.android.ui.feature.tasks.RowSelection
+import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
 import app.notesmcp.android.ui.feature.tasks.SelectionHeader
+import app.notesmcp.android.ui.feature.tasks.selectableIds
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -78,7 +77,8 @@ fun TodayRoute(
     onOpenUpcoming: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTasks: () -> Unit = {},
-    onOpenInsights: () -> Unit = {}
+    onOpenInsights: () -> Unit = {},
+    projects: List<ProjectSummary> = emptyList()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
@@ -94,9 +94,14 @@ fun TodayRoute(
         clock,
         onOpenUpcoming,
         onOpenTasks,
-        onOpenInsights
+        onOpenInsights,
+        projects
     )
 }
+
+/** Today's task rows a selection may hold, for Select all. */
+private fun todayTaskIds(state: TodayUiState.Content): List<String> =
+    selectableIds((state.actNow + state.holdingUp + state.backFromSnooze).distinctBy { it.id })
 
 @Composable
 fun TodayScreen(
@@ -109,7 +114,8 @@ fun TodayScreen(
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
     onOpenUpcoming: () -> Unit = {},
     onOpenTasks: () -> Unit = {},
-    onOpenInsights: () -> Unit = {}
+    onOpenInsights: () -> Unit = {},
+    projects: List<ProjectSummary> = emptyList()
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -153,7 +159,9 @@ fun TodayScreen(
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
         }
-        BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
+        BatchSheets(sheet, clock(), {
+            sheet = it
+        }, onBatch, batch, projects, (state as? TodayUiState.Content)?.let(::todayTaskIds).orEmpty())
         ClearSelectionOnBack(batch, onBatch)
     }
 }
@@ -249,7 +257,7 @@ private fun LazyListScope.section(
         SectionTitle(title, if (showCount) tasks.size + hidden else null)
     }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
-        TodayTaskRow(tasks[index], selection, onOpenItem, rowMotion())
+        SelectableTaskRow(tasks[index], selection, onOpenItem, rowMotion(), showTags = false)
     }
 }
 
@@ -307,48 +315,5 @@ private fun Header(date: LocalDate?) {
             AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
         }
         SearchIcon()
-    }
-}
-
-/** Row selection on Today: the batch state, what to do with it, and how to open its sheets. */
-class RowSelection(val state: BatchUiState, val onEvent: (BatchEvent) -> Unit, val openSheet: (BatchSheet) -> Unit)
-
-@Composable
-private fun TodayTaskRow(
-    task: TaskSummary,
-    selection: RowSelection?,
-    onOpenItem: (String) -> Unit,
-    motion: Modifier
-) {
-    val id = task.id
-    val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
-    val actable = selectable && selection?.state?.selecting != true && selection?.state?.busy != true
-    val run = { action: ItemAction -> selection?.onEvent(BatchEvent.RunOn(id, action, task.title)) }
-    SwipeableTaskRow(enabled = actable, run = { run(it) }) {
-        ListRow(
-            task.toRowContent(showTags = false),
-            onClick = {
-                if (selectable &&
-                    selection?.state?.selecting == true
-                ) {
-                    selection.onEvent(BatchEvent.Toggle(id))
-                } else {
-                    onOpenItem(id)
-                }
-            },
-            modifier = motion.padding(horizontal = Spacing.md),
-            onLongClick = if (selectable) {
-                { selection?.onEvent(BatchEvent.Toggle(id)) }
-            } else {
-                null
-            },
-            selected = selection != null && id in selection.state.selected,
-            onComplete = if (actable) {
-                { run(ItemAction.Complete()) }
-            } else {
-                null
-            },
-            completeLane = selectable
-        )
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -43,7 +44,6 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.dueWords
 import app.notesmcp.android.ui.common.rowWords
-import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -55,6 +55,11 @@ import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.tasks.RowSelection
+import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
+import app.notesmcp.android.ui.feature.tasks.TaskSelecting
+import app.notesmcp.android.ui.feature.tasks.WithTaskSelection
+import app.notesmcp.android.ui.feature.tasks.headerFrame
 
 @Composable
 fun ProjectsRoute(
@@ -231,7 +236,8 @@ fun ProjectRoute(
     projects: List<ProjectSummary>,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selecting: TaskSelecting? = null
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf(ProjectDialog.NONE) }
@@ -242,23 +248,29 @@ fun ProjectRoute(
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
     }
-    Box(modifier) {
-        // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
-        val crumb = { project: ProjectDetail ->
-            ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
-        }
-        ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack, subtitle = crumb) { project ->
+    // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
+    val crumb = { project: ProjectDetail ->
+        ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
+    }
+    WithTaskSelection(selecting, viewModel, ProjectDetail::tasks, modifier) { selection ->
+        ResourceRoute(
+            viewModel,
+            stringResource(R.string.project_title),
+            onBack = onBack,
+            subtitle = crumb,
+            headerFrame = selection.headerFrame()
+        ) { project ->
             if (project.archived) {
                 archivedProject(project, catalogState.available, catalog::onEvent)
             } else {
                 projectHeader(project)
                 projectActions(catalogState, catalog::onEvent) { dialog = it }
                 projectUpdates(project)
-                projectTasks(project, onOpenItem)
+                projectTasks(project, onOpenItem, selection)
                 projectNotes(project, onOpenItem)
             }
         }
-        CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+        Box(Modifier.fillMaxSize()) { CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter)) }
     }
     if (current != null) {
         ProjectDialogs(current, projects, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent, notice)
@@ -472,14 +484,13 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     }
 }
 
-private fun LazyListScope.projectTasks(project: ProjectDetail, onOpenItem: (String) -> Unit) {
+private fun LazyListScope.projectTasks(project: ProjectDetail, onOpenItem: (String) -> Unit, selection: RowSelection?) {
     item(key = "tasks-title") {
         SectionHeader(stringResource(R.string.nav_tasks), count = project.tasks.size.toString())
     }
     if (project.tasks.isEmpty()) item(key = "tasks-empty") { MutedText(stringResource(R.string.project_no_tasks)) }
     items(project.tasks.size, key = { "task:${project.tasks[it].id}" }, contentType = { "task" }) { index ->
-        val task = project.tasks[index]
-        ListRow(task.toRowContent(), { onOpenItem(task.id) }, Modifier.padding(horizontal = Spacing.md))
+        SelectableTaskRow(project.tasks[index], selection, onOpenItem)
     }
 }
 

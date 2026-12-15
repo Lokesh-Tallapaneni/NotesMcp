@@ -49,9 +49,9 @@ import app.notesmcp.android.ui.feature.projects.projectRows
 import app.notesmcp.android.ui.feature.search.SearchUiState
 import app.notesmcp.android.ui.feature.search.searchRows
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
+import app.notesmcp.android.ui.feature.tasks.RowSelection
 import app.notesmcp.android.ui.feature.tasks.taskSections
 import app.notesmcp.android.ui.feature.today.LoadCount
-import app.notesmcp.android.ui.feature.today.RowSelection
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import app.notesmcp.android.ui.feature.today.contentItems
 import app.notesmcp.android.ui.feature.today.loadCounts
