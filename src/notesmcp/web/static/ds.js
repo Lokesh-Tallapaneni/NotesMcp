@@ -786,6 +786,17 @@
     return chip + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
+  /* Whether ``body`` holds ``tag`` ("@Name") as a whole agent tag, read as the server's parse_mentions
+     reads one: any case, at the start or after a space or bracket, and no letter, digit or _ after it. */
+  NM.hasTag = function (body, tag) {
+    var text = String(body == null ? "" : body).toLowerCase(), want = String(tag).toLowerCase();
+    for (var at = text.indexOf(want); want && at !== -1; at = text.indexOf(want, at + 1)) {
+      var before = at ? text.charAt(at - 1) : "", after = text.charAt(at + want.length);
+      if ((!before || /[\s(\[]/.test(before)) && !/[\p{L}\p{N}_]/u.test(after)) return true;
+    }
+    return false;
+  };
+
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
      plainText it keeps a leading "#" or "1." because those are part of a title, not block markup. */
   NM.plainTitle = function (title) {

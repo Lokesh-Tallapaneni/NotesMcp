@@ -626,7 +626,7 @@
       var box = form.querySelector(".ac-box"), err = form.querySelector(".ac-err");
       var body = box.value.trim(), quoted = replyTo, chatId = openId;
       if (!body) return;
-      var tagged = Object.keys(picked).filter(function (id) { return body.indexOf(picked[id]) !== -1; });
+      var tagged = Object.keys(picked).filter(function (id) { return NM.hasTag(body, picked[id]); });
       picked = {};
       // The box clears at once so the next message can be typed; sends go out in order.
       box.value = ""; replyTo = null; err.textContent = "";

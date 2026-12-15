@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.repository.AgentChatStore
+import app.notesmcp.android.domain.format.AgentTags
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
@@ -116,7 +117,7 @@ data class AgentChatState(
     val hasEarlier: Boolean get() = if (earlierRead) earlierCursor != null else view?.nextCursor != null
 
     /** The picked agents whose "@Name" is still in the draft. */
-    val tagged: List<String> get() = picked.filterValues { draft.contains(it) }.keys.toList()
+    val tagged: List<String> get() = picked.filterValues { AgentTags.has(draft, it) }.keys.toList()
 
     val suggestions: List<MentionSuggestion> get() = chat?.let { mentionSuggestions(it.members, draft) }.orEmpty()
 

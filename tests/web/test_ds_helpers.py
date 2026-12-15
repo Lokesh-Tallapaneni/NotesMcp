@@ -1920,3 +1920,24 @@ def test_linkify_makes_web_addresses_links_and_escapes_the_rest(
     text: str | None, html: str
 ) -> None:
     assert run_ds(f"NM.linkify({json.dumps(text)})") == html
+
+
+@pytest.mark.parametrize(
+    ("body", "kept"),
+    [
+        ("@Ann please look", True),
+        ("thanks @ann.", True),
+        ("(@Ann) and [@Ann]", True),
+        ("@Anna please look", False),  # picked Ann, then typed Anna: Ann is not tagged
+        ("mail ann@Ann.example.com", False),
+        ("@Ann_2 here", False),
+        ("@Anné here", False),
+        ("no tag at all", False),
+    ],
+)
+def test_a_picked_agent_stays_tagged_only_while_its_whole_tag_is_there(
+    body: str, kept: bool
+) -> None:
+    # The same boundaries as the server's parse_mentions, so a picked id never rides along on a
+    # longer name the person typed over it.
+    assert run_ds(f"NM.hasTag({json.dumps(body)}, '@Ann')") is kept
