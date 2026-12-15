@@ -83,7 +83,7 @@ private fun Outcome(state: ConnectUiState) {
     LaunchedEffect(state.failure) { if (state.failure != null) requester.bringIntoView() }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         if (state.showSteps) Steps(state)
-        // The error itself is brought into view: the checklist above it may be taller than the room the keyboard leaves.
+        // The error itself comes into view: the checklist may be taller than the room the keyboard leaves.
         state.failure?.let { Banner(it.message(), Modifier.bringIntoViewRequester(requester), tone = BannerTone.ERROR) }
     }
 }
