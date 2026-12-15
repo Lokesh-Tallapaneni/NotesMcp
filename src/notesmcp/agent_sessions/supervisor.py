@@ -1,7 +1,9 @@
 """Keeps every enabled managed agent running in the ``--web`` server, one worker task each.
 
-Only one server process may run agents on a database: the supervisor records its process id in
-``app_settings`` and refuses to start agents while another live process holds that row.
+Only one server process may run agents on a database: the supervisor records a claim in
+``app_settings`` (process id, a token, and a lease it renews) and refuses to start agents while
+another live process holds an unlapsed claim. A server that finds its claim taken (it slept past
+the lease) stops its agents.
 """
 
 from __future__ import annotations
@@ -13,7 +15,8 @@ import logging
 import os
 import shutil
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -31,6 +34,7 @@ from notesmcp.agent_sessions.process import pid_alive
 from notesmcp.agent_sessions.progress import ProgressView
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.core.errors import ConfigError, NotFoundError
+from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -39,6 +43,37 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CLAIM_KEY: Final = "agent_supervisor"
+# The running server renews its claim this often; one not renewed for CLAIM_LEASE has lapsed.
+CLAIM_RENEW_S: Final = 30.0
+CLAIM_LEASE: Final = timedelta(seconds=90)
+
+
+@dataclass(frozen=True, slots=True)
+class _Claim:
+    pid: int
+    token: str | None
+    # None in a claim written before leases: it lasts while its process lives.
+    until: datetime | None
+
+    def holds(self, now: datetime) -> bool:
+        """Whether another server still runs agents under this claim."""
+        live_lease = self.until is None or self.until > now
+        return self.pid != os.getpid() and live_lease and pid_alive(self.pid)
+
+
+def _read_claim(stored: str | None) -> _Claim | None:
+    if not stored:
+        return None
+    try:
+        raw = json.loads(stored)
+        until = raw.get("until")
+        return _Claim(
+            pid=int(raw["pid"]),
+            token=raw.get("token"),
+            until=datetime.fromisoformat(until) if until else None,
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 class Supervisor:
@@ -69,6 +104,9 @@ class Supervisor:
         self._workers: dict[str, tuple[ManagedAgent, asyncio.Task[None]]] = {}
         self._lock = asyncio.Lock()
         self._claimed = False
+        self._token = new_ulid()
+        self._since = ""
+        self._renewer: asyncio.Task[None] | None = None
 
     @property
     def pair_limit(self) -> int:
@@ -88,11 +126,21 @@ class Supervisor:
 
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
+        renewer, self._renewer = self._renewer, None
+        if renewer is not None:
+            renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renewer
+        await self._halt_all()
+        if self._claimed:
+            self._claimed = False
+            stored = _read_claim(await self._host.cache.get_app_setting(CLAIM_KEY))
+            if stored is not None and stored.token == self._token:
+                await self._host.cache.delete_app_setting(CLAIM_KEY)
+
+    async def _halt_all(self) -> None:
         for agent_id in list(self._workers):
             await self._halt(agent_id, INTERRUPTED)
-        if self._claimed:
-            await self._host.cache.delete_app_setting(CLAIM_KEY)
-            self._claimed = False
 
     def state_of(self, agent_id: str) -> str:
         worker = self._workers.get(agent_id)
@@ -187,23 +235,53 @@ class Supervisor:
     async def _claim(self) -> bool:
         """Record this process as the one running agents; False if another live one is."""
         cache = self._host.cache
-        stored = await cache.get_app_setting(CLAIM_KEY)
-        if stored:
-            try:
-                pid = int(json.loads(stored)["pid"])
-            except (ValueError, KeyError, TypeError):
-                pid = None
-            if pid is not None and pid != os.getpid() and pid_alive(pid):
+        async with cache.transaction():
+            other = _read_claim(await cache.get_app_setting(CLAIM_KEY))
+            if other is not None and other.holds(datetime.now(UTC)):
                 refusal = ConfigError(
-                    f"agents are already run by another NotesMCP server (process {pid}) on "
-                    "this database; managed agents will not start in this one"
+                    f"agents are already run by another NotesMCP server (process {other.pid}) "
+                    "on this database; managed agents will not start in this one"
                 )
-                logger.error(str(refusal), extra={"other_pid": pid})
+                logger.error(str(refusal), extra={"other_pid": other.pid})
                 return False
-        claim = {"pid": os.getpid(), "since": datetime.now(UTC).isoformat()}
-        await cache.set_app_setting(CLAIM_KEY, json.dumps(claim))
+            self._since = datetime.now(UTC).isoformat()
+            await self._write_claim()
         self._claimed = True
+        self._renewer = asyncio.create_task(self._renew(), name="agent-claim")
         return True
+
+    async def _write_claim(self) -> None:
+        until = datetime.now(UTC) + CLAIM_LEASE
+        claim = {"pid": os.getpid(), "token": self._token, "since": self._since}
+        await self._host.cache.set_app_setting(
+            CLAIM_KEY, json.dumps({**claim, "until": until.isoformat()})
+        )
+
+    async def _renew(self) -> None:
+        """Keep the lease; stop the agents here if another server has taken the claim."""
+        cache = self._host.cache
+        while True:
+            await asyncio.sleep(CLAIM_RENEW_S)
+            try:
+                async with cache.transaction():
+                    stored = _read_claim(await cache.get_app_setting(CLAIM_KEY))
+                    ours = stored is not None and stored.token == self._token
+                    if ours:
+                        await self._write_claim()
+            except Exception:
+                # A database hiccup: the lease outlasts a few missed renewals.
+                logger.exception("agent_claim_renewal_failed")
+                continue
+            if not ours:
+                logger.error(
+                    "another NotesMCP server took over the managed agents on this database; "
+                    "they stop in this one",
+                    extra={"other_pid": stored.pid if stored is not None else None},
+                )
+                self._claimed = False
+                self._renewer = None
+                await self._halt_all()
+                return
 
 
 __all__ = ["CLAIM_KEY", "Supervisor"]

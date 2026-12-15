@@ -63,6 +63,11 @@ INTERRUPTED: Final = "the server stopped during this turn"
 STOPPED_MID_TURN: Final = "the agent was stopped during this turn"
 RESTARTED_MID_TURN: Final = "the agent was restarted during this turn"
 STOPPED_BY_YOU: Final = "stopped by you"
+RESUMED_NOTE: Final = (
+    "You were stopped part way through answering this before. If you already sent part of "
+    "your answer, do not send it again: carry on from where you stopped.\n\n"
+)
+_CUT_SHORT: Final = frozenset({INTERRUPTED, STOPPED_MID_TURN, RESTARTED_MID_TURN})
 _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
@@ -148,6 +153,8 @@ class Batch:
     # The person's message this agent's answer serves: the rows answer a question the agent asked
     # another agent while working on it, so the answer goes to the person, not the sender.
     for_person: StoredChatMessage | None = None
+    # An earlier turn on these rows was cut short by a stop or restart, so this is a second go.
+    resumed: bool = False
 
     @property
     def first(self) -> StoredChatMessage:
@@ -519,7 +526,8 @@ class ManagedAgent:
         if not batch.person and _reply_hop(batch) == chat_routing.MAX_HOPS:
             ending += _LAST_HOP.format(to=to)
         return (
-            f"{fence_note(marker)}{where}{notices}{context}{asked}{body}\n\n"
+            f"{fence_note(marker)}{where}{notices}{context}{asked}"
+            f"{RESUMED_NOTE if batch.resumed else ''}{body}\n\n"
             f"{_ANSWER_GOES_BACK.format(to=to)}{ending}"
         )
 
@@ -539,7 +547,10 @@ class ManagedAgent:
             if not rows:
                 return None
             first = rows[0]
-            attempt = await cache.count_agent_turn_attempts(self.agent_id, first.id) + 1
+            errors = await cache.list_agent_turn_errors(self.agent_id, first.id)
+            cut = sum(1 for error in errors if error in _CUT_SHORT)
+            # A turn the server or the person cut short was no fault of the agent's: no retry used.
+            attempt = len(errors) - cut + 1
             turn = await cache.add_agent_turn(
                 self.agent_id,
                 message_id=first.id,
@@ -548,7 +559,7 @@ class ManagedAgent:
                 prune_ended_before=_retention_cutoff(),
             )
             await cache.link_turn_messages(turn.id, [r.id for r in rows])
-        return turn, replace(batch, rows=rows)
+        return turn, replace(batch, rows=rows, resumed=cut > 0)
 
     async def _answer(self, batch: Batch) -> None:
         taken = await self._take(batch)
@@ -823,6 +834,7 @@ __all__ = [
     "NOT_SENT",
     "NO_REPLY",
     "RESTARTED_MID_TURN",
+    "RESUMED_NOTE",
     "STOPPED_BY_YOU",
     "STOPPED_MID_TURN",
     "TOKEN_KEY",

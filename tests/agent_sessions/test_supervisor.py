@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 
 from notesmcp.agent_sessions import managed, mentioned
-from notesmcp.agent_sessions.managed import CONTEXT_HEAD, NO_REPLY, token_source
+from notesmcp.agent_sessions import supervisor as supervisor_module
+from notesmcp.agent_sessions.managed import CONTEXT_HEAD, NO_REPLY, RESUMED_NOTE, token_source
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
 from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
 from notesmcp.agent_sessions.supervisor import Supervisor
@@ -550,7 +551,7 @@ async def test_a_queued_change_racing_the_pickup_is_refused_or_reaches_the_agent
     agent = await env.add_agent("Planner")
     queued = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "first")
     accepted: list[bool] = []
-    real = env.cache.count_agent_turn_attempts
+    real = env.cache.list_agent_turn_errors
 
     async def change_it() -> None:
         try:
@@ -562,14 +563,14 @@ async def test_a_queued_change_racing_the_pickup_is_refused_or_reaches_the_agent
         except ConflictError:
             accepted.append(False)
 
-    async def racing(agent_id: str, message_id: str) -> int:
+    async def racing(agent_id: str, message_id: str) -> list[str | None]:
         # The owner presses Save while the turn is being started; a fresh context, as a request
         # has, so the change waits for the write lock instead of joining the pickup's block.
         task = asyncio.create_task(change_it(), context=contextvars.Context())
         await asyncio.wait({task}, timeout=0.3)
-        return int(await real(agent_id, message_id))
+        return list(await real(agent_id, message_id))
 
-    monkeypatch.setattr(env.cache, "count_agent_turn_attempts", racing)
+    monkeypatch.setattr(env.cache, "list_agent_turn_errors", racing)
     await env.make_supervisor().start()
     await until(lambda: accepted)
     if accepted[0]:
@@ -821,9 +822,11 @@ async def test_restart_mid_combined_turn_answers_the_batch_once(env: Env) -> Non
     await env.cache.link_turn_messages(turn.id, sent)
     await env.make_supervisor().start()
     turns = await until(lambda: _done(env, agent, 2))
-    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (2, "done")]
+    # The interrupted turn was not the agent's fault, so the rerun is still its first attempt.
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (1, "done")]
     assert await env.cache.list_turn_message_ids(turns[1].id) == sent
     assert len(env.scripts["Planner"].texts) == 1
+    assert RESUMED_NOTE in env.scripts["Planner"].texts[0]
     assert len(await env.inbox(LOOPBACK_PREFIX)) == 1
     assert await env.inbox("nmcp_planner") == []
 
@@ -941,8 +944,9 @@ async def test_working_turn_retried_after_restart(env: Env) -> None:
     await env.cache.add_agent_turn(agent, message_id=msg, peer=LOOPBACK_PREFIX, attempt=1)
     await env.make_supervisor().start()
     turns = await until(lambda: _done(env, agent, 2))
-    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (2, "done")]
+    assert [(t.attempt, t.outcome) for t in turns] == [(1, "failed"), (1, "done")]
     assert turns[0].error == "the server stopped during this turn"
+    assert RESUMED_NOTE in env.scripts["Planner"].texts[0]
 
 
 async def test_agents_run_independently(env: Env) -> None:
@@ -1331,3 +1335,97 @@ async def test_an_answer_past_the_hop_limit_waits_for_the_owner(env: Env) -> Non
     assert [m.body for m in await env.inbox("nmcp_writer")] == [
         f"m{i}" for i in range(messaging.MAX_HOPS) if (messaging.MAX_HOPS - i) % 2 == 1
     ]
+
+
+def _claim(pid: int, *, until: datetime, token: str = "other") -> str:
+    return json.dumps({"pid": pid, "token": token, "until": until.isoformat()})
+
+
+async def test_a_claim_whose_lease_lapsed_is_taken_over_though_its_process_lives(
+    env: Env,
+) -> None:
+    # A process id the dead server had may belong to another program now.
+    agent = await env.add_agent("Planner")
+    lapsed = datetime.now(UTC) - timedelta(seconds=1)
+    await env.cache.set_app_setting("agent_supervisor", _claim(os.getppid(), until=lapsed))
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
+    assert stored["pid"] == os.getpid()
+    assert datetime.fromisoformat(stored["until"]) > datetime.now(UTC)
+
+
+async def test_a_live_lease_of_a_live_process_is_respected(
+    env: Env, caplog: pytest.LogCaptureFixture
+) -> None:
+    agent = await env.add_agent("Planner")
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    await env.cache.set_app_setting("agent_supervisor", _claim(os.getppid(), until=later))
+    sup = env.make_supervisor()
+    await sup.start()
+    await asyncio.sleep(0.3)
+    assert sup.state_of(agent) == "stopped"
+    assert "another NotesMCP server" in caplog.text
+
+
+async def test_the_lease_is_renewed_while_agents_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    first = json.loads(await env.cache.get_app_setting("agent_supervisor"))["until"]
+
+    async def renewed() -> bool:
+        stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
+        return bool(stored["until"] > first)
+
+    await until(renewed, timeout=5)
+
+
+async def test_a_server_whose_claim_was_taken_stops_its_agents(
+    env: Env, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A server that slept past its lease wakes to find another one running the agents.
+    monkeypatch.setattr(supervisor_module, "CLAIM_RENEW_S", 0.05)
+    agent = await env.add_agent("Planner")
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: sup.state_of(agent) == "idle")
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    await env.cache.set_app_setting("agent_supervisor", _claim(os.getppid(), until=later))
+    await until(lambda: sup.state_of(agent) == "stopped", timeout=5)
+    assert "another NotesMCP server took over" in caplog.text
+    stored = json.loads(await env.cache.get_app_setting("agent_supervisor"))
+    assert stored["token"] == "other"
+
+
+async def test_a_turn_cut_by_a_restart_is_told_so_and_keeps_its_retry(env: Env) -> None:
+    release = threading.Event()
+
+    def cut_then_hang_once(text: str, n: int) -> str:
+        if n == 1:
+            release.wait(20)
+            return "late"
+        if n == 2:
+            raise TurnError("idle", "no output for 120 s")
+        return "done at last"
+
+    agent = await env.add_agent("Slow", Script(behaviour=cut_then_hang_once))
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_slow", "hello")
+    await until(lambda: env.scripts["Slow"].texts)
+    await sup.restart_agent(agent)
+    release.set()
+    answers = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert [a.body for a in answers] == ["done at last"]
+    texts = env.scripts["Slow"].texts
+    assert RESUMED_NOTE not in texts[0]
+    assert RESUMED_NOTE in texts[1]
+    turns = await _turns(env, agent)
+    assert [(t.attempt, t.outcome) for t in turns] == [
+        (1, "failed"), (1, "timed_out"), (2, "done"),
+    ]  # fmt: skip

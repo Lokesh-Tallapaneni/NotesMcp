@@ -308,13 +308,14 @@ class AgentSessionsMixin(CacheHost):
         ) as cur:
             return [_turn(r) async for r in cur]
 
-    async def count_agent_turn_attempts(self, agent_id: str, message_id: str) -> int:
+    async def list_agent_turn_errors(self, agent_id: str, message_id: str) -> list[str | None]:
+        """The error each earlier turn of this agent on ``message_id`` ended with (None: none)."""
         async with self._db.query(
-            "SELECT COUNT(*) AS n FROM agent_turns WHERE agent_id = ? AND message_id = ?",
+            "SELECT error FROM agent_turns WHERE agent_id = ? AND message_id = ?",
             (agent_id, message_id),
         ) as cur:
-            row = await cur.fetchone()
-        return int(row["n"]) if row is not None else 0
+            rows = await cur.fetchall()
+        return [row["error"] for row in rows]
 
     @writes
     async def link_turn_messages(self, turn_id: str, message_ids: Sequence[str]) -> None:
