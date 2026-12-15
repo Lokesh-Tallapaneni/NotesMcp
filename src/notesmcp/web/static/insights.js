@@ -5,7 +5,8 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var COLS = [["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Ready"]];
-  var pivotRows = [];
+  // The rows on screen and the grouping they were drawn with; the selector may already name the next one.
+  var pivotRows = [], pivotDim = "project";
 
   /* One row per group key (a project's id, never its name, which two projects may share), labelled for
      people: a project by its path, a due week by its Monday; due weeks run in date order, the rest by size. */
@@ -164,7 +165,7 @@
     return Promise.all([NM.server.queries.summarize({ group_by: [dim, "status"], is_task: true }), paths]).then(function (r) { return { dim: dim, d: r[0], paths: r[1] }; });
   }
   function paintGroup(r) {
-    pivotRows = pivot(r.d.rows, r.dim, r.paths);
+    pivotRows = pivot(r.d.rows, r.dim, r.paths); pivotDim = r.dim;
     $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[r.dim], r.dim);
     var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);
     $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
@@ -175,7 +176,7 @@
   document.addEventListener("click", function (e) {
     if (e.target.id !== "pivot-more") return;
     pivotAll = true;
-    $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[$("g1").value], $("g1").value);
+    $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[pivotDim], pivotDim);
     // The keyboard carries on at the first row that was hidden, not at the top of the page.
     var next = $("pivot").querySelectorAll("tbody tr")[PIVOT_TOP];
     if (next) { next.tabIndex = -1; next.focus(); }
@@ -184,7 +185,7 @@
   var days = 28;
   document.addEventListener("click", function (e) {
     if (e.target.id === "export-csv") {
-      NM.downloadCsv(csvRows(pivotRows, LABELS[$("g1").value]), "open-work-by-" + $("g1").value + ".csv");
+      NM.downloadCsv(csvRows(pivotRows, LABELS[pivotDim]), "open-work-by-" + pivotDim + ".csv");
       return;
     }
     var b = e.target.closest("#range button");
