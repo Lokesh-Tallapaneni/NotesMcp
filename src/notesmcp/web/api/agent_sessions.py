@@ -93,19 +93,22 @@ async def agent_sessions_create(
     require_text(workdir, "workdir")
     optional_text(model, "model")
     optional_text(role, "role")
-    view = await service.create_agent(
-        agg,
-        app_state.agent_supervisor(request.app),
-        name=name,
-        runtime=runtime,
-        workdir=workdir,
-        permission_mode=permission_mode,
-        projects=projects or (),
-        model=model,
-        role=role,
-        known_actions=all_action_names(request.app),
-    )
-    _agents_changed(request)
+    try:
+        view = await service.create_agent(
+            agg,
+            app_state.agent_supervisor(request.app),
+            name=name,
+            runtime=runtime,
+            workdir=workdir,
+            permission_mode=permission_mode,
+            projects=projects or (),
+            model=model,
+            role=role,
+            known_actions=all_action_names(request.app),
+        )
+    finally:
+        # The agent row may be stored even when its start then fails.
+        _agents_changed(request)
     answer_created()
     return _agent(view)
 
@@ -170,8 +173,10 @@ async def agent_sessions_update(
 )
 async def agent_sessions_delete(request: Request, agg: Agg, agent_id: str) -> None:
     """Stop the agent and revoke its key; messages sent to it stay unread."""
-    await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
-    _agents_changed(request)
+    try:
+        await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
+    finally:
+        _agents_changed(request)
 
 
 def _agents_changed(request: Request) -> None:

@@ -14,6 +14,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.agents import messaging
+from notesmcp.core.errors import ConfigError
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
@@ -126,6 +127,24 @@ def test_creating_the_first_agent_needs_a_sign_in(server: Server) -> None:
     assert r.json()["code"] == "session_required"
     server.sign_in()
     assert server.client.post(SESSIONS, json=body, headers=H).status_code == 201
+
+
+class _RefusingSupervisor(FakeSupervisor):
+    async def start_agent(self, agent_id: str) -> None:
+        raise ConfigError("agents are already run by another NotesMCP server")
+
+
+def test_an_agent_whose_start_fails_still_ends_keyless_access(server: Server) -> None:
+    # The row is stored before the start fails; a keyless call must not still pass as the person.
+    server.app.state.agent_supervisor = _RefusingSupervisor()
+    server.sign_in()
+    fresh = TestClient(server.app)
+    assert fresh.get(COUNTS, headers=H).status_code == 200
+    body = {"name": "Planner", "runtime": "claude", "workdir": str(server.folder)}
+    failed = server.client.post(SESSIONS, json=body, headers=H)
+    assert failed.status_code >= 400
+    assert "another NotesMCP server" in failed.json()["message"]
+    assert fresh.get(COUNTS, headers=H).status_code == 401
 
 
 def test_deleting_the_last_agent_gives_this_computer_back(server: Server) -> None:
