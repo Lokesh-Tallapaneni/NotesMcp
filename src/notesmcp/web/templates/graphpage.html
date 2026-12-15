@@ -3,8 +3,9 @@
 {% block content %}
 {% call page_head(view_title) %}
   <div class="hstack wrap">
-    {% if nav == 'map' %}<div class="seg graph-only" role="group" aria-label="View"><button type="button" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div><label class="meta hstack center">Project <select class="field" id="map-project" aria-label="Project"><option value="">All projects</option></select></label>{% endif %}
-    {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true">Everything</button><button type="button" data-filter="attention" aria-pressed="false">Needs attention</button></div><button class="btn phone-hide" id="expand" data-expand-all type="button">Expand all</button><button class="btn phone-hide" id="collapse" data-collapse-all type="button">Collapse all</button>{{ more_button("More tree actions", "phone-only") }}{% endif %}
+    <label class="meta hstack center graph-project"><span class="graph-project-word">Project</span> <select class="field" id="graph-project" aria-label="Project"><option value="">All projects</option><option value="none">No project</option></select></label>
+    {% if nav == 'map' %}<div class="seg graph-only" role="group" aria-label="View"><button type="button" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div>{% endif %}
+    {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true" aria-label="Everything"><span class="wide-text">Everything</span><span class="phone-text">All</span></button><button type="button" data-filter="attention" aria-pressed="false" aria-label="Needs attention"><span class="wide-text">Needs attention</span><span class="phone-text">Attention</span></button></div>{#- Expand all and Collapse all live in one menu, so the project and view fit one line. #}<button id="expand" data-expand-all type="button" hidden>Expand all</button><button id="collapse" data-collapse-all type="button" hidden>Collapse all</button>{{ more_button("More tree actions") }}{% endif %}
   </div>
 {% endcall %}
 <div id="err" class="due-over" role="alert"></div>

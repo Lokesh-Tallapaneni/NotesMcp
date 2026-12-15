@@ -15,7 +15,10 @@
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
   }
 
-  var filter = "all";
+  /* The project, Map's Graph or List and Tree's Needs attention live in the address, so a reload or a
+     shared link (the project page opens /tree?project=…) shows the same thing. */
+  var address = new URLSearchParams(location.search);
+  var filter = address.get("show") === "attention" ? "attention" : "all";
   var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, mapZoom = 1;
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
@@ -44,7 +47,7 @@
     });
   }
   function treeQuery(extra, cursor) {
-    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, cursor: cursor }, extra);
+    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, project_id: project || null, cursor: cursor }, extra);
   }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
@@ -141,7 +144,25 @@
   var MAX_CARDS = 120;
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
-  var narrow = NM.below("rail").matches, view = narrow ? "list" : "graph", project = "";
+  var narrow = NM.below("rail").matches, project = address.get("project") || "";
+  var view = ["graph", "list"].indexOf(address.get("view")) >= 0 ? address.get("view") : narrow ? "list" : "graph";
+  function keepAddress() {
+    var q = new URLSearchParams();
+    if (project) q.set("project", project);
+    if (kind === "map" && address.get("view") !== null) q.set("view", view);
+    if (kind === "tree" && filter === "attention") q.set("show", "attention");
+    var s = q.toString();
+    history.replaceState(null, "", location.pathname + (s ? "?" + s : ""));
+  }
+  function pickProject(id) {
+    project = id;
+    var sel = document.getElementById("graph-project");
+    if (sel) sel.value = id;
+    keepAddress();
+    if (kind === "tree") { tree = { top: null, loose: null, kids: {}, loading: {}, autoOpen: 0 }; open = {}; }
+    else data = null;
+    load();
+  }
   /* A large map starts as one card per project (from /api/ui/map/clusters); Expand loads that project. */
   var clusters = null;
   function clusterCards() {
@@ -311,12 +332,12 @@
     var mk = e.target.closest("[data-more-kids]");
     if (mk) { fetchKids(mk.getAttribute("data-more-kids"), true); return; }
     var f = e.target.closest("[data-filter]");
-    if (f) { filter = f.getAttribute("data-filter"); loadTree(false); return; }
+    if (f) { filter = f.getAttribute("data-filter"); keepAddress(); loadTree(false); return; }
     var x = e.target.closest("[data-expand]");
-    if (x) { project = x.getAttribute("data-expand"); var sel = document.getElementById("map-project"); if (sel) sel.value = project === "none" ? "" : project; load(); return; }
-    if (e.target.closest("[data-clusters]")) { project = ""; data = null; var s2 = document.getElementById("map-project"); if (s2) s2.value = ""; load(); return; }
+    if (x) { pickProject(x.getAttribute("data-expand")); return; }
+    if (e.target.closest("[data-clusters]")) { pickProject(""); return; }
     var v = e.target.closest("[data-view]");
-    if (v) { view = v.getAttribute("data-view"); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
+    if (v) { view = v.getAttribute("data-view"); address.set("view", view); keepAddress(); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
     // Expand all opens every row now on screen that has children; theirs open on demand in turn.
     var more = e.target.closest("[data-row-more]");
     if (more) { NM.rowMenu(more, "Tree actions", [["expand-all", "Expand all"], ["collapse-all", "Collapse all"]]); return; }
@@ -328,14 +349,14 @@
     }
     if (e.target.id === "collapse") { open = {}; tree.autoOpen = 0; render(); }
   });
-  document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
-  if (kind === "map") {
-    document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.server.projects.all({ include_archived: false }).then(function (r) {
-      var sel = document.getElementById("map-project");
-      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.items);
-    }).catch(function () {});
-  }
+  document.addEventListener("change", function (e) { if (e.target.id === "graph-project") pickProject(e.target.value); });
+  if (kind === "map") document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
+  document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-filter") === filter)); });
+  NM.server.projects.all({ include_archived: false }).then(function (r) {
+    var sel = document.getElementById("graph-project");
+    sel.innerHTML = '<option value="">All projects</option><option value="none">No project</option>' + NM.projectOptions(r.items, project);
+    sel.value = project;
+  }).catch(function () {});
   /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.
      The drawing itself is untouched; only its displayed size changes, so links and focus keep working. */
   function setMapZoom(next, cx, cy) {

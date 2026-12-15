@@ -1905,9 +1905,10 @@ body.v3 .nums {
   font: var(--type-caption-strong);
   color: var(--ink-2);
 }
-/* Shown only on a phone, where it stands in for controls marked phone-hide. */
+/* Shown only on a phone, where it stands in for controls marked phone-hide; important, so a
+   class that sets display later in this file (.btn) cannot show it on a wide screen. */
 .phone-only {
-  display: none;
+  display: none !important;
 }
 /* One 28 px row per connected source is kept while the list loads, so the footer below never jumps. */
 #side-sources {
@@ -5146,6 +5147,36 @@ h2.palette-head {
 #rec-q {
   flex: 1 1 220px;
   min-width: 0;
+}
+/* Tree and Map on a phone: the project picker takes the room the view switch leaves, so the
+   header's actions stay on one row; the select keeps its name for screen readers. */
+@media (max-width: 599.98px) {
+  .page-head .graph-project.hstack {
+    flex: 1 1 0;
+    min-width: 0;
+    align-self: stretch;
+    align-items: stretch;
+  }
+  .graph-project-word {
+    display: none;
+  }
+  body.v3 .graph-project select.field {
+    width: 100%;
+    height: auto;
+    min-width: 0;
+  }
+  .graph-project ~ .seg .wide-text {
+    display: none;
+  }
+}
+/* A short label stands in on a phone; the button's aria-label keeps the full words. */
+.graph-project ~ .seg .phone-text {
+  display: none;
+}
+@media (max-width: 599.98px) {
+  .graph-project ~ .seg .phone-text {
+    display: inline;
+  }
 }
 /* The schema editor: a table on a wide screen, one card per field on a phone. */
 table.schema-grid td {

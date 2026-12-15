@@ -4,7 +4,7 @@
 {% set crumbs %}<nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>{% endset %}
 {% call page_head("Project", title_id="title", before=crumbs) %}
   {#- Adding and finishing tasks is the everyday job; on a phone the + button does it. #}
-  <div class="hstack wrap" id="project-actions"><a class="btn phone-hide" href="/tree">Open tree</a><a class="btn phone-hide" href="/map">Open map</a><button type="button" class="btn primary phone-hide" id="add-task-btn" aria-controls="add-task-input">Add task</button></div>
+  <div class="hstack wrap" id="project-actions"><a class="btn phone-hide" href="/tree?project={{ project_id | urlencode }}">Open tree</a><a class="btn phone-hide" href="/map?project={{ project_id | urlencode }}">Open map</a><button type="button" class="btn primary phone-hide" id="add-task-btn" aria-controls="add-task-input">Add task</button></div>
 {% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
 <div class="tabs ink" role="tablist" id="project-tabs" aria-label="Show"><button type="button" role="tab" class="tab" id="tab-tasks" data-ptab="tasks" aria-controls="project-body" aria-selected="true">Tasks</button><button type="button" role="tab" class="tab" id="tab-overview" data-ptab="overview" aria-controls="project-overview" aria-selected="false">Overview</button></div>

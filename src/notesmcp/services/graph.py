@@ -193,6 +193,7 @@ async def tree_level(
     attention: bool = False,
     limit: int = TREE_PAGE,
     cursor: str | None = None,
+    project_id: str | None = None,
 ) -> TreeLevel:
     """One level of the parent/child tree, a page at a time, with roll-ups for each row.
 
@@ -200,12 +201,17 @@ async def tree_level(
     "loose" ones without. ``attention`` keeps items that are overdue or waiting, or have such an
     item below them. Rows are ordered by title, then id; the cursor resumes after the last pair
     shown, so an item added or renamed between pages is neither skipped nor repeated.
+    ``project_id`` keeps one project's items (``"none"`` for items without one): an item whose
+    parent is in another project is a top row here, and roll-ups count only these items.
     """
     limit = clip_limit(limit, TREE_PAGE_MAX)
-    fingerprint = query_fingerprint("tree", parent_id, loose, attention)
+    fingerprint = query_fingerprint("tree", parent_id, loose, attention, project_id)
     after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     rows, _edges, graph = await agg.relationship_snapshot()
+    if project_id is not None:
+        wanted = "" if project_id == NO_PROJECT else project_id
+        rows = [r for r in rows if str(r["project_id"] or "") == wanted]
     by_id = {str(r["id"]): r for r in rows}
     if parent_id is not None and parent_id not in by_id:
         raise NotFoundError(f"item not found: {parent_id}")

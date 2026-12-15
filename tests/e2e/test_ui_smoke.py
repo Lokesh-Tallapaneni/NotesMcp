@@ -201,9 +201,11 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
         out["headers"] = page.locator("#view th").all_inner_texts()
         out["expanded_rows"] = page.locator("#view tbody tr").count()
         out["progress"] = page.locator("#view tbody tr").first.locator("span.nums").inner_text()
-        page.locator("#collapse").click()
+        page.get_by_role("button", name="More tree actions").click()
+        page.get_by_role("menuitem", name="Collapse all").click()
         out["collapsed_rows"] = page.locator("#view tbody tr").count()
-        page.locator("#expand").click()
+        page.get_by_role("button", name="More tree actions").click()
+        page.get_by_role("menuitem", name="Expand all").click()
         # The Tree reads each open level again from the server with the filter.
         with page.expect_response(lambda r: "attention=true&parent_id" in r.url):
             page.get_by_role("button", name="Needs attention").click()

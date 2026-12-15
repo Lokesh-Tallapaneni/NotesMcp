@@ -83,3 +83,39 @@ def test_rows_name_what_they_wait_on_and_hold_up(client) -> None:  # noqa: F811
 def test_bad_parent_and_limit_are_refused(client) -> None:  # noqa: F811
     assert client.get("/api/ui/tree?parent_id=nope", headers=H).status_code == 404
     assert client.get("/api/ui/tree?limit=0", headers=H).status_code == 422
+
+
+def test_a_project_id_keeps_one_projects_tree(client) -> None:  # noqa: F811
+    proj = client.post("/api/v1/projects", json={"name": "Billing"}, headers=H).json()["id"]
+    other = client.post("/api/v1/projects", json={"name": "Docs"}, headers=H).json()["id"]
+    epic = _item(client, "Billing epic", project_id=proj)
+    _item(client, "Invoice step", epic, project_id=proj)
+    outside = _item(client, "Docs epic", project_id=other)
+    # A child in the project whose parent is not becomes a top-level row of the project's tree.
+    _item(client, "Billing child of docs", outside, project_id=proj)
+    _item(client, "Billing loose", project_id=proj)
+    top = _tree(client, f"project_id={proj}")
+    assert [n["title"] for n in top["items"]] == ["Billing epic"]
+    assert top["items"][0]["total_below"] == 1 and top["loose_total"] == 2
+    loose = _tree(client, f"project_id={proj}&loose=true")
+    assert [n["title"] for n in loose["items"]] == ["Billing child of docs", "Billing loose"]
+    # Its only child is in Billing, so in Docs' own tree the epic stands alone.
+    assert _tree(client, f"project_id={other}")["loose_total"] == 1
+    assert _tree(client, "project_id=01NOPE")["items"] == []
+
+
+def test_a_page_cursor_belongs_to_its_project(client) -> None:  # noqa: F811
+    proj = client.post("/api/v1/projects", json={"name": "Billing"}, headers=H).json()["id"]
+    for n in range(3):
+        _item(client, f"Loose {n}", project_id=proj)
+    first = _tree(client, f"project_id={proj}&loose=true&limit=1")
+    r = client.get(f"/api/ui/tree?loose=true&limit=1&cursor={first['next_cursor']}", headers=H)
+    assert r.status_code == 422, r.text
+
+
+def test_none_keeps_the_items_without_a_project(client) -> None:  # noqa: F811
+    proj = client.post("/api/v1/projects", json={"name": "Billing"}, headers=H).json()["id"]
+    _item(client, "In billing", project_id=proj)
+    _item(client, "Nowhere")
+    loose = _tree(client, "project_id=none&loose=true")
+    assert [n["title"] for n in loose["items"]] == ["Nowhere"]
