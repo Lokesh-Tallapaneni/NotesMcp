@@ -236,6 +236,21 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `brackets never offer a title a link cannot carry`() {
+        open(view(emptyList()))
+        val titles = NoteSuggester { _, _ ->
+            listOf(
+                NoteSuggestion("Plan|Q3", isTask = false),
+                NoteSuggestion("Plan [draft]", isTask = false),
+                NoteSuggestion("Plan Q4", isTask = true)
+            )
+        }
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, notes = titles)
+        model.onEvent(ChatEvent.Typed("See [[Plan"))
+        assertEquals(listOf("Plan Q4"), model.state.value.notes.map { it.title })
+    }
+
+    @Test
     fun `a message that arrives while a read mark is on its way is marked once that mark is done`() {
         val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
         open(unread)

@@ -21,8 +21,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** A saved note or task offered after "[[": the server sends its text to the agent with the message. */
+/**
+ * A saved note or task offered after "[[": the server sends its text to the agent with the message. [title] is the
+ * title as it reads ("Roadmap" for "**Roadmap**"); the server finds the note by that, as it does for the web.
+ */
 data class NoteSuggestion(val title: String, val isTask: Boolean)
+
+/** A [[link]] cannot carry | [ ] or a line break: "[[Plan|Q3]]" names "Plan" shown as "Q3", so they are not offered. */
+internal fun linkable(title: String): Boolean = title.none { it == '|' || it == '[' || it == ']' || it == '\n' }
 
 /** Saved notes and tasks whose title contains the text typed after "[[", at most [limit]. */
 fun interface NoteSuggester {
@@ -46,7 +52,7 @@ internal class DraftNotes(
             show(emptyList())
             return
         }
-        search = scope.launch { show(notes.titles(query, NOTE_SUGGESTIONS)) }
+        search = scope.launch { show(notes.titles(query, NOTE_SUGGESTIONS).filter { linkable(it.title) }) }
     }
 }
 

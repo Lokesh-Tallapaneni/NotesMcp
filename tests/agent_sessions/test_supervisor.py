@@ -1286,6 +1286,17 @@ async def test_a_new_message_long_after_the_question_is_not_its_answer(
     assert "for the person" not in env.scripts["Planner"].texts[1]
 
 
+async def test_a_note_named_as_its_title_reads_goes_to_the_agent(env: Env) -> None:
+    await env.agg.add_item(title="**Roadmap**", body="Q1: search")
+    planner = await env.add_agent("Planner")
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "Follow [[Roadmap]]")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    shared = env.scripts["Planner"].texts[0].split(mentioned.MENTIONED_HEAD, 1)[1]
+    assert "Note “**Roadmap**”" in shared
+    assert "Q1: search" in shared
+
+
 async def test_a_note_the_person_names_goes_to_the_agent_with_its_text(env: Env) -> None:
     await env.agg.add_item(title="Release plan", body="1. Tag v2\n2. Ship it")
     planner = await env.add_agent("Planner")

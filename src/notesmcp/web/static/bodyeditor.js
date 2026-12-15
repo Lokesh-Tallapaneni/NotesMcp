@@ -59,15 +59,18 @@
     if (!opts.length) { closePicker(); return; }
     paintPicker(area, kind);
   }
+  /* A [[link]] cannot carry | [ ] or a line break: "[[Plan|Q3]]" names "Plan" shown as "Q3", so such titles are not offered. */
+  function linkable(title) { return !/[\[\]|\n]/.test(title); }
   /* links: { head, create } — a page where a new note makes no sense (a chat) turns Create off. */
   function suggest(area, query, links) {
     var mine = ++picker.seq;
     picker.links = links || null;
     var make = function (items) {
       if (mine !== picker.seq) return;
-      var opts = items.slice(0, 6).map(function (i) { return { label: i.title, detail: i.is_task ? "Task" : "Note", insert: "[[" + i.title + "]]" }; });
-      var exact = items.some(function (i) { return i.title.toLowerCase() === query.toLowerCase(); });
-      if (query.trim() && !exact && !(links && links.create === false)) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
+      // The link carries the title as it reads ("Roadmap" for "**Roadmap**"); the server matches either.
+      var opts = items.filter(function (i) { return linkable(NM.plainTitle(i.title)); }).slice(0, 6).map(function (i) { var shown = NM.plainTitle(i.title); return { label: shown, detail: i.is_task ? "Task" : "Note", insert: "[[" + shown + "]]" }; });
+      var exact = items.some(function (i) { return NM.plainTitle(i.title).toLowerCase() === query.trim().toLowerCase(); });
+      if (query.trim() && linkable(query) && !exact && !(links && links.create === false)) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
       show(area, "link", opts);
     };
     if (!query.trim()) { make([]); return; }

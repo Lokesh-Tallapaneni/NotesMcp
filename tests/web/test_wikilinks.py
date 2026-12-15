@@ -61,6 +61,25 @@ def test_editing_body_refreshes_backlinks(client: TestClient) -> None:
     assert len(client.get(f"/api/ui/items/{target}/view").json()["links"]["incoming"]) == 1
 
 
+def test_a_link_written_as_the_title_reads_finds_a_title_with_markup(client: TestClient) -> None:
+    # Pickers insert the title as it is shown ("Roadmap"), never its stored markup ("**Roadmap**").
+    target = _add(client, "**Roadmap** for `v2`")
+    _add(client, "Plain twin")
+    source = _add(client, "Source", "See [[Roadmap for v2]] and [[plain twin]].")
+    html = client.get(f"/api/ui/items/{source}/view").json()["rendered_body"]
+    assert f'href="/item/{target}">Roadmap for v2</a>' in html
+    incoming = client.get(f"/api/ui/items/{target}/view").json()["links"]["incoming"]
+    assert [link["item_title"] for link in incoming] == ["Source"]
+
+
+def test_a_stored_title_wins_over_a_title_that_only_reads_the_same(client: TestClient) -> None:
+    exact = _add(client, "Roadmap")
+    _add(client, "**Roadmap**")
+    source = _add(client, "Source", "[[Roadmap]]")
+    html = client.get(f"/api/ui/items/{source}/view").json()["rendered_body"]
+    assert f'href="/item/{exact}">Roadmap</a>' in html
+
+
 def test_ambiguous_title_is_not_recorded_as_backlink(client: TestClient) -> None:
     _add(client, "Twin")
     twin2 = _add(client, "Twin")

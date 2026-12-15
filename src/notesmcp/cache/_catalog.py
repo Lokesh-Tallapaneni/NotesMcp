@@ -7,13 +7,25 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks, fenced_items_sql, in_fence, utc_iso
+from notesmcp.cache._types import (
+    chunks,
+    contains_pattern,
+    fenced_items_sql,
+    fold_function,
+    in_fence,
+    utc_iso,
+)
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.wikilinks import normalize_title, plain_title
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
     CacheHost = object
+
+
+# Rows read to find a title that reads the same as a link; enough for any real name clash.
+_PLAIN_TITLE_SCAN = 200
 
 
 class CatalogMixin(CacheHost):
@@ -261,7 +273,9 @@ class CatalogMixin(CacheHost):
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
 
-        Matching is case-insensitive; keys are the lower-cased stored titles.
+        Matching is case-insensitive; keys are the lower-cased stored titles. A title no stored
+        title matches is also looked up as titles read (``plain_title``), keyed by the asked
+        title: pickers insert ``[[Roadmap]]`` for an item stored as ``**Roadmap**``.
         """
         if not titles:
             return {}
@@ -278,7 +292,33 @@ class CatalogMixin(CacheHost):
             ) as cur:
                 async for row in cur:
                     found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
+        for title in titles:
+            if title.casefold() in found:
+                continue
+            if ids := await self._ids_by_plain_title(title, fence, fence_params):
+                found[title.casefold()] = ids
         return found
+
+    async def _ids_by_plain_title(
+        self, title: str, fence: str, fence_params: Sequence[Any]
+    ) -> list[str]:
+        """Items whose title reads as ``title`` without markup; its words narrow the scan."""
+        wanted = normalize_title(title)
+        words = wanted.split()
+        if not words:
+            return []
+        fold = fold_function(wanted)
+        likes = " AND ".join(f"{fold}(title) LIKE ? ESCAPE '!'" for _ in words)
+        ids: list[str] = []
+        async with self._db.query(
+            f"SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 AND {likes}"
+            f"{fence} ORDER BY created_at LIMIT {_PLAIN_TITLE_SCAN}",
+            (*(contains_pattern(w) for w in words), *fence_params),
+        ) as cur:
+            async for row in cur:
+                if normalize_title(plain_title(str(row["title"]))) == wanted:
+                    ids.append(str(row["id"]))
+        return ids
 
     @writes
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:

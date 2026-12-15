@@ -1002,6 +1002,33 @@ async def test_naming_a_note_sends_its_text_and_links_it(live: Live) -> None:
     assert out["href"] == f"/item/{out['note']}"
 
 
+async def test_brackets_offer_titles_as_they_read_and_never_one_a_link_cannot_carry(
+    live: Live,
+) -> None:
+    # "[[Plan|Q3]]" names a note "Plan" shown as "Q3": picking it could only name the wrong note.
+    def run(page: Any) -> dict[str, Any]:
+        for title in ("Plan|Q3", "Plan Q4", "**Plan** Q5"):
+            page.request.post(
+                f"{live.base_url}/api/v1/items", data={"title": title, "is_task": False}, headers=H
+            )
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        chat.get_by_role("textbox", name="Message").fill("See [[Plan")
+        listbox = page.get_by_role("listbox", name="Send a note or task")
+        expect(listbox.get_by_role("option")).to_have_count(2)
+        options = listbox.get_by_role("option").all_inner_texts()
+        listbox.get_by_role("option", name="Plan Q5").click()
+        picked = chat.get_by_role("textbox", name="Message").input_value()
+        return {"options": options, "picked": picked}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    # A title with markup is offered and inserted as it reads; the server finds it by that.
+    assert sorted(o.split("\n")[0] for o in out["options"]) == ["Plan Q4", "Plan Q5"]
+    assert out["picked"] == "See [[Plan Q5]]"
+
+
 async def test_a_role_is_set_from_the_chat_menu_and_shown_in_a_group(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")

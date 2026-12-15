@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Note links: `[[Roadmap]]` now finds a note titled `**Roadmap**`, since links are written as titles read. This applies to note links, backlinks and notes named in an agent chat. The `[[` picker on the web and Android offers titles as they read, and leaves out titles a link cannot carry (`|`, `[`, `]`).
 - Android Agents: turning the phone while writing a Don't send reason keeps the dialog and the reason. While one action is being sent, Send, Send all and Don't send wait for it instead of quietly dropping your tap.
 - Android agent chat: a search result older than the ten pages the chat reads on its own is no longer dropped. The chat stops beside Earlier, and loading earlier messages brings the result into view.
 - Android agent chat: a message that arrives while the open chat is being marked read is marked read too, instead of staying unread until the chat is reopened.
