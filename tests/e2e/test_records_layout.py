@@ -231,6 +231,7 @@ def _schema_and_record_details(world: World, record: str) -> dict[str, Any]:
         page.wait_for_selector("#records-body tbody tr")
         title = page.locator("#records-body tbody td:nth-child(2) a").first
         out["title_line"] = title.evaluate("(a) => getComputedStyle(a).textDecorationLine")
+        page.locator("#rec-display").click()
         page.locator("#rec-save-view").click()
         page.locator("#vd-name").fill("Newest first")
         page.locator("#vd-save").click()

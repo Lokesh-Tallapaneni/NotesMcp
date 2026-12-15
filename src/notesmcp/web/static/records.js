@@ -158,7 +158,7 @@
       if (tab.view.sort && def.sortable.indexOf(tab.view.sort.field) < 0) { tab.view.sort = null; tab.view.dropped++; }
       titleEl.textContent = human(def.name);
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(midSentence(def.name)) + '" aria-label="Search records" autocomplete="off">' +
-        '<span id="rec-layout"></span><button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
+        '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
       $("rec-q").value = tab.view.q;
       $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
@@ -226,23 +226,10 @@
   function paintTools() {
     if (tab.views.length) paintViews();
     var def = tab.def, view = tab.view, host = $("rec-tools");
-    var count = view.filters.length;
-    var sortChoices = '<option value="">No sort</option>' + def.sortable.map(function (name) {
-      return ["asc", "desc"].map(function (dir) {
-        var on = view.sort && view.sort.field === name && view.sort.dir === dir;
-        return '<option value="' + esc(name) + ":" + dir + '"' + (on ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>";
-      }).join("");
-    }).join("");
-    var enums = enumFields(def), onBoard = !!boardField();
-    var layout = enums.length ? '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' : "";
-    var groupBy = onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "";
-    // The layout sits with the page's actions, so a phone's tool row stays one line above the rows.
-    $("rec-layout").innerHTML = layout;
+    var count = view.filters.length, onBoard = !!boardField();
     body.classList.toggle("is-board", onBoard);
-    host.innerHTML = groupBy + (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
-      (onBoard ? "" : '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>') +
-      '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save view</button>" +
-      (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
+    host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
+      '<button type="button" class="btn" id="rec-display" aria-haspopup="dialog"' + (display ? ' aria-expanded="true"' : "") + ">Display</button>" +
       view.filters.map(function (filter, i) {
         var f = fieldOf(def, filter.field), error = tab.filterErrors[i];
         var text = NM.filterSentence(human(filter.field), filter.op, filterValueText(f, filter.value));
@@ -250,6 +237,7 @@
           '<button type="button" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(text) + '">×</button></span>';
       }).join("") +
       (view.dropped ? '<span class="pill" role="status" id="rec-dropped">' + plural(view.dropped, "saved setting") + " no longer " + (view.dropped === 1 ? "applies" : "apply") + '<button type="button" data-undrop aria-label="Dismiss">×</button></span>' : "");
+    repaintDisplay();
   }
 
   /* ---------------- saved views: "All", then each view, as tabs above the table ---------------- */
@@ -265,17 +253,15 @@
     var tabHtml = function (attrs, selected, label) { return '<button type="button" role="tab" class="tab" ' + attrs + ' aria-selected="' + selected + '">' + esc(label) + "</button>"; };
     host.innerHTML = tabHtml("data-view-all", now === "", "All") + tab.views.map(function (v) {
       var mine = NM.tableState.write(NM.tableState.fromView(v.state)) === now;
-      return '<span class="tab-wrap s-f1fab47">' + tabHtml('data-view-id="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)"', mine, v.name) +
-        '<button type="button" class="btn quiet s-ca0e247" data-view-del="' + esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
+      return tabHtml('data-view-id="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (Display lists it with Delete)"', mine, v.name);
     }).join("");
     NM.ink.sync(host);
   }
-  // Save view shows only while the table has choices that no view (and not All) already keeps;
+  // Save current view shows only while the table has choices that no view (and not All) already keeps;
   // the selected tab follows the same comparison. Nothing is re-rendered under an open popover.
   function syncViews() {
-    var button = $("rec-save-view");
-    if (button) button.hidden = !unsaved();
     if (tab.views.length) paintViews();
+    repaintDisplay();
   }
   function unsaved() {
     var now = NM.tableState.write(tab.view);
@@ -330,24 +316,71 @@
     else if (now.dir === "asc") setSort({ field: name, dir: "desc" });
     else setSort(null);
   }
-  function openColumns(anchor) {
-    var def = tab.def, shown = shownColumns(def);
+  /* ---------------- Display: layout, sort, column order and views in one menu ---------------- */
+  var display = null, displayPressed = false;
+  // Pressing Display while its menu is open closes it: the press is seen before the menu's own outside-click rule.
+  window.addEventListener("mousedown", function (e) { displayPressed = !!display && !!(e.target.closest && e.target.closest("#rec-display")); }, true);
+  function displayHtml() {
+    var def = tab.def, view = tab.view, enums = enumFields(def), onBoard = !!boardField(), shown = shownColumns(def);
+    var part = function (head, html) { return '<div class="menu-head">' + head + "</div>" + html; };
+    var html = enums.length ? part("Layout", '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' +
+      (onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "")) : "";
+    if (!onBoard && def.sortable.length) html += part("Sort", '<select class="field" id="rec-sort" aria-label="Sort by"><option value="">No sort</option>' + def.sortable.map(function (name) {
+      return ["asc", "desc"].map(function (dir) { return '<option value="' + esc(name) + ":" + dir + '"' + (view.sort && view.sort.field === name && view.sort.dir === dir ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>"; }).join("");
+    }).join("") + "</select>");
+    // Shown columns first, in their order, then the rest; drag a row or use its arrows to move it.
+    var names = (def.fields || []).filter(function (f) { return f.kind !== "object"; }).map(function (f) { return f.name; });
+    var ordered = shown.filter(function (n) { return names.indexOf(n) >= 0; }).concat(names.filter(function (n) { return shown.indexOf(n) < 0; }));
+    if (!onBoard) html += part("Columns", '<ol class="col-order">' + ordered.map(function (n) {
+      var label = esc(human(n));
+      return '<li draggable="true" data-col="' + esc(n) + '"><span class="drag-grip" aria-hidden="true">⋮⋮</span><label><input type="checkbox" value="' + esc(n) + '"' + (shown.indexOf(n) >= 0 ? " checked" : "") + "> " + label + '</label><button type="button" class="btn quiet" data-col-move="-1" aria-label="Move ' + label + ' up">↑</button><button type="button" class="btn quiet" data-col-move="1" aria-label="Move ' + label + ' down">↓</button></li>';
+    }).join("") + '</ol><button type="button" class="btn quiet" data-cols-reset>Default columns</button>');
+    if (tab.views.length || unsaved()) html += part("Views", tab.views.map(function (v) {
+      return '<div class="view-line"><span>' + esc(v.name) + '</span><button type="button" class="btn quiet danger" data-view-del="' + esc(v.id) + '" aria-label="Delete view ' + esc(v.name) + '">Delete</button></div>';
+    }).join("") + '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save current view…</button>");
+    return html;
+  }
+  function openDisplay(anchor) {
     var box = document.createElement("div");
-    box.id = "columns-menu"; box.className = "menu columns-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Columns");
-    box.innerHTML = '<div class="menu-head">Columns</div>' + (def.fields || []).filter(function (f) { return f.kind !== "object"; }).map(function (f) {
-      return '<label><input type="checkbox" value="' + esc(f.name) + '"' + (shown.indexOf(f.name) >= 0 ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
-    }).join("") + '<div class="dialog-actions"><button type="button" class="btn quiet" data-cols-reset>Default</button></div>';
-    var stop = NM.popover(box, { anchor: anchor, arrows: false, at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; } });
-    box.addEventListener("change", function () {
-      var picked = [].filter.call(box.querySelectorAll("input:checked"), function () { return true; }).map(function (el) { return el.value; });
-      // A table keeps at least one column: the last box cannot be unticked.
-      if (!picked.length) { box.querySelector("input").checked = true; return; }
-      var order = (def.fields || []).map(function (f) { return f.name; });
-      picked.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
-      tab.view.cols = picked.join(",") === columnsOf(def).join(",") ? null : picked;
-      remember(); loadRows(true);
+    box.id = "display-menu"; box.className = "menu display-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Display");
+    box.innerHTML = displayHtml();
+    var stop = NM.popover(box, { anchor: anchor, arrows: false, onClose: function () { display = null; }, at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; } });
+    display = { box: box, stop: function () { display = null; stop(true); } };
+    var dragged = null;
+    box.addEventListener("change", function (e) { if (e.target.type === "checkbox") applyColumns(); });
+    box.addEventListener("dragstart", function (e) { dragged = e.target.closest("li[data-col]"); dragged.classList.add("is-dragging"); e.dataTransfer.effectAllowed = "move"; });
+    box.addEventListener("dragover", function (e) {
+      var over = e.target.closest && e.target.closest("li[data-col]");
+      if (!dragged || !over || over === dragged) return;
+      e.preventDefault();
+      var r = over.getBoundingClientRect();
+      over.parentNode.insertBefore(dragged, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
     });
-    box.querySelector("[data-cols-reset]").addEventListener("click", function () { tab.view.cols = null; remember(); stop(true); loadRows(true); });
+    box.addEventListener("drop", function (e) { e.preventDefault(); });
+    box.addEventListener("dragend", function () { if (dragged) { dragged.classList.remove("is-dragging"); dragged = null; applyColumns(); } });
+  }
+  // A redraw after a change keeps the menu open on the same choice.
+  function repaintDisplay() {
+    if (!display) return;
+    var focused = document.activeElement && display.box.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.id : null;
+    display.box.innerHTML = displayHtml();
+    var again = focused && (display.box.querySelector('[aria-label="' + focused + '"]') || document.getElementById(focused));
+    if (again) again.focus();
+  }
+  // The menu's order and ticks are the table's columns; the default order and set mean no choice at all.
+  function applyColumns() {
+    var picked = [].map.call(display.box.querySelectorAll(".col-order input:checked"), function (el) { return el.value; });
+    // A table keeps at least one column: the last box cannot be unticked.
+    if (!picked.length) { display.box.querySelector(".col-order input").checked = true; return; }
+    tab.view.cols = picked.join(",") === columnsOf(tab.def).join(",") ? null : picked;
+    remember(); loadRows(true);
+  }
+  function moveColumn(button) {
+    var li = button.closest("li"), step = +button.getAttribute("data-col-move"), to = step < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!to) return;
+    li.parentNode.insertBefore(li, step < 0 ? to : to.nextSibling);
+    button.focus();
+    applyColumns();
   }
   function rowsQuery(reset) {
     var def = tab.def, view = tab.view;
@@ -550,7 +583,7 @@
   }
   function askBulkDelete() {
     var n = pickedCount();
-    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
     dlg.showModal();
   }
   function bulkDelete() {
@@ -932,7 +965,7 @@
   }
   function askDelete() {
     var page = rec.page;
-    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="delete-go">Delete for good</button></div></form>';
+    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
     dlg.showModal();
   }
   dlg.addEventListener("submit", function (e) {
@@ -1088,11 +1121,13 @@
     else if (t.closest && t.closest("[data-view-all]")) openView(null);
     else if (t.closest && t.closest("[data-view-del]")) deleteView(t.closest("[data-view-del]").getAttribute("data-view-del"));
     else if (t.closest && t.closest("[data-view-id]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view-id]").getAttribute("data-view-id"); })[0]);
-    else if (t.id === "rec-save-view") { $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
+    else if (t.id === "rec-save-view") { if (display) display.stop(); $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
     else if (t.id === "vd-cancel") $("view-dialog").close();
     else if (t.closest && t.closest("[data-layout]")) setLayout(t.closest("[data-layout]").getAttribute("data-layout"), tab.view.by);
     else if (t.id === "rec-filter") openFilters();
-    else if (t.id === "rec-columns") openColumns(t);
+    else if (t.id === "rec-display") { if (display) display.stop(); else if (!displayPressed) openDisplay(t); displayPressed = false; }
+    else if (t.closest && t.closest("[data-col-move]")) moveColumn(t.closest("[data-col-move]"));
+    else if (t.closest && t.closest("[data-cols-reset]")) { tab.view.cols = null; remember(); loadRows(true); repaintDisplay(); }
     else if (t.id === "rec-more") loadRows(false);
     else if (t.closest && t.closest("[data-rbulk]")) {
       var what = t.closest("[data-rbulk]"), kind = what.getAttribute("data-rbulk");
@@ -1133,7 +1168,7 @@
       if (name) saveView(name); else $("vd-err").textContent = "A view needs a name.";
     }
   });
-  // The × beside a view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
+  // Display lists each view with a Delete button; on a view's tab the Delete key removes it too.
   document.addEventListener("keydown", function (e) {
     var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view-id]") : null;
     if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); return; }

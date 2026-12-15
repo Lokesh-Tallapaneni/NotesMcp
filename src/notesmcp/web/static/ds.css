@@ -2929,21 +2929,13 @@ a.title {
     background: none;
   }
 }
-/* The records table's controls: filter, columns, the active filters as chips, and a sort picker on a phone. */
+/* The records table's controls: Filter, Display, and the active filters as chips. */
 .rec-tools {
   margin-bottom: 8px;
 }
 .rec-tools .pill.is-error {
   border-color: var(--signal);
   color: var(--signal);
-}
-.rec-sort-phone {
-  display: none;
-}
-@media (max-width: 599.98px) {
-  .rec-sort-phone {
-    display: inline-flex;
-  }
 }
 th .sort-btn {
   display: inline-flex;
@@ -2960,10 +2952,55 @@ th .sort-btn {
 th .sort-btn .sort-mark {
   color: var(--ink-3);
 }
-.columns-menu label {
+/* Display (records): layout, sort, columns in order, and saved views, each part under a heading. */
+.display-menu {
+  width: 300px;
+  padding: 8px 12px 12px;
+}
+.display-menu .menu-head:not(:first-child) {
+  margin-top: 8px;
+}
+.display-menu select.field {
+  width: 100%;
+}
+.col-order {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.col-order li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--r-sm);
+}
+.col-order li.is-dragging {
+  opacity: 0.5;
+}
+.col-order label {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+.col-order button,
+.view-line button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+}
+.drag-grip {
+  color: var(--ink-3);
+  cursor: grab;
+  letter-spacing: -2px;
+}
+.view-line {
   display: flex;
   gap: 8px;
   align-items: center;
+  justify-content: space-between;
   min-height: 32px;
 }
 .date-menu {
@@ -5421,9 +5458,6 @@ table.schema-grid td:last-child {
   /* The search takes its own line, so the layout switch, New record and Schema share the next one. */
   #head-actions #rec-q {
     flex: 1 0 100%;
-  }
-  #rec-layout .seg button {
-    padding: 0 9px;
   }
   dialog.board-sheet[open] {
     position: fixed;

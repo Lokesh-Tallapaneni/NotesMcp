@@ -48,14 +48,19 @@ def _record_board(seeded: Seeded, project: str, ids: dict[str, str]) -> dict[str
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(f"{base}/records/{project}/Deal")
         page.wait_for_selector(".rec-table, .empty")
-        page.locator('[data-layout="board"]').click()
+        page.locator("#rec-display").click()
+        page.locator('#display-menu [data-layout="board"]').click()
         page.wait_for_selector(".board-card")
+        # A board has no columns to pick: Display offers only the layout there.
+        out["columns_hidden"] = (
+            "Columns" not in page.locator("#display-menu .menu-head").all_inner_texts()
+        )
+        page.keyboard.press("Escape")
         out["url_board"] = "layout=board" in page.url
         out["heads"] = page.locator(".board-head span:first-child").all_inner_texts()
         out["counts"] = page.locator(".board-head .nums").all_inner_texts()
         out["new"] = _column_titles(page, "new")
         out["none"] = _column_titles(page, "")
-        out["columns_hidden"] = page.locator("#rec-columns").count() == 0
         # Keys: Shift+Right moves the focused card one column on and keeps it focused.
         page.locator(f'[data-card="{ids["Acme"]}"]').focus()
         page.keyboard.press("Shift+ArrowRight")
@@ -248,7 +253,9 @@ def _every_record_on_the_board(seeded: Seeded, project: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/records/{project}/Pipeline")
         page.wait_for_selector(".rec-table")
         out["table_sub"] = page.locator("#sub").inner_text()
-        page.locator('[data-layout="board"]').click()
+        page.locator("#rec-display").click()
+        page.locator('#display-menu [data-layout="board"]').click()
+        page.keyboard.press("Escape")
         page.wait_for_selector(".board-card")
         out["heads"] = page.locator(".board-head span:first-child").all_inner_texts()
         out["counts"] = page.locator(".board-head .nums").all_inner_texts()
