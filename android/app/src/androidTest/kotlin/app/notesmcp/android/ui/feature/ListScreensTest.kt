@@ -184,7 +184,9 @@ class ListScreensTest {
         tasks(tasksContent(listOf(task("a", "A"))))
         rule.onNodeWithContentDescription("Filter tasks").performClick()
         rule.onNodeWithText("Filter by title, #tag or project").performTextInput("pay")
-        assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents)
+        // A soft keyboard may report the same text twice (a selection or composition change); the view model keeps
+        // the text in a StateFlow, so a repeat changes nothing and only the distinct values matter.
+        assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents.distinct())
     }
 
     @Test
