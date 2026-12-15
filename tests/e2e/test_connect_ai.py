@@ -117,5 +117,5 @@ async def test_n3_a_server_on_this_computer_only_warns_and_makes_no_key(
     out = await asyncio.to_thread(_in_browser_thread, lambda: _unreachable_flow(unlocked))
     assert "open on this computer only" in out["warning"]
     assert "My home network" in out["warning"] and "NOTESMCP_WEB_HOST" not in out["warning"]
-    assert out["access_link"] == "/settings?tab=access"
+    assert out["access_link"] == "/settings?tab=network"
     assert out["qr_shown"] is False and out["phone_key_made"] is False

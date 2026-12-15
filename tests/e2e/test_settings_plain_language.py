@@ -29,7 +29,7 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        _sign_in(page, server, "access")
+        _sign_in(page, server, "signin")
         form = page.locator("#access-form")
         expect(form).to_contain_text("Who can open NotesMCP?")
         out["lead_is_plain"] = (

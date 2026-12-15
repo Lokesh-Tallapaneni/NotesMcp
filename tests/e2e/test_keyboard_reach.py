@@ -96,8 +96,8 @@ def _settings(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        _sign_in(page, server, "access")
-        page.locator("#tab-access").focus()
+        _sign_in(page, server, "signin")
+        page.locator("#tab-signin").focus()
         page.keyboard.press("ArrowDown")
         out = {"down": page.evaluate("document.activeElement.id")}
         out["orientation"] = page.locator("#tabs").get_attribute("aria-orientation")

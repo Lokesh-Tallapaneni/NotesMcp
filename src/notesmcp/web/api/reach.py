@@ -1,4 +1,4 @@
-"""Who can reach this NotesMCP, and restarting to apply it (Settings, Access; HTTP only).
+"""Who can reach this NotesMCP, and restarting to apply it (Settings, Network; HTTP only).
 
 The desktop app adds ``desktop_restart``, ``desktop_autostart`` and ``desktop_set_autostart`` to
 the app state; outside it, restart and start-at-sign-in are refused.

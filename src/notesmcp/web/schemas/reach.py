@@ -1,4 +1,4 @@
-"""Who can reach this NotesMCP (Settings, Access, and the first-run steps)."""
+"""Who can reach this NotesMCP (Settings, Network, and the first-run steps)."""
 
 from __future__ import annotations
 

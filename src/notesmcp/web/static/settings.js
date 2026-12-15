@@ -108,18 +108,24 @@
       (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
       field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
+      '<p class="meta" id="password-relogin">Saving signs out every browser, this one included. Sign in again with the new password.</p>' +
+      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>";
     $("me-name").value = r[0].name;
   }
 
-  /* ---------------- access ---------------- */
+  /* ---------------- network and sign-in ---------------- */
+  // Where NotesMCP can be reached from; the panel loads and saves itself.
+  function paintNetwork() {
+    pane.innerHTML = '<div id="reach-panel"></div>';
+    NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
+  }
   function fetchAccess() {
     return NM.server.settings.security();
   }
-  function paintAccess(c) {
+  // Who can open NotesMCP, and signing browsers out.
+  function paintSignIn(c) {
     var gated = c.require_master_key_for_dashboard;
-    pane.innerHTML = '<div id="reach-panel"></div>' +
-      '<form id="access-form" class="panel u-pad-16 u-mt-12">' +
+    pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
       '<fieldset class="s-5c9d879"><legend class="s-80affcc"><h2 class="h2">Who can open NotesMCP?</h2></legend>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
@@ -130,7 +136,6 @@
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
       '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
-    NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
   }
 
   /* ---------------- keys ---------------- */
@@ -300,8 +305,8 @@
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
-  var PAINT = { profile: paintProfile, mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
+  var FETCH = { profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
+  var PAINT = { profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     tab = t; clearMessages();
@@ -397,7 +402,7 @@
     if (ph) {
       ph.disabled = true;
       NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces")).then(function (r) {
-        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=access">Open Access</a></p>'; return; }
+        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=network">Open Network</a></p>'; return; }
         if (r.kept) {
           $("phone-out").innerHTML = NM.keptKey(r, [
             { label: "Connect another phone", attrs: 'data-connect-phone data-existing="another"' },

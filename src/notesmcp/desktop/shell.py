@@ -107,12 +107,12 @@ class DesktopApp:
             self.server = ServerThread(settings, configure_app=self.attach)
             self.start()
             self._settings = settings
-            path = "/settings?tab=access"
+            path = "/settings?tab=network"
         except Exception as exc:  # keep the app usable: go back to what last worked, and say why
             logger.exception("desktop_restart_failed")
             self.server = ServerThread(previous, configure_app=self.attach)
             self.start()
-            path = "/settings?tab=access&restart_error=" + quote(str(exc))
+            path = "/settings?tab=network&restart_error=" + quote(str(exc))
         if self._window is not None:
             self._window.load_url(self.server.url + path)
 

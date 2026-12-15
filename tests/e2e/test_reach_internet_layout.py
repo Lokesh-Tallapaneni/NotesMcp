@@ -21,7 +21,7 @@ def _flow(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 320, "height": 800}).new_page()
-        _sign_in(page, server, "access")
+        _sign_in(page, server, "network")
         page.locator("input[name=mode][value=internet]").check()
         url = page.locator("#reach-url")
         expect(url).to_be_visible()

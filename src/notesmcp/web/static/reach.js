@@ -1,5 +1,5 @@
 /* Where this NotesMCP can be reached from, start at sign-in, and connecting an AI tool.
-   NM.reach.mount(el, {first}) draws it into Settings, Access (first=false) and into the steps that
+   NM.reach.mount(el, {first}) draws it into Settings, Network (first=false) and into the steps that
    follow the first password (first=true: Network access, then AI tools, one at a time, each with
    one primary button that saves and moves on). */
 (function () {
@@ -206,7 +206,7 @@
         NM.server.settings.restart().then(function () {
           return new Promise(function (ok) { setTimeout(ok, 1200); });
         }).then(function () { return NM.waitForServer(60); }).then(function () {
-          location.replace("/settings?tab=access");
+          location.replace("/settings?tab=network");
         }).catch(function (err) { rs.disabled = false; rs.textContent = "Restart now"; NM.toast(err.message); });
         return;
       }

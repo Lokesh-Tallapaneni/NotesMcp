@@ -86,11 +86,11 @@ NOTESMCP_SOURCES=local,github,notion,...      # which sources to wire up
 uv run notesmcp --web
 ```
 
-Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Access** and choose a sign-in password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
+Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fill in each source card. Then open **Settings → Profile** and choose a sign-in password: from then on you type that password, the master key keeps encrypting your credentials, and `notesmcp --reset-password` (run on the server machine) falls back to the master key if you forget it. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
 
 **Env still wins.** If a source's env var is set (e.g. `NOTESMCP_GITHUB_TOKEN`), it overrides the UI-stored value — handy for deployments or one-off rotations. The field shows `✅ env` in that case.
 
-**Access control.** `/settings/security` lets you configure an allowed-origin allowlist, allowed-IP/CIDR allowlist, and optionally require the master-key sign-in for the *whole* dashboard (not just `/settings`). Defaults are permissive (matches today's behavior) until you save restrictions.
+**Access control.** **Settings → Sign-in** (the old `/settings/security` link goes there) lets you configure an allowed-origin allowlist, allowed-IP/CIDR allowlist, and optionally require the master-key sign-in for the *whole* dashboard (not just `/settings`). Defaults are permissive (matches today's behavior) until you save restrictions.
 
 **Escape hatch.** If you lock yourself out via misconfigured allowlists, set `NOTESMCP_DISABLE_GATING=1` in the server environment to bypass the middleware entirely. Every request logs a warning when this is active.
 
@@ -601,7 +601,7 @@ The database copy (this command or `notesmcp --backup FILE`) does not hold attac
 
 **Master-key rotation** — the encrypted credentials in the DB are pinned to the master key. Rotate via `/settings/security/master-key` from the UI; the transaction re-encrypts every stored credential atomically and swaps the on-disk key file. Old session cookies are invalidated automatically.
 
-**Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Access > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
+**Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Sign-in > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
 
 - If you ALSO set `NOTESMCP_MASTER_KEY` in the environment, that always wins over the file. Rotating from the UI leaves the env var stale, so remove it first (or the app boots on the old key).
 - Run `notesmcp --doctor` after rotation — it verifies the key resolves and credentials decrypt.

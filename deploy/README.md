@@ -50,7 +50,7 @@ restart.
    `NOTESMCP_FIRST_KEY_FILE` changes the path.
 3. Open the service URL, sign in to **Settings** with the master key (Environment tab), then mint a key per
    device under Settings > Keys and revoke the first admin key if you like.
-4. **Settings > Access control**: turn on "Require master-key sign-in for the entire dashboard".
+4. **Settings > Sign-in**: choose "Only people who are signed in".
 5. **Settings > Connect**: add the providers you want (GitHub, Todoist, Notion, Dropbox); tokens are stored
    encrypted on the disk, not in the environment.
 

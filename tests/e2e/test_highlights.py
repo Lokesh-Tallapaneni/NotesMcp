@@ -43,9 +43,9 @@ def _settings(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        _sign_in(page, server, "access")
+        _sign_in(page, server, "signin")
         expect(page.locator("#access-form .kind-card").first).to_be_visible()
-        out["tab_selected"] = page.evaluate(TINT, ["#tab-access", ".settings-layout"])
+        out["tab_selected"] = page.evaluate(TINT, ["#tab-signin", ".settings-layout"])
         page.locator("#tab-keys").hover()
         page.wait_for_timeout(300)
         out["tab_hover"] = page.evaluate(TINT, ["#tab-keys", ".settings-layout"])

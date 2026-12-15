@@ -5048,7 +5048,7 @@ h2.palette-head {
 .src-cred > form {
   padding: 4px 16px 16px;
 }
-/* Who can reach NotesMCP (Settings, Access, and the first-run steps). */
+/* Where NotesMCP can be reached from (Settings, Network, and the first-run steps). */
 .reach-page {
   display: grid;
   gap: 16px;

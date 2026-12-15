@@ -19,7 +19,7 @@ pytestmark = pytest.mark.e2e
 GROUPS = {
     "Account": ["Profile", "Appearance", "Reminders"],
     "Connections": ["Sources", "MCP server", "Webhooks"],
-    "Security": ["Access", "API keys", "Master key"],
+    "Security": ["Network", "Sign-in", "API keys", "Master key"],
     "System": ["Data"],
 }
 
@@ -55,9 +55,9 @@ def _flow(server: Server) -> dict[str, Any]:
         page.get_by_role("tab", name="Appearance").click()
         expect(page.locator("#pane").get_by_role("heading", name="Theme")).to_be_visible()
         out["name_in_appearance"] = page.locator("#pane #me-form").count()
-        page.get_by_role("tab", name="Access").click()
+        page.get_by_role("tab", name="Sign-in").click()
         expect(page.locator("#pane #access-form")).to_be_visible()
-        out["password_in_access"] = page.locator("#pane #password-form").count()
+        out["password_in_signin"] = page.locator("#pane #password-form").count()
         # A link to an old tab still opens it.
         page.goto(f"{server.base_url}/settings?tab=mcp")
         expect(page.get_by_role("tab", name="MCP server")).to_have_attribute(
@@ -84,7 +84,7 @@ async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> No
     assert out["selected"] == "Profile" and out["url_tab"] == "profile"
     assert out["password"] == 1, "the sign-in password is on Profile"
     assert out["groups"] == [[k, v] for k, v in GROUPS.items()]
-    assert out["tab_count"] == 10
+    assert out["tab_count"] == 11
     assert out["after_arrow"] == "Sources"
-    assert out["name_in_appearance"] == 0 and out["password_in_access"] == 0
+    assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 0
     assert out["phone_heads_hidden"] and out["phone_one_line"] and out["phone_no_overflow"]
