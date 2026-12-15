@@ -45,8 +45,8 @@ import app.notesmcp.android.ui.feature.projects.CatalogToast
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
-import app.notesmcp.android.ui.feature.tasks.BatchNotice
 import app.notesmcp.android.ui.feature.tasks.BatchToast
+import app.notesmcp.android.ui.feature.tasks.changedTheList
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,7 +68,7 @@ fun ArchiveRoute(
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     // A restore (or its Undo) changes what is archived, so the list is read again.
-    LaunchedEffect(batchState.notice?.id) { if (batchState.notice is BatchNotice.Done) viewModel.refreshNow() }
+    LaunchedEffect(batchState.notice?.id) { if (batchState.notice?.changedTheList() == true) viewModel.refreshNow() }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.archive_title)) { archived ->
             archiveRows(

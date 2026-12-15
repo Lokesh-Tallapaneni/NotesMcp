@@ -191,4 +191,12 @@ class BatchActionsViewModelTest {
         assertEquals("Data › API", notice.target)
         assertEquals(listOf(listOf("a", "b") to ItemAction.MoveToProject("p1")), batch.calls)
     }
+
+    @Test
+    fun `the list is read again after any batch that changed something, even a partial one`() {
+        assertTrue(BatchNotice.Done(1, 2, ItemAction.Complete()).changedTheList())
+        assertTrue(BatchNotice.Partial(2, done = 1, failed = 1, firstError = AppError.Offline).changedTheList())
+        assertFalse(BatchNotice.Failed(3, AppError.Offline).changedTheList())
+        assertFalse(BatchNotice.Unavailable(4, offline = true).changedTheList())
+    }
 }

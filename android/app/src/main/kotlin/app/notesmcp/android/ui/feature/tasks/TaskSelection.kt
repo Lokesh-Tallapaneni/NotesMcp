@@ -74,6 +74,12 @@ fun SelectableTaskRow(
 }
 
 /**
+ * Whether a batch changed something the list does not show yet, so it is read again: a partial batch changed some
+ * items too. An online write leaves no pending row for a screen to lay over its rows (Upcoming's due groups).
+ */
+internal fun BatchNotice.changedTheList(): Boolean = this is BatchNotice.Done || this is BatchNotice.Partial
+
+/**
  * Selection for a list screen: the selection bar's sheets, its toast at the bottom, Back to clear, and [onChanged]
  * after a change so the list reads the server again. [allIds] are the rows Select all takes.
  */
@@ -90,7 +96,7 @@ fun TaskSelectionHost(
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     ClearSelectionWhenRowsChange(Unit, batch::onEvent)
     val changed = rememberUpdatedState(onChanged)
-    LaunchedEffect(state.notice?.id) { if (state.notice is BatchNotice.Done) changed.value() }
+    LaunchedEffect(state.notice?.id) { if (state.notice?.changedTheList() == true) changed.value() }
     Box(modifier.fillMaxSize()) {
         content(RowSelection(state, batch::onEvent) { sheet = it })
         BatchToast(state.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
