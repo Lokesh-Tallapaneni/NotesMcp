@@ -1048,3 +1048,32 @@ async def test_a_type_with_rule_breaks_still_starts_its_rows_in_the_top_third_on
     out = await asyncio.to_thread(_phone_breaks, world)
     assert out["row_top"] < 844 / 3, out
     assert out["chip_height"] <= 32, out
+
+
+def _column_keys(world: World) -> dict[str, Any]:
+    focused = "() => { const el = document.activeElement; return el.value || el.textContent; }"
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        page.locator("#rec-display").click()
+        box = page.locator('#display-menu input[value="website"]')
+        box.focus()
+        with page.expect_response(lambda r: "/records/find" in r.url):
+            page.keyboard.press("Space")
+        expect(page.locator('#display-menu input[value="website"]')).to_be_checked()
+        out["after_tick"] = page.evaluate(focused)
+        page.locator("[data-cols-reset]").focus()
+        with page.expect_response(lambda r: "/records/find" in r.url):
+            page.keyboard.press("Enter")
+        expect(page.locator('#display-menu input[value="website"]')).not_to_be_checked()
+        out["after_reset"] = page.evaluate(focused)
+        return out
+
+    return _browse(world, go)
+
+
+async def test_column_choices_keep_keyboard_focus_after_the_menu_redraws(world: World) -> None:
+    out = await asyncio.to_thread(_column_keys, world)
+    assert out == {"after_tick": "website", "after_reset": "Default columns"}

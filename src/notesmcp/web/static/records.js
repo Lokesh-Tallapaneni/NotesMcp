@@ -333,8 +333,8 @@
     var ordered = shown.filter(function (n) { return names.indexOf(n) >= 0; }).concat(names.filter(function (n) { return shown.indexOf(n) < 0; }));
     if (!onBoard) html += part("Columns", '<ol class="col-order">' + ordered.map(function (n) {
       var label = esc(human(n));
-      return '<li draggable="true" data-col="' + esc(n) + '"><span class="drag-grip" aria-hidden="true">⋮⋮</span><label><input type="checkbox" value="' + esc(n) + '"' + (shown.indexOf(n) >= 0 ? " checked" : "") + "> " + label + '</label><button type="button" class="btn quiet" data-col-move="-1" aria-label="Move ' + label + ' up">↑</button><button type="button" class="btn quiet" data-col-move="1" aria-label="Move ' + label + ' down">↓</button></li>';
-    }).join("") + '</ol><button type="button" class="btn quiet" data-cols-reset>Default columns</button>');
+      return '<li draggable="true" data-col="' + esc(n) + '"><span class="drag-grip" aria-hidden="true">⋮⋮</span><label><input type="checkbox" value="' + esc(n) + '" data-focus-key="col:' + esc(n) + '"' + (shown.indexOf(n) >= 0 ? " checked" : "") + "> " + label + '</label><button type="button" class="btn quiet" data-col-move="-1" aria-label="Move ' + label + ' up">↑</button><button type="button" class="btn quiet" data-col-move="1" aria-label="Move ' + label + ' down">↓</button></li>';
+    }).join("") + '</ol><button type="button" class="btn quiet" data-cols-reset data-focus-key="cols-reset">Default columns</button>');
     if (tab.views.length || unsaved()) html += part("Views", tab.views.map(function (v) {
       return '<div class="view-line"><span>' + esc(v.name) + '</span><button type="button" class="btn quiet danger" data-view-del="' + esc(v.id) + '" aria-label="Delete view ' + esc(v.name) + '">Delete</button></div>';
     }).join("") + '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save current view…</button>");
@@ -359,12 +359,17 @@
     box.addEventListener("drop", function (e) { e.preventDefault(); });
     box.addEventListener("dragend", function () { if (dragged) { dragged.classList.remove("is-dragging"); dragged = null; applyColumns(); } });
   }
-  // A redraw after a change keeps the menu open on the same choice.
+  // A redraw after a change keeps the menu open on the same choice: a control is found again by its focus key,
+  // its label or its id.
   function repaintDisplay() {
     if (!display) return;
-    var focused = document.activeElement && display.box.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.id : null;
+    var el = document.activeElement, found = null;
+    if (el && display.box.contains(el)) {
+      var key = el.getAttribute("data-focus-key"), label = el.getAttribute("aria-label");
+      found = key ? '[data-focus-key="' + CSS.escape(key) + '"]' : label ? '[aria-label="' + CSS.escape(label) + '"]' : el.id ? "#" + CSS.escape(el.id) : null;
+    }
     display.box.innerHTML = displayHtml();
-    var again = focused && (display.box.querySelector('[aria-label="' + focused + '"]') || document.getElementById(focused));
+    var again = found && display.box.querySelector(found);
     if (again) again.focus();
   }
   // The menu's order and ticks are the table's columns; the default order and set mean no choice at all.
