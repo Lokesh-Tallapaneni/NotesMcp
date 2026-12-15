@@ -188,6 +188,23 @@
     "items"
    ]
   },
+  "GET /api/ui/agent-chats/search": {
+   "params": [
+    "query:chat_id",
+    "query:q*"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
+  "GET /api/ui/agent-chats/{chat_id}/export": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "GET /api/ui/agent-chats/{chat_id}/view": {
    "params": [
     "path:chat_id*",
@@ -821,6 +838,7 @@
     "query:q",
     "query:ready_only",
     "query:remote",
+    "query:sort",
     "query:source",
     "query:tag_ids",
     "query:tags",
@@ -1093,6 +1111,13 @@
    "body": [],
    "response": [
     "name"
+   ]
+  },
+  "GET /api/v1/settings/phone-tabs": {
+   "params": [],
+   "body": [],
+   "response": [
+    "tabs"
    ]
   },
   "GET /api/v1/settings/reach": {
@@ -2928,6 +2953,15 @@
    ],
    "response": [
     "name"
+   ]
+  },
+  "PUT /api/v1/settings/phone-tabs": {
+   "params": [],
+   "body": [
+    "tabs*"
+   ],
+   "response": [
+    "tabs"
    ]
   },
   "PUT /api/v1/settings/reach": {

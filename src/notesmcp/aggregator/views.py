@@ -23,7 +23,7 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.fence import Fence
 from notesmcp.core.ids import ItemId, TagId
-from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.models import Item, ItemQuery, Project, SearchSort, Tag
 from notesmcp.core.relationships import (
     Graph,
     ItemRelationships,
@@ -353,10 +353,11 @@ class ViewsCollaborator(CallerCache):
         offset: int = 0,
         source: str | None = None,
         filters: ItemQuery | None = None,
+        sort: SearchSort = "best",
     ) -> list[SearchHit]:
         text, source, filters = self._resolve_search(text, source, filters)
         pairs = await self._cache.search_items_with_snippets(
-            text, limit=limit, offset=offset, source=source, filters=filters
+            text, limit=limit, offset=offset, source=source, filters=filters, sort=sort
         )
         tagged = await self._items_with_tags([row for row, _ in pairs])
         return [
