@@ -16,7 +16,7 @@
     MONTH + "\\s+" + DAY_NUMBER + "(?:,?\\s+\\d{4})?|" + DAY_NUMBER + "\\s+(?:of\\s+)?" + MONTH + "(?:,?\\s+\\d{4})?|" + WEEKDAY + ")";
   var DATE_WORD = new RegExp("(?:^|\\s)(" + NM.DATE_PHRASE + ")(?=\\s|$)", "i");
   var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
-  /* p1 to p4, as in Todoist: p1 is the most urgent. */
+  /* p1 to p4, as common task apps write them: p1 is the most urgent. */
   var P_WORD = /(?:^|\s)(p[1-4])(?=\s|$)/i, P_LEVEL = { p1: "urgent", p2: "high", p3: "medium", p4: "low" };
   /* "project:Home", "project:Work/API" (a path), 'project:"Garden plans"'. */
   var PROJECT_WORD = /(?:^|\s)project:("[^"]+"|\S+)(?=\s|$)/i;

@@ -180,7 +180,7 @@
       .then(function () { NM.toast(done || "Copied"); }, function (err) { NM.toast(err.message); });
   };
 
-  /* A Copy button on each code block of rendered markdown under root, as GitHub does: selecting
+  /* A Copy button on each code block of rendered markdown under root, as code hosts do: selecting
      a command by hand is fiddly, worst on a phone. Safe to call again after a repaint. */
   NM.codeCopy = function (root) {
     root.querySelectorAll(".md pre").forEach(function (pre) {

@@ -57,12 +57,12 @@ def test_p29_route_does_not_overfetch_earlier_pages(
     seen: list[tuple[int, int]] = []
     real = cache.search_items_with_snippets
 
-    async def spy(text, *, limit=50, offset=0, source=None, filters=None):  # type: ignore[no-untyped-def]
+    async def spy(text, *, limit=50, offset=0, **rest):  # type: ignore[no-untyped-def]
         seen.append((limit, offset))
-        return await real(text, limit=limit, offset=offset, source=source, filters=filters)
+        return await real(text, limit=limit, offset=offset, **rest)
 
     monkeypatch.setattr(cache, "search_items_with_snippets", spy)
-    cursor = offset_cursor(400, query_fingerprint("search", "x", None))
+    cursor = offset_cursor(400, query_fingerprint("search", "x", None, "best"))
     client.get(f"/api/v1/queries/find-items?q=x&limit=10&cursor={cursor}", headers=HEADERS)
     assert seen == [(11, 400)]
 
