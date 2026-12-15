@@ -98,7 +98,7 @@ class AgentChatsMixin(AgentMessagesMixin):
         async with self._db.query(" ".join(sql), params) as cur:
             return [_chat(r) async for r in cur]
 
-    async def newest_unread_by_chat(self, loopback: str) -> dict[str, StoredChatMessage]:
+    async def get_newest_unread_by_chat(self, loopback: str) -> dict[str, StoredChatMessage]:
         """Per chat, the newest message for the person (``loopback`` or a person key) after their
         read mark; a chat with none is left out.
 

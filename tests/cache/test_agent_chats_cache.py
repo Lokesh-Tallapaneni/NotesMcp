@@ -208,5 +208,5 @@ async def test_a_message_after_a_pruned_one_is_unread_past_the_read_mark(
     await cache.mark_chat_seen(chat.id)
     await _prune(cache, read)
     await _post(cache, chat.id, ["__local__"], from_prefix="amy", body="a new answer")
-    newest = (await cache.newest_unread_by_chat("__local__"))[chat.id]
+    newest = (await cache.get_newest_unread_by_chat("__local__"))[chat.id]
     assert newest.body == "a new answer"

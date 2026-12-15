@@ -352,7 +352,7 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     recent: list[ChatSummary] = []
     older: list[ChatSummary] = []
     started: set[str] = set()
-    unread = await cache.newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
+    unread = await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
     for chat in await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
         summary = await _summary(cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id))
         started.add(chat.id)
@@ -533,7 +533,7 @@ async def chat_view(
     agents = await _Agents.load(cache)
     newest = None
     if before is None:
-        newest = (await cache.newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
+        newest = (await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
     summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)), newest)
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
