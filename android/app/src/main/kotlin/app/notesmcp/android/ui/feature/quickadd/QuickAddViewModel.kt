@@ -66,6 +66,8 @@ private const val SAVED_TEXT = "text"
 private const val SAVED_IS_TASK = "isTask"
 private const val SAVED_PROJECT = "projectId"
 private const val SAVED_OPENED_AS = "openedAs"
+private val SPACING = Regex("\\s+")
+private val WORD = Regex("\\S+")
 
 /**
  * The capture line and what it means. Saving writes to the outbox first, so it works with no connection; the sheet
@@ -121,10 +123,7 @@ class QuickAddViewModel(
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
             is QuickAddEvent.Opened -> opened(event.asTask)
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
-            // Every word of it is marked plain, so undoing "at 4pm" does not leave "4pm" to be read again.
-            is QuickAddEvent.Unrecognise -> mutable.update {
-                it.withText(it.text.replaceFirst(event.word, event.word.split(" ").joinToString(" ") { w -> "\\" + w }))
-            }
+            is QuickAddEvent.Unrecognise -> mutable.update { it.withText(markedPlain(it.text, event.word)) }
             QuickAddEvent.Save -> save()
         }
     }
@@ -134,6 +133,18 @@ class QuickAddViewModel(
         if (savedState.contains(SAVED_OPENED_AS)) return
         savedState[SAVED_OPENED_AS] = asTask
         if (asTask != null) mutable.update { it.copy(openedAs = asTask, isTask = asTask) }
+    }
+
+    /**
+     * [draft] with the recognised [phrase] marked plain. The chip joins its words with one space, while the draft
+     * may have several spaces or a tab between them, so the words are matched with any spacing, and the draft's own
+     * spacing is kept. Every word is marked, so undoing "at 4pm" does not leave "4pm" to be read again.
+     */
+    private fun markedPlain(draft: String, phrase: String): String {
+        val words = phrase.trim().split(SPACING)
+        val found = Regex(words.joinToString(SPACING.pattern) { Regex.escape(it) }).find(draft) ?: return draft
+        val marked = found.value.replace(WORD) { "\\" + it.value }
+        return draft.replaceRange(found.range, marked)
     }
 
     private fun appended(draft: String, shared: String): String = when {

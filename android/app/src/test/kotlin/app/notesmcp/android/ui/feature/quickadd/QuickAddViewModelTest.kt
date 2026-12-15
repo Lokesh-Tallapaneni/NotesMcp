@@ -45,6 +45,18 @@ class QuickAddViewModelTest {
     }
 
     @Test
+    fun `undoing a recognised time works whatever spacing the draft has`() = runTest {
+        for (draft in listOf("Call at   4pm", "Call at\t4pm", "Call at 4pm")) {
+            val vm = viewModel(SavedStateHandle())
+            vm.onEvent(QuickAddEvent.TextChanged(draft))
+            val chip = vm.state.value.parsed.recognised.single().text
+            vm.onEvent(QuickAddEvent.Unrecognise(chip))
+            assertEquals(draft, null, vm.state.value.parsed.dueTime)
+            assertTrue(draft, vm.state.value.parsed.recognised.isEmpty())
+        }
+    }
+
+    @Test
     fun `shared text fills an empty line`() = runTest {
         val vm = viewModel()
         vm.onEvent(QuickAddEvent.Shared("Read the RFC"))
