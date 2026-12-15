@@ -20,8 +20,9 @@ import app.notesmcp.android.ui.designsystem.tokens.Radii
 import kotlinx.coroutines.delay
 
 /**
- * Brings [postId] into view once, reading earlier pages until it is there (at most [FOCUS_PAGES]), and stops
- * following the newest so a growing answer does not pull it away. Returns the post while it is tinted.
+ * Brings [postId] into view once, reading earlier pages until it is there (at most [FOCUS_PAGES] on its own, then
+ * each page the person loads), and stops following the newest so a growing answer does not pull it away. Returns
+ * the post while it is tinted.
  */
 @Composable
 internal fun focusedPost(
@@ -37,19 +38,24 @@ internal fun focusedPost(
     LaunchedEffect(postId, state.posts.size, state.loadingEarlier) {
         if (done || postId == null) return@LaunchedEffect
         val index = state.posts.indexOfFirst { it.id == postId }
-        when {
-            index >= 0 -> {
+        when (focusStep(index, state.loadingEarlier, state.hasEarlier, pages)) {
+            FocusStep.SCROLL -> {
                 done = true
                 follow.following = false
                 list.scrollToItem((if (state.hasEarlier) 1 else 0) + index)
                 flashing = postId
             }
-            state.loadingEarlier -> Unit
-            state.hasEarlier && pages < FOCUS_PAGES -> {
+            FocusStep.WAIT -> Unit
+            FocusStep.AT_LIMIT -> {
+                // Still wanted: stop at the top beside Earlier, and each page loaded by hand looks for it again.
+                follow.following = false
+                list.scrollToItem(0)
+            }
+            FocusStep.LOAD_EARLIER -> {
                 pages++
                 onEvent(ChatEvent.LoadEarlier)
             }
-            else -> done = true
+            FocusStep.GIVE_UP -> done = true
         }
     }
     LaunchedEffect(flashing) {
@@ -69,6 +75,17 @@ internal fun FoundTint(on: Boolean, content: @Composable () -> Unit) {
         label = "found"
     )
     Box(Modifier.background(tint, Radii.control)) { content() }
+}
+
+internal enum class FocusStep { SCROLL, WAIT, LOAD_EARLIER, AT_LIMIT, GIVE_UP }
+
+/** What reaching the focused post needs next, given where it is ([index], -1 when not loaded) and the pages read. */
+internal fun focusStep(index: Int, loadingEarlier: Boolean, hasEarlier: Boolean, pages: Int): FocusStep = when {
+    index >= 0 -> FocusStep.SCROLL
+    loadingEarlier -> FocusStep.WAIT
+    hasEarlier && pages < FOCUS_PAGES -> FocusStep.LOAD_EARLIER
+    hasEarlier -> FocusStep.AT_LIMIT
+    else -> FocusStep.GIVE_UP
 }
 
 private const val FOCUS_PAGES = 10

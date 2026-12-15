@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android agent chat: a search result older than the ten pages the chat reads on its own is no longer dropped. The chat stops beside Earlier, and loading earlier messages brings the result into view.
 - Android agent chat: a message that arrives while the open chat is being marked read is marked read too, instead of staying unread until the chat is reopened.
 - Android agent chat: Archive closes the chat only once the server has archived it. If it fails, the chat stays open and the error is shown.
 - Android Connect: when sign-in fails with the keyboard up, the error message is scrolled into view, even when the checklist above it is taller than the room left.
