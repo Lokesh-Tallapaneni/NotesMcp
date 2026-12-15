@@ -20,7 +20,13 @@
   var address = new URLSearchParams(location.search);
   var filter = address.get("show") === "attention" ? "attention" : "all";
   var treeQ = (address.get("q") || "").trim();
-  var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, mapZoom = 1;
+  var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, MAP_ZOOM_KEY = "nm.mapZoom";
+  // The zoom you pick is there on your next visit.
+  var mapZoom = (function () {
+    var kept = 1;
+    try { kept = Number(localStorage.getItem(MAP_ZOOM_KEY)) || 1; } catch (e) { kept = 1; }
+    return Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, kept));
+  })();
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
   function links(d) {
@@ -159,7 +165,8 @@
 
   /* ---------------- map ---------------- */
   var MAX_CARDS = 120;
-  var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
+  // One column per step of a chain, so the map reads left to right to the last thing waiting.
+  function columnHead(step) { return step === 0 ? "Can start now or in progress" : step === 1 ? "Waiting" : "Waiting · step " + (step + 1); }
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
   var RAIL = NM.below("rail"), narrow = RAIL.matches, project = address.get("project") || "";
   /* A phone hides the Graph / List switch, so it always shows List; a wider screen follows the link's choice. */
@@ -268,11 +275,11 @@
       drawn = related.slice().sort(function (a, b) { return weight(b) - weight(a); }).slice(0, MAX_CARDS);
     }
     var cols = [];
-    drawn.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
+    drawn.forEach(function (n) { var c = depth[n.id]; (cols[c] = cols[c] || []).push(n); });
     var W = 240, H = 102, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
     for (var ci = 0; ci < cols.length; ci++) {
       if (!cols[ci]) continue;
-      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + COLS[ci] + "</text>";
+      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + columnHead(ci) + "</text>";
       cols[ci].forEach(function (n, ri) {
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
@@ -302,7 +309,7 @@
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
     var key = '<div class="meta s-483a008"><span class="s-9f45477"><span>→ Must finish first</span><span class="s-dd8612f">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
+    var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="fit">Fit</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
     host.innerHTML = back + banner + zoomBar + '<div class="panel s-c5e0e08" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets."><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
     fitTitles(W - 34 - 12);
   }
@@ -421,6 +428,15 @@
   }).catch(function () {});
   /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.
      The drawing itself is untouched; only its displayed size changes, so links and focus keep working. */
+  // The whole map inside the panel's width and the window below the panel's top.
+  function fitZoom() {
+    var panel = document.getElementById("map-panel"), svg = panel && panel.querySelector("svg");
+    if (!svg) return mapZoom;
+    var pad = 16, room = window.innerHeight - panel.getBoundingClientRect().top - pad;
+    var byWidth = (panel.clientWidth - pad) / Number(svg.getAttribute("data-w"));
+    var byHeight = room / Number(svg.getAttribute("data-h"));
+    return Math.min(byWidth, Math.max(byHeight, MAP_ZOOM_MIN));
+  }
   function setMapZoom(next, cx, cy) {
     var panel = document.getElementById("map-panel"), svg = panel && panel.querySelector("svg");
     if (!svg) return;
@@ -429,6 +445,7 @@
     var ratio = z / mapZoom, ax = cx == null ? panel.clientWidth / 2 : cx, ay = cy == null ? panel.clientHeight / 2 : cy;
     var left = (panel.scrollLeft + ax) * ratio - ax, top = (panel.scrollTop + ay) * ratio - ay;
     mapZoom = z;
+    try { localStorage.setItem(MAP_ZOOM_KEY, String(z)); } catch (e) { /* private mode: the zoom lasts this visit */ }
     svg.setAttribute("width", String(Math.round(Number(svg.getAttribute("data-w")) * z)));
     svg.setAttribute("height", String(Math.round(Number(svg.getAttribute("data-h")) * z)));
     panel.scrollLeft = left; panel.scrollTop = top;
@@ -439,7 +456,7 @@
     var z = e.target.closest("[data-zoom]");
     if (!z) return;
     var how = z.getAttribute("data-zoom");
-    setMapZoom(how === "in" ? mapZoom * MAP_ZOOM_STEP : how === "out" ? mapZoom / MAP_ZOOM_STEP : 1);
+    setMapZoom(how === "in" ? mapZoom * MAP_ZOOM_STEP : how === "out" ? mapZoom / MAP_ZOOM_STEP : how === "fit" ? fitZoom() : 1);
   });
   document.addEventListener("keydown", function (e) {
     if (e.target.id !== "map-panel" || e.metaKey || e.ctrlKey || e.altKey) return;

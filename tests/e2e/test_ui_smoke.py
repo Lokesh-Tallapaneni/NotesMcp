@@ -1716,14 +1716,18 @@ def _tree_kinds(seeded: Seeded) -> dict[str, str]:
         for title in ("Kind task", "Kind note"):
             row = page.locator("tbody tr", has_text=title)
             row.wait_for()
-            out[title] = row.locator("td").first.locator(".meta").inner_text()
+            cell = row.locator("td").first
+            out[title] = cell.locator("svg.st").first.get_attribute("aria-label") or ""
+            out[title + " words"] = cell.inner_text().strip()
         browser.close()
     return out
 
 
-async def test_tree_rows_label_tasks_and_notes(seeded: Seeded) -> None:
+async def test_tree_rows_mark_tasks_and_notes_by_icon_alone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
-    assert out == {"Kind task": "Task", "Kind note": "Note"}
+    # The icon names the kind for a screen reader; the row no longer repeats it in words.
+    assert out["Kind task"] == "Open" and out["Kind note"] == "Note"
+    assert out["Kind task words"] == "Kind task" and out["Kind note words"] == "Kind note"
 
 
 def _map_controls(seeded: Seeded) -> dict[str, object]:
