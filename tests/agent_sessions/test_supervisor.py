@@ -661,6 +661,27 @@ async def test_an_answer_in_a_group_reaches_the_agents_it_tags(
     assert await env.inbox("nmcp_bob") == []
 
 
+async def test_a_tagged_copy_that_cannot_be_sent_names_who_missed_it(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = Script(behaviour=lambda text, n: "@Alice please write the tests")
+    planner = await env.add_agent("Planner", script)
+    chat_id = await _group(env, "approve")
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 1)
+    await env.send("nmcp_planner", "nmcp_alice", "an earlier note, still unread")
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=chat_id,
+        body="@Planner plan the launch", reply_to=None,
+    )  # fmt: skip
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    inbox = await until(lambda: _two(env.inbox(LOOPBACK_PREFIX)))
+    assert [m.body for m in inbox] == [
+        "@Alice please write the tests",
+        "Planner's answer did not reach Alice: too many of its messages to Alice are still unread.",
+    ]
+
+
 async def test_a_group_turn_names_the_other_members_and_their_runtimes(env: Env) -> None:
     planner = await env.add_agent("Planner")
     await env.add_agent("Coder")

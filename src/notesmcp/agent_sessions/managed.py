@@ -116,8 +116,9 @@ _NOTICE: Final[dict[str, str]] = {
 }
 
 NOT_SENT: Final = "{name}'s answer was not sent: {why}."
+NOT_REACHED: Final = "{name}'s answer did not reach {to}: {why}."
 _NOT_SENT_WHY: Final[dict[str, str]] = {
-    "pending_limit_exceeded": "too many of its messages to you are still unread",
+    "pending_limit_exceeded": "too many of its messages to {to} are still unread",
     "message_too_large": "it was too long",
 }
 
@@ -817,26 +818,42 @@ class ManagedAgent:
             try:
                 sent = await self._post(recipients, body, batch, reply_to=last.id)
             except NotesMCPError as e:
-                await self._not_sent(batch, e)
+                await self._not_sent(batch, e, recipients)
                 continue
             first = first or sent
         return first
 
-    async def _not_sent(self, batch: Batch, error: NotesMCPError) -> None:
-        """Tell whoever waits that the answer did not go, and why; the turn itself still counts."""
+    async def _not_sent(self, batch: Batch, error: NotesMCPError, missed: list[str]) -> None:
+        """Tell the writer that the answer, or a tagged agent's copy of it, did not go, and why.
+
+        The turn itself still counts. A notice that cannot be stored either is only logged.
+        """
         logger.warning(
-            "agent_reply_not_sent", extra={"agent_id": self.agent_id, "error": str(error)}
+            "agent_reply_not_sent",
+            extra={"agent_id": self.agent_id, "missed": missed, "error": str(error)},
         )
         if isinstance(error, DuplicateAskError):
             return  # The same answer went already (a restarted turn).
-        await messaging.post_notice(
-            self._host.cache,
-            self._host.publish,
-            chat_id=batch.chat.id,
-            to_prefix=batch.answers.from_prefix,
-            body=NOT_SENT.format(name=self._row.name, why=_why_not_sent(error)),
-            reply_to=batch.answers.id,
-        )
+        writer = batch.answers.from_prefix
+        if writer in missed:
+            body = NOT_SENT.format(name=self._row.name, why=_why_not_sent(error, to="you"))
+        else:
+            names = await self._names(missed)
+            to = ", ".join(names[p] for p in missed)
+            body = NOT_REACHED.format(name=self._row.name, to=to, why=_why_not_sent(error, to=to))
+        try:
+            await messaging.post_notice(
+                self._host.cache,
+                self._host.publish,
+                chat_id=batch.chat.id,
+                to_prefix=writer,
+                body=body,
+                reply_to=batch.answers.id,
+            )
+        except NotesMCPError as e:
+            logger.warning(
+                "agent_not_sent_notice_failed", extra={"agent_id": self.agent_id, "error": str(e)}
+            )
 
     async def _tagged(self, batch: Batch, body: str, *, besides: str) -> list[str]:
         """The group's other agents ``body`` tags by name (all of them for @all)."""
@@ -921,9 +938,11 @@ def _newest_within(lines: list[str], max_bytes: int) -> list[str]:
     return kept[::-1]
 
 
-def _why_not_sent(error: NotesMCPError) -> str:
+def _why_not_sent(error: NotesMCPError, *, to: str) -> str:
+    """Why an answer to ``to`` did not go, in a sentence for the person."""
     text = str(error)
-    return next((why for code, why in _NOT_SENT_WHY.items() if code in text), text.rstrip("."))
+    why = next((w for code, w in _NOT_SENT_WHY.items() if code in text), None)
+    return why.format(to=to) if why is not None else text.rstrip(".")
 
 
 def _reply_hop(batch: Batch) -> int:

@@ -242,6 +242,20 @@ async def test_a_declined_message_frees_its_place_under_the_pair_cap(
     assert again.body == "please review"
 
 
+async def test_a_decline_whose_notice_cannot_be_stored_keeps_the_message_waiting(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The agent has as many unread lines from the person as the cap allows.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 1)
+    await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="hi")
+    held = await _held(cache, wake)
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await agent_chats.decline(cache, held.id, reason="not now")
+    row = await cache.get_chat_message(held.id)
+    assert row is not None and row.held == "approval"
+    assert await _inbox(cache, wake, "amy") == ["hi"]
+
+
 async def test_a_message_waiting_for_approval_still_counts_under_the_cap(
     cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:

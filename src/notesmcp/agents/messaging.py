@@ -603,7 +603,11 @@ async def post_notice(
     reply_to: str | None,
     change: str = "post",
 ) -> str:
-    """A line from this server in a chat, to ``to_prefix``: never held and never answered."""
+    """A line from this server in a chat, to ``to_prefix``: never held and never answered.
+
+    Raises when ``to_prefix`` already has as many unread lines from this server as a pair may
+    hold, so a caller in a transaction keeps what the notice was meant to explain.
+    """
     notice_id = new_ulid()
     inserted = await cache.insert_post(
         chat_id=chat_id,
@@ -620,7 +624,9 @@ async def post_notice(
         max_unacked=MAX_UNACKED_PER_PAIR,
     )
     if not inserted:
-        logger.warning("agent_notice_not_posted", extra={"chat_id": chat_id, "to": to_prefix})
+        raise _pending_limit_exceeded(
+            MAX_UNACKED_PER_PAIR, from_prefix=LOOPBACK_PREFIX, to_prefix=to_prefix
+        )
     await announce_chat(cache, publish_event, chat_id=chat_id, change=change)
     return notice_id
 
