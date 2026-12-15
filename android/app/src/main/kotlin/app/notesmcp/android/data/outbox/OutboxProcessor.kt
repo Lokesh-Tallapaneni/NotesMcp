@@ -132,7 +132,8 @@ class OutboxProcessor(
             attempts = start.attempts + 1
         )
         outbox.update(sending)
-        val request = AgentChatPostRequestDto(post.body, post.replyTo, start.idempotencyKey)
+        val request =
+            AgentChatPostRequestDto(post.body, post.replyTo, start.idempotencyKey, post.mentions.ifEmpty { null })
         return when (val result = api.agents.post(post.chatId, request)) {
             is AppResult.Failure -> failed(sending, result.error)
             is AppResult.Success -> {

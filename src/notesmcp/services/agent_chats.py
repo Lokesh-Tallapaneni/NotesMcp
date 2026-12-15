@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -52,21 +53,24 @@ async def post_from_owner(
     body: str,
     reply_to: str | None,
     publish_event: messaging.EventPublisher | None = None,
+    mentions: Sequence[str] | None = None,
 ) -> messaging.SentPost:
     """Post the owner's ``body`` in a chat: to the tagged agents, the replied-to agent, or all.
 
-    The owner's posts are never held, and posting lifts the chat's loop pause.
+    ``mentions`` are agents picked from the @ menu, by prefix: they count however the text now
+    names them (a rename since would otherwise send the message to everyone), together with
+    tags typed by hand. The owner's posts are never held, and posting lifts the chat's loop pause.
     """
     chat = await _chat_to_post_in(cache, chat_id)
     names = await member_names(cache, chat_id)
-    mentions = chat_routing.parse_mentions(body, names)
+    tagged = await _tagged(cache, body, names, picked=mentions or ())
     reply_author = await _reply_author(cache, chat_id, reply_to)
     # An untagged message skips agents whose key was revoked; a tag names one on purpose.
     reachable = list(names)
-    if not isinstance(mentions, list):
+    if not isinstance(tagged, list):
         reachable = [p for p in names if not await messaging.is_key_dead(cache, p)]
     recipients = chat_routing.resolve_recipients(
-        reachable, mentions=mentions, reply_to_author=reply_author
+        reachable, mentions=tagged, reply_to_author=reply_author
     )
     if not recipients:
         raise ValidationError(field="body", reason="nobody in this chat can read that message")
@@ -79,12 +83,26 @@ async def post_from_owner(
             body=body,
             reply_to=reply_to,
             chat_id=chat_id,
-            mentions=mentions,
+            mentions=tagged,
             publish_event=publish_event,
         )
         if chat.reply_count or chat.paused_at:
             await cache.update_chat(chat_id, reply_count=0, paused_at=None)
     return sent
+
+
+async def _tagged(
+    cache: UnifiedCache, body: str, names: dict[str, str], *, picked: Sequence[str]
+) -> chat_routing.Mentions:
+    """The agents ``body`` tags by name, with those picked from the @ menu; @all wins."""
+    for prefix in picked:
+        if prefix not in names:
+            name = (await cache.list_agent_names([prefix])).get(prefix, prefix)
+            raise ValidationError(field="mentions", reason=f"{name} is not in this chat.")
+    typed = chat_routing.parse_mentions(body, names)
+    if typed == "all" or not picked:
+        return typed
+    return list(dict.fromkeys([*(typed or []), *picked]))
 
 
 async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:

@@ -20,6 +20,7 @@ from veloce import LiveServer  # noqa: E402
 
 from notesmcp.agent_sessions.runtime import TurnError  # noqa: E402
 from notesmcp.agent_sessions.supervisor import Supervisor  # noqa: E402
+from notesmcp.agents import messaging  # noqa: E402
 from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from notesmcp.web.state import wake_registry  # noqa: E402
@@ -230,6 +231,41 @@ async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> 
     assert out["answers"] == ["Planner"]
     assert out["builder_turns"] == 0
     assert out["tag"] == "@Planner"
+
+
+async def test_an_agent_picked_from_the_menu_gets_it_after_a_rename(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={
+                "name": "Launch",
+                "members": [planner["key_prefix"], builder["key_prefix"]],
+                "mode": "auto",
+            },
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Launch")
+        box = chat.get_by_role("textbox", name="Message")
+        box.fill("@Pl")
+        expect(page.get_by_role("option").first).to_contain_text("Planner")
+        box.press("Enter")
+        box.press_sequentially("plan it")
+        # Renamed while the message is being written: the text no longer names it.
+        rename = messaging.register(
+            live.svc.cache, prefix=planner["key_prefix"], display_name="Strategist"
+        )
+        live.call(rename)
+        box.press("Enter")
+        expect(chat.locator(".ac-agent", has_text="re:")).to_have_count(1)
+        time.sleep(1.5)
+        return {"builder_turns": live.scripts.get("builder", Script()).turn}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["builder_turns"] == 0
 
 
 async def test_reply_quotes_and_jumps(live: Live) -> None:

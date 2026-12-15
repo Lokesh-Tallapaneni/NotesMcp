@@ -141,7 +141,7 @@
       if (openId) loadView();
     });
     var editingQueued = null, editingBody = "", sending = Promise.resolve();
-    var lists = null, openId = null, paintedId = null, view = null, progress = {}, replyTo = null, unseen = 0, ticker = null, pending = {};
+    var lists = null, openId = null, paintedId = null, view = null, progress = {}, replyTo = null, picked = {}, unseen = 0, ticker = null, pending = {};
 
     function members() { return view ? view.chat.members : []; }
     function nameMap() {
@@ -367,9 +367,12 @@
         '<div class="ac-compose-row"><textarea class="field ac-box" rows="1" aria-label="Message" placeholder=""></textarea>' +
         '<button type="submit" class="btn primary">Send</button></div><p class="due-over ac-err" role="alert"></p></form>';
       paintedId = openId;
+      picked = {};
       var box = chatHost.querySelector(".ac-box");
       NM.bodyEditor.attach(box, {
         people: mentionPeople, mentionText: function (p) { return "@" + p.name + " "; },
+        // A picked agent is sent by id too, so a rename before Send cannot turn it into "everyone".
+        onMention: function (p) { if (p.id !== "all") picked[p.id] = "@" + p.name; },
         // A named note's text goes to the agent with the message; an empty new one would send nothing.
         links: { head: "Send a note or task", create: false },
       });
@@ -617,13 +620,17 @@
       var box = form.querySelector(".ac-box"), err = form.querySelector(".ac-err");
       var body = box.value.trim(), quoted = replyTo, chatId = openId;
       if (!body) return;
+      var tagged = Object.keys(picked).filter(function (id) { return body.indexOf(picked[id]) !== -1; });
+      picked = {};
       // The box clears at once so the next message can be typed; sends go out in order.
       box.value = ""; replyTo = null; err.textContent = "";
       box.dispatchEvent(new Event("input", { bubbles: true }));
       paintReply();
       var key = "web-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       sending = sending.then(function () {
-        return NM.server.agentChats.post(chatId, { body: body, reply_to: quoted, idempotency_key: key });
+        var post = { body: body, reply_to: quoted, idempotency_key: key };
+        if (tagged.length) post.mentions = tagged;
+        return NM.server.agentChats.post(chatId, post);
       }).then(function () {
         if (chatId !== openId) return;
         return loadView().then(function () { var log = chatHost.querySelector(".ac-log"); if (log) log.scrollTop = log.scrollHeight; });

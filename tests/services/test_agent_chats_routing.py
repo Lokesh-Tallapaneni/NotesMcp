@@ -239,3 +239,41 @@ async def test_member_names_reads_the_same_whatever_the_chat_size(cache: Unified
     two = await _reads_for_member_names(cache, ["m0", "m1"])
     six = await _reads_for_member_names(cache, [f"m{n}" for n in range(6)])
     assert six == two
+
+
+async def _post_picked(
+    cache: UnifiedCache, wake: WakeRegistry, chat_id: str, body: str, picked: list[str]
+) -> list[str]:
+    post = await agent_chats.post_from_owner(
+        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body=body, reply_to=None,
+        mentions=picked,
+    )  # fmt: skip
+    return await _recipients(cache, post.post_id)
+
+
+async def test_an_agent_picked_from_the_menu_is_tagged_after_a_rename(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    chat_id = await _group(cache)
+    await messaging.register(cache, prefix="bob", display_name="Strategist")
+    assert await _post_picked(cache, wake, chat_id, "@Planner plan it", ["bob"]) == ["bob"]
+
+
+async def test_picked_and_typed_tags_add_up(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    body = "@Planner and @Builder, sync up"
+    assert await _post_picked(cache, wake, chat_id, body, ["bob"]) == ["amy", "bob"]
+
+
+async def test_a_typed_all_still_reaches_everyone(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    assert await _post_picked(cache, wake, chat_id, "@all and @Planner", ["bob"]) == [
+        "amy", "bob", "zed",
+    ]  # fmt: skip
+
+
+async def test_a_pick_outside_the_chat_is_refused(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    await messaging.register(cache, prefix="eve", display_name="Outsider")
+    with pytest.raises(ValidationError, match="Outsider is not in this chat"):
+        await _post_picked(cache, wake, chat_id, "@Outsider hi", ["eve"])

@@ -100,8 +100,8 @@ class AgentChatScreenTest {
 
         override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = onPhone
 
-        override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
-            ok("post $body ${replyTo.orEmpty()}")
+        override suspend fun post(chat: Chat, body: String, replyTo: String?, mentions: List<String>): AppResult<Unit> =
+            ok("post $body ${replyTo.orEmpty()}" + if (mentions.isEmpty()) "" else " $mentions")
 
         override suspend fun steps(postId: String): AppResult<List<TurnStep>> =
             AppResult.Success(listOf(TurnStep("s1", "Read a.py", StepOutcome.DONE)))
@@ -317,6 +317,28 @@ class AgentChatScreenTest {
         assertEquals(listOf("post Looks good h1"), store.calls)
         assertEquals("", model.state.value.draft)
         assertNull(model.state.value.replyTo)
+    }
+
+    @Test
+    fun `an agent picked from the menu is sent by id`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Typed("@Pl"))
+        model.onEvent(ChatEvent.Mention("Planner"))
+        model.onEvent(ChatEvent.Typed("@Planner plan it"))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(listOf("post @Planner plan it  [${planner.prefix}]"), store.calls)
+    }
+
+    @Test
+    fun `a pick whose name was deleted from the text is not sent`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Typed("@Pl"))
+        model.onEvent(ChatEvent.Mention("Planner"))
+        model.onEvent(ChatEvent.Typed("plan it"))
+        model.onEvent(ChatEvent.Send)
+        model.onEvent(ChatEvent.Typed("@Planner again"))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(listOf("post plan it ", "post @Planner again "), store.calls)
     }
 
     @Test

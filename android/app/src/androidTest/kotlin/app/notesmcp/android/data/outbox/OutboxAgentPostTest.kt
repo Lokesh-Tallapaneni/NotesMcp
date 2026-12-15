@@ -29,6 +29,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -128,6 +129,17 @@ class OutboxAgentPostTest {
         assertEquals("id2", keyOf(0))
         assertTrue(onPhone().isEmpty())
         assertEquals("01JF1POSTMINE0000000000001", db.outboxDao().get(1)!!.serverId)
+    }
+
+    @Test
+    fun agentsPickedFromTheMenuAreSentByIdAndNoneIsLeftOut() = runBlocking {
+        posts.enqueue(chat, "Release", "@Planner ship it", replyTo = null, mentions = listOf("Kp3Lr7Qa"))
+        posts.enqueue(chat, "Release", "Ship it", replyTo = null)
+        answers += posted()
+        answers += posted()
+        assertTrue(processor.processAll().finished)
+        assertTrue(bodies[0].contains("\"mentions\":[\"Kp3Lr7Qa\"]"))
+        assertFalse(bodies[1].contains("mentions"))
     }
 
     @Test

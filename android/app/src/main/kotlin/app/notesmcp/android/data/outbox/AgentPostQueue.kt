@@ -23,11 +23,17 @@ class AgentPostQueue(
     private val canWrite: () -> Boolean,
     private val kick: OutboxKick
 ) {
-    suspend fun enqueue(chatId: String, chatTitle: String, body: String, replyTo: String?): AppResult<Unit> {
+    suspend fun enqueue(
+        chatId: String,
+        chatTitle: String,
+        body: String,
+        replyTo: String?,
+        mentions: List<String> = emptyList()
+    ): AppResult<Unit> {
         val text = body.trim()
         if (!canWrite()) return AppResult.Failure(AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY))
         if (text.isEmpty()) return AppResult.Failure(AppError.Validation("body", "must not be empty"))
-        val payload = AgentPostPayload(chatId, chatTitle, text, replyTo)
+        val payload = AgentPostPayload(chatId, chatTitle, text, replyTo, mentions)
         outbox.insert(
             env.newRow(
                 OutboxType.AGENT_POST,

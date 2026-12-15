@@ -35,7 +35,13 @@ interface AgentChatStore {
 
     fun queuedOnPhone(chatId: String): Flow<List<ChatPost>>
 
-    suspend fun post(chat: Chat, body: String, replyTo: String? = null): AppResult<Unit>
+    /** [mentions]: agents picked from the @ menu, by prefix, so a rename before sending still tags them. */
+    suspend fun post(
+        chat: Chat,
+        body: String,
+        replyTo: String? = null,
+        mentions: List<String> = emptyList()
+    ): AppResult<Unit>
 
     suspend fun steps(postId: String): AppResult<List<TurnStep>>
 
@@ -113,8 +119,8 @@ class AgentSessionsRepository(
     /** Your messages to [chatId] still on this phone; the chat draws them after the server's posts. */
     override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = posts.observe(chatId)
 
-    override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
-        posts.enqueue(chat.id, chat.title, body, replyTo)
+    override suspend fun post(chat: Chat, body: String, replyTo: String?, mentions: List<String>): AppResult<Unit> =
+        posts.enqueue(chat.id, chat.title, body, replyTo, mentions)
 
     /** The steps an agent's answer took, read when you open its "n steps". */
     override suspend fun steps(postId: String): AppResult<List<TurnStep>> =

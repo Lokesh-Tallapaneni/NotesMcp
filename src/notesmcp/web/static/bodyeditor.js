@@ -1,6 +1,6 @@
 /* The body editor shared by the Notes page and the item page: an insert toolbar ([[ link, checkbox, #, @), the
  * [[ picker that suggests items and offers to create a note (unless opts.links.create is false), and the @ picker for the project's people (when
- * attach() is given opts.people, a function answering the people list). toolsHtml() draws the toolbar for the
+ * attach() is given opts.people, a function answering the people list; opts.onMention(person) hears each pick). toolsHtml() draws the toolbar for the
  * textarea with the given id. */
 (function () {
   "use strict";
@@ -79,7 +79,7 @@
       if (mine !== picker.seq) return;
       var opts = r.items.filter(function (p) {
         return NM.canMention(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1);
-      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, insert: mentionText ? mentionText(p) : NM.mentionToken(p) + " " }; });
+      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, person: p, insert: mentionText ? mentionText(p) : NM.mentionToken(p) + " " }; });
       show(area, "mention", opts);
     }).catch(function () { closePicker(); });
   }
@@ -90,6 +90,7 @@
     var done = function () {
       area.value = area.value.slice(0, trig.start) + o.insert + after;
       area.selectionStart = area.selectionEnd = trig.start + o.insert.length;
+      if (o.person && opts && opts.onMention) opts.onMention(o.person);
       closePicker(); area.focus();
       area.dispatchEvent(new Event("input", { bubbles: true }));
     };

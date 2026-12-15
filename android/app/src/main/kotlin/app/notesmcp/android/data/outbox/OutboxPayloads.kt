@@ -42,7 +42,14 @@ data class ItemChangePayload(
 
 /** A message to an agent chat, written on the phone; [chatTitle] names the chat in the queue. */
 @Serializable
-data class AgentPostPayload(val chatId: String, val chatTitle: String, val body: String, val replyTo: String? = null)
+data class AgentPostPayload(
+    val chatId: String,
+    val chatTitle: String,
+    val body: String,
+    val replyTo: String? = null,
+    /** Agents picked from the @ menu, by prefix; absent in posts queued before this field. */
+    val mentions: List<String> = emptyList()
+)
 
 const val LOCAL_PREFIX = "local:"
 

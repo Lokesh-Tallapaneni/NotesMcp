@@ -124,8 +124,12 @@ async def agent_chats_post(
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+    mentions: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> AgentChatPostResponse:
-    """Post in a chat: to the agents you tag, the one you reply to, or everyone in it."""
+    """Post in a chat: to the agents you tag, the one you reply to, or everyone in it.
+
+    ``mentions``: agent prefixes picked from the @ menu, added to the names typed in ``body``.
+    """
     require_text(body, "body")
     optional_text(reply_to, "reply_to")
     cache, wake = get_cache_and_wake(request)
@@ -139,6 +143,7 @@ async def agent_chats_post(
             body=body,
             reply_to=reply_to,
             publish_event=get_event_publisher(request),
+            mentions=mentions,
         )
         view = await views.read_post(cache, sent.post_id)
         return AgentChatPostResponse.model_validate(asdict(view))
@@ -148,7 +153,7 @@ async def agent_chats_post(
         AgentChatPostResponse,
         kind="agent_chat_post",
         key=request_idempotency_key(request, idempotency_key),
-        fields={"chat": chat_id, "body": body, "reply_to": reply_to},
+        fields={"chat": chat_id, "body": body, "reply_to": reply_to, "mentions": mentions},
         create=post,
         id_of=lambda p: p.id,
     )

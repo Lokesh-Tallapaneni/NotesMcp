@@ -90,6 +90,8 @@ data class AgentChatState(
     /** Answers being written, by agent id. */
     val answers: Map<String, LiveAnswer> = emptyMap(),
     val draft: String = "",
+    /** Agents picked from the @ menu for the draft: prefix to the "@Name" it inserted. */
+    val picked: Map<String, String> = emptyMap(),
     val replyTo: ChatPost? = null,
     /** The steps an answer took, by post id, once its "n steps" was opened. */
     val steps: Map<String, List<TurnStep>> = emptyMap(),
@@ -112,6 +114,9 @@ data class AgentChatState(
     val queued: List<ChatPost> get() = view?.queued.orEmpty()
 
     val hasEarlier: Boolean get() = if (earlierRead) earlierCursor != null else view?.nextCursor != null
+
+    /** The picked agents whose "@Name" is still in the draft. */
+    val tagged: List<String> get() = picked.filterValues { draft.contains(it) }.keys.toList()
 
     val suggestions: List<MentionSuggestion> get() = chat?.let { mentionSuggestions(it.members, draft) }.orEmpty()
 
@@ -222,7 +227,7 @@ class AgentChatViewModel(
                 mutableState.update { it.copy(draft = completeLink(it.draft, event.title)) }
                 draftNotes.typed(mutableState.value.draft)
             }
-            is ChatEvent.Mention -> mutableState.update { it.copy(draft = completeMention(it.draft, event.name)) }
+            is ChatEvent.Mention -> mutableState.update { it.withMention(event.name) }
             ChatEvent.Send -> send()
             is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
             is ChatEvent.Save -> save(event.post, event.asTask)
@@ -319,12 +324,11 @@ class AgentChatViewModel(
         val chat = current.chat ?: return
         val body = current.draft.trim()
         if (body.isEmpty()) return
-        val reply = current.replyTo
-        mutableState.update { it.copy(draft = "", replyTo = null) }
+        mutableState.update { it.copy(draft = "", replyTo = null, picked = emptyMap()) }
         viewModelScope.launch {
-            store.post(chat, body, reply?.id).errorOrNull()?.let { error ->
+            store.post(chat, body, current.replyTo?.id, current.tagged).errorOrNull()?.let { error ->
                 // Give the text back unless something new was typed meanwhile.
-                mutableState.update { if (it.draft.isEmpty()) it.copy(draft = body, replyTo = reply) else it }
+                mutableState.update { if (it.draft.isEmpty()) it.withDraftOf(current) else it }
                 fail(error)
             }
         }
@@ -462,6 +466,17 @@ class AgentChatViewModel(
 }
 
 /** The message a held or queued post stands for (one recipient each). */
+private fun AgentChatState.withMention(name: String): AgentChatState {
+    val member = chat?.members?.firstOrNull { it.name == name }
+    return copy(
+        draft = completeMention(draft, name),
+        picked = if (member == null) picked else picked + (member.prefix to "@$name")
+    )
+}
+
+private fun AgentChatState.withDraftOf(sent: AgentChatState) =
+    copy(draft = sent.draft.trim(), replyTo = sent.replyTo, picked = sent.picked)
+
 private fun heldId(post: ChatPost): String = post.recipients.firstOrNull()?.messageId ?: post.id
 
 private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(", ") { it.name }

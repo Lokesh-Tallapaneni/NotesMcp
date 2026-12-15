@@ -136,7 +136,8 @@ data class AgentChatViewDto(
 data class AgentChatPostRequestDto(
     val body: String,
     @SerialName("reply_to") val replyTo: String? = null,
-    @SerialName("idempotency_key") val idempotencyKey: String
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    val mentions: List<String>? = null
 )
 
 @Serializable
