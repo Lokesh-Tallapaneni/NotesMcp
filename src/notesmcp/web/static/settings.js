@@ -37,8 +37,9 @@
 
   /* ---------------- sources ---------------- */
   var STATE = { env: "set by environment", saved: "saved" };
-  // One source's form is open at a time; the name survives the 30-second refresh.
-  var openSource = null;
+  // One source's form is open at a time; the name survives the 30-second refresh. A link may name it
+  // (?source=, from Edit sign-in or Reconnect), and its first field then takes focus once.
+  var openSource = new URLSearchParams(location.search).get("source"), focusSource = openSource;
   // The source list says how many items each holds, which Disconnect names before it asks.
   function fetchSources() {
     return Promise.all([NM.server.settings.sources(), NM.server.sources.list()]).then(function (r) {
@@ -77,6 +78,13 @@
           (st.label === "Saved" && !d.locked ? '<button type="button" class="btn danger" data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + ((d.held || {})[s.name] || 0) + '">Disconnect…</button>' : "") +
           "</div></form></details>";
     }).join("");
+    var named = focusSource && pane.querySelector('details[data-source-card="' + CSS.escape(focusSource) + '"][open]');
+    if (named) {
+      focusSource = null;
+      named.scrollIntoView({ block: "nearest" });
+      var first = named.querySelector("input:not([disabled])");
+      if (first) first.focus();
+    }
   }
   document.addEventListener("toggle", function (e) {
     var card = e.target.closest && e.target.closest("details[data-source-card]");
@@ -310,6 +318,7 @@
     // The URL names the tab, so a reload or a shared link opens it again.
     var url = new URL(location.href);
     url.searchParams.set("tab", t);
+    if (t !== "sources") url.searchParams.delete("source");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
     return load();

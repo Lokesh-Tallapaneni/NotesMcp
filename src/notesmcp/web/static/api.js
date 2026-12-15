@@ -274,6 +274,9 @@
     }
   };
 
+  // A source's one sign-in form, in Settings, Sources (Edit sign-in, Reconnect, the wizard's connected rows).
+  NM.sourceSignInUrl = function (name) { return "/settings?tab=sources&source=" + encodeURIComponent(name); };
+
   /* Polls liveness every half second while the server restarts (Restart now, Install update). */
   NM.waitForServer = function (tries) {
     return NM.server.settings.alive().catch(function () {

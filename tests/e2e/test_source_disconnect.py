@@ -72,8 +72,12 @@ def _flow(server: Server) -> dict[str, Any]:
         more.click()
         out["menu"] = page.get_by_role("menu").get_by_role("menuitem").all_inner_texts()
         page.get_by_role("menuitem", name="Edit sign-in").click()
-        page.wait_for_url("**/settings/connect?source=todoist")
-        expect(page.get_by_role("heading", name="Sign in to Todoist")).to_be_visible()
+        # The one sign-in form in Settings, Sources, opened on this source; not the connect wizard.
+        page.wait_for_url("**/settings?tab=sources&source=todoist")
+        card = page.locator("details[data-source-card=todoist]")
+        expect(card).to_have_attribute("open", "")
+        out["focused"] = page.evaluate("document.activeElement.name")
+        out["save"] = card.get_by_role("button", name="Test and save").count()
         page.goto(f"{server.base_url}/sources")
         page.get_by_role("button", name="Actions for Todoist").click()
         page.get_by_role("menuitem", name="Disconnect…").click()
@@ -114,6 +118,7 @@ async def test_a_connected_source_can_be_edited_and_disconnected(
     server, svc = todoist
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(server))
     assert out["menu"] == ["Edit sign-in", "Disconnect…"]
+    assert out["focused"] == "token" and out["save"] == 1, out
     assert "stops syncing Todoist and forgets its sign-in" in out["dialog"]
     assert "The 2 items already here stay" in out["dialog"]
     assert out["purge_label"] == "Disconnect and delete 2 items"
@@ -162,3 +167,39 @@ async def test_a_cancelled_disconnect_that_answers_late_leaves_the_next_dialog_a
     assert out["open"] is True and out["error"] == "", out
     said = " ".join(out["toasts"])
     assert ("Disconnected: Todoist" in said) is ok and ("Todoist" in said), out
+
+
+def _wizard(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server, "sources")
+        page.goto(f"{server.base_url}/settings/connect")
+        out["before"] = page.locator("[data-pick]").all_inner_texts()
+        page.evaluate(
+            "NM.server.settings.connectSource('todoist', { token: 'test-token', user_id: '12345' })"
+        )
+        page.goto(f"{server.base_url}/settings/connect")
+        done = page.locator("section[data-connected]")
+        expect(done).to_be_visible()
+        out["heading"] = done.locator("h2").inner_text()
+        out["picks"] = page.locator("[data-pick]").count()
+        out["edit"] = done.get_by_role("link", name="Edit sign-in").get_attribute("href")
+        # An old deep link into the wizard for a connected source opens its sign-in form instead.
+        page.goto(f"{server.base_url}/settings/connect?source=todoist")
+        page.wait_for_url("**/settings?tab=sources&source=todoist")
+        out["redirected"] = True
+        browser.close()
+    return out
+
+
+async def test_the_wizard_only_connects_and_sends_a_connected_source_to_its_form(
+    todoist: tuple[Server, AggregatorService],
+) -> None:
+    server, _ = todoist
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _wizard(server))
+    assert out["before"] == ["Connect"], out
+    assert out["heading"] == "Already connected" and out["picks"] == 0, out
+    assert out["edit"] == "/settings?tab=sources&source=todoist", out
+    assert out["redirected"] is True

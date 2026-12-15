@@ -87,22 +87,29 @@
   }
   // Services are signed in to and take your changes back; a file feed is only read, each sync.
   var KINDS = [
-    { kind: "service", heading: "Connected services", hint: "Sign in once; NotesMCP syncs them and sends your changes back." },
+    { kind: "service", heading: "Services", hint: "Sign in once; NotesMCP syncs them and sends your changes back." },
     { kind: "file_feed", heading: "Imported files", hint: "A task file NotesMCP reads on each sync and never writes to." },
   ];
 
+  function isConnected(x) {
+    return x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
+  }
   function connectRow(x) {
-    var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
-    return '<div class="row connect-row s-60bde02">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
+    return '<div class="row connect-row s-60bde02">' + NM.status("placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">Needs credentials</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">Connect</button></div>';
+  }
+  // A connected source is changed in its one form in Settings, which checks and saves in one step.
+  function connectedRow(x) {
+    return '<div class="row s-60bde02">' + NM.status("done") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">Connected</div></div><a class="btn" href="' + NM.sourceSignInUrl(x.name) + '">Edit sign-in</a></div>';
   }
 
-  // One section per kind that has a source; an empty kind draws nothing.
+  // One section per kind with a source still to connect, then the connected ones; an empty one draws nothing.
   function groupedRows(cards) {
+    var open = cards.filter(function (c) { return !isConnected(c); }), done = cards.filter(isConnected);
     return KINDS.map(function (k) {
-      var rows = cards.filter(function (c) { return c.kind === k.kind; });
+      var rows = open.filter(function (c) { return c.kind === k.kind; });
       if (!rows.length) return "";
       return '<section class="section connect-group" data-source-kind="' + k.kind + '"><div class="section-head"><h2 class="h2">' + k.heading + '</h2><span class="meta">' + k.hint + '</span></div><div class="panel u-clip">' + rows.map(connectRow).join("") + "</div></section>";
-    }).join("");
+    }).join("") + (done.length ? '<section class="section connect-group" data-connected><div class="section-head"><h2 class="h2">Already connected</h2><span class="meta">They keep syncing. Change a sign-in in Settings, Sources.</span></div><div class="panel u-clip">' + done.map(connectedRow).join("") + "</div></section>" : "");
   }
 
   function fetchConnect() {
@@ -114,6 +121,8 @@
     if (!s) { chosen = null; stage = "choose"; }
     // A locked store refuses every sign-in, so a Reconnect link shows how to unlock it instead of the form.
     if (d.locked && stage === "signin") stage = "choose";
+    // The wizard only connects: a link to a source that already has a sign-in opens its form in Settings.
+    if (s && stage === "signin" && isConnected(s)) { location.replace(NM.sourceSignInUrl(s.name)); return; }
     $("sub").textContent = stage === "choose" ? "Pick a tool to pull work from. Credentials are stored encrypted on this server." : "";
     // Nothing to connect: say so once and where to change it, without the four-step wizard.
     if (stage === "choose" && !cards.length && !d.locked) {

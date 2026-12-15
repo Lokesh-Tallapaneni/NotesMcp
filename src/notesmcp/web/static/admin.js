@@ -279,8 +279,8 @@
     return Promise.all([NM.server.sources.list(), NM.server.sources.syncRules()]);
   }
   /* A connected source's ⋯ menu: Edit sign-in and Disconnect, through the row's own hidden controls. */
-  function sourceMenu(s, wizard) {
-    return '<a hidden data-edit-signin href="' + wizard + '"></a><button type="button" hidden data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + s.items_total + '"></button>' +
+  function sourceMenu(s, form) {
+    return '<a hidden data-edit-signin href="' + form + '"></a><button type="button" hidden data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + s.items_total + '"></button>' +
       '<button type="button" class="btn quiet" data-src-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(NM.srcName(s.name)) + '">' + NM.MORE_ICON + "</button>";
   }
   function paintSources(r) {
@@ -295,9 +295,9 @@
       var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
       // A source that never synced has no count to report; "0 items (from last sync)" beside "Never" contradicts itself.
       var unsynced = s.is_remote && (s.state === "not_configured" || s.state === "never_synced");
-      // Connecting, reconnecting and editing a sign-in all open the one wizard, on this source.
-      var wizard = "/settings/connect?source=" + encodeURIComponent(s.name);
-      var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="' + wizard + '">Finish setup</a>' : (s.state === "failing" ? '<a class="btn primary" href="' + wizard + '">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>') + sourceMenu(s, wizard);
+      // The wizard only connects; a source that has a sign-in changes it in its one form in Settings.
+      var wizard = "/settings/connect?source=" + encodeURIComponent(s.name), form = NM.sourceSignInUrl(s.name);
+      var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="' + wizard + '">Finish setup</a>' : (s.state === "failing" ? '<a class="btn primary" href="' + form + '">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>') + sourceMenu(s, form);
       return "<tr><td><div class='src-cell'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div class='u-weight-500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + (unsynced ? "Not synced yet" : s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "")) + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='src-state " + color + "'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
     }).join("") + "</tbody></table>";
     var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
