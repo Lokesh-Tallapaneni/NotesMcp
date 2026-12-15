@@ -112,6 +112,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Quick add: when a `project:` word names no project and stays in the title, a date or time inside it is now looked up (or kept as typed if it names no day) instead of being dropped from the title with no due date.
 - Notes: a save that finishes after you have started editing another note no longer marks that note "Saved" or shows its error there. A failed save of a note you have left is a toast naming it ("Could not save First note: ..."), with Retry.
 - Notes: code blocks read in the Notes page have a Copy button, as on the item page, also after the body is redrawn in place (a ticked checklist line).
 - Item page: moving a task to another project while the old project's people were still loading no longer replaces the Assignee picker with the old project's text or drops Assignee from Add property.

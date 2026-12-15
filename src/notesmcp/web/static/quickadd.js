@@ -22,21 +22,25 @@
     opts = opts || {};
     var text = String(raw || "").trim();
     var ignored = (opts.ignored || []).slice();
-    var parsed = NM.parseCapture(text, ignored);
-    var lookup = parsed.dateWord || parsed.timeWord ? NM.dateFor(parsed.dateWord, parsed.timeWord) : Promise.resolve(null);
-    var findProject = parsed.projectWord
-      ? NM.captureProjects().then(function (list) { return NM.captureProject(parsed.projectWord, list); })
-      : Promise.resolve(null);
-    return Promise.all([lookup, findProject]).then(function (found) {
-      var when = found[0], project = found[1];
-      var lost = ((parsed.dateWord || parsed.timeWord) && !when) || (parsed.projectWord && !project);
-      if (lost) {
-        // A date or project word that names nothing stays in the title rather than vanishing.
-        if (!when && parsed.dateWord) ignored.push(parsed.dateWord);
-        if (!when && parsed.timeWord) ignored.push("!" + parsed.timeWord);
-        if (!project && parsed.projectWord) ignored.push("project:" + parsed.projectWord.toLowerCase());
-        parsed = NM.parseCapture(text, ignored);
-      }
+    // Each word that names nothing stays in the title, and the text is read again: keeping one word (a project
+    // that does not exist) can bring back another (a date inside it), which is then looked up in its turn.
+    function settle(ignored) {
+      var parsed = NM.parseCapture(text, ignored);
+      var lookup = parsed.dateWord || parsed.timeWord ? NM.dateFor(parsed.dateWord, parsed.timeWord) : Promise.resolve(null);
+      var findProject = parsed.projectWord
+        ? NM.captureProjects().then(function (list) { return NM.captureProject(parsed.projectWord, list); })
+        : Promise.resolve(null);
+      return Promise.all([lookup, findProject]).then(function (found) {
+        var when = found[0], project = found[1], keep = [];
+        if (!when && parsed.dateWord) keep.push(parsed.dateWord);
+        if (!when && parsed.timeWord) keep.push("!" + parsed.timeWord);
+        if (!project && parsed.projectWord) keep.push("project:" + parsed.projectWord.toLowerCase());
+        if (keep.length) return settle(ignored.concat(keep));
+        return { parsed: parsed, when: when, project: project };
+      });
+    }
+    return settle(ignored).then(function (got) {
+      var parsed = got.parsed, when = got.when, project = got.project;
       var request = { title: parsed.title || text, is_task: opts.isTask !== false };
       if (typeof opts.body === "string") request.body = opts.body;
       if (parsed.tags.length) request.tags = parsed.tags;
