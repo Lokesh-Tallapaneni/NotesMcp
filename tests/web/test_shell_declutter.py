@@ -48,7 +48,7 @@ def _body_tag(html: str) -> str:
 
 
 def _tabbar(html: str) -> str:
-    """The bar as a phone shows it: the tabs that are not chosen are drawn hidden, so they are dropped."""
+    """The bar as a phone shows it: tabs that are not chosen are drawn hidden, so drop them."""
     bar = html[
         html.index('<nav class="tabbar"') : html.index("</nav>", html.index('<nav class="tabbar"'))
     ]
