@@ -24,9 +24,18 @@
         '<p class="meta" data-purge-note hidden>Deleted items cannot be brought back here; connect again to pull them in again.</p>' : "") +
       '<p class="due-over" role="alert" data-disconnect-err></p>' +
       '<div class="s-6e51eb0"><button type="button" class="btn quiet" data-disconnect-cancel>Cancel</button><button type="button" class="btn danger" data-disconnect-go>Disconnect</button></div>';
+    // One dialog element serves every call: each call owns it until it finishes, and an answer that arrives
+    // after it was cancelled (another source's dialog may be open by then) leaves the dialog alone.
+    var owner = {};
+    d.nmOwner = owner;
     return new Promise(function (resolve) {
       var go = d.querySelector("[data-disconnect-go]"), purge = d.querySelector("[data-disconnect-purge]");
-      function finish(value) { d.removeEventListener("close", onClose); if (d.open) d.close(); resolve(value); }
+      function mine() { return d.nmOwner === owner; }
+      function finish(value) {
+        d.removeEventListener("close", onClose);
+        if (mine()) { d.nmOwner = null; if (d.open) d.close(); }
+        resolve(value);
+      }
       function onClose() { finish(null); }
       d.addEventListener("close", onClose);
       if (purge) purge.addEventListener("change", function () {
@@ -44,7 +53,10 @@
             : "Disconnected: " + name + (r.items_purged ? " · " + items(r.items_purged) + " deleted" : ""));
           NM.refreshNav();
           finish(r);
-        }).catch(function (err) { go.disabled = false; d.querySelector("[data-disconnect-err]").textContent = err.message; });
+        }).catch(function (err) {
+          if (!mine()) { NM.reportError({ message: "Could not disconnect " + name + ": " + err.message, status: err.status }, null); return; }
+          go.disabled = false; d.querySelector("[data-disconnect-err]").textContent = err.message;
+        });
       });
       d.showModal();
       d.querySelector("[data-disconnect-cancel]").focus();

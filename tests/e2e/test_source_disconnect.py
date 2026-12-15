@@ -120,3 +120,45 @@ async def test_a_connected_source_can_be_edited_and_disconnected(
     assert out["keep_label"] == "Disconnect"
     assert "Not connected" in out["row"] or "Finish setup" in out["row"] or "Connect" in out["row"]
     assert await svc.cache.count_items(source="todoist") == 2, "items stay unless you ask"
+
+
+def _late_answer(server: Server, ok: bool) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server, "sources")
+        held: list[Any] = []
+        page.route("**/settings/sources/todoist**", lambda route: held.append(route))
+        page.evaluate(
+            "() => { window.first = NM.disconnectSource({ name: 'todoist', items: 0 }); }"
+        )
+        page.locator("[data-disconnect-go]").click()
+        page.wait_for_function("() => document.querySelector('[data-disconnect-go]').disabled")
+        assert len(held) == 1
+        page.locator("[data-disconnect-cancel]").click()
+        page.evaluate("() => { window.second = NM.disconnectSource({ name: 'local', items: 0 }); }")
+        expect(page.locator("#disconnect-h")).to_contain_text("Local")
+        if ok:
+            held[0].fulfill(status=200, content_type="application/json", body="{}")
+        else:
+            held[0].fulfill(
+                status=500, content_type="application/json", body='{"detail": "Database is locked"}'
+            )
+        page.wait_for_timeout(300)
+        out = {
+            "open": page.locator("#disconnect-dialog").evaluate("d => d.open"),
+            "error": page.locator("[data-disconnect-err]").inner_text(),
+            "toasts": page.locator(".toast").all_inner_texts(),
+        }
+        browser.close()
+    return out
+
+
+@pytest.mark.parametrize("ok", [True, False])
+async def test_a_cancelled_disconnect_that_answers_late_leaves_the_next_dialog_alone(
+    todoist: tuple[Server, AggregatorService], ok: bool
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _late_answer(todoist[0], ok))
+    assert out["open"] is True and out["error"] == "", out
+    said = " ".join(out["toasts"])
+    assert ("Disconnected: Todoist" in said) is ok and ("Todoist" in said), out
