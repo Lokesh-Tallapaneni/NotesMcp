@@ -57,7 +57,8 @@ async def test_review_wording_is_the_same_on_inbox_activity_and_agents(seeded: S
     await _make_history(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
     assert "Applied · Keep or Undo" in out["inbox_text"]
-    assert out["inbox_buttons"] == ["Keep", "Undo"]
+    # C26: review by exception, one quiet Undo per row; Keep all is the only Keep.
+    assert out["inbox_buttons"] == ["Undo"]
     assert "Applied · Keep or Undo" in out["activity_text"] and out["activity_buttons"] == "Undo"
     assert "Review mode: Apply, let me check" in out["agents_text"]
     assert "Keep or Undo" in out["agents_text"]

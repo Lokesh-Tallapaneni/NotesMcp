@@ -30,8 +30,9 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/review")
-        kept = page.locator("#list .row", has_text="Kept by you")
-        kept.get_by_role("button", name="Keep").click()
+        # C26: a row has no Keep button; A keeps the focused row.
+        page.locator("#list .row", has_text="Kept by you").focus()
+        page.keyboard.press("a")
         out["kept"] = _toast(page, "Kept")
         page.locator("#list .row", has_text="Undone in Review").get_by_role(
             "button", name="Undo"

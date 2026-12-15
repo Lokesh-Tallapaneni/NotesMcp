@@ -144,7 +144,7 @@ def _review(seeded: Seeded) -> dict[str, Any]:
         out["inbox_has_agent_rows"] = False
         page.goto(f"{seeded.base_url}/inbox")
         page.wait_for_selector("#list")
-        out["inbox_has_agent_rows"] = page.locator("#list [data-accept]").count() > 0
+        out["inbox_has_agent_rows"] = page.locator("#list [data-change]").count() > 0
         browser.close()
     return out
 

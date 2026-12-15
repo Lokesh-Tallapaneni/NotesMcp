@@ -91,7 +91,7 @@ async def _previews(
 class ReviewedChange(TypedDict):
     id: int
     item_id: str
-    review_state: str
+    review_state: str | None  # None once a change was put back and waits in Review again
 
 
 async def _reviewed(agg: AggregatorService, change_id: int) -> ReviewedChange:
@@ -101,7 +101,7 @@ async def _reviewed(agg: AggregatorService, change_id: int) -> ReviewedChange:
     return {
         "id": int(row["id"]),
         "item_id": str(row["item_id"]),
-        "review_state": str(row["review_state"]),
+        "review_state": None if row["review_state"] is None else str(row["review_state"]),
     }
 
 
@@ -114,6 +114,12 @@ async def accept_change(agg: AggregatorService, change_id: int) -> ReviewedChang
 async def revert_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
     """Restore the values the change replaced (refused if the item changed again since)."""
     await agg.revert_change(change_id)
+    return await _reviewed(agg, change_id)
+
+
+async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChange:
+    """Put back a change that was undone; it waits in Review again."""
+    await agg.restore_change(change_id)
     return await _reviewed(agg, change_id)
 
 

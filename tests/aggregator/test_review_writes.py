@@ -101,13 +101,13 @@ def _naive_future() -> str:
 async def test_b3_reverting_a_naive_snooze_does_not_crash() -> None:
     svc = await _build_aggregator()
     item = await svc.add_item(title="legacy", is_task=True)
-    await svc._writes._apply_inverse(item.id, {"snoozed_until": [_naive_future(), None]})
+    await svc._writes._apply_side(item.id, {"snoozed_until": [_naive_future(), None]}, 0)
 
 
 async def test_b3_reverting_a_naive_due_date_does_not_crash() -> None:
     svc = await _build_aggregator()
     item = await svc.add_item(title="legacy", is_task=True)
-    await svc._writes._apply_inverse(item.id, {"due_at": [_naive_future(), None]})
+    await svc._writes._apply_side(item.id, {"due_at": [_naive_future(), None]}, 0)
 
 
 async def test_b4_planned_today_judges_a_snooze_by_the_instant_not_the_text() -> None:

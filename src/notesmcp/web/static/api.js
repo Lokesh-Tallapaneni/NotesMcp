@@ -105,6 +105,7 @@
       changes: function (cursor) { return withQuery("/inbox/changes", { cursor: cursor }); },
       accept: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/revert", {}); },
+      restore: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/restore", {}); },
       activity: function (limit, cursor) { return withQuery("/activity/feed", { limit: limit, cursor: cursor }); }
     },
     items: {

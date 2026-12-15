@@ -28,6 +28,8 @@ class InboxActionsViewModelTest {
 
         override suspend fun revert(changeId: Long): AppResult<Unit> = result.also { calls += "revert $changeId" }
 
+        override suspend fun restore(changeId: Long): AppResult<Unit> = result.also { calls += "restore $changeId" }
+
         override suspend fun acceptAll(): AppResult<Unit> = result.also { calls += "all" }
     }
 
@@ -56,6 +58,34 @@ class InboxActionsViewModelTest {
         assertEquals("Pay rent", (model.state.value.notice as ReviewNotice.Accepted).title)
         model.onEvent(InboxActionsEvent.Revert(2, "Buy milk"))
         assertEquals("Buy milk", (model.state.value.notice as ReviewNotice.Reverted).title)
+    }
+
+    @Test
+    fun `an undo can be undone by putting the change back`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.Revert(2, "Buy milk"))
+        assertEquals(listOf(2L), (model.state.value.notice as ReviewNotice.Reverted).changeIds)
+        model.onEvent(InboxActionsEvent.Restore(listOf(2)))
+        assertEquals(listOf("revert 2", "restore 2"), reviewer.calls)
+        assertEquals(null, model.state.value.notice)
+    }
+
+    @Test
+    fun `an undone run is put back oldest first and a refusal is shown`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.ReviewRun(listOf(4, 3), keep = false))
+        assertEquals(listOf(4L, 3L), (model.state.value.notice as ReviewNotice.RunReviewed).undone)
+        reviewer.result = AppResult.Failure(AppError.Conflict("title changed since this edit"))
+        model.onEvent(InboxActionsEvent.Restore(listOf(4, 3)))
+        assertEquals(listOf("revert 4", "revert 3", "restore 3", "restore 4"), reviewer.calls)
+        assertTrue(model.state.value.notice is ReviewNotice.Failed)
+    }
+
+    @Test
+    fun `a kept run has nothing to put back`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.ReviewRun(listOf(5), keep = true))
+        assertEquals(emptyList<Long>(), (model.state.value.notice as ReviewNotice.RunReviewed).undone)
     }
 
     @Test

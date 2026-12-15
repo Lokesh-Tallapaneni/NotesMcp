@@ -39,7 +39,7 @@ class AgentChatBodyTest {
         val view = ChatView(chat, listOf(answer), emptyList(), emptyList(), emptyList(), null)
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false) {}, {})
+                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false, onCatalog = {}), {})
             }
         }
         rule.waitForIdle()
@@ -61,7 +61,7 @@ class AgentChatBodyTest {
         val view = ChatView(group, emptyList(), emptyList(), emptyList(), emptyList(), null)
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false) {}, {})
+                AgentChatScreen(AgentChatState(view = view), {}, AgentActions(allowed = false, onCatalog = {}), {})
             }
         }
         rule.waitForIdle()

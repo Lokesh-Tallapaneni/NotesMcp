@@ -310,6 +310,8 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRevert(changeId))
 
+    suspend fun restoreChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRestore(changeId))
+
     suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =

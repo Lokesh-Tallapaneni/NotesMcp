@@ -49,11 +49,11 @@ class ReviewRowActionsTest {
     }
 
     @Test
-    fun aChangeIsKeptOrUndoneByItself() {
+    fun aChangeHasOneUndoAndNoKeepOfItsOwn() {
         show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
-        rule.onNodeWithText("Keep").performClick()
+        rule.onNodeWithText("Keep").assertDoesNotExist()
         rule.onNodeWithText("Undo").performClick()
-        assertEquals(listOf(InboxActionsEvent.Accept(7, "Pay rent"), InboxActionsEvent.Revert(7, "Pay rent")), sent)
+        assertEquals(listOf(InboxActionsEvent.Revert(7, "Pay rent")), sent)
     }
 
     @Test

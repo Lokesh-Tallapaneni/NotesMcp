@@ -129,6 +129,9 @@ internal object Endpoints {
 
     fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
 
+    /** Puts an undone change back; it waits in Review again. */
+    fun inboxRestore(changeId: Long) = "$INBOX_CHANGES/$changeId/restore"
+
     fun record(id: String) = "$RECORDS/$id"
 
     fun recordComments(id: String) = "$RECORDS/$id/comments"

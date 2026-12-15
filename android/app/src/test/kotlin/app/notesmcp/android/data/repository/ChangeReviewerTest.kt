@@ -58,6 +58,14 @@ class ChangeReviewerTest {
         server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
+    fun `putting a change back posts to restore and refreshes the item lists`() = runTest {
+        reply(200)
+        assertEquals(AppResult.Success(Unit), reviewer.restore(73))
+        assertEquals("/api/v1/inbox/changes/73/restore", server.takeRequest().path)
+        assertEquals(listOf(true), refreshes)
+    }
+
+    @Test
     fun `accepting posts to the change and does not ask for the item lists`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.accept(73))

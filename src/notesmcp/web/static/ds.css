@@ -1046,6 +1046,10 @@
   gap: 8px !important;
   flex-wrap: wrap !important;
   padding: 8px 14px !important;
+  /* A Review run header wraps its Keep n / Undo n under the name on a phone: it grows to hold them,
+     where .group-head's fixed 36px let them spill over the first change. */
+  height: auto !important;
+  min-height: 36px;
 }
 .s-64bfbdc {
   gap: 6px !important;

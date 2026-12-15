@@ -465,6 +465,7 @@ class AggregatorService:
     create_tag = Delegate("_writes", WritesCollaborator.create_tag)
 
     revert_change = Delegate("_writes", WritesCollaborator.revert_change)
+    restore_change = Delegate("_writes", WritesCollaborator.restore_change)
 
     accept_change = Delegate("_writes", WritesCollaborator.accept_change)
 

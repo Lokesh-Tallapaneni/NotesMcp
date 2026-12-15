@@ -283,6 +283,17 @@ class ChangesMixin(CacheHost):
         return changed > 0
 
     @writes
+    async def mark_change_unreviewed(self, change_id: int) -> bool:
+        """Return an undone change to Review (it was put back); False unless it was undone."""
+        db = self._db
+        changed = await db.execute(
+            "UPDATE item_changes SET reviewed_at = NULL, review_state = NULL "
+            "WHERE id = ? AND review_state = 'reverted'",
+            (change_id,),
+        )
+        return changed > 0
+
+    @writes
     async def dismiss_changes_for_items(self, item_ids: list[str]) -> None:
         """Close the review of changes to items that no longer exist (there is nothing to keep)."""
         if not item_ids:

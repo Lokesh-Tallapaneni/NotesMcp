@@ -177,6 +177,7 @@ POST /api/v1/desktop/quit
 POST /api/v1/desktop/show
 POST /api/v1/inbox/changes/accept-all
 POST /api/v1/inbox/changes/{change_id}/accept
+POST /api/v1/inbox/changes/{change_id}/restore
 POST /api/v1/inbox/changes/{change_id}/revert
 POST /api/v1/items
 POST /api/v1/items/authors

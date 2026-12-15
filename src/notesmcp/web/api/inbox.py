@@ -48,6 +48,13 @@ async def revert_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
     return ReviewedChangeResponse.model_validate(await service.revert_change(agg, change_id))
 
 
+@router.post("/changes/{change_id}/restore", dependencies=[needs_scope("write")])
+async def restore_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
+    """Put back a change that was undone (refused if the item changed again since); it waits
+    in Review again."""
+    return ReviewedChangeResponse.model_validate(await service.restore_change(agg, change_id))
+
+
 @router.post("/changes/accept-all", dependencies=[needs_scope("write")])
 async def accept_all(agg: Agg) -> AcceptedResponse:
     """Accept every pending change at once (people only; agent keys are refused)."""

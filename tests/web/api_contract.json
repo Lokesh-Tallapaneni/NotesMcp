@@ -2189,6 +2189,17 @@
     "review_state"
    ]
   },
+  "POST /api/v1/inbox/changes/{change_id}/restore": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "item_id",
+    "review_state"
+   ]
+  },
   "POST /api/v1/inbox/changes/{change_id}/revert": {
    "params": [
     "path:change_id*"

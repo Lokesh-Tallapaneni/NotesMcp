@@ -230,7 +230,10 @@ private fun RunButtons(
     }
 }
 
-/** Keep or Undo one change, as each Review row on the web offers. */
+/**
+ * Review by exception, as on the web: a change stays unless you undo it, so a row has one quiet Undo and
+ * Keep all is the only Keep. The "Undone" toast's Undo puts the change back.
+ */
 @Composable
 private fun ReviewButtons(
     changeId: Long,
@@ -239,23 +242,13 @@ private fun ReviewButtons(
     explain: () -> Unit,
     onReview: (InboxActionsEvent) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.inbox_accept),
-                { onReview(InboxActionsEvent.Accept(changeId, title)) },
-                style = ButtonStyle.QUIET,
-                enabled = available
-            )
-        }
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.inbox_revert),
-                { onReview(InboxActionsEvent.Revert(changeId, title)) },
-                style = ButtonStyle.QUIET,
-                enabled = available
-            )
-        }
+    Guarded(available, explain) {
+        AppButton(
+            stringResource(R.string.inbox_revert),
+            { onReview(InboxActionsEvent.Revert(changeId, title)) },
+            style = ButtonStyle.QUIET,
+            enabled = available
+        )
     }
 }
 
@@ -273,8 +266,15 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> U
         is ReviewNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }
+    // An Undo can itself be undone: the toast's Undo puts the changes back.
+    val putBack = when (notice) {
+        is ReviewNotice.Reverted -> notice.changeIds
+        is ReviewNotice.RunReviewed -> notice.undone
+        else -> emptyList()
+    }
+    val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(InboxActionsEvent.Restore(putBack)) })
     ToastHost(
-        message = notice?.let { ToastMessage(it.id, text) },
+        message = notice?.let { ToastMessage(it.id, text, undo = undo) },
         onDismiss = { id -> onEvent(InboxActionsEvent.DismissNotice(id)) },
         modifier = modifier
     )

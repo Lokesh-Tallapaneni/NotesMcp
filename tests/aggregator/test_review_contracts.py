@@ -97,8 +97,9 @@ def test_k5_every_logged_op_is_a_real_write_method() -> None:
 # A public write method that changes no item, so it is not in the item change log.
 _NOT_ITEM_CHANGES = frozenset(
     {
-        "accept_change", "revert_change", "archive_project", "unarchive_project", "create_project",
-        "update_project", "create_tag", "rename_tag", "merge_tags", "delete_tag", "duplicate_item",
+        "accept_change", "revert_change", "restore_change", "archive_project", "unarchive_project",
+        "create_project", "update_project", "create_tag", "rename_tag", "merge_tags", "delete_tag",
+        "duplicate_item",
         "refresh_wikilinks", "check_parent", "check_provider_writes", "get_project", "list_links",
         "wikilink_warnings", "run_once", "next_copy_due",
     }
@@ -229,7 +230,13 @@ async def test_c1_the_moved_project_writes_are_still_guarded_by_scope() -> None:
 
 @pytest.mark.parametrize(
     ("method", "args"),
-    [("revert_change", (1,)), ("accept_change", (1,)), ("link_items", ()), ("unlink_items", ())],
+    [
+        ("revert_change", (1,)),
+        ("restore_change", (1,)),
+        ("accept_change", (1,)),
+        ("link_items", ()),
+        ("unlink_items", ()),
+    ],
 )
 async def test_c1_the_review_and_link_writes_are_guarded_after_the_move(
     method: str, args: tuple[object, ...]

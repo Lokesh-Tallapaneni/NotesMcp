@@ -24,7 +24,10 @@
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row s-c8a0128" tabindex="-1"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
+    var undoLabel = NM.REVIEW.undo + ": " + NM.plainTitle(c.item_title || "");
+    // Review by exception: a change stays unless you undo it, so each row has one quiet Undo and
+    // Keep all is the only primary button. A keeps the focused row (data-change) from the keyboard.
+    return '<div class="row s-c8a0128" tabindex="-1" data-change="' + NM.esc(c.id) + '"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn quiet" data-revert="' + NM.esc(c.id) + '" aria-label="' + NM.esc(undoLabel) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -56,6 +59,24 @@
       all.hidden = !pendingChanges.length;
       all.textContent = "Keep " + pendingChanges.length + (pendingChanges.length === 1 ? " change" : " changes");
     }
+  }
+
+  /* Undo of an Undo: the changes are applied again and wait in Review once more. A change whose
+     item was edited since is refused by the server and named in the error, never overwritten. */
+  function putBack(ids) {
+    // One at a time, oldest first (the list is newest first), so stacked changes to one item reapply in order.
+    NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.inbox.restore(id); }, 1).then(function (res) {
+      if (res.failed.length) fail(res.failed[0].error);
+      return loadReview();
+    }).then(NM.refreshNav).catch(fail);
+  }
+  /* Keep one change from the keyboard (A): the row has no Keep button, a change stays unless undone. */
+  function keepRow(row) {
+    var cid = row.getAttribute("data-change"), changed = rowTitle(row.querySelector("[data-revert]"));
+    NM.server.inbox.accept(cid).then(function () {
+      NM.toast(NM.REVIEW.named(NM.REVIEW.kept, changed));
+      return loadReview();
+    }).then(NM.refreshNav).catch(fail);
   }
 
   /* The title shown in the row a control sits in, for a toast that names the item. */
@@ -112,18 +133,21 @@
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
       grp.disabled = true;
       NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.inbox.accept : NM.server.inbox.revert)(id); }).then(function (res) {
-        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""));
+        var undone = keepIt ? [] : res.ok.slice();
+        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), undone.length ? function () { putBack(undone); } : null);
         return loadReview();
       }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
       return;
     }
-    var rv = e.target.closest("[data-accept],[data-revert]");
+    var rv = e.target.closest("[data-revert]");
     if (rv) {
-      var accept = rv.hasAttribute("data-accept");
-      var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
+      var cid = rv.getAttribute("data-revert");
       rv.disabled = true;
       var changed = rowTitle(rv);
-      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(NM.REVIEW.named(accept ? NM.REVIEW.kept : NM.REVIEW.undone, changed)); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      NM.server.inbox.revert(cid).then(function () {
+        NM.toast(NM.REVIEW.named(NM.REVIEW.undone, changed), function () { putBack([cid]); });
+        return loadReview();
+      }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var more = e.target.closest("[data-row-more]");
@@ -172,8 +196,11 @@
     } else if (kind === "inbox" && at !== -1 && (k === "m" || k === "h" || k === "x")) {
       var control = rows[at].querySelector(k === "m" ? "[data-move-open]" : k === "h" ? "[data-schedule]" : "[data-done]");
       if (control && !control.disabled) { e.preventDefault(); control.click(); }
-    } else if (kind === "review" && (k === "a" || k === "r") && at !== -1) {
-      var btn = rows[at].querySelector(k === "a" ? "[data-accept]" : "[data-revert]");
+    } else if (kind === "review" && k === "a" && at !== -1 && rows[at].hasAttribute("data-change")) {
+      e.preventDefault();
+      keepRow(rows[at]);
+    } else if (kind === "review" && k === "r" && at !== -1) {
+      var btn = rows[at].querySelector("[data-revert]");
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     } else if (k === "enter" && at !== -1 && e.target === rows[at]) {
       var link = rows[at].querySelector("a[href]");

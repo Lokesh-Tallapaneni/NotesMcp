@@ -182,12 +182,11 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
         row = phone.locator("#list .row", has_text="claude-laptop").first
         row_box = row.bounding_box()
-        accept = row.get_by_role("button", name="Keep").bounding_box()
+        # C26: one Undo per row, below the change and wide enough to hit (no Keep of its own).
         revert = row.get_by_role("button", name="Undo").bounding_box()
-        assert row_box and accept and revert
-        out["buttons_below_text"] = accept["y"] > row_box["y"] + 40
-        out["revert_left_of_accept"] = revert["x"] < accept["x"]
-        out["buttons_wide"] = accept["width"] > 120 and revert["width"] > 120
+        assert row_box and revert
+        out["buttons_below_text"] = revert["y"] > row_box["y"] + 40
+        out["buttons_wide"] = revert["width"] > 120
         out["no_overflow"] = bool(
             phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
         )
@@ -208,7 +207,6 @@ async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Se
     assert out == {
         "hints_hidden": True,
         "buttons_below_text": True,
-        "revert_left_of_accept": True,
         "buttons_wide": True,
         "no_overflow": True,
         "desktop_hints": True,
