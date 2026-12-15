@@ -140,6 +140,16 @@ class ApiKeysMixin(CacheHost):
         return changed > 0
 
     @writes
+    async def mark_api_key_revoked_if_unused(self, prefix: str, at: str) -> bool:
+        """Revoke the active key with ``prefix`` only if it was never used; whether it was."""
+        changed = await self._db.execute(
+            "UPDATE api_keys SET revoked_at = ? "
+            "WHERE prefix = ? AND revoked_at IS NULL AND last_used_at IS NULL",
+            (at, prefix),
+        )
+        return changed > 0
+
+    @writes
     async def add_api_key_handover(self, prefix: str, replaces: str) -> None:
         """Record that key ``prefix`` replaces key ``replaces`` once it is first used."""
         await self._db.execute(

@@ -109,8 +109,15 @@ async def new_key_for_label(
     made = await make()
     for key in old:
         if key.last_used_at is None:
-            await revoke(agg, prefix=key.prefix)
+            await _revoke_unused(agg, key)
     return made
+
+
+async def _revoke_unused(agg: AggregatorService, key: ak.APIKey) -> None:
+    """Revoke ``key`` unless it was used since it was listed (a client connecting just now)."""
+    if key.kind == "person":
+        require_person("revoke a person's key")
+    await ak.revoke_if_unused(agg.cache, prefix=key.prefix)
 
 
 async def _replace_key(
@@ -131,7 +138,7 @@ async def _replace_key(
         made = await make()
         await agg.cache.add_api_key_handover(made.prefix, replaces)
     for prefix in earlier:  # an earlier Replace whose new key was never used
-        await revoke(agg, prefix=prefix)
+        await ak.revoke_if_unused(agg.cache, prefix=prefix)
     return made
 
 

@@ -343,6 +343,15 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
     return affected
 
 
+async def revoke_if_unused(cache: UnifiedCache, *, prefix: str) -> bool:
+    """Revoke a key only if it was never used, checked in the same write; whether it was."""
+    revoked = await cache.mark_api_key_revoked_if_unused(prefix, _now_iso())
+    if revoked:
+        clear_verify_cache(cache)
+        logger.info("api_key_revoked_unused", extra={"prefix": prefix})
+    return revoked
+
+
 async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) -> Fence:
     """The fence a key's root projects give today, sub-projects created since included."""
     tree = await cache.list_project_descendants([pid for pid, _ in roots])
