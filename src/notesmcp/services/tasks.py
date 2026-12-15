@@ -217,21 +217,32 @@ def _cell_filters(
     if project_id:
         out["project_id"] = project_id
     if tag and tag.strip():
-        out["tags"] = (tag.strip().lstrip("#"),)
+        # A cell names a stored tag exactly; "#ops" and "ops" can be two tags.
+        out["tags"] = (tag.strip(),)
     if due_week == "none":
         out["no_due"] = True
     elif due_week:
-        match = _ISO_WEEK.match(due_week)
-        try:
-            monday = date.fromisocalendar(int(match[1]), int(match[2]), 1) if match else None
-        except ValueError:
-            monday = None
-        if monday is None:
-            raise ValidationError(field="due_week", reason="must be a week like 2026-W51, or none")
-        day = agg.local_day
-        out["due_from"] = day.start_of(monday)
-        out["due_until"] = day.start_of(monday + timedelta(days=7))
+        out.update(_week_range(agg, due_week))
     return out
+
+
+def _week_range(agg: AggregatorService, due_week: str) -> dict[str, Any]:
+    """``due_from`` and ``due_until`` of an ISO week (``2026-W51``) in the server's zone."""
+    match = _ISO_WEEK.match(due_week)
+    try:
+        if match is None:
+            raise ValueError(due_week)
+        monday = date.fromisocalendar(int(match[1]), int(match[2]), 1)
+        day = agg.local_day
+        return {
+            "due_from": day.start_of(monday),
+            "due_until": day.start_of(monday + timedelta(days=7)),
+        }
+    except (ValueError, OverflowError) as e:
+        # The last weeks of year 9999 end past the last date Python can hold.
+        raise ValidationError(
+            field="due_week", reason="must be a week like 2026-W51, or none"
+        ) from e
 
 
 def _inbox_filters(agg: AggregatorService) -> dict[str, Any]:

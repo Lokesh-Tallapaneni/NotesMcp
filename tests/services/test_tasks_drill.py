@@ -77,10 +77,19 @@ async def test_a_tag_and_a_due_week_narrow_the_list(agg: AggregatorService) -> N
     assert "blocker" in await _titles(agg, due_week="none")
 
 
-@pytest.mark.parametrize("week", ["2026-51", "W51", "2026-W54", "next"])
+@pytest.mark.parametrize("week", ["2026-51", "W51", "2026-W54", "next", "9999-W52"])
 async def test_a_bad_due_week_is_refused(agg: AggregatorService, week: str) -> None:
     with pytest.raises(ValidationError):
         await tasks_service.tasks_view(agg, due_week=week)
+
+
+async def test_a_tag_named_with_a_hash_is_not_the_tag_without_it(agg: AggregatorService) -> None:
+    hashed = await agg.add_item(title="hashed", is_task=True)
+    await agg.add_tags(hashed.id, ["#ops"])
+    plain = await agg.add_item(title="plain", is_task=True)
+    await agg.add_tags(plain.id, ["ops"])
+    assert await _titles(agg, tag="#ops") == ["hashed"]
+    assert await _titles(agg, tag="ops") == ["plain"]
 
 
 async def test_an_unknown_project_id_is_an_empty_list(agg: AggregatorService) -> None:
