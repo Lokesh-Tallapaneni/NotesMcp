@@ -103,7 +103,13 @@ internal fun LazyListScope.tagRows(
         val tag = tags[index]
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ListRow(
-                RowContent("#${tag.name}", ItemStatus.NOTE, listOf(itemsLine(tag.itemCount)), statusSaid = false),
+                RowContent(
+                    "#${tag.name}",
+                    ItemStatus.NOTE,
+                    listOf(itemsLine(tag.itemCount)),
+                    iconRes = R.drawable.ic_tags,
+                    statusSaid = false
+                ),
                 { onOpen(tag.name) },
                 Modifier.weight(1f).padding(start = Spacing.md),
                 onLongClick = { onManage(tag.name) }
