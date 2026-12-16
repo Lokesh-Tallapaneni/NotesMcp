@@ -49,7 +49,10 @@ internal fun LazyListScope.activityRows(
         val day = dueDay(line.first.at, zone)
         if (day != null && day != lastDay) {
             lastDay = day
-            item(key = "day-$day", contentType = "section") { SectionHeader(dayWords(day, rowWords())) }
+            // The feed can return to a day (16, 15, 16), so the heading's key carries its first event too.
+            item(key = "day-$day-${line.first.id}", contentType = "section") {
+                SectionHeader(dayWords(day, rowWords()))
+            }
         }
         when (line) {
             is ChangeLine.Single -> item(key = "event:${line.first.id}", contentType = "event") {

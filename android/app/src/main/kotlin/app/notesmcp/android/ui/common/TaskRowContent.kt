@@ -134,7 +134,11 @@ fun dayWords(day: LocalDate, words: RowWords): String {
 
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */
 @Composable
-fun rowWords(): RowWords = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
+fun rowWords(): RowWords {
+    val zone = LocalServerZone.current
+    val today = LocalRowToday.current ?: LocalDate.now(zone ?: ZoneId.systemDefault())
+    return RowWords(LocalContext.current.resources, zone, rowDayFormatter(), today)
+}
 
 /** One formatter per locale for every row: parsing the pattern per row cost measurable time when a list filled. */
 @Composable

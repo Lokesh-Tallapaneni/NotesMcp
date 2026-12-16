@@ -158,6 +158,15 @@ class ListKeysTest {
     }
 
     @Test
+    fun `a day that comes back later in the feed gets a heading key of its own`() {
+        // A folded edit keeps its id but takes a later time, so the days can run 16, 15, 16.
+        val events = listOf("2026-12-16", "2026-12-15", "2026-12-16").mapIndexed { index, day ->
+            change(index.toLong(), "i$index").copy(at = "${day}T10:00:00+00:00")
+        }
+        assertUnique(framed { activityRows(events.map(ChangeLine::Single), onOpen = ANY) }, 3 + 3 + 2)
+    }
+
+    @Test
     fun `agent keys and rules with the same text do not collide`() {
         val overview = AgentsOverview(
             keys = TRICKY.map { AgentKey(it, it, null, 0, 0, null, null) },

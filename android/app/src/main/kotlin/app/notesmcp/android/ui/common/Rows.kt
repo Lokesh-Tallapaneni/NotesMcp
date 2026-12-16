@@ -176,15 +176,19 @@ fun ChangeRow(
             if (trailing != null) Modifier.divider(AppTheme.colors.line) else Modifier,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), whenText)
+                .filter { it.isNotBlank() }
+            val notes = sentences.drop(1).take(MAX_EXTRA_SENTENCES) +
+                listOfNotNull(stringResource(R.string.change_refused).takeIf { entry.refused })
             ListRow(
                 RowContent(
                     title = entry.itemTitle,
                     status = changeStatus(entry),
-                    meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), whenText)
-                        .filter { it.isNotBlank() },
+                    meta = meta,
                     source = entry.source,
-                    notes = sentences.drop(1).take(MAX_EXTRA_SENTENCES) +
-                        listOfNotNull(stringResource(R.string.change_refused).takeIf { entry.refused })
+                    notes = notes,
+                    // The merged row is read by its description alone, so it carries every line the row shows.
+                    speakable = (listOf(entry.itemTitle) + meta + notes).joinToString(", ")
                 ),
                 onClick,
                 Modifier.weight(1f),

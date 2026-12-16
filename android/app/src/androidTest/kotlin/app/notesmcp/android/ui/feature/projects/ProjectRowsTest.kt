@@ -8,8 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ProjectNextDue
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.ui.common.LocalRowToday
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +24,11 @@ class ProjectRowsTest {
 
     private fun show(project: ProjectSummary) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            CompositionLocalProvider(LocalServerZone provides ZoneId.of("Asia/Kolkata")) {
+            CompositionLocalProvider(
+                LocalServerZone provides ZoneId.of("Asia/Kolkata"),
+                // A fixed today, so "Due Sat 20 Mar" never turns into "Due Tomorrow" when the calendar gets there.
+                LocalRowToday provides LocalDate.of(2026, 12, 16)
+            ) {
                 LazyColumn { projectRows(listOf(project), available = true, onCatalog = {}, onCreate = {}) {} }
             }
         }

@@ -119,11 +119,14 @@ object Markdown {
     }
 
     /**
-     * The first line of a body as plain text for a list row: no heading, bullet or emphasis markers. A first line
-     * that is a heading repeating [title] is skipped, as the web's notes list does, so the row does not say it twice.
+     * The first line of a body with text, as plain text for a list row: no heading, bullet or emphasis markers. A
+     * first line that is a heading repeating [title] is skipped, as the web's notes list does, so the row does not
+     * say it twice; an image or rule after it is passed over too.
      */
-    fun preview(body: String, maxLength: Int, title: String? = null): String {
-        val line = previewLine(body, title) ?: return ""
+    fun preview(body: String, maxLength: Int, title: String? = null): String =
+        previewLines(body, title).map(::lineText).firstOrNull { it.isNotBlank() }.orEmpty().take(maxLength)
+
+    private fun lineText(line: String): String {
         val text = when (val block = blocks(line).firstOrNull()) {
             is MarkdownBlock.Heading -> block.text
             is MarkdownBlock.Paragraph -> block.text
@@ -133,16 +136,16 @@ object Markdown {
             is MarkdownBlock.Quote -> block.text
             else -> ""
         }
-        return spans(text).joinToString("") { it.text }.take(maxLength)
+        return spans(text).joinToString("") { it.text }
     }
 
-    /** The body's first text line, past a heading that only repeats [title]. */
-    private fun previewLine(body: String, title: String?): String? {
+    /** The body's text lines, past a heading that only repeats [title]; an image or rule line reads as nothing. */
+    private fun previewLines(body: String, title: String?): Sequence<String> {
         val lines = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.opensFence() }
-        val first = lines.firstOrNull() ?: return null
+        val first = lines.firstOrNull() ?: return emptySequence()
         val heading = (blocks(first).firstOrNull() as? MarkdownBlock.Heading)?.text?.trim()
         val repeatsTitle = title != null && heading.equals(title.trim(), ignoreCase = true)
-        return if (repeatsTitle) lines.drop(1).firstOrNull() else first
+        return if (repeatsTitle) lines.drop(1) else lines
     }
 
     /**

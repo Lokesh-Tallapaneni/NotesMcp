@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.ui.common.LocalRowToday
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import java.time.LocalDate
@@ -27,7 +28,7 @@ class ActivityDayGroupsTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val today = LocalDate.now(ZoneOffset.UTC)
+    private val today = LocalDate.of(2026, 12, 16)
 
     private fun at(day: LocalDate) = day.atTime(LocalTime.of(9, 5)).atOffset(ZoneOffset.UTC).toString()
 
@@ -54,7 +55,7 @@ class ActivityDayGroupsTest {
         val lines = listOf(change(2, "Call Sam", today), change(1, "Pay rent", today.minusDays(1)))
             .map(ChangeLine::Single)
         rule.setContent {
-            CompositionLocalProvider(LocalServerZone provides ZoneOffset.UTC) {
+            CompositionLocalProvider(LocalServerZone provides ZoneOffset.UTC, LocalRowToday provides today) {
                 AppTheme(dark = false, reduceMotion = true) { LazyColumn { activityRows(lines, ZoneOffset.UTC) {} } }
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,10 +23,11 @@ class CommentDialogButtonsTest {
             AppTheme(dark = false, reduceMotion = true) { CommentDialog(null, {}, {}, initial = "Looks good") }
         }
         val field = rule.onNodeWithText("Looks good").getBoundsInRoot()
-        val middle = (field.left + field.right) / 2
         val cancel = rule.onNodeWithText("Cancel").getBoundsInRoot()
         val save = rule.onNodeWithText("Save").getBoundsInRoot()
-        assertTrue("Cancel sits on the right", cancel.left > middle)
+        // The row and the field fill the same width, so right-aligned buttons end where the field ends,
+        // on a narrow dialog too.
+        assertTrue("Save ends at the right edge", abs((save.right - field.right).value) <= 1f)
         assertTrue("Save comes last", save.left > cancel.right)
     }
 }
