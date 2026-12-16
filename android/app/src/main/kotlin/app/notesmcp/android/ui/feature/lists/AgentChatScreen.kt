@@ -194,7 +194,7 @@ internal fun AgentChatScreen(
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
             else -> {
-                if (chat.paused) PausedNote(onEvent)
+                if (chat.paused) PausedNote(chat.pausedByYou, onEvent)
                 Messages(state, chat, onEvent, agents, Modifier.weight(1f), focusPost) { overlay = it }
                 QueuedStrip(state, onEvent) { overlay = ChatOverlay.EditQueued(it) }
                 ChatComposer(state, onEvent)
@@ -246,7 +246,7 @@ private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, open: (ChatOve
 }
 
 private fun hasMore(chat: Chat): Boolean =
-    chat.kind == ChatKind.GROUP || chat.kind == ChatKind.DIRECT && chat.members.singleOrNull()?.agentId != null
+    chat.kind != ChatKind.DIRECT || chat.members.singleOrNull()?.agentId != null
 
 /** "Running" or "Answering a message" for the chat's one agent, or "Runs outside this server". */
 @Composable
@@ -323,13 +323,14 @@ private fun ChatMode.note(): Int =
     if (this == ChatMode.AUTO) R.string.agents_mode_auto_note else R.string.agents_mode_approve_note
 
 @Composable
-private fun PausedNote(onEvent: (ChatEvent) -> Unit) {
+private fun PausedNote(byYou: Boolean, onEvent: (ChatEvent) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        StatusChip(stringResource(R.string.agents_chat_paused_note), Modifier.weight(1f))
+        val note = if (byYou) R.string.agents_chat_paused_by_you_note else R.string.agents_chat_paused_note
+        StatusChip(stringResource(note), Modifier.weight(1f))
         AppButton(stringResource(R.string.agents_resume), { onEvent(ChatEvent.Resume) }, style = ButtonStyle.PRIMARY)
     }
 }
@@ -533,7 +534,7 @@ private fun Overlays(
     BottomSheet(visible = overlay == ChatOverlay.More, onDismiss = close) {
         SheetTitle(chat.title)
         FolderPaths(chat)
-        MoreChoices(chat, agents, show)
+        MoreChoices(chat, agents, onEvent, show)
     }
     val menuPost = (overlay as? ChatOverlay.PostMenu)?.post
     BottomSheet(visible = menuPost != null, onDismiss = close) {
@@ -595,7 +596,7 @@ private fun FolderPaths(chat: Chat) {
 }
 
 @Composable
-private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
+private fun MoreChoices(chat: Chat, agents: AgentActions, onEvent: (ChatEvent) -> Unit, show: (ChatOverlay?) -> Unit) {
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
@@ -607,6 +608,13 @@ private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -
         ChoiceButton(stringResource(R.string.agents_restart)) {
             close()
             agents.run(id, agent.name, AgentMainAction.RESTART)
+        }
+    }
+    // Agents answering each other can be held; a chat with one agent has its Stop instead.
+    if (chat.kind != ChatKind.DIRECT && !chat.paused) {
+        ChoiceButton(stringResource(R.string.agents_chat_pause)) {
+            close()
+            onEvent(ChatEvent.Pause)
         }
     }
     if (chat.kind == ChatKind.GROUP) {
@@ -693,6 +701,7 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.MODE_AUTO -> stringResource(R.string.agents_toast_auto, w[0])
         ChatNotice.Kind.MODE_APPROVE -> stringResource(R.string.agents_toast_approve, w[0])
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
+        ChatNotice.Kind.PAUSED -> stringResource(R.string.agents_toast_paused, w[0])
         ChatNotice.Kind.SENT_NOW -> stringResource(R.string.agents_toast_sent_now, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()

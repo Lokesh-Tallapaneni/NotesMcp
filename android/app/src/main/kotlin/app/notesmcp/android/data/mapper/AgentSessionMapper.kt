@@ -50,6 +50,7 @@ fun AgentChatDto.toChat() = Chat(
     // Anything but auto asks first: a mode this app does not know never sends without you.
     mode = if (mode == "auto") ChatMode.AUTO else ChatMode.APPROVE,
     paused = paused,
+    pausedByYou = pausedByYou,
     archived = archived,
     members = members.map {
         ChatMember(

@@ -74,6 +74,7 @@ data class ChatNotice(
         MODE_AUTO,
         MODE_APPROVE,
         RESUMED,
+        PAUSED,
         SENT_NOW,
         RENAMED,
         FAILED
@@ -166,6 +167,8 @@ sealed interface ChatEvent {
 
     data object Resume : ChatEvent
 
+    data object Pause : ChatEvent
+
     /** Stop the answer being written here so the queued messages go next. */
     data object SendNow : ChatEvent
 
@@ -251,7 +254,7 @@ class AgentChatViewModel(
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
-            is ChatEvent.Resume, is ChatEvent.SendNow, is ChatEvent.Rename -> actOnChat(event)
+            is ChatEvent.Resume, is ChatEvent.Pause, is ChatEvent.SendNow, is ChatEvent.Rename -> actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -283,6 +286,9 @@ class AgentChatViewModel(
         val chat = state.value.chat ?: return
         when (event) {
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
+            ChatEvent.Pause -> perform(null, { store.pause(chat.id) }) {
+                notice(ChatNotice.Kind.PAUSED, chat.title, undo = { onEvent(ChatEvent.Resume) })
+            }
             ChatEvent.SendNow -> {
                 val first = state.value.queued.firstOrNull()?.body.orEmpty()
                 perform(null, { store.sendNow(chat.id) }) { notice(ChatNotice.Kind.SENT_NOW, preview(first)) }
@@ -423,23 +429,16 @@ class AgentChatViewModel(
         }
         var missed = false
         mutableState.update { current ->
-            val before = current.answers[event.agentId]?.takeIf { it.turnId == event.turnId }
-                ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now())
-            val answer = before.plus(event) ?: before.copy(waiting = before.waiting + event).also { missed = true }
-            current.copy(answers = current.answers + (event.agentId to answer))
+            val (answers, lost) = current.answers.plusProgress(event, now())
+            missed = lost
+            current.copy(answers = answers)
         }
         // Events were lost between this one and the last: the chat's answer so far fills the gap.
         if (missed) refresh()
     }
 
     private fun showView(view: ChatView) {
-        mutableState.update { current ->
-            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId], now()) }
-            // An answer the stream started since the last read stays; one the chat stopped listing is over.
-            val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
-            val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
-            current.copy(view = view, loadError = null, answers = streamed + seeded)
-        }
+        mutableState.update { it.showing(view, now()) }
         markReadIfSeen()
     }
 
@@ -488,6 +487,30 @@ private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(
 private const val PREVIEW_CHARS = 60
 
 /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+/** The answers with [event] added, and whether events were lost before it (it then waits for the gap). */
+internal fun Map<String, LiveAnswer>.plusProgress(
+    event: LiveEvent.AgentProgress,
+    now: Instant
+): Pair<Map<String, LiveAnswer>, Boolean> {
+    val before = this[event.agentId]?.takeIf { it.turnId == event.turnId }
+        ?: LiveAnswer(event.agentId, event.turnId, "", "", emptyList(), 0, now)
+    val answer = before.plus(event)
+    return if (answer != null) {
+        (this + (event.agentId to answer)) to false
+    } else {
+        (this + (event.agentId to before.copy(waiting = before.waiting + event))) to true
+    }
+}
+
+/** [view] on show, with each answer it lists seeded from it. */
+internal fun AgentChatState.showing(view: ChatView, now: Instant): AgentChatState {
+    val seeded = view.progress.associate { it.agentId to seed(it, answers[it.agentId], now) }
+    // An answer the stream started since the last read stays; one the chat stopped listing is over.
+    val listedBefore = this.view?.progress.orEmpty().map { it.agentId }.toSet()
+    val streamed = answers.filterKeys { it !in seeded && it !in listedBefore }
+    return copy(view = view, loadError = null, answers = streamed + seeded)
+}
+
 internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): LiveAnswer {
     val same = live?.takeIf { it.turnId == progress.turnId }
     if (same != null && same.part >= progress.part) return same

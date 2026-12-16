@@ -49,6 +49,9 @@ interface AgentChatStore {
 
     suspend fun resume(chatId: String): AppResult<Unit>
 
+    /** Hold a chat between agents: none of them takes a message in it until [resume]. */
+    suspend fun pause(chatId: String): AppResult<Unit>
+
     suspend fun rename(chatId: String, name: String): AppResult<Unit>
 
     suspend fun approve(messageIds: List<String>): AppResult<Unit>
@@ -138,6 +141,9 @@ class AgentSessionsRepository(
 
     override suspend fun resume(chatId: String): AppResult<Unit> =
         api.update(chatId, AgentChatUpdateRequestDto(paused = false))
+
+    override suspend fun pause(chatId: String): AppResult<Unit> =
+        api.update(chatId, AgentChatUpdateRequestDto(paused = true))
 
     override suspend fun rename(chatId: String, name: String): AppResult<Unit> =
         api.update(chatId, AgentChatUpdateRequestDto(name = name))

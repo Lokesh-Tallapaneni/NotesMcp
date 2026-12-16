@@ -143,6 +143,8 @@ class ChatSummary:
     unread: bool = False
     # That message itself, which the chat's latest post (the preview) may not be.
     unread_answer: UnreadAnswer | None = None
+    # Paused by the person rather than by the reply limit.
+    paused_by_you: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +271,7 @@ async def _summary(
         title=_title(chat, members),
         mode=chat.mode,
         paused=chat.paused_at is not None,
+        paused_by_you=chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
         archived=chat.archived_at is not None,
         members=members,
         last_activity_at=chat.last_activity_at,
@@ -423,11 +426,13 @@ class _PostReader:
         agents: _Agents,
         names: dict[str, str],
         last_post: dict[str, int],
+        paused_by_you: bool = False,
     ) -> None:
         self.chat = chat
         self.agents = agents
         self.names = names
         self.last_post = last_post
+        self.paused_by_you = paused_by_you
 
     @classmethod
     async def load(cls, cache: UnifiedCache, chat: StoredChat) -> _PostReader:
@@ -436,6 +441,7 @@ class _PostReader:
             await _Agents.load(cache),
             await member_names(cache, chat.id),
             await cache.get_last_post_seqs(chat.id),
+            chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
         )
 
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
@@ -499,6 +505,7 @@ class _PostReader:
             agent_state=managed.state if managed is not None else None,
             chat_paused=self.chat.paused_at is not None,
             replied=self.last_post.get(row.to_prefix, 0) > row.seq,
+            paused_by_you=self.paused_by_you,
         )
 
 

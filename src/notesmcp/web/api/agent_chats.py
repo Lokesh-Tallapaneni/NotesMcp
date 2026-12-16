@@ -99,9 +99,7 @@ async def agent_chats_update(
     archived: Annotated[Flag, Body(None, embed=True)] = None,
     paused: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> AgentChatResponse:
-    """Rename, change members, archive, switch Approve each and Auto, or resume after a pause."""
-    if paused is True:
-        raise ValidationError(field="paused", reason="a chat pauses itself; send false to resume")
+    """Rename, change members, archive, switch Approve each and Auto, pause or resume."""
     cache, wake = get_cache_and_wake(request)
     publish = get_event_publisher(request)
     if name is not None or members is not None or archived is not None:
@@ -111,6 +109,8 @@ async def agent_chats_update(
     if mode is not None:
         send = read_flag(send_waiting, "send_waiting", default=False)
         await service.set_mode(cache, wake, chat_id, mode, send_waiting=send, publish_event=publish)
+    if paused is True:
+        await service.pause(cache, chat_id, publish_event=publish)
     if paused is False:
         sup = app_state.agent_supervisor(request.app)
         await service.set_paused(cache, sup, chat_id, publish_event=publish)

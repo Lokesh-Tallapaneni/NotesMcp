@@ -1309,3 +1309,32 @@ async def test_an_answer_says_how_long_it_took(live: Live) -> None:
     assert out["errors"] == []
     assert re.fullmatch(r"Took \d+:\d\d", out["took"]), out["took"]
     assert out["mine"] == 0
+
+
+async def test_a_group_is_paused_from_its_menu_and_resumed(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        group = _open_chat(page, "Launch")
+        group.get_by_role("button", name="More actions for Launch").click()
+        page.get_by_role("menuitem", name="Pause").click()
+        expect(page.locator(".toast", has_text="Paused: Launch")).to_be_visible()
+        note = group.locator(".ac-paused")
+        expect(note).to_contain_text("Paused by you")
+        group.get_by_role("button", name="More actions for Launch").click()
+        pause_again = page.get_by_role("menuitem", name="Pause").count()
+        page.keyboard.press("Escape")
+        group.get_by_role("button", name="Resume").click()
+        expect(page.locator(".toast", has_text="Resumed: Launch")).to_be_visible()
+        expect(note).to_have_count(0)
+        return {"pause_again": pause_again}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["pause_again"] == 0

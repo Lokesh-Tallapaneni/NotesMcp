@@ -113,6 +113,8 @@ class AgentChatScreenTest {
 
         override suspend fun resume(chatId: String) = ok("resume")
 
+        override suspend fun pause(chatId: String) = ok("pause")
+
         override suspend fun rename(chatId: String, name: String) = ok("rename $name")
 
         override suspend fun approve(messageIds: List<String>) = ok("approve $messageIds")
@@ -399,6 +401,17 @@ class AgentChatScreenTest {
         assertEquals(ChatNotice.Kind.REMOVED, notice.kind)
         notice.undo!!.invoke()
         assertEquals(listOf("remove m-q1", "post Also check the tests "), store.calls)
+    }
+
+    @Test
+    fun `pausing names the chat and Undo resumes it`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Pause)
+        val notice = model.state.value.notice!!
+        assertEquals(ChatNotice.Kind.PAUSED, notice.kind)
+        assertEquals(listOf(chat.title), notice.words)
+        notice.undo!!.invoke()
+        assertEquals(listOf("pause", "resume"), store.calls)
     }
 
     @Test

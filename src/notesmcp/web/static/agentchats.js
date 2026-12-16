@@ -398,7 +398,9 @@
       var actions = (c.paused ? '<button type="button" class="btn primary" data-ac-resume>Resume</button>' : "") +
         (main ? '<button type="button" class="btn" data-ac-act="' + main + '">' + NM.agentSessions.label(main) + "</button>" : "") +
         '<button type="button" class="btn quiet icon" data-ac-more aria-haspopup="menu" aria-label="More actions for ' + NM.esc(c.title) + '">' + NM.MORE_ICON + "</button>";
-      var pausedNote = c.paused ? '<p class="status-chip ac-paused" role="status"><span>Paused after replies in a row. Messages between the agents wait until you resume.</span></p>' : "";
+      var pausedNote = c.paused ? '<p class="status-chip ac-paused" role="status"><span>' + (c.paused_by_you
+        ? "Paused by you. The agents take no messages in this chat until you resume."
+        : "Paused after replies in a row. Messages between the agents wait until you resume.") + "</span></p>" : "";
       return '<button type="button" class="btn quiet icon ac-back" data-ac-back aria-label="All chats">‹</button>' +
         '<div class="ac-title"><h2 class="h2">' + NM.esc(c.title) + "</h2>" + line + dots + "</div>" +
         '<div class="hstack ac-head-actions">' + mode + actions + "</div>" + pausedNote;
@@ -922,6 +924,8 @@
       if (agent && agent.attach_command) items.push(["attach", "Open in terminal"]);
       if (agent && sessions.data() && sessions.data().can_manage) items.push(["role", agent.role ? "Change role" : "Set role"]);
       if (agent && canSwitchRuntime()) items.push(["runtime", "Change runtime"]);
+      // Agents answering each other can be held; a chat with one agent has its Stop instead.
+      if (c.kind !== "direct" && !c.paused) items.push(["pause", "Pause"]);
       items.push(["search", "Search this chat"]);
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
@@ -962,6 +966,12 @@
         else if (choice === "rename") editDialog("Rename " + c.title, c.title, "Rename", function (name) {
           return NM.server.agentChats.update(c.id, { name: name }).then(function () { NM.toast("Renamed: " + name); loadList(); loadView(); });
         }, { label: "Name", max: 80 });
+        else if (choice === "pause") {
+          NM.server.agentChats.update(c.id, { paused: true }).then(function () {
+            NM.toast("Paused: " + c.title, function () { return NM.server.agentChats.update(c.id, { paused: false }).then(loadView); });
+            loadList(); loadView();
+          }).catch(NM.showError);
+        }
         else if (choice === "archive") archive(c);
         else restore(c.id, c.title);
       });

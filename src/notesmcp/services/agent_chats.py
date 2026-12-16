@@ -26,6 +26,7 @@ DECLINED_NOTICE: Final = "The person did not send your message to {name}."
 DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
 DECLINE_REASON_MAX: Final = 500
 PAUSED_REASON: Final = "Paused after replies in a row"
+PAUSED_BY_YOU_REASON: Final = "Paused by you"
 # States in which a managed agent does not answer now, whatever the message's turn.
 _AGENT_NOT_ANSWERING: Final = frozenset({"stopped", "failed", "limited"})
 _TURN_FAILED: Final = frozenset({"failed", "timed_out"})
@@ -88,8 +89,12 @@ async def post_from_owner(
             mentions=tagged,
             publish_event=publish_event,
         )
+        # Writing in a chat the reply limit paused lets it run again; a pause by you stays.
         if chat.reply_count or chat.paused_at:
-            await cache.update_chat(chat_id, reply_count=0, paused_at=None)
+            paused_by_you = await cache.is_chat_paused_by_you(chat_id)
+            await cache.update_chat(
+                chat_id, reply_count=0, paused_at=chat.paused_at if paused_by_you else None
+            )
     return sent
 
 
@@ -296,6 +301,28 @@ async def decline(
         )
 
 
+async def pause(
+    cache: UnifiedCache,
+    chat_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Pause a chat between agents: none of its agents takes a message in it until you resume.
+
+    An answer already being written finishes; Stop this answer ends it.
+    """
+    chat = await cache.get_chat(chat_id)
+    if chat is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    if chat.kind == "direct":
+        raise ValidationError(
+            field="paused", reason="a chat with one agent has nothing to pause; stop the agent"
+        )
+    async with cache.transaction():
+        await cache.set_chat_paused_by_you(chat_id, now=datetime.now(UTC).isoformat())
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+
+
 async def set_paused(
     cache: UnifiedCache,
     sup: Supervisor | None,
@@ -303,7 +330,7 @@ async def set_paused(
     *,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Let a chat paused by the reply limit run again (Resume in its header)."""
+    """Let a paused chat run again (Resume in its header), whatever paused it."""
     if await cache.get_chat(chat_id) is None:
         raise NotFoundError(f"chat not found: {chat_id}")
     if sup is not None:
@@ -408,6 +435,7 @@ def message_status(
     agent_state: str | None,
     chat_paused: bool,
     replied: bool,
+    paused_by_you: bool = False,
 ) -> StatusView:
     """The status of a message to an agent (design §7.2).
 
@@ -435,7 +463,7 @@ def message_status(
     if agent_state in _AGENT_NOT_ANSWERING:
         return StatusView("waiting", STATE_TEXT[agent_state])
     if chat_paused:
-        return StatusView("waiting", PAUSED_REASON)
+        return StatusView("waiting", PAUSED_BY_YOU_REASON if paused_by_you else PAUSED_REASON)
     if agent_state == "working" and turn is None:
         return StatusView("queued", None)
     return StatusView("sent", None)

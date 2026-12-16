@@ -25,6 +25,7 @@ data class AgentChatDto(
     val title: String,
     val mode: String,
     val paused: Boolean,
+    @SerialName("paused_by_you") val pausedByYou: Boolean = false,
     val archived: Boolean,
     val members: List<AgentChatMemberDto>,
     @SerialName("last_activity_at") val lastActivityAt: String? = null,

@@ -143,6 +143,27 @@ class AgentChatsMixin(AgentMessagesMixin):
         await self._db.execute(
             f"UPDATE agent_chats SET {sets} WHERE id = ?", (*fields.values(), chat_id)
         )
+        # Every resume, whatever paused the chat, ends a pause by the person too.
+        if "paused_at" in fields and fields["paused_at"] is None:
+            await self._db.execute(
+                "DELETE FROM agent_chat_paused_by_you WHERE chat_id = ?", (chat_id,)
+            )
+
+    @writes
+    async def set_chat_paused_by_you(self, chat_id: str, *, now: str) -> None:
+        """Pause ``chat_id`` for the person: no agent takes a message in it until resumed."""
+        await self._db.execute("UPDATE agent_chats SET paused_at = ? WHERE id = ?", (now, chat_id))
+        await self._db.execute(
+            "INSERT INTO agent_chat_paused_by_you (chat_id, at) VALUES (?, ?) "
+            "ON CONFLICT (chat_id) DO NOTHING",
+            (chat_id, now),
+        )
+
+    async def is_chat_paused_by_you(self, chat_id: str) -> bool:
+        async with self._db.query(
+            "SELECT 1 FROM agent_chat_paused_by_you WHERE chat_id = ?", (chat_id,)
+        ) as cur:
+            return await cur.fetchone() is not None
 
     @writes
     async def set_chat_members(self, chat_id: str, members: Sequence[str]) -> None:

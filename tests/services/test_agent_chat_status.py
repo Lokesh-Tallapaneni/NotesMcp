@@ -28,9 +28,15 @@ def _status(
     agent_state: str | None = "idle",
     chat_paused: bool = False,
     replied: bool = False,
+    paused_by_you: bool = False,
 ) -> StatusView:
     return message_status(
-        row, turn=turn, agent_state=agent_state, chat_paused=chat_paused, replied=replied
+        row,
+        turn=turn,
+        agent_state=agent_state,
+        chat_paused=chat_paused,
+        replied=replied,
+        paused_by_you=paused_by_you,
     )
 
 
@@ -59,6 +65,7 @@ def test_status_waiting_out_a_usage_limit() -> None:
 
 def test_status_waiting_on_a_paused_chat() -> None:
     assert _status(chat_paused=True) == StatusView("waiting", "Paused after replies in a row")
+    assert _status(chat_paused=True, paused_by_you=True) == StatusView("waiting", "Paused by you")
 
 
 @pytest.mark.parametrize("state", ["idle", "starting", None])

@@ -282,6 +282,29 @@ def test_mode_switch_and_resume(server: Server) -> None:
     assert direct.status_code == 422
 
 
+def test_pause_by_you_holds_the_chat_and_says_so(server: Server) -> None:
+    server.agent("nmcp_amy", "Builder")
+    server.agent("nmcp_zed", "Reviewer")
+    made = server.client.post(
+        P, json={"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"], "mode": "auto"}, headers=H
+    )
+    chat = made.json()["id"]
+    r = server.client.patch(f"{P}/{chat}", json={"paused": True}, headers=H)
+    assert r.status_code == 200, r.text
+    assert (r.json()["paused"], r.json()["paused_by_you"]) == (True, True)
+    # Writing in it keeps your pause, unlike a pause by the reply limit.
+    posted = server.post(chat, "@Reviewer look")
+    assert [(x["status"], x["reason"]) for x in posted["recipients"]] == [
+        ("waiting", "Paused by you")
+    ]
+    assert server.view(chat)["chat"]["paused_by_you"] is True
+    server.post("direct:nmcp_amy", "hi")
+    direct = server.client.patch(f"{P}/direct:nmcp_amy", json={"paused": True}, headers=H)
+    assert direct.status_code == 422
+    unknown = server.client.patch(f"{P}/group:nope", json={"paused": True}, headers=H)
+    assert unknown.status_code == 404
+
+
 def test_group_chat_create_and_post_to_a_tagged_member(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     server.agent("nmcp_zed", "Reviewer")

@@ -92,6 +92,8 @@ class AgentChatResponse(WireModel):
     unread: bool = False
     # That message, which the latest post (the preview) may not be; null when nothing is unread.
     unread_answer: AgentUnreadAnswerResponse | None = None
+    # Paused by you (Pause in the header), not by the reply limit.
+    paused_by_you: bool = False
 
 
 class AgentChatsResponse(PageFields):

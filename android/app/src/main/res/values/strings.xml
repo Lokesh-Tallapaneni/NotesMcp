@@ -536,6 +536,7 @@
     <string name="agents_chat_paused_word">paused</string>
     <string name="agents_chat_running_of">%1$d of %2$d running</string>
     <string name="agents_chat_paused_note">Paused after replies in a row. Messages between the agents wait until you resume.</string>
+    <string name="agents_chat_paused_by_you_note">Paused by you. The agents take no messages in this chat until you resume.</string>
     <string name="agents_chat_you_said">You: %1$s</string>
     <string name="agents_chat_someone_said">%1$s: %2$s</string>
     <string name="agents_chat_outside">Runs outside this server</string>
@@ -638,6 +639,8 @@
     <string name="agents_toast_auto">Auto: %1$s</string>
     <string name="agents_toast_approve">Approve each: %1$s</string>
     <string name="agents_toast_resumed">Resumed: %1$s</string>
+    <string name="agents_toast_paused">Paused: %1$s</string>
+    <string name="agents_chat_pause">Pause</string>
     <string name="agents_toast_sent_now">Stopped and sent now: %1$s</string>
     <string name="agents_chat_send_now">Stop and send now</string>
     <string name="agents_toast_renamed">Renamed: %1$s</string>

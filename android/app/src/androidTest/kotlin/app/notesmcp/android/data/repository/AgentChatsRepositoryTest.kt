@@ -128,6 +128,15 @@ class AgentChatsRepositoryTest {
     }
 
     @Test
+    fun pauseAndResumeSetThePausedFlag() = runBlocking {
+        repeat(2) { reply(200) }
+        chats.pause(chat)
+        chats.resume(chat)
+        assertEquals("""PATCH /api/v1/agent-chats/$chat {"paused":true}""", request())
+        assertEquals("""PATCH /api/v1/agent-chats/$chat {"paused":false}""", request())
+    }
+
+    @Test
     fun stopAndSendNowGoesToTheChatsOwnRoute() = runBlocking {
         reply(200, """{"stopped":["Planner"]}""")
         chats.sendNow(chat)

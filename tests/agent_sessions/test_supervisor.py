@@ -1102,6 +1102,27 @@ async def test_stop_and_send_now_needs_a_known_chat(env: Env) -> None:
         await agent_chats.send_queued_now(env.cache, sup, "direct:nobody")
 
 
+async def test_a_chat_you_pause_waits_until_you_resume_it(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    await env.add_agent("Builder")
+    sup = env.make_supervisor()
+    await sup.start()
+    group = await agent_chats.create_group(
+        env.cache, name="Team", members=["nmcp_planner", "nmcp_builder"], mode="auto"
+    )
+    await agent_chats.pause(env.cache, group.id)
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="@Planner plan it", reply_to=None,
+    )  # fmt: skip
+    await asyncio.sleep(0.5)
+    assert env.scripts["Planner"].texts == []
+    assert await env.cache.is_chat_paused_by_you(group.id)
+    await agent_chats.set_paused(env.cache, sup, group.id)
+    await until(lambda: _done(env, agent, 1))
+    assert not await env.cache.is_chat_paused_by_you(group.id)
+
+
 async def test_start_and_restart_agent(env: Env) -> None:
     agent = await env.add_agent("Planner", enabled=False)
     sup = env.make_supervisor()

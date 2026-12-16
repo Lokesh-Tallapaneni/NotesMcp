@@ -86,7 +86,9 @@ data class Chat(
     /** A message for you that you have not opened yet: a bold row with a dot, never a count. */
     val unread: Boolean = false,
     /** That message; the preview is the chat's latest post, which may be your own. */
-    val unreadAnswer: UnreadAnswer? = null
+    val unreadAnswer: UnreadAnswer? = null,
+    /** You paused it (Pause in the chat's menu), rather than the reply limit. */
+    val pausedByYou: Boolean = false
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }

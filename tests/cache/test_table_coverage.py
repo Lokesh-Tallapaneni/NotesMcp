@@ -86,6 +86,7 @@ NOT_EXPORTED: dict[str, str] = {
     "agent_turn_steps": "the tool steps of those turns",
     "agent_chats": "chats with the agents of this server",
     "agent_chat_members": "who is in those chats",
+    "agent_chat_paused_by_you": "which of those chats the person paused",
     "agent_message_chat": "the chat, approval and notice marks of agent messages",
     "agent_chat_seen": "how far the person has read each of those chats",
     "managed_agent_status": "when a managed agent of this server entered its state",
