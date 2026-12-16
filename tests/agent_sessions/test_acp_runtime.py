@@ -152,6 +152,29 @@ def test_permission_answers_follow_the_mode(
     assert _run(tmp_path, f"ASK:{kind}:{path}", permission_mode=mode) == [answer]
 
 
+def test_a_new_mode_answers_the_next_permission_request(tmp_path: Path) -> None:
+    rt = HermesRuntime(_config(tmp_path, permission_mode="read-only"))
+    rt.start()
+    try:
+        ask = f"ASK:edit:{tmp_path / 'a.txt'}"
+        assert rt.run_turn(ask, idle_s=10, cap_s=30).text == "no"
+        rt.switch(permission_mode="edit", model=None)
+        assert rt.run_turn(ask, idle_s=10, cap_s=30).text == "yes"
+    finally:
+        rt.stop()
+
+
+def test_clearing_the_model_goes_back_to_the_one_the_session_began_with(tmp_path: Path) -> None:
+    rt = HermesRuntime(_config(tmp_path, model="fake:two"))
+    rt.start()
+    try:
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake:two"
+        rt.switch(permission_mode="read-only", model=None)
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake:one"
+    finally:
+        rt.stop()
+
+
 def test_sent_to_from_send_message_tool_calls(tmp_path: Path) -> None:
     rt = HermesRuntime(_config(tmp_path))
     rt.start()

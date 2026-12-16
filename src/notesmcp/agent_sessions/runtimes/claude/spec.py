@@ -23,7 +23,7 @@ SPEC = RuntimeSpec(
     program_name="claude",
     program=ProgramSearch(commands=(("claude", ()),)),
     load=load_claude,
-    capabilities=frozenset({RuntimeCapability.INTERRUPT}),
+    capabilities=frozenset({RuntimeCapability.INTERRUPT, RuntimeCapability.SWITCH}),
 )
 
 __all__ = ["SPEC"]

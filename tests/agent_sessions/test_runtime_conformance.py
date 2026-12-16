@@ -3,7 +3,9 @@
 A new runtime folder adds a fake to ``fakes/`` and a line to ``FAKES``; the fakes share one
 script: ``<n>:<text>`` echoes, ``SILENT`` never answers, ``CRASH`` exits, ``ERROR`` refuses,
 ``SEND:<prefix>`` messages that agent, ``STREAM`` streams text and steps, and in a runtime that
-declares ``INTERRUPT``, ``SLOW`` streams until ``interrupt()`` stops it.
+declares ``INTERRUPT``, ``SLOW`` streams until ``interrupt()`` stops it; in one that declares
+``SWITCH``, the fake offers two models (the second ends in ``two``) and ``MODEL`` answers with
+the one in use.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from notesmcp.agent_sessions.runtime import (
     RuntimeCapability,
     RuntimeConfig,
     RuntimeSpec,
+    Switchable,
     TurnError,
 )
 from tests.agent_sessions.conftest import fake_program
@@ -32,6 +35,7 @@ from tests.agent_sessions.conftest import fake_program
 FAKES = {"claude": "fake_claude.py", "codex": "fake_codex.py", "hermes": "fake_acp.py"}
 SPECS = runtime_registry.specs()
 INTERRUPTIBLE = [s for s in SPECS if RuntimeCapability.INTERRUPT in s.capabilities]
+SWITCHABLE = [s for s in SPECS if RuntimeCapability.SWITCH in s.capabilities]
 
 
 def _config(tmp_path: Path, spec: RuntimeSpec, *, fake: bool = True) -> RuntimeConfig:
@@ -177,3 +181,40 @@ def test_interrupt_between_turns_does_nothing(tmp_path: Path, spec: RuntimeSpec)
         assert runtime.run_turn("hello", idle_s=10, cap_s=30).text == "1:hello"
     finally:
         runtime.stop()
+
+
+@pytest.mark.parametrize("spec", SWITCHABLE, ids=[s.name for s in SWITCHABLE])
+def test_a_new_model_answers_the_next_turn_in_the_same_session(
+    tmp_path: Path, spec: RuntimeSpec
+) -> None:
+    rt = spec.load()(_config(tmp_path, spec))
+    rt.start()
+    try:
+        assert isinstance(rt, Switchable)
+        offered = rt.models()
+        assert len(offered) == 2 and all(m.id and m.name for m in offered)
+        before = rt.run_turn("MODEL", idle_s=10, cap_s=30)
+        rt.switch(permission_mode="edit", model=offered[1].id)
+        after = rt.run_turn("MODEL", idle_s=10, cap_s=30)
+        assert after.text == offered[1].id != before.text
+        assert after.session_ref == before.session_ref
+    finally:
+        rt.stop()
+
+
+@pytest.mark.parametrize("spec", SWITCHABLE, ids=[s.name for s in SWITCHABLE])
+def test_a_model_the_provider_refuses_fails_the_turn_in_words(
+    tmp_path: Path, spec: RuntimeSpec
+) -> None:
+    rt = spec.load()(_config(tmp_path, spec))
+    rt.start()
+    try:
+        assert isinstance(rt, Switchable)
+        rt.switch(permission_mode="read-only", model="no-such-model")
+        with pytest.raises(TurnError) as caught:
+            rt.run_turn("MODEL", idle_s=10, cap_s=30)
+        assert caught.value.kind == "refused" and "no-such-model" in caught.value.message
+        rt.switch(permission_mode="read-only", model=rt.models()[0].id)
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == rt.models()[0].id
+    finally:
+        rt.stop()

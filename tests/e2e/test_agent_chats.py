@@ -24,7 +24,7 @@ from notesmcp.agents import messaging  # noqa: E402
 from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from notesmcp.web.state import wake_registry  # noqa: E402
-from tests.agent_sessions.fake_runtime import FakeRuntime, Script  # noqa: E402
+from tests.agent_sessions.fake_runtime import FakeRuntime, Script, SwitchingRuntime  # noqa: E402
 from tests.e2e._waits import wait_for_fetched  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
@@ -75,12 +75,21 @@ async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
     def runtime(cfg: Any) -> FakeRuntime:
         return FakeRuntime(cfg, scripts.setdefault(cfg.workdir.name, Script()))
 
+    def switching(cfg: Any) -> SwitchingRuntime:
+        return SwitchingRuntime(cfg, scripts.setdefault(cfg.workdir.name, Script()))
+
     sup = Supervisor(
         svc,
         wake=wake,
         mcp_url="http://127.0.0.1:1/mcp",
         state_root=tmp_path / "agents",
-        runtimes={"claude": runtime, "codex": runtime},
+        runtimes={
+            "claude": runtime,
+            "codex": runtime,
+            "hermes": lambda cfg: SwitchingRuntime(
+                cfg, scripts.setdefault(cfg.workdir.name, Script())
+            ),
+        },
     )
     app.state.agent_supervisor = sup
     await sup.start()
@@ -98,12 +107,12 @@ async def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator
         await sup.stop()
 
 
-def _agent(page: Any, live: Live, name: str) -> dict[str, Any]:
+def _agent(page: Any, live: Live, name: str, runtime: str = "claude") -> dict[str, Any]:
     folder = live.root / name.lower()
     folder.mkdir(exist_ok=True)
     made = page.request.post(
         f"{live.base_url}/api/v1/agent-sessions",
-        data={"name": name, "runtime": "claude", "workdir": str(folder)},
+        data={"name": name, "runtime": runtime, "workdir": str(folder)},
         headers=H,
     )
     assert made.status == 201, made.text()
@@ -1338,3 +1347,43 @@ async def test_a_group_is_paused_from_its_menu_and_resumed(live: Live) -> None:
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["pause_again"] == 0
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_permissions_and_model_change_under_the_message_box(
+    live: Live, viewport: dict[str, int]
+) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner", runtime="hermes")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        tools = chat.locator(".ac-tools")
+        expect(tools.locator("[data-ac-tool=model]")).to_have_text("Default model")
+        tools.locator("[data-ac-tool=mode]").click()
+        menu = page.get_by_role("menu", name="Permissions for Planner")
+        read_only = " ".join(menu.locator("[aria-checked=true]").inner_text().split())
+        page.keyboard.press("Escape")
+        tools.locator("[data-ac-tool=model]").click()
+        page.get_by_role("menu", name="Model for Planner").get_by_text("Deep").click()
+        expect(page.locator(".toast-stack")).to_contain_text("Model changed for Planner: Deep")
+        expect(tools.locator("[data-ac-tool=model]")).to_have_text("Deep")
+        tools.locator("[data-ac-tool=mode]").click()
+        page.get_by_role("menu", name="Permissions for Planner").get_by_text("Full access").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Give Planner full access?")
+        dialog.get_by_role("button", name="Give full access").click()
+        expect(page.locator(".toast-stack")).to_contain_text(
+            "Permissions changed for Planner: Full access"
+        )
+        expect(tools.locator("[data-ac-tool=mode][data-risk]")).to_have_text("Full access")
+        box = tools.bounding_box()
+        return {"read_only": read_only, "tools_h": box["height"] if box else 0}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["read_only"].startswith("Read only It reads files and answers")
+    assert "Hermes Agent runs commands and code without asking" in out["read_only"]
+    assert 0 < out["tools_h"] < 48
+    script = live.scripts["planner"]
+    assert script.switches == [("read-only", "deep"), ("full", "deep")]
+    assert len(script.configs) == 1

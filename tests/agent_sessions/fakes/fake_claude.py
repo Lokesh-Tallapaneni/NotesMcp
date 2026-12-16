@@ -5,7 +5,10 @@ error, ``CRASH`` exits, ``SPAWN`` starts a sleeping child and answers with its p
 ``SEND:<prefix>`` reports a send_message tool call to that prefix, ``STREAM`` streams thinking,
 text pieces and two tool calls (one failing) the way ``--include-partial-messages`` does,
 ``SLOW`` streams words for 30 s unless an ``interrupt`` control request ends it the way Claude
-Code does (an error result), anything else is echoed as ``<turn>:<text>``. ``FAKE_ARGV_FILE``
+Code does (an error result), ``MODEL`` answers with the model in use (``initialize`` lists
+``fake-one`` and ``fake-two``; ``set_model`` refuses any other), ``ASK:<tool>:<path>`` asks
+``can_use_tool`` and answers with the behaviour it was given, anything else is echoed as
+``<turn>:<text>``. ``FAKE_ARGV_FILE``
 records the arguments; ``FAKE_GARBAGE`` prints junk first.
 """
 
@@ -69,9 +72,44 @@ def read_stdin() -> None:
     inbox.put({"type": "eof"})
 
 
+MODELS = [
+    {"value": "fake-one", "displayName": "Fake One", "description": "The first"},
+    {"value": "fake-two", "displayName": "Fake Two", "description": "The second"},
+]
+state: dict[str, object] = {"model": None}
+
+
 def control_response(request: dict[str, object]) -> None:
-    emit({"type": "control_response", "response": {
-        "subtype": "success", "request_id": request["request_id"], "response": {}}})  # fmt: skip
+    body = request.get("request") or {}
+    subtype = body.get("subtype") if isinstance(body, dict) else None
+    answer: dict[str, object] = {}
+    if subtype == "initialize":
+        answer = {"models": MODELS}
+    elif subtype == "set_model":
+        model = body.get("model")  # type: ignore[union-attr]
+        if model not in ("default", *(m["value"] for m in MODELS)):
+            error = {"subtype": "error", "request_id": request["request_id"],
+                     "error": f"unknown model {model}"}  # fmt: skip
+            emit({"type": "control_response", "response": error})
+            return
+        state["model"] = None if model == "default" else model
+        answer = {"model": model}
+    ok = {"subtype": "success", "request_id": request["request_id"], "response": answer}
+    emit({"type": "control_response", "response": ok})
+
+
+def ask(tool: str, path: str) -> str:
+    """Ask before a tool, as Claude Code does with ``--permission-prompt-tool stdio``."""
+    emit({"type": "control_request", "request_id": "ask-1", "request": {
+        "subtype": "can_use_tool", "tool_name": tool, "input": {"file_path": path},
+        "tool_use_id": "tu-ask"}})  # fmt: skip
+    while True:
+        message = inbox.get()
+        if message.get("type") == "control_response":
+            response = message["response"]  # type: ignore[index]
+            return str(response["response"]["behavior"])  # type: ignore[index]
+        inbox.put(message)
+        time.sleep(0.01)
 
 
 def slow(session: str) -> None:
@@ -104,6 +142,8 @@ def main() -> None:
         with open(os.environ["FAKE_ARGV_FILE"], "a", encoding="utf-8") as f:
             f.write(json.dumps(argv) + "\n")
     session = argv[argv.index("--resume") + 1] if "--resume" in argv else "fake-session-1"
+    if "--model" in argv:
+        state["model"] = argv[argv.index("--model") + 1]
     if os.environ.get("FAKE_GARBAGE"):
         sys.stdout.write("not json at all\n")
         sys.stdout.buffer.write(b"\xff\xfe broken bytes\n")
@@ -124,6 +164,12 @@ def main() -> None:
             time.sleep(3600)
         if text == "CRASH":
             sys.exit(3)
+        if text == "MODEL" or text.startswith("ASK:"):
+            _, tool, path = text.split(":", 2) if text != "MODEL" else ("", "", "")
+            answer = str(state["model"] or "default") if text == "MODEL" else ask(tool, path)
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": answer, "session_id": session})  # fmt: skip
+            continue
         if text == "ERROR":
             emit(
                 {"type": "result", "subtype": "error", "is_error": True, "result": "model refused"}

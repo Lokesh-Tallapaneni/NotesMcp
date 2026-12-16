@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from notesmcp.agent_sessions.runtime import (
+    ModelChoice,
     Progress,
     ProgressSink,
     RuntimeConfig,
@@ -37,6 +38,8 @@ class Script:
     interrupted: threading.Event = field(default_factory=threading.Event)
     # False models a runtime whose interrupt never ends the turn.
     honour_interrupt: bool = True
+    # What ``SwitchingRuntime.switch`` was given: (permission mode, model).
+    switches: list[tuple[str, str | None]] = field(default_factory=list)
 
 
 class FakeRuntime:
@@ -85,6 +88,16 @@ class InterruptibleRuntime(FakeRuntime):
     def interrupt(self) -> None:
         if self._script.honour_interrupt:
             self._script.interrupted.set()
+
+
+class SwitchingRuntime(InterruptibleRuntime):
+    """A fake that lists models and takes a new mode or model live, like Claude Code."""
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        return (ModelChoice("fast", "Fast", "Quick answers"), ModelChoice("deep", "Deep"))
+
+    def switch(self, *, permission_mode: str, model: str | None) -> None:
+        self._script.switches.append((permission_mode, model))
 
 
 def stop_when_asked(script: Script, first_turns: int = 1) -> Behaviour:

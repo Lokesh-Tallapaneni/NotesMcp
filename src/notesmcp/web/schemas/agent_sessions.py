@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pydantic import Field
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
@@ -11,6 +13,13 @@ class AgentPausedThreadResponse(WireModel):
     pair: str
     peer: str
     peer_name: str
+
+
+class AgentModelResponse(WireModel):
+    # What to send as ``model``; the provider's own id or alias.
+    id: str
+    name: str
+    description: str
 
 
 class AgentSessionResponse(WireModel):
@@ -47,6 +56,13 @@ class AgentSessionResponse(WireModel):
     state_since: str | None = None
     # When a usage limit lets it answer again (state limited); null when the reset is not known.
     resume_at: str | None = None
+    # The provider's models while the agent runs; empty when it lists none or is stopped.
+    models: list[AgentModelResponse] = Field(default_factory=list)
+    # Whether a mode or model change applies without a restart (the session goes on).
+    switches_live: bool = False
+    # False when its provider runs commands and code without asking (Hermes Agent): read-only
+    # and edit then limit only its file edits.
+    asks_before_commands: bool = True
 
 
 class AgentRuntimeResponse(WireModel):

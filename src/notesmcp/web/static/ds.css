@@ -7381,6 +7381,39 @@ html[data-auto-key-hidden] .auto-key-banner {
 }
 .ac-mode-menu {
   max-width: 320px;
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+.ac-menu-note {
+  padding: 6px 12px 4px;
+  max-width: 300px;
+}
+.ac-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+/* Neutral, since a mode is a setting and not a status; full access keeps the warning colours. */
+.ac-tools .ac-tool {
+  margin: 0;
+  padding: 0 12px;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.ac-tools .ac-tool[data-risk] {
+  border-color: var(--wait);
+  background: var(--wait-soft);
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .ac-tools button.ac-tool:hover {
+    background: var(--hover);
+  }
+}
+.ac-tool > span {
+  max-width: 220px;
 }
 .ac-mode-menu .menu-item > span {
   display: flex;

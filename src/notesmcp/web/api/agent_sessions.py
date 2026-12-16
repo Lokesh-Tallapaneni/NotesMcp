@@ -26,6 +26,7 @@ from notesmcp.web.deps import (
     needs_sign_in,
 )
 from notesmcp.web.schemas import (
+    AgentModelResponse,
     AgentPausedThreadResponse,
     AgentRuntimeResponse,
     AgentSessionResponse,
@@ -40,6 +41,7 @@ _PERSON = needs_person("manage agent sessions")
 def _agent(view: AgentView) -> AgentSessionResponse:
     fields = asdict(view)
     fields["paused"] = [AgentPausedThreadResponse(**p) for p in fields["paused"]]
+    fields["models"] = [AgentModelResponse(**m) for m in fields["models"]]
     return AgentSessionResponse(**fields)
 
 

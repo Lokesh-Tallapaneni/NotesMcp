@@ -36,7 +36,7 @@ from notesmcp.agent_sessions.managed import (
 )
 from notesmcp.agent_sessions.process import pid_alive
 from notesmcp.agent_sessions.progress import ProgressView
-from notesmcp.agent_sessions.runtime import RuntimeFactory
+from notesmcp.agent_sessions.runtime import ModelChoice, RuntimeFactory
 from notesmcp.core.errors import ConfigError, NotFoundError
 from notesmcp.core.ulid import new_ulid
 
@@ -174,6 +174,21 @@ class Supervisor:
         """What the agent's running turn has shown so far, or None when it is not in a turn."""
         worker = self._workers.get(agent_id)
         return worker[0].current_progress() if worker is not None else None
+
+    def models_of(self, agent_id: str) -> tuple[ModelChoice, ...] | None:
+        """The models a running agent's provider offers; None when it is not running or its
+        runtime cannot switch without a restart."""
+        worker = self._workers.get(agent_id)
+        return worker[0].models() if worker is not None and not worker[1].done() else None
+
+    async def switch(self, agent_id: str) -> bool:
+        """Give a running agent its saved mode and model in the same session; False when it is
+        not running or its runtime cannot (the caller restarts it)."""
+        worker = self._workers.get(agent_id)
+        row = await self._host.cache.get_managed_agent(agent_id)
+        if worker is None or worker[1].done() or row is None:
+            return False
+        return worker[0].switch(row)
 
     def attach_command(self, agent_id: str) -> str | None:
         """The command that opens this agent's session in a terminal, when its runtime has one."""

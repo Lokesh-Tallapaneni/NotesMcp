@@ -216,3 +216,33 @@ def test_a_long_first_line_is_cut_to_fit_a_toast() -> None:
     got = notice({"kind": "answer", "author": "Builder", "text": "word " * 40})
     assert got.startswith("Builder answered: word word") and got.endswith("…")
     assert len(got) <= len("Builder answered: ") + 81
+
+
+def test_a_mode_note_says_when_the_runtime_runs_commands_without_asking() -> None:
+    hermes = {"runtime_label": "Hermes Agent", "asks_before_commands": False}
+    claude = {"runtime_label": "Claude Code", "asks_before_commands": True}
+    note = sessions(f"NM.agentSessions.modeNote('edit', {json.dumps(hermes)})")
+    assert note == (
+        "It may edit files in the working folder, without asking. Hermes Agent runs commands "
+        "and code without asking, so this limits only its file edits."
+    )
+    assert "without asking, so" not in sessions(
+        f"NM.agentSessions.modeNote('edit', {json.dumps(claude)})"
+    )
+    assert "limits only" not in sessions(f"NM.agentSessions.modeNote('full', {json.dumps(hermes)})")
+
+
+def test_the_model_shows_by_its_name_from_the_providers_list() -> None:
+    models = [{"id": "haiku", "name": "Haiku 5.5", "description": ""}]
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': 'haiku', 'models': models})})")
+        == "Haiku 5.5"
+    )
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': 'opus-x', 'models': models})})")
+        == "opus-x"
+    )
+    assert (
+        sessions(f"NM.agentSessions.modelName({json.dumps({'model': None, 'models': models})})")
+        == "Default model"
+    )

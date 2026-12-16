@@ -4,7 +4,8 @@ Prompts pick a behaviour: ``SILENT`` never answers, ``CRASH`` exits, ``ERROR`` a
 JSON-RPC error, ``ASK:<kind>:<path>`` asks permission and answers with the option chosen,
 ``SEND:<prefix>`` reports a send_message tool call, ``STREAM`` reports a read that succeeds and a
 command that fails, ``SLOW`` streams words for 30 s unless ``session/cancel`` ends it with
-``stopReason: cancelled`` (as Hermes does), anything else is echoed as ``<n>:<text>`` in two
+``stopReason: cancelled`` (as Hermes does), ``MODEL`` answers with the model in use (``fake:one``
+or ``fake:two``, set by ``session/set_model``), anything else is echoed as ``<n>:<text>`` in two
 chunks. ``FAKE_ARGV_FILE`` records every request the client sends.
 """
 
@@ -80,9 +81,16 @@ def slow(session: str, mid: object) -> None:
         lines.put(json.dumps(message) + "\n")
 
 
+MODELS = [
+    {"modelId": "fake:one", "name": "Fake One", "description": "The first"},
+    {"modelId": "fake:two", "name": "Fake Two", "description": "The second"},
+]
+
+
 def main() -> None:
     threading.Thread(target=read_stdin, daemon=True).start()
     turn = 0
+    model = "fake:one"
     while True:
         msg = read()
         method, mid, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
@@ -90,7 +98,14 @@ def main() -> None:
             out({"id": mid, "result": {"protocolVersion": 1,
                  "agentCapabilities": {"loadSession": True}, "authMethods": []}})  # fmt: skip
         elif method == "session/new":
-            out({"id": mid, "result": {"sessionId": "acp-session-1"}})
+            out({"id": mid, "result": {"sessionId": "acp-session-1", "models": {
+                "availableModels": MODELS, "currentModelId": model}}})  # fmt: skip
+        elif method == "session/set_model":
+            if params.get("modelId") not in [m["modelId"] for m in MODELS]:
+                out({"id": mid, "error": {"code": -32602, "message": "unknown model"}})
+                continue
+            model = str(params["modelId"])
+            out({"id": mid, "result": {}})
         elif method == "session/load":
             if params.get("sessionId") == "gone":
                 out({"id": mid, "error": {"code": -32002, "message": "no such session"}})
@@ -110,6 +125,11 @@ def main() -> None:
                 continue  # never answers, but keeps reading (a cancel arrives next)
             if text == "CRASH":
                 sys.exit(4)
+            if text == "MODEL":
+                update(session, {"sessionUpdate": "agent_message_chunk",
+                                 "content": {"type": "text", "text": model}})  # fmt: skip
+                out({"id": mid, "result": {"stopReason": "end_turn"}})
+                continue
             if text == "ERROR":
                 out({"id": mid, "error": {"code": -32603, "message": "provider refused"}})
                 continue

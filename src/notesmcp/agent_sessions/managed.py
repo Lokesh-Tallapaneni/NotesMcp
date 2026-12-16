@@ -27,9 +27,11 @@ from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
     Interruptible,
+    ModelChoice,
     Runtime,
     RuntimeConfig,
     RuntimeFactory,
+    Switchable,
     TurnError,
     TurnResult,
     limited_error,
@@ -131,6 +133,12 @@ class ClaimLostError(Exception):
     """Another server holds the claim on the managed agents: this one must not write a turn."""
 
 
+def _model_of(row: StoredManagedAgent) -> str | None:
+    """The model the person chose for the agent; None leaves it to the provider."""
+    model = row.settings.get("model")
+    return model if isinstance(model, str) and model else None
+
+
 def token_source(agent_id: str) -> str:
     return f"{TOKEN_SOURCE_PREFIX}{agent_id}"
 
@@ -216,6 +224,21 @@ class ManagedAgent:
     @property
     def runtime(self) -> Runtime | None:
         return self._runtime
+
+    def models(self) -> tuple[ModelChoice, ...] | None:
+        """The provider's models while the session runs; None when it cannot switch live."""
+        runtime = self._runtime
+        return runtime.models() if isinstance(runtime, Switchable) else None
+
+    def switch(self, row: StoredManagedAgent) -> bool:
+        """Use ``row``'s mode and model in the running session; False when the runtime cannot
+        (the caller restarts the agent). A later boot also starts from ``row``."""
+        runtime = self._runtime
+        if not isinstance(runtime, Switchable):
+            return False
+        self._row = row
+        runtime.switch(permission_mode=row.permission_mode, model=_model_of(row))
+        return True
 
     def current_progress(self) -> ProgressView | None:
         """What the running turn has shown so far, or None between turns."""
@@ -355,14 +378,13 @@ class ManagedAgent:
             await self._fail("its key is missing; delete the agent and create it again")
             return False
         await self._set_state("starting")
-        model = row.settings.get("model")
         config = RuntimeConfig(
             workdir=workdir,
             state_dir=self._host.state_root / self.agent_id,
             permission_mode=row.permission_mode,
             mcp_url=self._host.mcp_url,
             mcp_token=token,
-            model=model if isinstance(model, str) and model else None,
+            model=_model_of(row),
             session_ref=self._session_ref,
         )
         runtime = factory(config)

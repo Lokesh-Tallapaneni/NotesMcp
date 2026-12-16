@@ -84,23 +84,77 @@ def test_mcp_config_points_at_this_server_with_the_key(tmp_path: Path, argv_file
     }
 
 
-@pytest.mark.parametrize(
-    ("mode", "expected"),
-    [
-        ("read-only", ["--permission-mode", "dontAsk", "--allowedTools",
-                       "Read,Grep,Glob,mcp__notesmcp"]),
-        ("edit", ["--permission-mode", "dontAsk", "--allowedTools",
-                  "Read,Grep,Glob,Edit,Write,NotebookEdit,mcp__notesmcp"]),
-        ("full", ["--permission-mode", "bypassPermissions"]),
-    ],
-)  # fmt: skip
-def test_permission_flags(tmp_path: Path, argv_file: Path, mode: str, expected: list[str]) -> None:
-    rt = ClaudeRuntime(_config(tmp_path, permission_mode=mode))
+def test_tools_are_asked_of_this_process(tmp_path: Path, argv_file: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="full"))
     rt.start()
     rt.stop()
     argv = _argv(argv_file)
     start = argv.index("--permission-mode")
-    assert argv[start : start + len(expected)] == expected
+    assert argv[start : start + 6] == [
+        "--permission-mode", "default", "--permission-prompt-tool", "stdio",
+        "--allowedTools", "mcp__notesmcp",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("mode", "tool", "inside", "answer"),
+    [
+        ("read-only", "Read", True, "allow"),
+        ("read-only", "Write", True, "deny"),
+        ("read-only", "Read", False, "deny"),
+        ("edit", "Write", True, "allow"),
+        ("edit", "Write", False, "deny"),
+        ("edit", "Bash", True, "deny"),
+        ("full", "Bash", False, "allow"),
+        ("read-only", "mcp__notesmcp__send_message", True, "allow"),
+    ],
+)
+def test_permission_answers_follow_the_mode(
+    tmp_path: Path, mode: str, tool: str, inside: bool, answer: str
+) -> None:
+    path = tmp_path / "a.txt" if inside else tmp_path.parent / "elsewhere.txt"
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode=mode))
+    rt.start()
+    try:
+        assert rt.run_turn(f"ASK:{tool}:{path}", idle_s=10, cap_s=30).text == answer
+    finally:
+        rt.stop()
+
+
+def test_a_new_mode_answers_the_next_tool_without_a_restart(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="read-only"))
+    rt.start()
+    try:
+        ask = f"ASK:Write:{tmp_path / 'a.txt'}"
+        assert rt.run_turn(ask, idle_s=10, cap_s=30).text == "deny"
+        pid = rt.pid
+        rt.switch(permission_mode="edit", model=None)
+        assert rt.run_turn(ask, idle_s=10, cap_s=30).text == "allow"
+        assert rt.pid == pid
+    finally:
+        rt.stop()
+
+
+def test_models_come_from_initialize(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        assert [(m.id, m.name, m.description) for m in rt.models()] == [
+            ("fake-one", "Fake One", "The first"), ("fake-two", "Fake Two", "The second"),
+        ]  # fmt: skip
+    finally:
+        rt.stop()
+
+
+def test_clearing_the_model_goes_back_to_the_default(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path, model="fake-two"))
+    rt.start()
+    try:
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake-two"
+        rt.switch(permission_mode="read-only", model=None)
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "default"
+    finally:
+        rt.stop()
 
 
 def test_model_flag_only_when_set(tmp_path: Path, argv_file: Path) -> None:

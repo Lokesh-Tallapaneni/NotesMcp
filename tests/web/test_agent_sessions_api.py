@@ -33,6 +33,12 @@ class FakeSupervisor:
     def attach_command(self, agent_id: str) -> str | None:
         return "codex --remote ws://127.0.0.1:1"
 
+    def models_of(self, agent_id: str) -> None:
+        return None
+
+    async def switch(self, agent_id: str) -> bool:
+        return False
+
     def forget_state_folder(self, agent_id: str) -> None:
         self.calls.append(("forget", agent_id))
 

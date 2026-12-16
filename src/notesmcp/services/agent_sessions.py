@@ -22,7 +22,7 @@ from notesmcp.agent_sessions.managed import (
     TOKEN_KEY,
     token_source,
 )
-from notesmcp.agent_sessions.runtime import PERMISSION_MODES
+from notesmcp.agent_sessions.runtime import PERMISSION_MODES, ModelChoice
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
@@ -88,6 +88,11 @@ class AgentView:
     state_since: str | None = None
     # When a usage limit lets it answer again; None unless limited with a known reset.
     resume_at: str | None = None
+    # The provider's models while it runs, when mode and model change without a restart.
+    models: tuple[ModelChoice, ...] = ()
+    switches_live: bool = False
+    # False when read-only and edit limit only file edits (see ``RuntimeSpec``).
+    asks_before_commands: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,12 +158,18 @@ async def _paused_pairs(agg: AggregatorService, prefix: str) -> list[tuple[str, 
     return paused
 
 
+def _asks_before_commands(runtime: str) -> bool:
+    spec = runtime_registry.get(runtime)
+    return spec is None or spec.asks_before_commands
+
+
 async def _view(
     agg: AggregatorService, row: StoredManagedAgent, sup: Supervisor | None, *, local: bool
 ) -> AgentView:
     paused = await _paused_pairs(agg, row.key_prefix)
     names = await _names(agg, {peer for _, peer in paused})
     model = row.settings.get("model")
+    models = sup.models_of(row.id) if sup is not None else None
     return AgentView(
         id=row.id,
         name=row.name,
@@ -181,6 +192,9 @@ async def _view(
         working_since=await _working_since(agg, row),
         state_since=row.state_since,
         resume_at=row.resume_at if row.state == "limited" else None,
+        models=models or (),
+        switches_live=models is not None,
+        asks_before_commands=_asks_before_commands(row.runtime),
     )
 
 
@@ -370,7 +384,9 @@ async def update_agent(
 ) -> AgentView:
     """Change an agent's settings; a running agent restarts (resuming its session) to use them.
 
-    The role alone needs no restart: every turn reads it afresh. A new ``runtime`` starts a new
+    The role alone needs no restart: every turn reads it afresh. Nor do the mode and model of a
+    runtime that switches live (``RuntimeCapability.SWITCH``): the mode applies to its next tool
+    call, the model to its next turn. A new ``runtime`` starts a new
     session (another provider cannot resume this one) and drops the old provider's model; each
     chat's first turn after it carries a handoff memo of the chat's recent history.
     """
@@ -427,13 +443,26 @@ async def update_agent(
             if update:
                 await agg.cache.update_managed_agent(agent_id, **update)
 
-    if _needs_restart(row, fields) and sup is not None and row.enabled:
-        await sup.restart_agent(agent_id, before_start=apply)
-    else:
+    if not (_needs_restart(row, fields) and sup is not None and row.enabled):
         await apply()
+    elif _switchable(row, fields):
+        await apply()
+        if not await sup.switch(agent_id):
+            await sup.restart_agent(agent_id)
+    else:
+        await sup.restart_agent(agent_id, before_start=apply)
     if "name" in fields:
         await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
     return await get_agent(agg, sup, agent_id, local=True)
+
+
+def _switchable(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
+    """A change only of mode, model or role, which a runtime that switches live takes as is."""
+    if set(fields) - {"settings", "permission_mode"}:
+        return False
+    settings = fields.get("settings", row.settings)
+    keys = (set(settings) | set(row.settings)) - {"role", "model"}
+    return all(settings.get(k) == row.settings.get(k) for k in keys)
 
 
 def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:

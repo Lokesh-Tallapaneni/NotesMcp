@@ -158,6 +158,8 @@ class RuntimeCapability(StrEnum):
 
     # Stop the running turn and keep the session (``Interruptible``).
     INTERRUPT = "interrupt"
+    # List the provider's models and change the mode or model without a restart (``Switchable``).
+    SWITCH = "switch"
 
 
 @runtime_checkable
@@ -167,9 +169,29 @@ class Interruptible(Protocol):
         ``TurnError('stopped')``. Called from another thread; does nothing between turns."""
 
 
+@dataclass(frozen=True, slots=True)
+class ModelChoice:
+    """One model the provider offers, as its own list names it."""
+
+    id: str
+    name: str
+    description: str = ""
+
+
+@runtime_checkable
+class Switchable(Protocol):
+    def models(self) -> tuple[ModelChoice, ...]:
+        """The models the provider offered when the session started; empty when it lists none."""
+
+    def switch(self, *, permission_mode: str, model: str | None) -> None:
+        """Use this mode for the next tool call and this model (None: the provider's default)
+        from the next turn, in the same session. Called from another thread."""
+
+
 # Each capability and the protocol a runtime implements for it.
 CAPABILITY_PROTOCOLS: Final[dict[RuntimeCapability, type]] = {
     RuntimeCapability.INTERRUPT: Interruptible,
+    RuntimeCapability.SWITCH: Switchable,
 }
 
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
@@ -210,6 +232,9 @@ class RuntimeSpec:
     load: Callable[[], RuntimeFactory]
     order: int = 100
     capabilities: frozenset[RuntimeCapability] = field(default_factory=frozenset)
+    # False when the provider runs commands or code without asking this server, so read-only
+    # and edit limit only its file edits (Hermes Agent's code and terminal tools).
+    asks_before_commands: bool = True
 
     def find_program(self) -> tuple[str, ...] | None:
         return self.program.find()
@@ -238,6 +263,7 @@ __all__ = [
     "MCP_SERVER_NAME",
     "PERMISSION_MODES",
     "Interruptible",
+    "ModelChoice",
     "ProgramSearch",
     "Progress",
     "ProgressKind",
@@ -248,6 +274,7 @@ __all__ = [
     "RuntimeFactory",
     "RuntimeSpec",
     "StepOutcome",
+    "Switchable",
     "TurnError",
     "TurnErrorKind",
     "TurnResult",

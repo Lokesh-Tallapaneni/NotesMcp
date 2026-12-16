@@ -2,20 +2,20 @@
 
 Each turn is ``session/prompt``; the reply is the ``agent_message_chunk`` text streamed before the
 request returns its ``stopReason``. The agent's permission requests are answered from the
-agent's mode, since nobody is there to answer them. An ACP agent is a runtime folder whose
-runtime subclasses ``AcpRuntime`` with its own ``RuntimeSpec`` (``hermes/``).
+agent's mode (``_permissions``), which can change between two requests. An ACP agent is a
+runtime folder whose runtime subclasses ``AcpRuntime`` with its own ``RuntimeSpec`` (``hermes/``).
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildProcess
 from notesmcp.agent_sessions.runtime import (
     MCP_SERVER_NAME,
+    ModelChoice,
     Progress,
     ProgressSink,
     RuntimeConfig,
@@ -26,13 +26,14 @@ from notesmcp.agent_sessions.runtime import (
     step_label,
 )
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
+from notesmcp.agent_sessions.runtimes._permissions import ToolCall, allowed
 from notesmcp.agent_sessions.runtimes._transports import StdioTransport
 
 logger = logging.getLogger(__name__)
 
 _SETUP: Final = Limits(idle_s=60, cap_s=180)
 _READ_KINDS: Final = frozenset({"read", "search", "think"})
-_EDIT_KINDS: Final = _READ_KINDS | {"edit", "delete", "move"}
+_EDIT_KINDS: Final = frozenset({"edit", "delete", "move"})
 _OK_STOPS: Final = frozenset({"end_turn", "max_tokens", "max_turn_requests"})
 _ACP_OUTCOMES: Final[dict[str, StepOutcome]] = {"completed": "done", "failed": "failed"}
 # ACP tool kinds as the Claude Code tool names ``step_label`` knows.
@@ -40,21 +41,35 @@ _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "
                      "execute": "Bash", "search": "Grep"}  # fmt: skip
 
 
-def _inside(path: str, folder: Path) -> bool:
-    try:
-        return Path(path).resolve().is_relative_to(folder.resolve())
-    except (OSError, ValueError):
-        return False
+def _tool_call(tool_call: dict[str, Any]) -> ToolCall:
+    """An ACP tool call as the permission policy sees it."""
+    kind = str(tool_call.get("kind") or "other")
+    paths = tuple(str(loc["path"]) for loc in tool_call.get("locations") or [] if loc.get("path"))
+    return ToolCall(
+        kind="read" if kind in _READ_KINDS else "edit" if kind in _EDIT_KINDS else "other",
+        paths=paths,
+        notesmcp=MCP_SERVER_NAME in str(tool_call.get("title") or "").lower(),
+    )
 
 
-def _is_notesmcp_tool(tool_call: dict[str, Any]) -> bool:
-    title = str(tool_call.get("title") or "").lower()
-    return MCP_SERVER_NAME in title
+def _models(result: dict[str, Any]) -> tuple[tuple[ModelChoice, ...], str | None]:
+    """The models a ``session/new`` or ``session/load`` answer offers, and the one in use."""
+    found = result.get("models")
+    if not isinstance(found, dict):
+        return (), None
+    choices = tuple(
+        ModelChoice(id=str(m["modelId"]), name=str(m.get("name") or m["modelId"]),
+                    description=str(m.get("description") or ""))
+        for m in found.get("availableModels") or []
+        if isinstance(m, dict) and m.get("modelId")
+    )  # fmt: skip
+    current = found.get("currentModelId")
+    return choices, str(current) if current else None
 
 
 def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
     """A step label from an ACP tool call's kind, location and input, never its output."""
-    if _is_notesmcp_tool(update):
+    if MCP_SERVER_NAME in title.lower():
         name = title.lower().split(MCP_SERVER_NAME, 1)[1].strip("_-:. ")
         return f"NotesMCP: {name}" if name else "NotesMCP"
     tool = _ACP_TOOLS.get(str(update.get("kind") or ""))
@@ -83,6 +98,13 @@ class AcpRuntime:
         self._stopping = False
         self._progress: ProgressSink | None = None
         self._step_labels: dict[str, str] = {}
+        self._mode = config.permission_mode
+        self._models: tuple[ModelChoice, ...] = ()
+        # The provider's own model, used when the agent's model is cleared.
+        self._default_model: str | None = None
+        # The model to change to before the next prompt; the RPC is read on the turn's thread.
+        self._model_wanted: str | None = config.model
+        self._model_in_use: str | None = None
 
     @property
     def label(self) -> str:
@@ -140,15 +162,44 @@ class AcpRuntime:
         base = {"cwd": str(self._config.workdir), "mcpServers": self._mcp_servers()}
         if self._session_ref and self._can_load:
             try:
-                self._rpc.request("session/load", {**base, "sessionId": self._session_ref}, _SETUP)
+                loaded = self._rpc.request(
+                    "session/load", {**base, "sessionId": self._session_ref}, _SETUP
+                )
             except RpcError as e:
                 logger.warning(
                     "acp_load_failed", extra={"session_id": self._session_ref, "error": e.message}
                 )
             else:
+                self._read_models(loaded)
                 return
         result = self._rpc.request("session/new", base, _SETUP)
         self._session_ref = str(result["sessionId"])
+        self._read_models(result)
+
+    def _read_models(self, result: dict[str, Any]) -> None:
+        self._models, self._model_in_use = _models(result)
+        self._default_model = self._model_in_use
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        return self._models
+
+    def switch(self, *, permission_mode: str, model: str | None) -> None:
+        self._mode = permission_mode
+        self._model_wanted = model
+
+    def _use_wanted_model(self, rpc: JsonRpc, limits: Limits) -> None:
+        """Change the session's model if the agent's differs; the provider checks the id."""
+        wanted = self._model_wanted or self._default_model
+        if not self._models or wanted is None or wanted == self._model_in_use:
+            return
+        try:
+            rpc.request("session/set_model", {"sessionId": self._session_ref, "modelId": wanted},
+                        limits)  # fmt: skip
+        except RpcError as e:
+            raise TurnError(
+                "refused", f"{self._spec.label} cannot use {wanted}: {e.message}"
+            ) from e
+        self._model_in_use = wanted
 
     def _on_notification(self, method: str, params: dict[str, Any]) -> None:
         if method != "session/update" or not self._in_turn:
@@ -192,24 +243,12 @@ class AcpRuntime:
             raise LookupError(method)
         tool_call = params.get("toolCall") or {}
         options = params.get("options") or []
-        wanted = "allow" if self._allows(tool_call) else "reject"
+        ok = allowed(self._mode, _tool_call(tool_call), self._config.workdir)
+        wanted = "allow" if ok else "reject"
         for option in options:
             if str(option.get("kind", "")).startswith(wanted):
                 return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
         return {"outcome": {"outcome": "cancelled"}}
-
-    def _allows(self, tool_call: dict[str, Any]) -> bool:
-        mode = self._config.permission_mode
-        if mode == "full" or _is_notesmcp_tool(tool_call):
-            return True
-        kind = str(tool_call.get("kind") or "other")
-        paths = [
-            str(loc.get("path")) for loc in tool_call.get("locations") or [] if loc.get("path")
-        ]
-        inside = all(_inside(p, self._config.workdir) for p in paths)
-        if mode == "edit":
-            return kind in _EDIT_KINDS and inside
-        return kind in _READ_KINDS and inside
 
     def run_turn(
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
@@ -221,8 +260,10 @@ class AcpRuntime:
         self._stopping = False
         self._progress, self._step_labels = on_progress, {}
         prompt = {"sessionId": self._session_ref, "prompt": [{"type": "text", "text": text}]}
+        limits = Limits(idle_s=idle_s, cap_s=cap_s)
         try:
-            result = rpc.request("session/prompt", prompt, Limits(idle_s=idle_s, cap_s=cap_s))
+            self._use_wanted_model(rpc, limits)
+            result = rpc.request("session/prompt", prompt, limits)
         except RpcError as e:
             raise TurnError("refused", e.message) from e
         except TurnError as e:

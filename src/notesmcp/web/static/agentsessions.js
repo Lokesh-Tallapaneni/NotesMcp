@@ -32,6 +32,19 @@
     if (v.state === "failed" && v.last_error) state += ": " + v.last_error;
     return [v.runtime_label, state, MODES[v.permission_mode] || v.permission_mode].join(" · ");
   }
+  /* What a mode lets the agent do; for a runtime that runs commands without asking (Hermes), the
+     read-only and edit notes say they limit only its file edits. */
+  function modeNote(mode, v) {
+    var note = MODE_NOTES[mode];
+    if (v && v.asks_before_commands === false && mode !== "full") note += " " + v.runtime_label + " runs commands and code without asking, so this limits only its file edits.";
+    return note;
+  }
+  /* The model's name from the provider's list; an id it does not list shows as given. */
+  function modelName(v) {
+    if (!v.model) return "Default model";
+    var found = (v.models || []).filter(function (m) { return m.id === v.model; })[0];
+    return found ? found.name : v.model;
+  }
   function mainAction(v) { return v.state === "stopped" ? "start" : v.state === "failed" ? "restart" : "stop"; }
   function toastText(action, name) { return DONE[action] + ": " + name; }
 
@@ -163,6 +176,8 @@
 
   NM.agentSessions = {
     elapsed: elapsed, stateLine: stateLine, mainAction: mainAction, toastText: toastText,
+    modes: function () { return Object.keys(MODES); }, modeLabel: function (mode) { return MODES[mode] || mode; },
+    modeNote: modeNote, modelName: modelName,
     label: function (action) { return LABEL[action]; }, controls: controls
   };
 })();

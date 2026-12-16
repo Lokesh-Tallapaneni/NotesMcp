@@ -23,7 +23,7 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.security import api_keys as ak
 from notesmcp.services import agent_chats
 from notesmcp.services import agent_sessions as svc
-from tests.agent_sessions.fake_runtime import FakeRuntime, Script
+from tests.agent_sessions.fake_runtime import FakeRuntime, Script, SwitchingRuntime
 from tests.databases import make_cache
 
 KNOWN = frozenset({"send_message", "receive_messages", "drain_messages", "ack_messages", "find"})
@@ -39,6 +39,7 @@ class Env:
         self.wake = WakeRegistry()
         self.script = Script()
         self.codex = Script()
+        self.hermes = Script()
         self.sup = Supervisor(
             agg,
             wake=self.wake,
@@ -47,6 +48,7 @@ class Env:
             runtimes={
                 "claude": lambda cfg: FakeRuntime(cfg, self.script),
                 "codex": lambda cfg: FakeRuntime(cfg, self.codex),
+                "hermes": lambda cfg: SwitchingRuntime(cfg, self.hermes),
             },
         )
 
@@ -212,6 +214,46 @@ async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
     await until(lambda: len(env.script.configs) == 2)
     agent = await env.agg.cache.get_agent(view.key_prefix)
     assert agent["display_name"] == "Writer"
+
+
+async def test_a_mode_or_model_change_reaches_a_switching_runtime_without_a_restart(
+    env: Env,
+) -> None:
+    view = await env.create(runtime="hermes")
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    shown = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert shown.switches_live and [m.id for m in shown.models] == ["fast", "deep"]
+    changed = await svc.update_agent(
+        env.agg, env.sup, view.id, permission_mode="edit", model="deep"
+    )
+    assert (changed.permission_mode, changed.model, changed.state) == ("edit", "deep", "idle")
+    assert env.hermes.switches == [("edit", "deep")]
+    await svc.update_agent(env.agg, env.sup, view.id, model="")
+    assert env.hermes.switches[-1] == ("edit", None)
+    assert len(env.hermes.configs) == 1 and env.hermes.stopped == 0
+
+
+async def test_a_model_change_restarts_a_runtime_that_cannot_switch(env: Env) -> None:
+    view = await env.create()
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    shown = await svc.get_agent(env.agg, env.sup, view.id, local=True)
+    assert (shown.switches_live, shown.models) == (False, ())
+    await svc.update_agent(env.agg, env.sup, view.id, model="haiku", permission_mode="edit")
+    await until(lambda: len(env.script.configs) == 2)
+    assert (env.script.configs[1].model, env.script.configs[1].permission_mode) == (
+        "haiku", "edit",
+    )  # fmt: skip
+
+
+async def test_a_switching_agent_restarted_later_keeps_the_new_mode_and_model(env: Env) -> None:
+    view = await env.create(runtime="hermes")
+    await until(lambda: env.sup.state_of(view.id) == "idle")
+    await svc.update_agent(env.agg, env.sup, view.id, permission_mode="full", model="fast")
+    await env.sup.restart_agent(view.id)
+    await until(lambda: len(env.hermes.configs) == 2)
+    assert (env.hermes.configs[1].permission_mode, env.hermes.configs[1].model) == (
+        "full", "fast",
+    )  # fmt: skip
 
 
 async def test_switching_the_runtime_starts_a_new_session_and_records_the_handoff(

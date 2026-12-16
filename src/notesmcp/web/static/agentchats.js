@@ -413,7 +413,7 @@
         '<div class="ac-queued" hidden></div>' +
         '<form class="ac-compose" autocomplete="off"><div class="ac-replying" hidden></div>' +
         '<div class="ac-compose-row"><textarea class="field ac-box" rows="1" aria-label="Message" placeholder=""></textarea>' +
-        '<button type="submit" class="btn primary">Send</button></div><p class="due-over ac-err" role="alert"></p></form>';
+        '<button type="submit" class="btn primary">Send</button></div><div class="ac-tools" hidden></div><p class="due-over ac-err" role="alert"></p></form>';
       paintedId = openId;
       picked = {};
       var box = chatHost.querySelector(".ac-box");
@@ -432,8 +432,24 @@
       if (members().length > 1) list.push({ name: "all", id: "all", detail: "Everyone in this chat" });
       return Promise.resolve({ items: list });
     }
-    function repaint(before, toEnd) {
+    function paintHead() {
       chatHost.querySelector(".ac-head").innerHTML = headHtml();
+      paintTools();
+    }
+    /* Under the message box of a chat with one agent of this server: its permissions and model, as
+       in other agent apps, so a switch never leaves the conversation. */
+    function directAgent() { return view && view.chat.kind === "direct" ? sessions.byId(view.chat.members[0].agent_id) : null; }
+    function paintTools() {
+      var row = chatHost.querySelector(".ac-tools");
+      if (!row) return;
+      var agent = canManage() ? directAgent() : null;
+      var html = agent ? '<button type="button" class="status-chip ac-tool" data-ac-tool="mode" aria-haspopup="menu"' + (agent.permission_mode === "full" ? " data-risk" : "") + ' aria-label="Permissions: ' + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + '"><span>'  + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + "</span></button>" +
+        (agent.models.length || agent.model ? '<button type="button" class="status-chip ac-tool" data-ac-tool="model" aria-haspopup="menu" aria-label="Model: ' + NM.esc(NM.agentSessions.modelName(agent)) + '"><span>'  + NM.esc(NM.agentSessions.modelName(agent)) + "</span></button>" : "") : "";
+      if (row.innerHTML !== html) row.innerHTML = html;
+      row.hidden = !html;
+    }
+    function repaint(before, toEnd) {
+      paintHead();
       var log = chatHost.querySelector(".ac-log");
       var atEnd = toEnd || log.scrollHeight - log.scrollTop - log.clientHeight < AT_BOTTOM;
       var known = {};
@@ -791,6 +807,7 @@
       if (!btn) return;
       if (btn.hasAttribute("data-ac-cancel")) { newDialog.close(); return; }
       if (btn.hasAttribute("data-ac-auto")) { newDialog.close(); newDialog.nmSwitch(btn.getAttribute("data-ac-auto") === "send"); return; }
+      if (btn.hasAttribute("data-ac-full")) { newDialog.close(); newDialog.nmFull(); return; }
       if (btn.hasAttribute("data-ac-new-mode")) {
         var auto = btn.getAttribute("data-ac-new-mode") === "auto";
         newDialog.querySelectorAll("[data-ac-new-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
@@ -915,21 +932,70 @@
       else switchTo(false);
     }
     // The chip opens the two choices, each with what it does; picking one runs the data-ac-mode switch.
-    function modeMenu(anchor) {
-      var c = view.chat, menu = document.createElement("div"), box = anchor.getBoundingClientRect();
-      menu.className = "menu ac-mode-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Messages between agents");
-      menu.innerHTML = ["approve", "auto"].map(function (m) {
-        return '<button type="button" role="menuitemradio" aria-checked="' + (c.mode === m) + '" class="menu-item" data-ac-mode="' + m + '"><span><b>' + MODE_WORDS[m][0] + '</b><span class="meta">' + NM.esc(MODE_WORDS[m][1]) + "</span></span></button>";
+    /* Choices each with what it does, the current one checked and focused. ``opts.note`` sits above
+       them; ``opts.above`` opens it over a control at the foot of the page, aligned to its left. */
+    function radioMenu(anchor, label, choices, onPick, opts) {
+      var note = opts && opts.note, above = !!(opts && opts.above);
+      var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
+      menu.className = "menu ac-mode-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
+      menu.innerHTML = (note ? '<p class="meta ac-menu-note">' + NM.esc(note) + "</p>" : "") + choices.map(function (ch, i) {
+        return '<button type="button" role="menuitemradio" aria-checked="' + !!ch.checked + '" class="menu-item" data-ac-choice="' + i + '"><span><b>' + NM.esc(ch.title) + "</b>" + (ch.note ? '<span class="meta">' + NM.esc(ch.note) + "</span>" : "") + "</span></button>";
       }).join("");
-      var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: Math.max(8, box.right - m.offsetWidth), top: box.bottom + 4 }; } });
+      var stop = NM.popover(menu, { anchor: anchor, at: function (m) {
+        return above ? { left: Math.max(8, Math.min(box.left, window.innerWidth - m.offsetWidth - 8)), top: Math.max(8, box.top - m.offsetHeight - 4) }
+          : { left: Math.max(8, box.right - m.offsetWidth), top: box.bottom + 4 };
+      } });
       menu.addEventListener("click", function (e) {
-        var pick = e.target.closest("[data-ac-mode]");
+        var pick = e.target.closest("[data-ac-choice]");
         if (!pick) return;
         stop(true);
-        switchMode(anchor, pick.getAttribute("data-ac-mode"));
+        onPick(choices[Number(pick.getAttribute("data-ac-choice"))].value);
       });
       var first = menu.querySelector('[aria-checked="true"]') || menu.querySelector(".menu-item");
       if (first) first.focus();
+    }
+    function modeMenu(anchor) {
+      var c = view.chat;
+      radioMenu(anchor, "Messages between agents", ["approve", "auto"].map(function (m) {
+        return { value: m, title: MODE_WORDS[m][0], note: MODE_WORDS[m][1], checked: c.mode === m };
+      }), function (mode) { switchMode(anchor, mode); });
+    }
+    function liveNote(agent) {
+      return agent.switches_live || agent.state === "stopped" ? "" : "Changing it restarts " + agent.name + "; it keeps its session.";
+    }
+    function permissionsMenu(anchor) {
+      var agent = directAgent();
+      radioMenu(anchor, "Permissions for " + agent.name, NM.agentSessions.modes().map(function (m) {
+        return { value: m, title: NM.agentSessions.modeLabel(m), note: NM.agentSessions.modeNote(m, agent), checked: agent.permission_mode === m };
+      }), function (mode) {
+        if (mode === agent.permission_mode) return;
+        if (mode === "full") confirmFullAccess(agent, anchor);
+        else changeAgent(anchor, agent, { permission_mode: mode }, "Permissions changed for " + agent.name + ": " + NM.agentSessions.modeLabel(mode));
+      }, { above: true, note: liveNote(agent) });
+    }
+    function modelMenu(anchor) {
+      var agent = directAgent();
+      var choices = agent.models.map(function (m) { return { value: m.id, title: m.name, note: m.description, checked: agent.model === m.id }; });
+      // The provider's own default, unless its list names one (Claude Code's "default").
+      if (!agent.models.some(function (m) { return m.id === "default"; })) choices.unshift({ value: "", title: "Default model", note: "Whatever " + agent.runtime_label + " uses unless told otherwise.", checked: !agent.model });
+      if (agent.model && !agent.models.some(function (m) { return m.id === agent.model; })) choices.push({ value: agent.model, title: agent.model, note: "Set in its settings.", checked: true });
+      radioMenu(anchor, "Model for " + agent.name, choices, function (model) {
+        if (model === (agent.model || "")) return;
+        var name = NM.agentSessions.modelName({ model: model, models: agent.models });
+        changeAgent(anchor, agent, { model: model }, "Model changed for " + agent.name + ": " + name);
+      }, { above: true, note: liveNote(agent) || (agent.state === "stopped" ? "" : "From its next answer.") });
+    }
+    function changeAgent(btn, agent, body, words) {
+      return did(btn, NM.server.agentSessions.update(agent.id, body), words).then(function () { return sessions.load(); }).then(paintHead);
+    }
+    /* Full access is the one mode that lets it run anything; it is asked once, naming the agent. */
+    function confirmFullAccess(agent, anchor) {
+      newDialog.innerHTML = '<h2 class="h2 u-text-18">Give ' + NM.esc(agent.name) + " full access?</h2>" +
+        '<p class="meta u-my-8-12">' + NM.esc(NM.agentSessions.modeNote("full", agent)) + "</p>" +
+        '<div class="s-b82508e"><button type="button" class="btn" data-ac-cancel>Keep ' + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + "</button>" +
+        '<button type="button" class="btn primary" data-ac-full>Give full access</button></div>';
+      newDialog.nmFull = function () { changeAgent(anchor, agent, { permission_mode: "full" }, "Permissions changed for " + agent.name + ": Full access"); };
+      newDialog.showModal();
     }
     function chatMenu(anchor) {
       var c = view.chat, items = [];
@@ -1041,6 +1107,8 @@
       else if (btn.hasAttribute("data-ac-act")) sessions.act(btn, btn.getAttribute("data-ac-act"), c.members[0].agent_id);
       else if (btn.hasAttribute("data-ac-more")) chatMenu(btn);
       else if (btn.hasAttribute("data-ac-mode-menu")) modeMenu(btn);
+      else if (btn.getAttribute("data-ac-tool") === "mode") permissionsMenu(btn);
+      else if (btn.getAttribute("data-ac-tool") === "model") modelMenu(btn);
       else if (btn.hasAttribute("data-ac-send")) {
         var id = btn.getAttribute("data-ac-send"), p = heldPost(id);
         did(btn, NM.server.agentChats.approve([id]), sentText(p, p.body)).then(loadList);
@@ -1142,7 +1210,7 @@
       soon("list", loadList);
       if (ev && ev.chat === openId) soon("view", loadView);
     });
-    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { chatHost.querySelector(".ac-head").innerHTML = headHtml(); tick(); } }); soon("list", loadList); });
+    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", loadList); });
     NM.onLive("agent_progress", onProgress);
     // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
     NM.live.background.push(function () { soon("list", loadList); if (openId) soon("view", loadView); });

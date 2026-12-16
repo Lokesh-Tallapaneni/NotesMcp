@@ -4,7 +4,8 @@ Each turn is one user message written to stdin; the turn ends at the ``result`` 
 session id comes with the events and resumes the conversation after a restart (``--resume``).
 ``--include-partial-messages`` adds ``stream_event`` lines: the answer and thinking in pieces.
 An ``interrupt`` control request ends the running turn with an error result and keeps the
-process and session (checked against Claude Code 2.1.348).
+process and session (checked against Claude Code 2.1.348). ``initialize`` lists the account's
+models and ``set_model`` changes the model for the next turn, in the same session.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import Any, Final
 from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
 from notesmcp.agent_sessions.runtime import (
     MCP_SERVER_NAME,
+    ModelChoice,
     Progress,
     ProgressKind,
     ProgressSink,
@@ -30,26 +32,28 @@ from notesmcp.agent_sessions.runtime import (
     limited_error,
     step_label,
 )
+from notesmcp.agent_sessions.runtimes._permissions import ToolCall, ToolKind, allowed
 from notesmcp.agent_sessions.runtimes.claude.spec import SPEC
 
 logger = logging.getLogger(__name__)
 
-_READ_TOOLS: Final = "Read,Grep,Glob"
-_MODE_FLAGS: Final[dict[str, tuple[str, ...]]] = {
-    # dontAsk refuses any tool not listed instead of prompting: nobody can answer a prompt here.
-    "read-only": ("--permission-mode", "dontAsk", "--allowedTools",
-                  f"{_READ_TOOLS},mcp__{MCP_SERVER_NAME}"),
-    "edit": ("--permission-mode", "dontAsk", "--allowedTools",
-             f"{_READ_TOOLS},Edit,Write,NotebookEdit,mcp__{MCP_SERVER_NAME}"),
-    "full": ("--permission-mode", "bypassPermissions"),
-}  # fmt: skip
+# Claude Code asks this process (``can_use_tool``) before each tool it would ask a person about;
+# the agent's mode answers, so a mode change needs no restart.
+_PERMISSION_FLAGS: Final = ("--permission-mode", "default", "--permission-prompt-tool", "stdio",
+                            "--allowedTools", f"mcp__{MCP_SERVER_NAME}")  # fmt: skip
+_READ_TOOLS: Final = frozenset({"Read", "Grep", "Glob", "LS", "NotebookRead"})
+_EDIT_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+_PATH_KEYS: Final = ("file_path", "notebook_path", "path")
+_INIT_ID: Final = "notesmcp-init"
 _SEND_TOOL: Final = f"mcp__{MCP_SERVER_NAME}__send_message"
 _DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
     "text_delta": ("text", "text"),
     "thinking_delta": ("thinking", "thinking"),
 }
 _GRACE_S: Final = 3.0
+_INIT_S: Final = 60.0
 _STOPPED: Final = "stopped by you"
+_DENIED: Final = "This agent's permission mode ({mode}) does not allow this tool. Do without it."
 
 
 class ClaudeRuntime:
@@ -62,6 +66,11 @@ class ClaudeRuntime:
         self._in_turn = False
         self._stopping = False
         self._requests = 0
+        self._mode = config.permission_mode
+        self._models: tuple[ModelChoice, ...] = ()
+        # Started with ``--model``; a change is sent before the next message.
+        self._model_wanted = config.model
+        self._model_in_use = config.model
 
     @property
     def session_ref(self) -> str | None:
@@ -95,7 +104,7 @@ class ClaudeRuntime:
         argv = [*self._program(), "-p", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--mcp-config", self._mcp_config_file(), "--strict-mcp-config",
-                *_MODE_FLAGS[cfg.permission_mode]]  # fmt: skip
+                *_PERMISSION_FLAGS]  # fmt: skip
         if cfg.model:
             argv += ["--model", cfg.model]
         if self._session_ref:
@@ -108,6 +117,80 @@ class ClaudeRuntime:
             self._child.start(argv, cwd=self._config.workdir, env=os.environ)
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
+        self._models = self._initialize()
+
+    def _initialize(self) -> tuple[ModelChoice, ...]:
+        """Open the control channel; its answer lists the models this account can use."""
+        answer = self._control(_INIT_ID, {"subtype": "initialize"})
+        return _claude_models(answer.get("response"))
+
+    def _control(self, request_id: str, request: dict[str, Any]) -> dict[str, Any]:
+        """Send a control request between turns and wait for its answer."""
+        self._send_control(request_id, request)
+        deadline = time.monotonic() + _INIT_S
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                line = self._child.read_line(timeout=left)
+            except ChildExitedError as e:
+                raise TurnError("crashed", _exit_text(e)) from e
+            event = _event(line) if line is not None else None
+            if event is not None and event.get("type") == "control_response":
+                answer = event.get("response") or {}
+                if answer.get("request_id") == request_id:
+                    return dict(answer)
+        raise TurnError("crashed", f"{SPEC.label} did not answer for {_INIT_S:.0f} s")
+
+    def models(self) -> tuple[ModelChoice, ...]:
+        return self._models
+
+    def switch(self, *, permission_mode: str, model: str | None) -> None:
+        self._mode = permission_mode
+        self._model_wanted = model
+
+    def _send_control(self, request_id: str, request: dict[str, Any]) -> None:
+        line = {"type": "control_request", "request_id": request_id, "request": request}
+        try:
+            self._child.write_line(json.dumps(line))
+        except ChildExitedError as e:
+            raise TurnError("crashed", _exit_text(e)) from e
+
+    def _use_wanted_model(self) -> None:
+        """Change to the agent's model before the message, so a refusal ends the turn in words
+        before Claude Code starts answering it."""
+        if self._model_wanted == self._model_in_use:
+            return
+        self._requests += 1
+        model = self._model_wanted or "default"
+        answer = self._control(
+            f"notesmcp-{self._requests}", {"subtype": "set_model", "model": model}
+        )
+        if answer.get("subtype") == "error":
+            reason = f"{SPEC.label} cannot use the model {model}: {answer.get('error')}"
+            raise TurnError("refused", reason)
+        self._model_in_use = self._model_wanted
+
+    def _answer_tool(self, event: dict[str, Any]) -> None:
+        """Answer ``can_use_tool`` from the agent's mode."""
+        request = event.get("request") or {}
+        given = request.get("input")
+        args: dict[str, Any] = given if isinstance(given, dict) else {}
+        name = str(request.get("tool_name") or "")
+        if allowed(self._mode, _tool_call(name, args), self._config.workdir):
+            answer: dict[str, Any] = {"behavior": "allow", "updatedInput": args}
+        else:
+            answer = {"behavior": "deny", "message": _DENIED.format(mode=self._mode)}
+        reply = {
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": event.get("request_id"),
+                "response": answer,
+            },
+        }
+        try:
+            self._child.write_line(json.dumps(reply))
+        except ChildExitedError as e:
+            raise TurnError("crashed", _exit_text(e)) from e
 
     def run_turn(
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
@@ -115,6 +198,7 @@ class ClaudeRuntime:
         message = {"type": "user", "message": {"role": "user", "content": text}}
         self._stopping, self._in_turn = False, True
         try:
+            self._use_wanted_model()
             try:
                 self._child.write_line(json.dumps(message))
             except ChildExitedError as e:
@@ -148,7 +232,10 @@ class ClaudeRuntime:
             if isinstance(event.get("session_id"), str):
                 self._session_ref = event["session_id"]
             kind = event.get("type")
-            if kind == "rate_limit_event":
+            if kind == "control_request":
+                if (event.get("request") or {}).get("subtype") == "can_use_tool":
+                    self._answer_tool(event)
+            elif kind == "rate_limit_event":
                 limit = _Limit.read(event.get("rate_limit_info"))
             elif kind == "stream_event":
                 steps.delta(event.get("event") or {})
@@ -173,14 +260,9 @@ class ClaudeRuntime:
             return
         self._stopping = True
         self._requests += 1
-        request = {
-            "type": "control_request",
-            "request_id": f"notesmcp-{self._requests}",
-            "request": {"subtype": "interrupt"},
-        }
         try:
-            self._child.write_line(json.dumps(request))
-        except ChildExitedError:
+            self._send_control(f"notesmcp-{self._requests}", {"subtype": "interrupt"})
+        except TurnError:
             logger.debug("claude_interrupt_after_exit")
 
     def stop(self) -> None:
@@ -210,6 +292,24 @@ def _turn_error(message: str, limit: _Limit | None) -> TurnError:
     if limit is not None and limit.rejected:
         return TurnError("limited", message, resume_at=limit.resets_at)
     return limited_error(message) or TurnError("refused", message)
+
+
+def _tool_call(name: str, args: dict[str, Any]) -> ToolCall:
+    """A Claude Code tool call as the permission policy sees it."""
+    paths = tuple(str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k])
+    kind: ToolKind = "read" if name in _READ_TOOLS else "edit" if name in _EDIT_TOOLS else "other"
+    return ToolCall(kind=kind, paths=paths, notesmcp=name.startswith(f"mcp__{MCP_SERVER_NAME}__"))
+
+
+def _claude_models(answer: object) -> tuple[ModelChoice, ...]:
+    """The ``models`` of the ``initialize`` answer."""
+    found = answer.get("models") if isinstance(answer, dict) else None
+    return tuple(
+        ModelChoice(id=str(m["value"]), name=str(m.get("displayName") or m["value"]),
+                    description=str(m.get("description") or ""))
+        for m in found or []
+        if isinstance(m, dict) and m.get("value")
+    )  # fmt: skip
 
 
 def _event(line: str) -> dict[str, Any] | None:
