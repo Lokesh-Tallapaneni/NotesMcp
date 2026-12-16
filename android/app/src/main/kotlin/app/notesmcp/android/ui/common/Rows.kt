@@ -144,7 +144,7 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
 
 /**
  * One entry of the Inbox or Activity list: the item, what happened to it as a sentence, who did it and when.
- * Further sentences (a change that touched several fields) follow underneath.
+ * Further sentences (a change that touched several fields) follow underneath, inside the row.
  */
 @Composable
 fun ChangeRow(
@@ -165,7 +165,9 @@ fun ChangeRow(
                     status = changeStatus(entry),
                     meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
                         .filter { it.isNotBlank() },
-                    source = entry.source
+                    source = entry.source,
+                    notes = sentences.drop(1).take(MAX_EXTRA_SENTENCES) +
+                        listOfNotNull(stringResource(R.string.change_refused).takeIf { entry.refused })
                 ),
                 onClick,
                 Modifier.weight(1f),
@@ -173,8 +175,6 @@ fun ChangeRow(
             )
             trailing?.invoke()
         }
-        sentences.drop(1).take(MAX_EXTRA_SENTENCES).forEach { MutedText(it) }
-        if (entry.refused) MutedText(stringResource(R.string.change_refused))
     }
 }
 

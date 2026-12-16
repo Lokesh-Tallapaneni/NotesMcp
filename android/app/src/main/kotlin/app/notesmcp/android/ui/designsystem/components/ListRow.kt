@@ -64,7 +64,9 @@ data class RowContent(
     /** How many lines [meta] may take; a note keeps its tags and preview to one. */
     val metaLines: Int = META_MAX_LINES,
     /** A source's own two-letter mark ("GH"), drawn instead of the status glyph on the Sources list. */
-    val mark: String? = null
+    val mark: String? = null,
+    /** Further muted lines under [meta], each its own line in the text column (a change's other sentences). */
+    val notes: List<String> = emptyList()
 )
 
 /**
@@ -167,6 +169,7 @@ fun ListRow(
                     }
                 }
                 MetaLines(content.due, content.meta, colors.ink3, content.metaLines)
+                content.notes.forEach { AppText(it, style = AppTheme.type.caption, color = colors.ink3) }
             }
             if (content.pending) PendingBadge()
             if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
