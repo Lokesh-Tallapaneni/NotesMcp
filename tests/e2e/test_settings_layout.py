@@ -217,9 +217,7 @@ def _keys_first(server: Server) -> dict[str, object]:
         expect(dialog).to_be_visible()
         out["order"] = dialog.locator(
             "form > fieldset > legend, form label > span.u-weight-500, form > details > summary"
-        ).evaluate_all(
-            "(els) => els.map((e) => e.textContent.trim())"
-        )
+        ).evaluate_all("(els) => els.map((e) => e.textContent.trim())")
         out["focused"] = page.evaluate("document.activeElement.name")
         out["limits_open"] = dialog.locator("details[data-limits-more]").get_attribute("open")
         # Everything cannot be limited, so the limits fold away for it as for an app key.
