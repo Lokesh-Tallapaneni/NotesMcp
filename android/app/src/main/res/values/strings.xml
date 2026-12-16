@@ -917,6 +917,7 @@
     <string name="toast_reopened">Reopened: %1$s</string>
     <string name="toast_unsnoozed">Back in your list: %1$s</string>
     <string name="toast_pinned">Pinned: %1$s</string>
+    <string name="toast_saved">Saved: %1$s</string>
     <string name="toast_unpinned">Unpinned: %1$s</string>
     <string name="toast_assigned">Assigned to %1$s: %2$s</string>
     <!-- The web's words for a tag added from the palette ("Tagged #tag: title"), and its opposite. -->

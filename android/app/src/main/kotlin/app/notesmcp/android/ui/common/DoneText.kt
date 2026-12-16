@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.format.dueDay
 
 /** "Completed: Call Sam": what [action] did to the item called [title], or null when it has no named form. */
@@ -17,6 +18,10 @@ fun namedDoneText(action: ItemAction, title: String): String? {
             stringResource(R.string.toast_assigned, action.name, title)
         action is ItemAction.AddTag -> stringResource(R.string.toast_tagged, action.name, title)
         action is ItemAction.RemoveTag -> stringResource(R.string.toast_untagged, action.name, title)
+        // A rename is named by its new title, as the web's "Saved: <title after>".
+        action is ItemAction.Rename -> stringResource(R.string.toast_saved, Markdown.plainTitle(action.title))
+        action is ItemAction.EditTitleAndBody ->
+            stringResource(R.string.toast_saved, Markdown.plainTitle(action.title))
         else -> action.namedDoneRes()?.let { stringResource(it, title) }
     }
 }
@@ -38,6 +43,7 @@ fun ItemAction.namedDoneRes(): Int? = when (this) {
     is ItemAction.EditComment -> R.string.toast_comment_edited
     is ItemAction.DeleteComment -> R.string.toast_comment_deleted
     is ItemAction.RestoreComment -> R.string.toast_comment_restored
+    is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.Rename -> R.string.toast_saved
     else -> null
 }
 

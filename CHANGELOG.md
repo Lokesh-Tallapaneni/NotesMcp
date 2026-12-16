@@ -119,6 +119,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Android rows say when a task is due as the web does: "Due Today", "Due Tomorrow", "Due Yesterday" or "Due Mon 21 Dec", instead of "Due Dec 16" on the day itself.
 - Android quick add with the keyboard open: the sheet sits on the keyboard with its Add buttons whole. It padded for the keyboard twice and counted the bottom tab bar as keyboard, so the list showed through above the keyboard and the buttons were cut off. Screens that pad for the keyboard (agent chat, record form) no longer add the tab bar's height either.
 - Android item page: Cancel (or Back) on the notes editor now drops the draft. Before, the editor kept the cancelled text and showed it again the next time it opened, so a later Save could store text the person had thrown away.
+- Android item page: saving the notes or the title says "Saved: <title>", as the web does, instead of a bare "Saved."
 - Android Notes: a note whose body opens with its own title as a heading previews the text after it ("Services"), as the web's notes list does, instead of repeating the title.
 - Android Tags: each tag row shows the tag icon, as tag results in Search do, instead of a note's page icon.
 - Activity: a grouped line such as "You created 6 items" opens with Show all 6 to every item as a link, and Show fewer folds it again, as Android's grouped change already does.
