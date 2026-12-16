@@ -495,13 +495,18 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     }
 }
 
-private fun LazyListScope.projectTasks(project: ProjectDetail, onOpenItem: (String) -> Unit, selection: RowSelection?) {
+internal fun LazyListScope.projectTasks(
+    project: ProjectDetail,
+    onOpenItem: (String) -> Unit,
+    selection: RowSelection?
+) {
     item(key = "tasks-title") {
         SectionHeader(stringResource(R.string.nav_tasks), count = project.tasks.size.toString())
     }
     if (project.tasks.isEmpty()) item(key = "tasks-empty") { MutedText(stringResource(R.string.project_no_tasks)) }
     items(project.tasks.size, key = { "task:${project.tasks[it].id}" }, contentType = { "task" }) { index ->
-        SelectableTaskRow(project.tasks[index], selection, onOpenItem)
+        // The page is the project, so its rows leave the name out.
+        SelectableTaskRow(project.tasks[index], selection, onOpenItem, showProject = false)
     }
 }
 

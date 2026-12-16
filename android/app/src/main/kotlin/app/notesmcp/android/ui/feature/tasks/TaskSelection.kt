@@ -46,7 +46,8 @@ fun SelectableTaskRow(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
     showTags: Boolean = true,
-    showDue: Boolean = true
+    showDue: Boolean = true,
+    showProject: Boolean = true
 ) {
     val id = task.id
     val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
@@ -55,7 +56,7 @@ fun SelectableTaskRow(
     val run = { action: ItemAction -> selection?.onEvent(BatchEvent.RunOn(id, action, task.title)) }
     SwipeableTaskRow(enabled = actable, run = { run(it) }) {
         ListRow(
-            task.toRowContent(showTags = showTags, showDue = showDue),
+            task.toRowContent(showTags = showTags, showDue = showDue, showProject = showProject),
             onClick = { if (selectable && selecting) selection?.onEvent(BatchEvent.Toggle(id)) else onOpen(id) },
             modifier = modifier.padding(horizontal = Spacing.md),
             onLongClick = if (selectable) {

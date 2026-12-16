@@ -48,14 +48,16 @@ const val ROW_MAX_TAGS = 2
  * Builds the text a task row shows: overdue days or due day first (never cut), then project, waiting and holding
  * counts, priority and up to [maxTags] tags with "+n" for the rest, joined by the row with " · ". [showTags] false
  * drops tags (Today); [showDue] false drops a due day the list heading already names (Upcoming's day groups), but
- * the spoken description still says it. The spoken description repeats the status in words (never colour alone).
+ * the spoken description still says it; [showProject] false drops the project on that project's own page. The
+ * spoken description repeats the status in words (never colour alone).
  */
 @Composable
 fun TaskSummary.toRowContent(
     showTags: Boolean = true,
     maxTags: Int = ROW_MAX_TAGS,
-    showDue: Boolean = true
-): RowContent = rowContent(rowWords(), showTags, maxTags, showDue)
+    showDue: Boolean = true,
+    showProject: Boolean = true
+): RowContent = rowContent(rowWords(), showTags, maxTags, showDue, showProject)
 
 /** What turns a task into row text outside composition: strings, the server's zone and the day format. */
 class RowWords(
@@ -71,13 +73,14 @@ fun TaskSummary.rowContent(
     words: RowWords,
     showTags: Boolean = true,
     maxTags: Int = ROW_MAX_TAGS,
-    showDue: Boolean = true
+    showDue: Boolean = true,
+    showProject: Boolean = true
 ): RowContent {
     val res = words.resources
     val statusLabel = res.getString(status.labelRes())
     val due = dueText(words)
     val parts = buildList {
-        projectName?.let(::add)
+        projectName?.takeIf { showProject }?.let(::add)
         // "@Sam", as on the web, so the person reads apart from tags ("#") and the project.
         assignee?.let { add("@$it") }
         if (waitingOn > 0) add(res.getString(R.string.row_waits_on, waitingOn))
