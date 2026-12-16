@@ -52,7 +52,7 @@ import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.ErrorState
-import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
@@ -60,16 +60,15 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
-import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.LocalCloseDialog
 import app.notesmcp.android.ui.designsystem.components.StatusChip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
-import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.components.rememberCopyText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -188,8 +187,8 @@ internal fun AgentChatScreen(
     var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
-        ChatHeader(state, onBack, agents) { overlay = it }
-        chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) }
+        ChatHeader(state, onBack) { overlay = it }
+        chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) { overlay = ChatOverlay.Mode } }
         when {
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
@@ -225,46 +224,24 @@ private fun SendWaitingDialog(waiting: Int, onEvent: (ChatEvent) -> Unit) {
     }
 }
 
-/** Name and who is in it; the mode (not in a direct chat), the agent's Start or Stop, and More. */
+/**
+ * Back, the name (with a direct chat's agent state under it) and ⋯, nothing else, so a long name keeps one line on a
+ * 360 dp phone. The mode is a chip on the members line; a direct agent's Start or Stop is the first choice in ⋯.
+ */
 @Composable
-private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, agents: AgentActions, open: (ChatOverlay) -> Unit) {
+private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, open: (ChatOverlay) -> Unit) {
     val chat = state.chat
     PageHeader(
         title = chat?.title.orEmpty(),
         onBack = onBack,
         subtitle = chat?.takeIf { it.kind == ChatKind.DIRECT }?.let { membersLine(it) },
-        end = chat?.let {
+        end = chat?.takeIf(::hasMore)?.let {
             {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (it.kind != ChatKind.DIRECT) {
-                        AppButton(
-                            stringResource(it.mode.label()),
-                            { open(ChatOverlay.Mode) },
-                            style = ButtonStyle.QUIET,
-                            iconRes = R.drawable.ic_chevron_down
-                        )
-                    }
-                    DirectAgentButton(it, agents)
-                    if (hasMore(it)) {
-                        val more = stringResource(R.string.agents_chat_more, it.title)
-                        TouchTarget({ open(ChatOverlay.More) }, Modifier.semantics { contentDescription = more }) {
-                            AppIcon(R.drawable.ic_more, tint = AppTheme.colors.ink2)
-                        }
-                    }
-                }
+                val more = stringResource(R.string.agents_chat_more, it.title)
+                HeaderIconButton(R.drawable.ic_more, more, { open(ChatOverlay.More) })
             }
         }
     )
-}
-
-@Composable
-private fun DirectAgentButton(chat: Chat, agents: AgentActions) {
-    val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT } ?: return
-    val id = agent.agentId ?: return
-    val action = mainActionFor(agent.state)
-    Guarded(agents.allowed, { agents.onCatalog(CatalogEvent.TappedAdminOnly) }) {
-        AppButton(stringResource(action.label()), { agents.run(id, agent.name, action) }, enabled = agents.allowed)
-    }
 }
 
 private fun hasMore(chat: Chat): Boolean =
@@ -290,15 +267,18 @@ private fun membersLine(chat: Chat): String {
  * is in the chat and whether each one runs. One line that scrolls sideways, like the web's header chips.
  */
 @Composable
-private fun MemberChips(chat: Chat) {
+private fun MemberChips(chat: Chat, onMode: () -> Unit) {
     val colours = chipColours(chat.members.map { it.prefix })
     val outside = stringResource(R.string.agents_chat_outside)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(
             rememberScrollState()
         ).padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // Approve each or Auto leads the line and opens the same choice the header used to hold.
+        Chip(stringResource(chat.mode.label()), onClick = onMode, trailing = "▾")
         chat.members.forEach { member ->
             val (text, background) = AppTheme.colors.agentChip(colours.getValue(member.prefix))
             Row(
@@ -618,6 +598,11 @@ private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
+        val action = mainActionFor(agent.state)
+        ChoiceButton(stringResource(action.label())) {
+            close()
+            if (agents.allowed) agents.run(id, agent.name, action) else agents.onCatalog(CatalogEvent.TappedAdminOnly)
+        }
         ChoiceButton(stringResource(R.string.agents_restart)) {
             close()
             agents.run(id, agent.name, AgentMainAction.RESTART)
