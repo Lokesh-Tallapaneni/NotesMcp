@@ -279,7 +279,8 @@ class ListKeysTest {
             due = TRICKY.map { task(it) }
         )
         val keys = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        assertUnique(keys, 2 + 3 + TRICKY.size * 3)
+        // Two frame rows, three headings, Keep all, and the rows.
+        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
     }
 
     @Test
@@ -292,7 +293,7 @@ class ListKeysTest {
         val readOnly = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(), {}) }
         assertUnique(readOnly, 2 + 1 + 1)
         val writable = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        assertUnique(writable, 2 + 1 + TRICKY.size)
+        assertUnique(writable, 2 + 1 + 1 + TRICKY.size)
     }
 
     @Test

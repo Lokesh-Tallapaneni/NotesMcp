@@ -119,6 +119,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Android rows say when a task is due as the web does: "Due Today", "Due Tomorrow", "Due Yesterday" or "Due Mon 21 Dec", instead of "Due Dec 16" on the day itself.
 - Android quick add with the keyboard open: the sheet sits on the keyboard with its Add buttons whole. It padded for the keyboard twice and counted the bottom tab bar as keyboard, so the list showed through above the keyboard and the buttons were cut off. Screens that pad for the keyboard (agent chat, record form) no longer add the tab bar's height either.
 - Android Settings: the server time zone, and the palette and bottom bar when they cannot be changed (offline), line up with the rest of their card. Each read-only row added a page margin inside a card that already had one, so it sat 16 dp further in.
+- Android Review: the Changes, Sources and Due tabs no longer repeat their name and count as a heading under the tab; All keeps a heading per kind.
 - Android project page: its task rows no longer repeat the project's name, which the page title already gives, as on the web.
 - Android Upcoming: a task under a day heading no longer repeats that day ("Due Today" under "Wednesday, 16 December"), as on the web's agenda; overdue rows keep "N days overdue" and Later rows keep their date. Screen readers still say the due day.
 - Android pages opened from the Menu (Upcoming, Projects, Tags, Archive and the rest): the page title starts at the page margin, like the rows under it, instead of 4 dp further in.
