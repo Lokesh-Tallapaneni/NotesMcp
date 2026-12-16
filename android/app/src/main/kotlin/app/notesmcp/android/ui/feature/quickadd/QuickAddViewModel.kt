@@ -60,8 +60,8 @@ sealed interface QuickAddEvent {
 
     data class TypeChanged(val isTask: Boolean) : QuickAddEvent
 
-    /** The sheet was opened from a screen that lists [asTask]'s kind; taken once per draft. */
-    data class Opened(val asTask: Boolean?) : QuickAddEvent
+    /** Opened from a screen listing [asTask]'s kind, or from the page of [projectId]; taken once per draft. */
+    data class Opened(val asTask: Boolean?, val projectId: String? = null) : QuickAddEvent
 
     data class ProjectChosen(val id: String?) : QuickAddEvent
 
@@ -160,7 +160,7 @@ class QuickAddViewModel(
             is QuickAddEvent.TextChanged -> mutable.update { it.withText(event.text) }
             is QuickAddEvent.Shared -> mutable.update { it.withText(appended(it.text, event.text)) }
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
-            is QuickAddEvent.Opened -> opened(event.asTask)
+            is QuickAddEvent.Opened -> opened(event.asTask, event.projectId)
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
             is QuickAddEvent.Unrecognise -> mutable.update { it.withText(markedPlain(it.text, event.word)) }
             is QuickAddEvent.SetDue -> picked(Recognised.Kind.DUE, dueWords(event.at))
@@ -175,10 +175,11 @@ class QuickAddViewModel(
     }
 
     // A rebuilt screen sends Opened again; the draft already took its kind, which the user may have changed since.
-    private fun opened(asTask: Boolean?) {
+    private fun opened(asTask: Boolean?, projectId: String?) {
         if (savedState.contains(SAVED_OPENED_AS)) return
         savedState[SAVED_OPENED_AS] = asTask
         if (asTask != null) mutable.update { it.copy(openedAs = asTask, isTask = asTask) }
+        if (projectId != null) mutable.update { it.copy(projectId = projectId) }
     }
 
     /**

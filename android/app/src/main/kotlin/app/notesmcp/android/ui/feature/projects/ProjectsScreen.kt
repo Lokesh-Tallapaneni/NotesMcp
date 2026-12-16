@@ -1,10 +1,7 @@
 package app.notesmcp.android.ui.feature.projects
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +29,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MutedText
@@ -47,10 +45,12 @@ import app.notesmcp.android.ui.common.dueWords
 import app.notesmcp.android.ui.common.rowWords
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -250,23 +250,29 @@ fun ProjectRoute(
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
     }
-    // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
+    // The name is the title, with its path ("Payments / Ledger") above it, so a sub-project is never mistaken.
     val crumb = { project: ProjectDetail ->
         ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
     }
     WithTaskSelection(selecting, viewModel, ProjectDetail::tasks, modifier) { selection ->
         ResourceRoute(
             viewModel,
-            stringResource(R.string.project_title),
+            current?.name ?: stringResource(R.string.project_title),
             onBack = onBack,
             subtitle = crumb,
+            headerEnd = current?.takeUnless { it.archived }?.let {
+                {
+                    ProjectMenu(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
+                        dialog = it
+                    }
+                }
+            },
             headerFrame = selection.headerFrame()
         ) { project ->
             if (project.archived) {
                 archivedProject(project, catalogState.available, catalog::onEvent)
             } else {
                 projectHeader(project)
-                projectActions(catalogState, catalog::onEvent) { dialog = it }
                 projectUpdates(project)
                 projectTasks(project, onOpenItem, selection)
                 projectNotes(project, onOpenItem)
@@ -305,41 +311,25 @@ internal fun LazyListScope.archivedProject(
     }
 }
 
-private enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
+internal enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
 
-@OptIn(ExperimentalLayoutApi::class)
-private fun LazyListScope.projectActions(
-    state: CatalogUiState,
-    onEvent: (CatalogEvent) -> Unit,
-    open: (ProjectDialog) -> Unit
-) {
-    item(key = "actions", contentType = "actions") {
-        // Wraps rather than scrolls, so at a large font every action stays on screen.
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-        ) {
-            val explain = { onEvent(CatalogEvent.TappedUnavailable) }
-            Guarded(state.available, explain) {
-                AppButton(stringResource(R.string.action_rename), {
-                    open(ProjectDialog.RENAME)
-                }, enabled = state.available)
-            }
-            Guarded(state.available, explain) {
-                AppButton(stringResource(R.string.project_move), {
-                    open(ProjectDialog.MOVE)
-                }, enabled = state.available)
-            }
-            Guarded(state.available, explain) {
-                AppButton(stringResource(R.string.project_new_inside), {
-                    open(ProjectDialog.NEW_INSIDE)
-                }, enabled = state.available)
-            }
-            Guarded(state.available, explain) {
-                AppButton(stringResource(R.string.action_archive), {
-                    open(ProjectDialog.ARCHIVE)
-                }, enabled = state.available)
+/** Rename, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start near the top. */
+@Composable
+internal fun ProjectMenu(available: Boolean, onUnavailable: () -> Unit, open: (ProjectDialog) -> Unit) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.project_actions), { shown = true })
+    BottomSheet(visible = shown, onDismiss = { shown = false }) {
+        listOf(
+            ProjectDialog.RENAME to R.string.action_rename,
+            ProjectDialog.MOVE to R.string.project_move,
+            ProjectDialog.NEW_INSIDE to R.string.project_new_inside,
+            ProjectDialog.ARCHIVE to R.string.action_archive
+        ).forEach { (dialog, label) ->
+            Guarded(available, onUnavailable) {
+                MenuItem(stringResource(label), null, {
+                    shown = false
+                    open(dialog)
+                })
             }
         }
     }
@@ -420,9 +410,6 @@ private fun ProjectDialogs(
 }
 
 private fun LazyListScope.projectHeader(project: ProjectDetail) {
-    item(key = "name") {
-        AppText(project.name, modifier = Modifier.padding(horizontal = Spacing.lg), style = AppTheme.type.sectionTitle)
-    }
     item(key = "progress") {
         Row(
             Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),

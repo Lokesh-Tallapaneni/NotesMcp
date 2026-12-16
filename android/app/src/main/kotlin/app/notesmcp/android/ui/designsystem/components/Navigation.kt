@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -274,9 +275,9 @@ internal fun SlidingChip(slot: Rect?, origin: Offset, color: Color, shape: Shape
 /** Test tag of the sliding segmented-control thumb. */
 const val SEGMENT_THUMB_TAG = "segment-thumb"
 
-/** The round floating action button used for quick add. */
+/** The floating add button: round, or a pill naming what it adds when [label] is given ("Add task" on a project). */
 @Composable
-fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, label: String? = null) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
@@ -286,12 +287,22 @@ fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifi
             Modifier
                 .pressOffset(pressed)
                 .shadow(FAB_ELEVATION, CircleShape)
-                .size(Sizes.fab)
+                .height(Sizes.fab)
+                .widthIn(min = Sizes.fab)
                 .clip(CircleShape)
                 .background(fill)
                 .border(Sizes.hairline, colors.ink, CircleShape)
-                .semantics { contentDescription = description },
+                .semantics(mergeDescendants = true) { contentDescription = description },
             contentAlignment = Alignment.Center
-        ) { AppIcon(iconRes, tint = colors.onInk, size = 24.dp) }
+        ) {
+            Row(
+                Modifier.padding(horizontal = if (label == null) 0.dp else Spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIcon(iconRes, tint = colors.onInk, size = 24.dp)
+                label?.let { AppText(it, color = colors.onInk, style = AppTheme.type.bodyStrong, maxLines = 1) }
+            }
+        }
     }
 }

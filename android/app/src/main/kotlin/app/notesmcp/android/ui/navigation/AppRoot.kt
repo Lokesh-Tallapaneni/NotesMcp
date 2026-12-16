@@ -21,10 +21,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -111,6 +113,7 @@ private fun Shell(
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<AddedItem?>(null) }
     val addScope = rememberCoroutineScope()
     var undoError by remember { mutableStateOf<AppError?>(null) }
@@ -225,8 +228,9 @@ private fun Shell(
     }
 
     val openQuickAdd: QuickAddLauncher? = if (account.canWrite && !quickAddOpen) {
-        QuickAddLauncher { asTask ->
+        QuickAddLauncher { asTask, projectId ->
             quickAddAsTask = asTask
+            quickAddProject = projectId
             quickAddOpen = true
         }
     } else {
@@ -260,7 +264,8 @@ private fun Shell(
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
-                ?.let { add -> { add.open(asTask = Destination.addsAsTask(destination)) } }
+                ?.let { add -> { addFrom(add, destination, stack.lastOrNull()) } },
+            addLabel = Destination.addsToProject(stack.lastOrNull())?.let { stringResource(R.string.project_add_task) }
         ) {
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
@@ -354,9 +359,17 @@ private fun Shell(
                     }
                 }
             }
-            QuickAdd(container, scope, quickAddSession, quickAddOpen, quickAddAsTask, onSaved = { added = it }) {
+            QuickAdd(
+                container,
+                scope,
+                quickAddSession,
+                quickAddOpen,
+                QuickAddOpening(quickAddAsTask, quickAddProject),
+                onSaved = { added = it }
+            ) {
                 quickAddOpen = false
                 quickAddAsTask = null
+                quickAddProject = null
                 quickAddSession++
                 container.sharedText.value = null
             }
@@ -386,3 +399,9 @@ private class ListOpening {
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
 
 private const val PURGE_STATE_DELAY_MS = 600L
+
+/** The + button: on a project's page it adds a task there; elsewhere the kind the screen lists. */
+private fun addFrom(add: QuickAddLauncher, destination: Destination, detail: DetailRoute?) {
+    val project = Destination.addsToProject(detail)
+    if (project != null) add.open(asTask = true, projectId = project) else add.open(Destination.addsAsTask(destination))
+}

@@ -114,6 +114,9 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         /** The kind the + button adds on [destination]: a note on Notes, otherwise whichever the sheet last offered. */
         fun addsAsTask(destination: Destination): Boolean? = if (destination == NOTES) false else null
 
+        /** The project the + button adds a task to: the one whose page is open, else none. */
+        fun addsToProject(detail: DetailRoute?): String? = (detail as? DetailRoute.Project)?.id
+
         /** Whether the + button belongs on [destination], or on [detail] when a page is open over it. */
         fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
             is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record, is DetailRoute.RecordType,

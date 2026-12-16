@@ -22,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
@@ -75,6 +77,7 @@ fun AppShell(
     sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     chooseTabs: (suspend (List<String>) -> AppResult<Unit>)? = null,
     onOpenProject: (String) -> Unit = {},
+    addLabel: String? = null,
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -98,20 +101,27 @@ fun AppShell(
                     LocalAddButtonShown provides addShown,
                     LocalStatusChipShown provides chipShown
                 ) { content() }
+                // The chip keeps clear of the + button, which is wider when it names what it adds.
+                val density = LocalDensity.current
+                var fabWidth by remember { mutableStateOf(Sizes.fab) }
                 ConnectionChip(
                     state.connection,
                     Modifier.align(Alignment.BottomStart).padding(
                         start = Spacing.lg,
-                        end = Spacing.lg + Sizes.fab + Spacing.lg,
+                        end = Spacing.lg + fabWidth + Spacing.lg,
                         bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
                     )
                 )
                 if (onQuickAdd != null && addShown) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
-                        description = stringResource(R.string.quick_add_title),
+                        description = addLabel ?: stringResource(R.string.quick_add_title),
                         onClick = onQuickAdd,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.lg)
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(Spacing.lg)
+                            .onSizeChanged { fabWidth = with(density) { it.width.toDp() } - Spacing.lg * 2 },
+                        label = addLabel
                     )
                 }
             }

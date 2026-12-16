@@ -191,6 +191,27 @@ class QuickAddViewModelTest {
     }
 
     @Test
+    fun opensAsATaskInTheProjectItWasOpenedFrom() = runTest {
+        val model = viewModel()
+        model.onEvent(QuickAddEvent.Opened(asTask = true, projectId = "p1"))
+        runCurrent()
+        assertTrue(model.state.value.isTask)
+        assertEquals("p1", model.state.value.projectId)
+    }
+
+    @Test
+    fun aProjectChosenInTheSheetSurvivesTheScreenBeingRebuilt() = runTest {
+        val model = viewModel()
+        model.onEvent(QuickAddEvent.Opened(asTask = true, projectId = "p1"))
+        model.onEvent(QuickAddEvent.ProjectChosen("p2"))
+        runCurrent()
+        val rebuilt = viewModel()
+        rebuilt.onEvent(QuickAddEvent.Opened(asTask = true, projectId = "p1"))
+        runCurrent()
+        assertEquals("p2", rebuilt.state.value.projectId)
+    }
+
+    @Test
     fun aKindChosenInTheSheetSurvivesTheScreenBeingRebuilt() = runTest {
         val model = viewModel()
         model.onEvent(QuickAddEvent.Opened(asTask = false))

@@ -35,7 +35,7 @@ internal fun QuickAdd(
     scope: String,
     session: Int,
     visible: Boolean,
-    asTask: Boolean?,
+    opening: QuickAddOpening,
     onSaved: (AddedItem) -> Unit,
     onClose: () -> Unit
 ) {
@@ -46,7 +46,9 @@ internal fun QuickAdd(
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
     val tags by container.readRepository.tags().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(tags) { tags?.let { viewModel.setTags(it.value) } }
-    LaunchedEffect(visible) { if (visible) viewModel.onEvent(QuickAddEvent.Opened(asTask)) }
+    LaunchedEffect(visible) {
+        if (visible) viewModel.onEvent(QuickAddEvent.Opened(opening.asTask, opening.projectId))
+    }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
         val text = shared ?: return@LaunchedEffect
@@ -58,6 +60,9 @@ internal fun QuickAdd(
 }
 
 private const val MAX_SHARED_TEXT = 2000
+
+/** How the sheet was opened: the kind the screen lists, and the project whose page it was opened from. */
+internal data class QuickAddOpening(val asTask: Boolean?, val projectId: String?)
 
 /** Names what was captured and where it went ("Added to Inbox: Buy milk"), with Undo; offline it says not sent. */
 @Composable
