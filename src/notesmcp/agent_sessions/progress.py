@@ -148,6 +148,11 @@ class TurnProgress:
         if step_id not in self._changed:
             self._changed.append(step_id)
 
+    def written(self) -> str:
+        """All the answer text the runtime has reported, sent to the page or not yet."""
+        with self._lock:
+            return self._text
+
     def snapshot(self) -> ProgressView:
         with self._lock:
             return ProgressView(

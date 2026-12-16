@@ -3,17 +3,21 @@
 Prompts pick a behaviour: ``SILENT`` never answers, ``CRASH`` exits, ``ERROR`` answers with a
 JSON-RPC error, ``ASK:<kind>:<path>`` asks permission and answers with the option chosen,
 ``SEND:<prefix>`` reports a send_message tool call, ``STREAM`` reports a read that succeeds and a
-command that fails, anything else is echoed as ``<n>:<text>`` in two chunks. ``FAKE_ARGV_FILE``
-records every request the client sends.
+command that fails, ``SLOW`` streams words for 30 s unless ``session/cancel`` ends it with
+``stopReason: cancelled`` (as Hermes does), anything else is echoed as ``<n>:<text>`` in two
+chunks. ``FAKE_ARGV_FILE`` records every request the client sends.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import queue
 import sys
+import threading
 
 record = os.environ.get("FAKE_ARGV_FILE")
+lines: queue.Queue[str] = queue.Queue()
 
 
 def out(message: dict[str, object]) -> None:
@@ -25,8 +29,14 @@ def update(session: str, body: dict[str, object]) -> None:
     out({"method": "session/update", "params": {"sessionId": session, "update": body}})
 
 
-def read() -> dict[str, object]:
-    line = sys.stdin.readline()
+def read_stdin() -> None:
+    for line in sys.stdin:
+        lines.put(line)
+    lines.put("")
+
+
+def read(timeout: float | None = None) -> dict[str, object]:
+    line = lines.get(timeout=timeout)
     if not line:
         sys.exit(0)
     message = json.loads(line)
@@ -50,7 +60,28 @@ def stream(session: str) -> None:
                      "rawOutput": {"output": "SECRET OUTPUT"}})  # fmt: skip
 
 
+def slow(session: str, mid: object) -> None:
+    """Words until ``session/cancel``; anything else waits for after the turn."""
+    held: list[dict[str, object]] = []
+    for n in range(600):
+        update(session, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": f"word{n} "}})  # fmt: skip
+        try:
+            message = read(timeout=0.05)
+        except queue.Empty:
+            continue
+        if message.get("method") == "session/cancel":
+            out({"id": mid, "result": {"stopReason": "cancelled"}})
+            break
+        held.append(message)
+    else:
+        out({"id": mid, "result": {"stopReason": "end_turn"}})
+    for message in held:
+        lines.put(json.dumps(message) + "\n")
+
+
 def main() -> None:
+    threading.Thread(target=read_stdin, daemon=True).start()
     turn = 0
     while True:
         msg = read()
@@ -106,6 +137,9 @@ def main() -> None:
                 update(session, {"sessionUpdate": "agent_message_chunk",
                                  "content": {"type": "text", "text": "sent"}})  # fmt: skip
                 out({"id": mid, "result": {"stopReason": "end_turn"}})
+                continue
+            if text == "SLOW":
+                slow(session, mid)
                 continue
             if text == "STREAM":
                 stream(session)

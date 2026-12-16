@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
@@ -109,6 +110,8 @@ class PostView:
     took_s: int | None = None
     # Held because agents kept answering each other (chat_routing.MAX_HOPS), not by chat mode.
     hop_limit: bool = False
+    # The person stopped this answer part way; the body is what the agent wrote by then.
+    stopped: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,6 +474,7 @@ class _PostReader:
             after_restart=reply is not None and reply.attempt >= 2,
             took_s=reply.took_s if reply is not None else None,
             hop_limit=_over_hop_limit(post.held, post.hop),
+            stopped=reply is not None and reply.error == STOPPED_BY_YOU,
         )
 
     async def _recipients(

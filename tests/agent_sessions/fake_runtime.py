@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -32,6 +33,10 @@ class Script:
     stopped: int = 0
     turn: int = 0
     on_stop: Callable[[], object] | None = None
+    # Set by ``InterruptibleRuntime.interrupt``; a behaviour waits on it to model a long turn.
+    interrupted: threading.Event = field(default_factory=threading.Event)
+    # False models a runtime whose interrupt never ends the turn.
+    honour_interrupt: bool = True
 
 
 class FakeRuntime:
@@ -72,3 +77,24 @@ class FakeRuntime:
             self._script.on_stop()
         self._alive = False
         self._script.stopped += 1
+
+
+class InterruptibleRuntime(FakeRuntime):
+    """A fake that can stop its turn, like Claude Code or Hermes."""
+
+    def interrupt(self) -> None:
+        if self._script.honour_interrupt:
+            self._script.interrupted.set()
+
+
+def stop_when_asked(script: Script, first_turns: int = 1) -> Behaviour:
+    """Turns up to ``first_turns`` run until interrupted, later ones answer at once."""
+
+    def behaviour(text: str, n: int) -> str:
+        if n <= first_turns:
+            script.interrupted.wait(20)
+            script.interrupted.clear()
+            raise TurnError("stopped", "stopped by you")
+        return f"re:{text}"
+
+    return behaviour

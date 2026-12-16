@@ -450,6 +450,43 @@ def test_an_answer_given_after_a_restart_says_so(server: Server) -> None:
     ]
 
 
+def test_a_stopped_answer_says_so(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+    sent = server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body="half"
+        )
+    )
+    turn = server.run(
+        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+    )
+    server.run(
+        server.cache.update_agent_turn(
+            turn.id, outcome="done", reply_message_id=sent.messages[0].id, error="stopped by you"
+        )
+    )
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["stopped"]) for p in posts] == [("go", False), ("half", True)]
+
+
+def test_a_message_stopped_before_any_answer_is_stopped_not_failed(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+    message_id = asked["recipients"][0]["message_id"]
+    turn = server.run(
+        server.cache.add_agent_turn(agent_id, message_id=message_id, peer=LOCAL, attempt=1)
+    )
+    server.run(
+        server.cache.mark_agent_messages_acked(
+            [message_id], to_prefix="nmcp_plan", at="2026-12-16T09:00:00+00:00"
+        )
+    )
+    server.run(server.cache.update_agent_turn(turn.id, outcome="failed", error="stopped by you"))
+    post = server.view("direct:nmcp_plan")["posts"][0]
+    assert [(r["status"], r["reason"]) for r in post["recipients"]] == [("stopped", None)]
+
+
 def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
     assert r.status_code == 404

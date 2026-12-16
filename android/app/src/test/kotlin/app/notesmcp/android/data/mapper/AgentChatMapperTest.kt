@@ -86,6 +86,8 @@ class AgentChatMapperTest {
         val (mine, answer, held) = chat.posts
         assertEquals(3, answer.steps)
         assertEquals(true, answer.afterRestart)
+        assertEquals(true, answer.stopped)
+        assertEquals(false, mine.stopped)
         assertEquals(42L, answer.tookS)
         assertNull(mine.tookS)
         assertEquals(mine.id, answer.replyTo)
@@ -118,7 +120,8 @@ class AgentChatMapperTest {
             "sent" to MessageStatus.SENT,
             "read" to MessageStatus.READ,
             "answered" to MessageStatus.ANSWERED,
-            "failed" to MessageStatus.FAILED
+            "failed" to MessageStatus.FAILED,
+            "stopped" to MessageStatus.STOPPED
         )
         assertEquals(words.values.toList(), words.keys.map(::messageStatusOf))
         assertEquals(MessageStatus.UNKNOWN, messageStatusOf("delivered"))

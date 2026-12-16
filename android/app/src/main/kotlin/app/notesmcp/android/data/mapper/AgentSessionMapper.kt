@@ -95,6 +95,7 @@ fun AgentChatPostDto.toPost() = ChatPost(
     recipients = recipients.map { Recipient(it.messageId, it.prefix, it.name, messageStatusOf(it.status), it.reason) },
     steps = steps,
     afterRestart = afterRestart,
+    stopped = stopped,
     tookS = tookS,
     hopLimit = hopLimit
 )
@@ -141,6 +142,7 @@ fun messageStatusOf(value: String) = when (value) {
     "read" -> MessageStatus.READ
     "answered" -> MessageStatus.ANSWERED
     "failed" -> MessageStatus.FAILED
+    "stopped" -> MessageStatus.STOPPED
     else -> MessageStatus.UNKNOWN
 }
 

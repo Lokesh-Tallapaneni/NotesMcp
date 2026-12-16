@@ -50,6 +50,8 @@ CLAIM_KEY: Final = "agent_supervisor"
 # The running server renews its claim this often; one not renewed for CLAIM_LEASE has lapsed.
 CLAIM_RENEW_S: Final = 30.0
 CLAIM_LEASE: Final = timedelta(seconds=90)
+# How long Stop this answer waits for an interrupted turn to end before stopping the session.
+SOFT_STOP_S: Final = 10.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,8 +219,16 @@ class Supervisor:
         await self._launch(agent_id)
 
     async def stop_answer(self, agent_id: str) -> None:
-        """End the answer the agent is writing for good: its messages fail, it takes the next."""
+        """End the answer the agent is writing for good; it takes the next message.
+
+        A runtime that can interrupt a turn stops just the turn and keeps its session (what was
+        written is kept); otherwise, or when the turn does not end within ``SOFT_STOP_S``, the
+        session is stopped and started again and the turn's messages show as stopped.
+        """
         await self._require(agent_id)
+        entry = self._workers.get(agent_id)
+        if entry is not None and await entry[0].stop_turn(SOFT_STOP_S):
+            return
         await self._halt(agent_id, STOPPED_BY_YOU, settle=True)
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)

@@ -90,6 +90,7 @@ data class AgentChatPostDto(
     val recipients: List<AgentChatRecipientDto>,
     val steps: Int,
     @SerialName("after_restart") val afterRestart: Boolean = false,
+    val stopped: Boolean = false,
     @SerialName("took_s") val tookS: Long? = null,
     @SerialName("hop_limit") val hopLimit: Boolean = false
 )

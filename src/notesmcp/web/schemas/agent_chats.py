@@ -30,7 +30,7 @@ class AgentChatRecipientResponse(WireModel):
     message_id: str
     prefix: str
     name: str
-    # waiting_for_approval, not_sent, queued, waiting, sent, read, answered or failed.
+    # waiting_for_approval, not_sent, queued, waiting, sent, read, answered, stopped or failed.
     status: str
     reason: str | None
 
@@ -57,6 +57,8 @@ class AgentChatPostResponse(WireModel):
     steps: int
     # Written on the agent's second try, after its session was restarted.
     after_restart: bool = False
+    # The person stopped this answer part way; the body is what was written by then.
+    stopped: bool = False
     # Whole seconds the turn behind an agent's answer took; null for anything else.
     took_s: int | None = None
     # Held because agents kept answering each other, not by the chat's mode.

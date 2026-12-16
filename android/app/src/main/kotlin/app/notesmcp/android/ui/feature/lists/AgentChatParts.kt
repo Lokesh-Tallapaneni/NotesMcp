@@ -139,6 +139,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
             if (post.afterRestart) RowDetail(stringResource(R.string.agents_chat_after_restart))
+            if (post.stopped) RowDetail(stringResource(R.string.agents_chat_stopped))
             if (post.steps > 0) {
                 StepsFold(post, state, actions.onEvent)
             } else {
@@ -247,7 +248,7 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
                 color = if (status == MessageStatus.FAILED) AppTheme.colors.signal else AppTheme.colors.ink3,
                 style = AppTheme.type.caption
             )
-            if (status == MessageStatus.FAILED && post.queuedOnPhone == null) {
+            if (status.canSendAgain() && post.queuedOnPhone == null) {
                 AppButton(
                     stringResource(R.string.agents_chat_send_again),
                     { onEvent(ChatEvent.SendAgain(post)) },
@@ -267,11 +268,15 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
     }
 }
 
-/** The marks the web uses: ✓ sent, ✓✓ read or answered, ◷ waiting, ✕ not sent, ! failed. */
+/** A message that failed or that you stopped can be sent again, as on the web. */
+private fun MessageStatus.canSendAgain() = this == MessageStatus.FAILED || this == MessageStatus.STOPPED
+
+/** The marks the web uses: ✓ sent, ✓✓ read or answered, ◷ waiting, ✕ not sent, ! failed, ■ stopped. */
 private fun MessageStatus.mark(): String = when (this) {
     MessageStatus.SENT -> "✓"
     MessageStatus.READ, MessageStatus.ANSWERED -> "✓✓"
     MessageStatus.FAILED -> "!"
+    MessageStatus.STOPPED -> "■"
     MessageStatus.NOT_SENT -> "✕"
     MessageStatus.UNKNOWN -> ""
     else -> "◷"
@@ -309,6 +314,7 @@ private fun statusWords(status: MessageStatus, recipient: Recipient?): String {
 private fun MessageStatus.word(): Int = when (this) {
     MessageStatus.SENDING -> R.string.chat_status_sending
     MessageStatus.FAILED -> R.string.chat_status_failed
+    MessageStatus.STOPPED -> R.string.chat_status_stopped
     MessageStatus.WAITING_FOR_APPROVAL -> R.string.chat_status_waiting_for_approval
     MessageStatus.NOT_SENT -> R.string.chat_status_not_sent
     MessageStatus.WAITING -> R.string.chat_status_waiting
@@ -320,6 +326,7 @@ private fun MessageStatus.word(): Int = when (this) {
 
 private fun MessageStatus.phrase(): Int? = when (this) {
     MessageStatus.FAILED -> R.string.chat_phrase_failed
+    MessageStatus.STOPPED -> R.string.chat_phrase_stopped
     MessageStatus.WAITING_FOR_APPROVAL -> R.string.chat_phrase_waiting_for_approval
     MessageStatus.NOT_SENT -> R.string.chat_phrase_not_sent
     MessageStatus.WAITING -> R.string.chat_phrase_waiting

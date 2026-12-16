@@ -3,11 +3,14 @@
 Each turn is one user message written to stdin; the turn ends at the ``result`` event. The
 session id comes with the events and resumes the conversation after a restart (``--resume``).
 ``--include-partial-messages`` adds ``stream_event`` lines: the answer and thinking in pieces.
+An ``interrupt`` control request ends the running turn with an error result and keeps the
+process and session (checked against Claude Code 2.1.348).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -29,6 +32,8 @@ from notesmcp.agent_sessions.runtime import (
 )
 from notesmcp.agent_sessions.runtimes.claude.spec import SPEC
 
+logger = logging.getLogger(__name__)
+
 _READ_TOOLS: Final = "Read,Grep,Glob"
 _MODE_FLAGS: Final[dict[str, tuple[str, ...]]] = {
     # dontAsk refuses any tool not listed instead of prompting: nobody can answer a prompt here.
@@ -44,6 +49,7 @@ _DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
     "thinking_delta": ("thinking", "thinking"),
 }
 _GRACE_S: Final = 3.0
+_STOPPED: Final = "stopped by you"
 
 
 class ClaudeRuntime:
@@ -53,6 +59,9 @@ class ClaudeRuntime:
         self._config = config
         self._child = ChildProcess()
         self._session_ref = config.session_ref
+        self._in_turn = False
+        self._stopping = False
+        self._requests = 0
 
     @property
     def session_ref(self) -> str | None:
@@ -104,10 +113,19 @@ class ClaudeRuntime:
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
     ) -> TurnResult:
         message = {"type": "user", "message": {"role": "user", "content": text}}
+        self._stopping, self._in_turn = False, True
         try:
-            self._child.write_line(json.dumps(message))
-        except ChildExitedError as e:
-            raise TurnError("crashed", _exit_text(e)) from e
+            try:
+                self._child.write_line(json.dumps(message))
+            except ChildExitedError as e:
+                raise TurnError("crashed", _exit_text(e)) from e
+            return self._read_turn(idle_s=idle_s, cap_s=cap_s, on_progress=on_progress)
+        finally:
+            self._in_turn = False
+
+    def _read_turn(
+        self, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None
+    ) -> TurnResult:
         deadline = time.monotonic() + cap_s
         sent_to: set[str] = set()
         steps = _Steps(on_progress)
@@ -140,6 +158,8 @@ class ClaudeRuntime:
             elif kind == "user":
                 steps.ended(_blocks(event, "tool_result"))
             elif kind == "result":
+                if event.get("is_error") and self._stopping:
+                    raise TurnError("stopped", _STOPPED)
                 if event.get("is_error"):
                     raise _turn_error(str(event.get("result") or event.get("subtype")), limit)
                 return TurnResult(
@@ -147,6 +167,21 @@ class ClaudeRuntime:
                     session_ref=self._session_ref,
                     sent_to=frozenset(sent_to),
                 )
+
+    def interrupt(self) -> None:
+        if not self._in_turn:
+            return
+        self._stopping = True
+        self._requests += 1
+        request = {
+            "type": "control_request",
+            "request_id": f"notesmcp-{self._requests}",
+            "request": {"subtype": "interrupt"},
+        }
+        try:
+            self._child.write_line(json.dumps(request))
+        except ChildExitedError:
+            logger.debug("claude_interrupt_after_exit")
 
     def stop(self) -> None:
         self._child.close_stdin()

@@ -108,6 +108,12 @@ def test_one_recipient_status_is_a_word_and_a_failure_gives_the_reason() -> None
     )
 
 
+def test_a_stopped_message_reads_as_your_choice_not_a_failure() -> None:
+    assert status([to("Planner", "stopped")]) == "Stopped by you"
+    got = status([to("Planner", "stopped"), to("Builder", "answered")])
+    assert got == "Stopped for Planner · answered by Builder"
+
+
 def test_several_recipients_are_named_per_status_worst_first() -> None:
     got = status([to("Planner", "read"), to("Builder", "queued"), to("Critic", "read")])
     assert got == "Queued for Builder · read by Planner, Critic"

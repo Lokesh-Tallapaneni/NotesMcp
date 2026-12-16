@@ -80,6 +80,7 @@ class AcpRuntime:
         self._turn_text: list[str] = []
         self._sent_to: set[str] = set()
         self._in_turn = False
+        self._stopping = False
         self._progress: ProgressSink | None = None
         self._step_labels: dict[str, str] = {}
 
@@ -217,6 +218,7 @@ class AcpRuntime:
         if rpc is None or not self.alive:
             raise TurnError("crashed", f"{self._spec.label} is not running")
         self._turn_text, self._sent_to, self._in_turn = [], set(), True
+        self._stopping = False
         self._progress, self._step_labels = on_progress, {}
         prompt = {"sessionId": self._session_ref, "prompt": [{"type": "text", "text": text}]}
         try:
@@ -230,6 +232,8 @@ class AcpRuntime:
         finally:
             self._in_turn, self._progress = False, None
         stop = str(result.get("stopReason") or "end_turn")
+        if stop == "cancelled" and self._stopping:
+            raise TurnError("stopped", "stopped by you")
         if stop not in _OK_STOPS:
             raise TurnError("refused", f"{self._spec.label} stopped: {stop}")
         return TurnResult(
@@ -237,6 +241,16 @@ class AcpRuntime:
             session_ref=self._session_ref,
             sent_to=frozenset(self._sent_to),
         )
+
+    def interrupt(self) -> None:
+        rpc = self._rpc
+        if rpc is None or not self._in_turn:
+            return
+        self._stopping = True
+        try:
+            rpc.notify("session/cancel", {"sessionId": self._session_ref})
+        except TurnError:
+            logger.debug("acp_cancel_after_exit", extra={"agent": self._spec.label})
 
     def stop(self) -> None:
         self._child.close_stdin()

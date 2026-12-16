@@ -212,7 +212,7 @@ async def agent_sessions_restart(request: Request, agg: Agg, agent_id: str) -> A
 async def agent_sessions_stop_answer(
     request: Request, agg: Agg, agent_id: str
 ) -> AgentSessionResponse:
-    """End the answer the agent is writing: its messages show as failed, not tried again."""
+    """Stop the answer the agent is writing; what it wrote is kept and nothing is tried again."""
     sup = app_state.agent_supervisor(request.app)
     return _agent(await service.stop_answer(agg, sup, agent_id))
 

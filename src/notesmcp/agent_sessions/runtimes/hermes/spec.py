@@ -5,7 +5,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from notesmcp.agent_sessions.runtime import ProgramSearch, RuntimeFactory, RuntimeSpec
+from notesmcp.agent_sessions.runtime import (
+    ProgramSearch,
+    RuntimeCapability,
+    RuntimeFactory,
+    RuntimeSpec,
+)
 
 
 def _hermes_dirs() -> tuple[Path, ...]:
@@ -32,6 +37,7 @@ SPEC = RuntimeSpec(
         commands=(("hermes-acp", ()), ("hermes", ("acp",))), extra_dirs=_hermes_dirs()
     ),
     load=load_hermes,
+    capabilities=frozenset({RuntimeCapability.INTERRUPT}),
 )
 
 __all__ = ["SPEC"]

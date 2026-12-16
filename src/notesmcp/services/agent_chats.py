@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.services.agent_sessions import STATE_TEXT
@@ -398,6 +399,9 @@ def message_status(
             return StatusView("answered" if turn.reply_message_id else "read", None)
         # Unread after a failed turn means another attempt is coming.
         if turn.outcome in _TURN_FAILED and row.acked_at is not None:
+            # Stopping is the person's choice, not a failure.
+            if turn.error == STOPPED_BY_YOU:
+                return StatusView("stopped", None)
             return StatusView("failed", turn.error)
     elif row.acked_at is not None or row.delivered_at is not None:
         return StatusView("answered" if replied else "read", None)

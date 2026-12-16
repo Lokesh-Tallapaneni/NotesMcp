@@ -216,3 +216,12 @@ async def test_the_published_event_carries_the_markdown_and_its_line_count() -> 
     await ProgressPump(progress, publish).finish()
     assert "<li>a</li>" in seen[0]["html"]
     assert seen[0]["stable_lines"] == 3
+
+
+def test_written_holds_text_not_yet_sent_to_the_page() -> None:
+    progress = _turn()
+    progress.add(Progress("text", text="sent "))
+    progress.drain_delta()
+    progress.add(Progress("text", text="not yet"))
+    assert progress.snapshot().text == "sent "
+    assert progress.written() == "sent not yet"

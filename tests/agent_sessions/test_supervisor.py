@@ -33,7 +33,13 @@ from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import agent_chats
 from notesmcp.sources.local.source import LocalSource
 from tests.agent_sessions.conftest import fake_program
-from tests.agent_sessions.fake_runtime import Behaviour, FakeRuntime, Script
+from tests.agent_sessions.fake_runtime import (
+    Behaviour,
+    FakeRuntime,
+    InterruptibleRuntime,
+    Script,
+    stop_when_asked,
+)
 from tests.databases import make_cache
 from tests.providers._context import source_context
 
@@ -55,7 +61,10 @@ class Env:
         return self.agg.cache
 
     def make_supervisor(self, **over: Any) -> Supervisor:
-        runtimes = {"fake": lambda cfg: FakeRuntime(cfg, self.scripts[cfg.workdir.name])}
+        runtimes = {
+            "fake": lambda cfg: FakeRuntime(cfg, self.scripts[cfg.workdir.name]),
+            "stoppable": lambda cfg: InterruptibleRuntime(cfg, self.scripts[cfg.workdir.name]),
+        }
         values: dict[str, Any] = {
             "wake": self.wake,
             "mcp_url": "http://127.0.0.1:8765/mcp",
@@ -979,6 +988,78 @@ async def test_stopping_an_answer_does_not_run_it_again(env: Env) -> None:
     # The next message is answered as usual.
     await env.send(LOOPBACK_PREFIX, "nmcp_slow", "again")
     await until(lambda: _done(env, agent, 1))
+
+
+async def _stoppable(env: Env, name: str, *, progress: list[Progress]) -> tuple[str, Script]:
+    script = Script(progress=progress)
+    script.behaviour = stop_when_asked(script)
+    return await env.add_agent(name, script, runtime="stoppable"), script
+
+
+async def test_stopping_keeps_the_session_and_posts_what_was_written(env: Env) -> None:
+    agent, script = await _stoppable(env, "Writer", progress=[Progress("text", text="Half an ")])
+    sup = env.make_supervisor()
+    await sup.start()
+    sent = await env.send(LOOPBACK_PREFIX, "nmcp_writer", "hello")
+    await until(lambda: script.texts)
+    await sup.stop_answer(agent)
+    assert sup.state_of(agent) == "idle"
+    # The session lives on: no restart, nothing tried again.
+    assert (len(script.configs), script.stopped) == (1, 0)
+    replies = await until(lambda: env.inbox(LOOPBACK_PREFIX))
+    assert [m.body for m in replies] == ["Half an"]
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error) for t in turns] == [("done", "stopped by you")]
+    assert turns[0].reply_message_id == replies[0].id
+    row = await env.cache.get_chat_message(sent)
+    assert row is not None and row.acked_at is not None
+    await env.send(LOOPBACK_PREFIX, "nmcp_writer", "again")
+    await until(lambda: _done(env, agent, 2))
+    assert len(script.texts) == 2
+
+
+async def test_stopping_before_any_text_leaves_no_reply(env: Env) -> None:
+    agent, script = await _stoppable(env, "Quiet", progress=[])
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_quiet", "hello")
+    await until(lambda: script.texts)
+    await sup.stop_answer(agent)
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error, t.reply_message_id) for t in turns] == [
+        ("failed", "stopped by you", None)
+    ]
+    assert await env.inbox(LOOPBACK_PREFIX) == []
+
+
+async def test_a_stopped_answer_to_an_agent_is_dropped(env: Env) -> None:
+    agent, script = await _stoppable(env, "Helper", progress=[Progress("text", text="partial")])
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send("nmcp_peer", "nmcp_helper", "help me")
+    await until(lambda: script.texts)
+    await sup.stop_answer(agent)
+    assert await env.inbox("nmcp_peer") == []
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error) for t in turns] == [("failed", "stopped by you")]
+
+
+async def test_an_interrupt_that_is_not_honoured_stops_the_session(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor_module, "SOFT_STOP_S", 0.3)
+    agent, script = await _stoppable(env, "Stuck", progress=[])
+    script.honour_interrupt = False
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_stuck", "hello")
+    await until(lambda: script.texts)
+    await sup.stop_answer(agent)
+    script.interrupted.set()
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert script.stopped >= 1
+    turns = await _turns(env, agent)
+    assert [(t.outcome, t.error) for t in turns] == [("failed", "stopped by you")]
 
 
 async def test_start_and_restart_agent(env: Env) -> None:

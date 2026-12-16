@@ -6,14 +6,14 @@
   var NM = window.NM;
   var STATUS = {
     waiting_for_approval: "Waiting for your approval", not_sent: "Not sent", queued: "Queued", waiting: "Waiting",
-    sent: "Sent", read: "Read", answered: "Answered", failed: "Failed"
+    sent: "Sent", read: "Read", answered: "Answered", stopped: "Stopped by you", failed: "Failed"
   };
   // Several recipients: one phrase per status, in this order, naming who ("Read by Planner · queued for Builder").
   var PHRASE = [
-    ["failed", "failed for"], ["waiting_for_approval", "waiting for approval to"], ["not_sent", "not sent to"],
+    ["failed", "failed for"], ["stopped", "stopped for"], ["waiting_for_approval", "waiting for approval to"], ["not_sent", "not sent to"],
     ["waiting", "waiting for"], ["queued", "queued for"], ["sent", "sent to"], ["read", "read by"], ["answered", "answered by"]
   ];
-  var MARK = { sent: "✓", read: "✓✓", answered: "✓✓", queued: "◷", waiting: "◷", failed: "!", not_sent: "✕", waiting_for_approval: "◷" };
+  var MARK = { sent: "✓", read: "✓✓", answered: "✓✓", queued: "◷", waiting: "◷", failed: "!", stopped: "■", not_sent: "✕", waiting_for_approval: "◷" };
   // Why a message waits when the chat is not in Approve each (the server holds it past MAX_HOPS).
   var HOP_LIMIT = "These agents keep answering each other";
   // Messages between agents, in the same words as the New chat dialog and Android.
@@ -459,7 +459,8 @@
       var who = mine ? NM.esc(p.author) : kind === "ac-between" ? between(p, names, colours) : nameChip(p.author, p.author_prefix, colours);
       var head = p.notice ? "" : '<div class="ac-meta"><b>' + who + '</b> <time class="meta" datetime="' + NM.esc(p.created_at) + '">' + NM.esc(clock(p.created_at)) + "</time>" +
         (p.edited_by ? '<span class="meta"> · edited by you</span>' : "") +
-        (p.after_restart ? '<span class="meta"> · answered after a restart</span>' : "") + "</div>";
+        (p.after_restart ? '<span class="meta"> · answered after a restart</span>' : "") +
+        (p.stopped ? '<span class="meta"> · stopped by you</span>' : "") + "</div>";
       var quote = p.reply_to ? quoteHtml(p.reply_to) : "";
       var card = "";
       if (p.held === "approval") {
@@ -498,7 +499,7 @@
       });
     }, 30000);
     function retryHtml(p) {
-      return p.recipients.some(function (r) { return r.status === "failed"; }) ? ' <button type="button" class="btn quiet" data-ac-again="' + NM.esc(p.id) + '">Send again</button>' : "";
+      return p.recipients.some(function (r) { return r.status === "failed" || r.status === "stopped"; }) ? ' <button type="button" class="btn quiet" data-ac-again="' + NM.esc(p.id) + '">Send again</button>' : "";
     }
     function postOf(messageId) {
       return view.posts.concat(view.queued).filter(function (p) {

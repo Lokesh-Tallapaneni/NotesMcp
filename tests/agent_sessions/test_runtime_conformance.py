@@ -2,11 +2,14 @@
 
 A new runtime folder adds a fake to ``fakes/`` and a line to ``FAKES``; the fakes share one
 script: ``<n>:<text>`` echoes, ``SILENT`` never answers, ``CRASH`` exits, ``ERROR`` refuses,
-``SEND:<prefix>`` messages that agent, ``STREAM`` streams text and steps.
+``SEND:<prefix>`` messages that agent, ``STREAM`` streams text and steps, and in a runtime that
+declares ``INTERRUPT``, ``SLOW`` streams until ``interrupt()`` stops it.
 """
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -14,9 +17,12 @@ import pytest
 
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import (
+    CAPABILITY_PROTOCOLS,
+    Interruptible,
     ProgramSearch,
     Progress,
     Runtime,
+    RuntimeCapability,
     RuntimeConfig,
     RuntimeSpec,
     TurnError,
@@ -25,6 +31,7 @@ from tests.agent_sessions.conftest import fake_program
 
 FAKES = {"claude": "fake_claude.py", "codex": "fake_codex.py", "hermes": "fake_acp.py"}
 SPECS = runtime_registry.specs()
+INTERRUPTIBLE = [s for s in SPECS if RuntimeCapability.INTERRUPT in s.capabilities]
 
 
 def _config(tmp_path: Path, spec: RuntimeSpec, *, fake: bool = True) -> RuntimeConfig:
@@ -110,3 +117,63 @@ def test_a_missing_program_names_it(
     with pytest.raises(TurnError) as e:
         rt.start()
     assert (e.value.kind, e.value.message) == ("crashed", spec.missing_text())
+
+
+@pytest.mark.parametrize("capability", list(RuntimeCapability))
+def test_a_spec_declares_what_its_runtime_implements(
+    tmp_path: Path, spec: RuntimeSpec, capability: RuntimeCapability
+) -> None:
+    runtime = spec.load()(_config(tmp_path, spec))
+    implemented = isinstance(runtime, CAPABILITY_PROTOCOLS[capability])
+    assert implemented == (capability in spec.capabilities)
+
+
+def _slow_turn(runtime: Runtime) -> tuple[threading.Thread, threading.Event, list[TurnError]]:
+    writing, errors = threading.Event(), list[TurnError]()
+
+    def sink(progress: Progress) -> None:
+        if progress.kind == "text":
+            writing.set()
+
+    def turn() -> None:
+        try:
+            runtime.run_turn("SLOW", idle_s=10, cap_s=60, on_progress=sink)
+        except TurnError as e:
+            errors.append(e)
+
+    thread = threading.Thread(target=turn, daemon=True)
+    thread.start()
+    return thread, writing, errors
+
+
+@pytest.mark.parametrize("spec", INTERRUPTIBLE, ids=[s.name for s in INTERRUPTIBLE])
+def test_interrupt_stops_the_turn_and_keeps_the_session(tmp_path: Path, spec: RuntimeSpec) -> None:
+    runtime = spec.load()(_config(tmp_path, spec))
+    runtime.start()
+    try:
+        assert spec.can(RuntimeCapability.INTERRUPT, runtime)
+        assert isinstance(runtime, Interruptible)
+        thread, writing, errors = _slow_turn(runtime)
+        assert writing.wait(10)
+        asked = time.monotonic()
+        runtime.interrupt()
+        thread.join(10)
+        assert not thread.is_alive()
+        assert time.monotonic() - asked < 5
+        assert [e.kind for e in errors] == ["stopped"]
+        assert runtime.alive
+        assert runtime.run_turn("after", idle_s=10, cap_s=30).text == "2:after"
+    finally:
+        runtime.stop()
+
+
+@pytest.mark.parametrize("spec", INTERRUPTIBLE, ids=[s.name for s in INTERRUPTIBLE])
+def test_interrupt_between_turns_does_nothing(tmp_path: Path, spec: RuntimeSpec) -> None:
+    runtime = spec.load()(_config(tmp_path, spec))
+    runtime.start()
+    try:
+        assert isinstance(runtime, Interruptible)
+        runtime.interrupt()
+        assert runtime.run_turn("hello", idle_s=10, cap_s=30).text == "1:hello"
+    finally:
+        runtime.stop()

@@ -4,17 +4,22 @@ Each user message picks a behaviour: ``SILENT`` never answers, ``ERROR`` ends th
 error, ``CRASH`` exits, ``SPAWN`` starts a sleeping child and answers with its pid,
 ``SEND:<prefix>`` reports a send_message tool call to that prefix, ``STREAM`` streams thinking,
 text pieces and two tool calls (one failing) the way ``--include-partial-messages`` does,
-anything else is echoed as ``<turn>:<text>``. ``FAKE_ARGV_FILE`` records the arguments;
-``FAKE_GARBAGE`` prints junk first.
+``SLOW`` streams words for 30 s unless an ``interrupt`` control request ends it the way Claude
+Code does (an error result), anything else is echoed as ``<turn>:<text>``. ``FAKE_ARGV_FILE``
+records the arguments; ``FAKE_GARBAGE`` prints junk first.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
+
+inbox: queue.Queue[dict[str, object]] = queue.Queue()
 
 
 def emit(event: dict[str, object]) -> None:
@@ -58,6 +63,41 @@ def stream() -> None:
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hello there"}]}})
 
 
+def read_stdin() -> None:
+    for line in sys.stdin:
+        inbox.put(json.loads(line))
+    inbox.put({"type": "eof"})
+
+
+def control_response(request: dict[str, object]) -> None:
+    emit({"type": "control_response", "response": {
+        "subtype": "success", "request_id": request["request_id"], "response": {}}})  # fmt: skip
+
+
+def slow(session: str) -> None:
+    """Words until an interrupt; other input waits for the next turn, as in Claude Code."""
+    held: list[dict[str, object]] = []
+    for n in range(600):
+        delta("text_delta", "text", f"word{n} ")
+        try:
+            message = inbox.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        if message.get("type") == "control_request":
+            control_response(message)
+            emit({"type": "user", "message": {"role": "user", "content": [
+                {"type": "text", "text": "[Request interrupted by user]"}]}})  # fmt: skip
+            emit({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                  "session_id": session})  # fmt: skip
+            break
+        held.append(message)
+    else:
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "result": "all words", "session_id": session})  # fmt: skip
+    for message in held:
+        inbox.put(message)
+
+
 def main() -> None:
     argv = sys.argv[1:]
     if os.environ.get("FAKE_ARGV_FILE"):
@@ -69,10 +109,16 @@ def main() -> None:
         sys.stdout.buffer.write(b"\xff\xfe broken bytes\n")
         sys.stdout.flush()
     emit({"type": "system", "subtype": "init", "session_id": session})
+    threading.Thread(target=read_stdin, daemon=True).start()
     turn = 0
-    for line in sys.stdin:
-        message = json.loads(line)
-        text = message["message"]["content"]
+    while True:
+        message = inbox.get()
+        if message["type"] == "eof":
+            return
+        if message["type"] == "control_request":
+            control_response(message)  # an interrupt between turns has nothing to stop
+            continue
+        text = message["message"]["content"]  # type: ignore[index]
         turn += 1
         if text == "SILENT":
             time.sleep(3600)
@@ -104,6 +150,9 @@ def main() -> None:
                 "type": "tool_use", "name": "mcp__notesmcp__send_message",
                 "input": {"to_prefix": text[5:], "body": "hi"}}]}})  # fmt: skip
             emit({"type": "result", "subtype": "success", "is_error": False, "result": "sent"})
+            continue
+        if text == "SLOW":
+            slow(session)
             continue
         if text == "STREAM":
             stream()

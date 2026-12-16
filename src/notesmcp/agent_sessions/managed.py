@@ -26,6 +26,7 @@ from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
+    Interruptible,
     Runtime,
     RuntimeConfig,
     RuntimeFactory,
@@ -202,6 +203,10 @@ class ManagedAgent:
         # How long to wait out a usage limit, and whether the sender was told about this one.
         self._limit_wait_s: float | None = None
         self._limit_told = False
+        # Set while no turn runs; a soft stop waits on it.
+        self._between_turns = asyncio.Event()
+        self._between_turns.set()
+        self._stop_asked = False
         self.state = "stopped"
 
     @property
@@ -216,6 +221,24 @@ class ManagedAgent:
         """What the running turn has shown so far, or None between turns."""
         progress = self._progress
         return progress.snapshot() if progress is not None else None
+
+    async def stop_turn(self, wait_s: float) -> bool:
+        """Stop the running turn and keep the session; False when the runtime cannot, or the
+        turn did not end within ``wait_s`` (the caller then stops the whole session)."""
+        runtime = self._runtime
+        if self._between_turns.is_set():
+            return True
+        if not isinstance(runtime, Interruptible):
+            return False
+        # A turn still being framed checks this before it starts the runtime.
+        self._stop_asked = True
+        await asyncio.to_thread(runtime.interrupt)
+        try:
+            await asyncio.wait_for(self._between_turns.wait(), wait_s)
+        except TimeoutError:
+            logger.warning("agent_stop_not_honoured", extra={"agent_id": self.agent_id})
+            return False
+        return True
 
     @property
     def _prefix(self) -> str:
@@ -647,18 +670,26 @@ class ManagedAgent:
         if taken is None:
             return
         turn, batch = taken
-        await self._set_state("working", turn=turn.id)
-        await self._announce(batch)
+        self._between_turns.clear()
+        self._stop_asked = False
         try:
-            runtime = self._runtime
-            if runtime is None or not runtime.alive:
-                raise TurnError("crashed", "the session had ended")
-            result = await self._run(runtime, await self._frame(batch), turn, batch)
-        except TurnError as e:
-            await self._turn_failed(turn, batch, e)
-        else:
-            await self._turn_done(turn, batch, result)
-        await self._announce(batch)
+            await self._set_state("working", turn=turn.id)
+            await self._announce(batch)
+            try:
+                runtime = self._runtime
+                if runtime is None or not runtime.alive:
+                    raise TurnError("crashed", "the session had ended")
+                text = await self._frame(batch)
+                if self._stop_asked:
+                    raise TurnError("stopped", STOPPED_BY_YOU)
+                result = await self._run(runtime, text, turn, batch)
+            except TurnError as e:
+                await self._turn_failed(turn, batch, e)
+            else:
+                await self._turn_done(turn, batch, result)
+            await self._announce(batch)
+        finally:
+            self._between_turns.set()
 
     async def _run(self, runtime: Runtime, text: str, turn: StoredTurn, batch: Batch) -> TurnResult:
         """One turn of the runtime, its progress published while it runs and its steps kept."""
@@ -674,6 +705,10 @@ class ManagedAgent:
                 cap_s=self._setting("cap_s", DEFAULT_CAP_S),
                 on_progress=progress.add,
             )
+        except TurnError as e:
+            if e.kind == "stopped":
+                raise TurnError("stopped", e.message, partial=progress.written()) from e
+            raise
         finally:
             pumping.cancel()
             await asyncio.wait({pumping})
@@ -715,6 +750,9 @@ class ManagedAgent:
         await self._set_state("idle")
 
     async def _turn_failed(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+        if error.kind == "stopped":
+            await self._turn_stopped(turn, batch, error.partial)
+            return
         if error.kind == "refused":
             error = limited_error(error.message) or error
         if error.kind == "limited":
@@ -746,6 +784,30 @@ class ManagedAgent:
             await self._fail(f"it stopped unexpectedly {CRASH_LIMIT} times in 5 minutes")
             return
         await self._boot()
+
+    async def _turn_stopped(self, turn: StoredTurn, batch: Batch, partial: str) -> None:
+        """The person stopped the turn; the session lives on and nothing is tried again.
+
+        What the agent wrote by then is posted when the answer was for the person, as chat apps
+        keep a stopped answer; a stopped answer to another agent is dropped, since stopping it
+        is how the person ends an exchange between agents.
+        """
+        cache = self._host.cache
+        text = partial.strip()
+        for_person = batch.person or batch.for_person is not None
+        async with cache.transaction():
+            await self._host.keep_claim()
+            reply = await self._reply(fit_reply(text), batch) if text and for_person else None
+            await self._ack(batch.rows + batch.notices)
+            await cache.mark_member_seen(batch.chat.id, self._prefix, batch.last.id)
+            reply_id = reply.messages[0].id if reply is not None else None
+            await cache.update_agent_turn(
+                turn.id,
+                outcome="done" if reply_id else "failed",
+                reply_message_id=reply_id,
+                error=STOPPED_BY_YOU,
+            )
+        await self._set_state("idle")
 
     async def _limited(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
         """The account is out of quota: the turn never ran, so it is forgotten and its messages

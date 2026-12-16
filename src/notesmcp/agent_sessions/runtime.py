@@ -12,16 +12,18 @@ import re
 import shutil
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Literal, Protocol
+from typing import Any, Final, Literal, Protocol, runtime_checkable
 
 PERMISSION_MODES: Final[tuple[str, ...]] = ("read-only", "edit", "full")
 # The name the runtimes give this server among their MCP servers.
 MCP_SERVER_NAME: Final[str] = "notesmcp"
 
-TurnErrorKind = Literal["idle", "cap", "crashed", "refused", "limited"]
+# ``stopped``: the person stopped the turn and the session lives on.
+TurnErrorKind = Literal["idle", "cap", "crashed", "refused", "limited", "stopped"]
 ProgressKind = Literal["text", "thinking", "step"]
 StepOutcome = Literal["running", "done", "failed"]
 
@@ -95,15 +97,22 @@ def step_label(tool: str, args: Mapping[str, Any]) -> str:
 
 
 class TurnError(Exception):
-    """A turn that did not finish: silent too long, over the cap, crashed, refused, or refused
-    because the account hit its usage limit (``limited``, with ``resume_at`` when it is known)."""
+    """A turn that did not finish: silent too long, over the cap, crashed, refused, refused
+    because the account hit its usage limit (``limited``, with ``resume_at`` when it is known),
+    or stopped by the person (``stopped``, with the ``partial`` answer written by then)."""
 
     def __init__(
-        self, kind: TurnErrorKind, message: str, *, resume_at: datetime | None = None
+        self,
+        kind: TurnErrorKind,
+        message: str,
+        *,
+        resume_at: datetime | None = None,
+        partial: str = "",
     ) -> None:
         self.kind: TurnErrorKind = kind
         self.message = message
         self.resume_at = resume_at
+        self.partial = partial
         super().__init__(f"{kind}: {message}")
 
 
@@ -144,6 +153,25 @@ class Runtime(Protocol):
         """End the session and kill its process tree."""
 
 
+class RuntimeCapability(StrEnum):
+    """What a runtime can do beyond the base contract; its spec declares each one."""
+
+    # Stop the running turn and keep the session (``Interruptible``).
+    INTERRUPT = "interrupt"
+
+
+@runtime_checkable
+class Interruptible(Protocol):
+    def interrupt(self) -> None:
+        """Stop the running turn, keeping the session: ``run_turn`` then raises
+        ``TurnError('stopped')``. Called from another thread; does nothing between turns."""
+
+
+# Each capability and the protocol a runtime implements for it.
+CAPABILITY_PROTOCOLS: Final[dict[RuntimeCapability, type]] = {
+    RuntimeCapability.INTERRUPT: Interruptible,
+}
+
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
 
 
@@ -181,9 +209,16 @@ class RuntimeSpec:
     # Imports the runtime module only when a session starts.
     load: Callable[[], RuntimeFactory]
     order: int = 100
+    capabilities: frozenset[RuntimeCapability] = field(default_factory=frozenset)
 
     def find_program(self) -> tuple[str, ...] | None:
         return self.program.find()
+
+    def can(self, capability: RuntimeCapability, runtime: object) -> bool:
+        """Whether the spec declares ``capability`` and ``runtime`` implements it."""
+        return capability in self.capabilities and isinstance(
+            runtime, CAPABILITY_PROTOCOLS[capability]
+        )
 
     def missing_text(self) -> str:
         return f"{self.label} ({self.program_name}) is not installed on this computer"
@@ -199,13 +234,16 @@ class RuntimeSpec:
 
 
 __all__ = [
+    "CAPABILITY_PROTOCOLS",
     "MCP_SERVER_NAME",
     "PERMISSION_MODES",
+    "Interruptible",
     "ProgramSearch",
     "Progress",
     "ProgressKind",
     "ProgressSink",
     "Runtime",
+    "RuntimeCapability",
     "RuntimeConfig",
     "RuntimeFactory",
     "RuntimeSpec",

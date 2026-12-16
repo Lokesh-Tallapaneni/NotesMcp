@@ -23,6 +23,10 @@ enum class ChatMode { APPROVE, AUTO }
 enum class MessageStatus {
     SENDING,
     FAILED,
+
+    /** You stopped the agent's answer before it wrote anything; your choice, not a failure. */
+    STOPPED,
+
     WAITING_FOR_APPROVAL,
     NOT_SENT,
     WAITING,
@@ -151,6 +155,8 @@ data class ChatPost(
     val steps: Int,
     /** The agent wrote this answer on its second try, after its session was restarted. */
     val afterRestart: Boolean = false,
+    /** You stopped this answer part way; the body is what the agent wrote by then. */
+    val stopped: Boolean = false,
     /** The queue row of a message this phone has not sent yet; null once the server has it. */
     val queuedOnPhone: Long? = null,
     /** The server refused it, so it waits in the queue for you to retry or discard it. */
