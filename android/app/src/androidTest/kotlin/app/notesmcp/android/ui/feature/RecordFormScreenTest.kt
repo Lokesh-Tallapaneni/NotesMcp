@@ -1,8 +1,11 @@
 package app.notesmcp.android.ui.feature
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -189,12 +192,13 @@ class RecordFormScreenTest {
                 (1..8).map { RecordRuleError("gone_field_$it", "required", null, null, emptyList()) }
             )
         )
-        // 360 dp tall is a phone on its side; 200 dp is what is left with the keyboard open.
+        // 360 dp tall is a phone on its side; 200 dp is what is left with the keyboard open. The box takes the real
+        // keyboard's room itself, so an emulator that shows a soft keyboard does not shrink the form a second time.
         val height = mutableStateOf(360.dp)
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
-                    Box(Modifier.width(600.dp).height(height.value)) { form() }
+                    Box(Modifier.width(600.dp).height(height.value).consumeWindowInsets(WindowInsets.ime)) { form() }
                 }
             }
         }
