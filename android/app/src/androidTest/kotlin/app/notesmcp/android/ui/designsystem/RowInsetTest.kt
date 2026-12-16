@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -64,6 +65,19 @@ class RowInsetTest {
         }
         assertEquals(left("Appearance"), left("Offline"), 1f)
         assertEquals(left("Appearance"), left("Palette"), 1f)
+    }
+
+    @Test
+    fun aPageTitleWithoutBackStartsAtThePageMargin() {
+        var margin = 0f
+        show {
+            margin = with(LocalDensity.current) { Spacing.lg.toPx() }
+            Column {
+                PageHeader("Upcoming")
+                MutedText("Nothing due this week")
+            }
+        }
+        assertEquals(margin, left("Upcoming"), 1f)
     }
 
     @Test
