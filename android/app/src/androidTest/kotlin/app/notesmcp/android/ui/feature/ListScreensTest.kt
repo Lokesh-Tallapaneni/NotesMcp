@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,6 +18,7 @@ import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.task.TaskTotals
+import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.tasks.TabCount
 import app.notesmcp.android.ui.feature.tasks.TasksScreen
@@ -171,7 +173,22 @@ class ListScreensTest {
     }
 
     @Test
-    fun theFilterFieldIsBehindTheSearchIcon() {
+    fun theMagnifierOpensSearchAsOnEveryOtherScreen() {
+        var opened = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalOpenSearch provides { opened++ }) {
+                AppTheme(dark = false, reduceMotion = true) {
+                    TasksScreen(tasksContent(listOf(task("a", "A"))), onEvent = { tasksEvents += it })
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("Search").performClick()
+        assertEquals(1, opened)
+        rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
+    }
+
+    @Test
+    fun theFilterFieldIsBehindTheFunnel() {
         tasks(tasksContent(listOf(task("a", "A"))))
         rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
         rule.onNodeWithText("Show done").assertDoesNotExist()

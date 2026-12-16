@@ -49,6 +49,7 @@ import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SearchIcon
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
@@ -405,18 +406,22 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
     }
 }
 
-/** The filter field sits behind the search icon; Show done, Assigned to me, grouping and views are in the sheet. */
+/**
+ * The funnel opens the filter field beside the display settings (Show done, Assigned to me, grouping, views); the
+ * magnifier opens Search across everything, as on every other screen, so the same icon never means a narrower search.
+ */
 @Composable
 private fun HeaderActions(onToggleFilter: () -> Unit, onOpenView: () -> Unit, searching: () -> Boolean = { false }) {
     val busy = searching()
-    // While the server is searching every task the icon dims and says so; nothing else on screen moves.
+    // While the server is searching every task the funnel dims and says so; nothing else on screen moves.
     HeaderIconButton(
-        R.drawable.ic_search,
+        R.drawable.ic_filter,
         stringResource(if (busy) R.string.tasks_searching_all else R.string.tasks_filter_open),
         onToggleFilter,
         Modifier.alpha(if (busy) SEARCHING_ALPHA else 1f)
     )
     HeaderIconButton(R.drawable.ic_tune, stringResource(R.string.tasks_view_title), onOpenView)
+    SearchIcon()
 }
 
 private const val SEARCHING_ALPHA = 0.4f
@@ -455,7 +460,7 @@ private fun Controls(
 @Composable
 private fun FilterField(text: () -> String, onEvent: (TasksUiEvent) -> Unit) {
     val focus = remember { FocusRequester() }
-    // Opened empty means the person tapped the search icon to type, so the cursor goes there.
+    // Opened empty means the person tapped the funnel to type, so the cursor goes there.
     LaunchedEffect(Unit) { if (text().isEmpty()) focus.requestFocus() }
     AppTextField(
         value = text(),
