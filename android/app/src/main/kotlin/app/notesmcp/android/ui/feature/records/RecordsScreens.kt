@@ -71,7 +71,7 @@ fun RecordsRoute(
             item(key = "project:${project.id}") { SectionHeader(project.name) }
             items(project.types, key = { "type:${project.id}:${it.name}" }) { type ->
                 ListRow(
-                    RowContent(Names.human(type.name), ItemStatus.NOTE, typeMeta(type), statusSaid = false),
+                    recordRowContent(Names.human(type.name), typeMeta(type)),
                     { onOpenType(project.id, type.name) },
                     Modifier.padding(horizontal = Spacing.md),
                     selected = "${project.id}/${type.name}" == LocalOpenItem.current
@@ -156,17 +156,13 @@ fun RecordTypeRoute(
             items(page.rows, key = { "record:${it.id}" }) { row ->
                 val open = openingFrom(ids, onOpenRecord)
                 ListRow(
-                    RowContent(
+                    recordRowContent(
                         row.title,
-                        ItemStatus.NOTE,
-                        row.cells.take(ROW_VALUES).map {
-                            it.text
-                        },
+                        row.cells.take(ROW_VALUES).map { it.text },
                         // A row stored breaking rules says how many first, the same words as the web.
                         due = row.breaks.takeIf { it > 0 }?.let {
                             pluralStringResource(R.plurals.record_breaks_rules, it, it)
-                        },
-                        statusSaid = false
+                        }
                     ),
                     { if (picking.selecting) batch.toggle(row.id, row.title) else open(row.id) },
                     Modifier.padding(horizontal = Spacing.md),
@@ -282,7 +278,7 @@ private fun LazyListScope.recordLinks(
         items(detail.references, key = { "ref:${it.field}:${it.id}" }) {
             val archived = if (it.archived) listOf(stringResource(R.string.item_archived)) else emptyList()
             val meta = listOf(fieldLabel(it.field), Names.human(it.typeName)) + archived
-            recordRow(it.title, meta) { onOpenRecord(it.id) }
+            linkRow(recordRowContent(it.title, meta)) { onOpenRecord(it.id) }
         }
     }
     detail.referencedBy.forEach { group ->
@@ -293,13 +289,14 @@ private fun LazyListScope.recordLinks(
             )
         }
         items(group.items, key = { "by:${group.typeName}:${group.field}:${it.id}" }) { ref: RecordRef ->
-            recordRow(ref.title, emptyList()) { onOpenRecord(ref.id) }
+            linkRow(recordRowContent(ref.title, emptyList())) { onOpenRecord(ref.id) }
         }
     }
     if (detail.links.isNotEmpty()) {
         item(key = "items") { SectionHeader(stringResource(R.string.record_linked_items)) }
         items(detail.links, key = { "link:${it.itemId}" }) {
-            recordRow(it.title, listOf(it.linkType).filter(String::isNotBlank)) { onOpenItem(it.itemId) }
+            val meta = listOf(it.linkType).filter(String::isNotBlank)
+            linkRow(RowContent(it.title, ItemStatus.NOTE, meta, statusSaid = false)) { onOpenItem(it.itemId) }
         }
     }
 }
@@ -330,10 +327,10 @@ private fun LazyListScope.recordFields(detail: RecordDetail) {
 }
 
 @Composable
-private fun recordRow(title: String, meta: List<String>, onClick: () -> Unit) {
-    ListRow(
-        RowContent(title, ItemStatus.NOTE, meta, statusSaid = false),
-        onClick,
-        Modifier.padding(horizontal = Spacing.md)
-    )
+private fun linkRow(content: RowContent, onClick: () -> Unit) {
+    ListRow(content, onClick, Modifier.padding(horizontal = Spacing.md))
 }
+
+/** A record or record type as a row: the records icon, so it never reads as a note. */
+internal fun recordRowContent(title: String, meta: List<String>, due: String? = null): RowContent =
+    RowContent(title, ItemStatus.NOTE, meta, due = due, iconRes = R.drawable.ic_records, statusSaid = false)
