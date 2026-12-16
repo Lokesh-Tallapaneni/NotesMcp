@@ -330,7 +330,14 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, trailing: @Composab
  * Reads as something to tap, unlike centred text in a box.
  */
 @Composable
-fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, value: String? = null) {
+fun ValueRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    /** The row opens a list of choices here, so it shows a down arrow, not the > of a row that opens a page. */
+    opensMenu: Boolean = false
+) {
     TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget),
@@ -339,7 +346,8 @@ fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
         ) {
             AppText(label, modifier = Modifier.weight(1f))
             if (value != null) AppText(value, color = AppTheme.colors.ink3, maxLines = 1)
-            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+            val arrow = if (opensMenu) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right
+            AppIcon(arrow, tint = AppTheme.colors.ink3)
         }
     }
 }

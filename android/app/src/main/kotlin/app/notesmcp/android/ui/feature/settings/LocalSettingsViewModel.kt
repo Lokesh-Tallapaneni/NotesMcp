@@ -30,10 +30,10 @@ sealed interface LocalSettingsEvent {
 
     data class SetReminders(val on: Boolean) : LocalSettingsEvent
 
-    /** Tapping a swipe setting moves it to the next choice. */
-    data object CycleSwipeStart : LocalSettingsEvent
+    /** A choice picked from a swipe row's list. */
+    data class SetSwipeStart(val action: SwipeAction) : LocalSettingsEvent
 
-    data object CycleSwipeEnd : LocalSettingsEvent
+    data class SetSwipeEnd(val action: SwipeAction) : LocalSettingsEvent
 
     data class SetWallpaperColors(val on: Boolean) : LocalSettingsEvent
 
@@ -73,11 +73,11 @@ class LocalSettingsViewModel(
     fun onEvent(event: LocalSettingsEvent) {
         when (event) {
             is LocalSettingsEvent.SetLock -> setLock(event.on)
-            LocalSettingsEvent.CycleSwipeStart -> settings.setSwipeStart(settings.swipeStart.value.next())
+            is LocalSettingsEvent.SetSwipeStart -> settings.setSwipeStart(event.action)
             LocalSettingsEvent.AddWidget -> Unit
             is LocalSettingsEvent.SetWallpaperColors -> settings.setWallpaperColors(event.on)
             is LocalSettingsEvent.SetBlackWhenDark -> settings.setBlackWhenDark(event.on)
-            LocalSettingsEvent.CycleSwipeEnd -> settings.setSwipeEnd(settings.swipeEnd.value.next())
+            is LocalSettingsEvent.SetSwipeEnd -> settings.setSwipeEnd(event.action)
             is LocalSettingsEvent.SetReminders -> {
                 settings.setRemindersEnabled(event.on)
                 applyReminders(event.on)
