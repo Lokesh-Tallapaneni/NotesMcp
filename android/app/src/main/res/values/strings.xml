@@ -82,6 +82,9 @@
     <string name="row_waits_on">waits on %1$d</string>
     <string name="row_holds_up">holds up %1$d</string>
     <string name="row_due">Due %1$s</string>
+    <string name="row_day_today">Today</string>
+    <string name="row_day_tomorrow">Tomorrow</string>
+    <string name="row_day_yesterday">Yesterday</string>
     <string name="row_more_tags">+%1$d</string>
     <string name="row_pending_badge">Pending</string>
     <string name="row_pending">Not sent yet</string>

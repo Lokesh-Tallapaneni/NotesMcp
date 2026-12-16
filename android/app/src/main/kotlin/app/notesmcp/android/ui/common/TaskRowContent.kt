@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -53,7 +54,13 @@ fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TA
     rowContent(rowWords(), showTags, maxTags)
 
 /** What turns a task into row text outside composition: strings, the server's zone and the day format. */
-class RowWords(val resources: Resources, val zone: ZoneId?, val dayFormat: DateTimeFormatter)
+class RowWords(
+    val resources: Resources,
+    val zone: ZoneId?,
+    val dayFormat: DateTimeFormatter,
+    /** The day "Today" means, in the server's zone. */
+    val today: LocalDate = LocalDate.now(zone ?: ZoneId.systemDefault())
+)
 
 /** The same row text as [toRowContent], built without composition (the Tasks list measures rows ahead of time). */
 fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
@@ -91,11 +98,21 @@ fun visibleTags(tags: List<String>, max: Int): List<String> = tags.take(max.coer
 private fun TaskSummary.dueText(words: RowWords): String? =
     dueWords(if (status == TaskStatus.OVERDUE) daysOverdue else 0, dueAt, words)
 
-/** "5 days overdue" when late, else "Due Dec 12"; null without a due date. */
+/**
+ * "5 days overdue" when late, else "Due Today", "Due Tomorrow" or "Due Fri 18 Dec", as the web's NM.day says it;
+ * null without a due date.
+ */
 fun dueWords(daysOverdue: Int, dueAt: String?, words: RowWords): String? {
-    if (daysOverdue > 0) return words.resources.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
+    val res = words.resources
+    if (daysOverdue > 0) return res.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     val day = dueDay(dueAt, words.zone) ?: return null
-    return words.resources.getString(R.string.row_due, words.dayFormat.format(day))
+    val said = when (day) {
+        words.today -> res.getString(R.string.row_day_today)
+        words.today.plusDays(1) -> res.getString(R.string.row_day_tomorrow)
+        words.today.minusDays(1) -> res.getString(R.string.row_day_yesterday)
+        else -> words.dayFormat.format(day)
+    }
+    return res.getString(R.string.row_due, said)
 }
 
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */
@@ -108,6 +125,6 @@ fun rowDayFormatter(): DateTimeFormatter {
     val configuration = LocalConfiguration.current
     return remember(configuration) {
         val locale = ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()
-        DateTimeFormatter.ofPattern("MMM d", locale)
+        DateTimeFormatter.ofPattern("EEE d MMM", locale)
     }
 }

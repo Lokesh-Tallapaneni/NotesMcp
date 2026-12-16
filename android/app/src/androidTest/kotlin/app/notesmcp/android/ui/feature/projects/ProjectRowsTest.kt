@@ -51,9 +51,9 @@ class ProjectRowsTest {
                 "Ledger",
                 archived = false,
                 openTasks = 1,
-                nextDue = ProjectNextDue("t1", "Ship [ledger](https://x.example)", "2026-12-20T17:00:00+05:30", 0)
+                nextDue = ProjectNextDue("t1", "Ship [ledger](https://x.example)", "2027-03-20T17:00:00+05:30", 0)
             )
         )
-        rule.onNodeWithText("Due Dec 20 · 1 open · Next: Ship ledger", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Due Sat 20 Mar · 1 open · Next: Ship ledger", useUnmergedTree = true).assertIsDisplayed()
     }
 }
