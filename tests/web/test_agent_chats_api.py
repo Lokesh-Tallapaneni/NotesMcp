@@ -51,6 +51,9 @@ class FakeSupervisor:
     def current_progress(self, agent_id: str) -> ProgressView | None:
         return self.progress.get(agent_id)
 
+    def count_asks(self) -> int:
+        return sum(1 for p in self.progress.values() if p.asking)
+
     def state_of(self, agent_id: str) -> str:
         return "idle"
 
@@ -210,13 +213,22 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
 def test_a_tool_call_waiting_for_you_shows_and_takes_your_answer(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     server.post("direct:nmcp_plan", "go")
-    asking = {"id": "k1", "label": "Run npm test", "detail": "npm test"}
+    asking = {
+        "id": "k1",
+        "label": "Run npm test",
+        "detail": "npm test",
+        "at": "2026-12-17T10:00:00+00:00",
+    }
     server.sup.progress[agent_id] = ProgressView(
         agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="", thinking="",
         steps=[], more_steps=0, part=1, asking=asking,
     )  # fmt: skip
     server.sup.asks.add(("direct:nmcp_plan", "k1"))
     assert server.view("direct:nmcp_plan")["progress"][0]["asking"] == asking
+    # It needs you like a held message: on the chat's row in the list and in the Agents badge.
+    row = server.client.get(f"{UI}/list", headers=H).json()["recent"][0]
+    assert row["asking"] == {"author": "Planner", "label": "Run npm test", "at": asking["at"]}
+    assert server.client.get("/api/ui/nav/counts", headers=H).json()["agents"] == 1
     r = server.client.post(f"{P}/direct:nmcp_plan/asks/k1", json={"allow": False}, headers=H)
     assert r.status_code == 200 and r.json() == {"allow": False}
     assert server.sup.answered == [("direct:nmcp_plan", "k1", False)]
@@ -560,6 +572,9 @@ def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     assert r.status_code == 404
 
 
+AT = "2026-12-17T10:00:00+00:00"
+
+
 @pytest.mark.parametrize("fixture", ["agent_chats_list", "agent_chat_view", "agent_chat_post"])
 def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     server: Server, fixture: str
@@ -573,7 +588,7 @@ def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     server.sup.progress[agent_id] = ProgressView(
         agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="Hel", thinking="",
         steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}], more_steps=0, part=3,
-        asking={"id": "k1", "label": "Run npm test", "detail": "npm test"},
+        asking={"id": "k1", "label": "Run npm test", "detail": "npm test", "at": AT},
     )  # fmt: skip
     live = {
         "agent_chats_list": lambda: server.client.get(f"{UI}/list", headers=H).json(),

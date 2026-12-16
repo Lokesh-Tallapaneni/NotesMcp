@@ -21,7 +21,8 @@
         "at": "2026-12-13T10:15:00.000000+00:00",
         "author": "Builder",
         "preview": "Ready for review?"
-      }
+      },
+      "asking": {"author": "Builder", "label": "Run npm test", "at": "2026-12-13T10:16:00.000000+00:00"}
     },
     {
       "id": "direct:Kp3Lr7Qa",

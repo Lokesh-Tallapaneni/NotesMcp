@@ -158,8 +158,11 @@ POST /api/v1/agent-chats
 POST /api/v1/agent-chats/messages/approve
 POST /api/v1/agent-chats/messages/{message_id}/decline
 POST /api/v1/agent-chats/messages/{message_id}/send-edited
+POST /api/v1/agent-chats/{chat_id}/asks/{ask_id}
 POST /api/v1/agent-chats/{chat_id}/posts
 POST /api/v1/agent-chats/{chat_id}/read
+POST /api/v1/agent-chats/{chat_id}/send-now
+POST /api/v1/agent-chats/{chat_id}/stop-answers
 POST /api/v1/agent-sessions
 POST /api/v1/agent-sessions/pairs/resume
 POST /api/v1/agent-sessions/{agent_id}/restart

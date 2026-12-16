@@ -467,6 +467,7 @@
    ],
    "body": [],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -476,6 +477,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -486,6 +489,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -1541,12 +1545,14 @@
    ],
    "response": [
     "archived",
+    "asking",
     "id",
     "kind",
     "last_activity_at",
     "members",
     "mode",
     "paused",
+    "paused_by_you",
     "preview",
     "preview_author",
     "title",
@@ -1570,6 +1576,7 @@
     "workdir"
    ],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -1579,6 +1586,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -1589,6 +1598,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -1730,6 +1740,21 @@
     "id"
    ]
   },
+  "PATCH /api/v1/saved-views/{view_id}": {
+   "params": [
+    "path:view_id*"
+   ],
+   "body": [
+    "name*"
+   ],
+   "response": [
+    "dropped",
+    "id",
+    "name",
+    "scope",
+    "state"
+   ]
+  },
   "PATCH /api/v1/settings/api-keys/{prefix}/fence": {
    "params": [
     "path:prefix*"
@@ -1801,12 +1826,14 @@
    ],
    "response": [
     "archived",
+    "asking",
     "id",
     "kind",
     "last_activity_at",
     "members",
     "mode",
     "paused",
+    "paused_by_you",
     "preview",
     "preview_author",
     "title",
@@ -1846,6 +1873,18 @@
     "ok"
    ]
   },
+  "POST /api/v1/agent-chats/{chat_id}/asks/{ask_id}": {
+   "params": [
+    "path:ask_id*",
+    "path:chat_id*"
+   ],
+   "body": [
+    "allow"
+   ],
+   "response": [
+    "allow"
+   ]
+  },
   "POST /api/v1/agent-chats/{chat_id}/posts": {
    "params": [
     "path:chat_id*"
@@ -1875,6 +1914,7 @@
     "rendered_body",
     "reply_to",
     "steps",
+    "stopped",
     "took_s"
    ]
   },
@@ -1885,6 +1925,24 @@
    "body": [],
    "response": [
     "ok"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/send-now": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": [
+    "stopped"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/stop-answers": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": [
+    "stopped"
    ]
   },
   "POST /api/v1/agent-sessions": {
@@ -1899,6 +1957,7 @@
     "workdir*"
    ],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -1908,6 +1967,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -1918,6 +1979,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -1945,6 +2007,7 @@
    ],
    "body": [],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -1954,6 +2017,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -1964,6 +2029,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -1974,6 +2040,7 @@
    ],
    "body": [],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -1983,6 +2050,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -1993,6 +2062,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -2003,6 +2073,7 @@
    ],
    "body": [],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -2012,6 +2083,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -2022,6 +2095,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]
@@ -2032,6 +2106,7 @@
    ],
    "body": [],
    "response": [
+    "asks_before_commands",
     "attach_command",
     "cap_s",
     "created_at",
@@ -2041,6 +2116,8 @@
     "key_prefix",
     "last_error",
     "model",
+    "models",
+    "modes",
     "name",
     "paused",
     "permission_mode",
@@ -2051,6 +2128,7 @@
     "state",
     "state_since",
     "state_text",
+    "switches_live",
     "workdir",
     "working_since"
    ]

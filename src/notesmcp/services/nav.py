@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services._shared import project_path
 from notesmcp.services.agent_chat_views import count_waiting
 from notesmcp.services.catalog import source_display
+
+if TYPE_CHECKING:
+    from notesmcp.agent_sessions.supervisor import Supervisor
 
 # How many projects the sidebar lists under the five views; Projects opens the rest.
 NAV_PROJECTS: Final = 8
@@ -38,8 +41,9 @@ class NavCounts(TypedDict):
     pages_in_use: list[str]
 
 
-async def nav_counts(agg: AggregatorService) -> NavCounts:
-    """Sidebar badges: open tasks, notes, items due today, agents' messages to approve, sources.
+async def nav_counts(agg: AggregatorService, sup: Supervisor | None = None) -> NavCounts:
+    """Sidebar badges: open tasks, notes, items due today, agents' messages to approve and tool
+    calls to allow, sources.
 
     ``timezone`` names the zone whose calendar day "today" means.
     """
@@ -69,7 +73,7 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
-        "agents": await count_waiting(agg.cache),
+        "agents": await count_waiting(agg.cache, sup),
         "sources": sources,
         "sources_attention": attention,
         "timezone": day.zone_name,

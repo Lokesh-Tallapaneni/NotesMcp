@@ -181,6 +181,14 @@ class Supervisor:
         worker = self._workers.get(agent_id)
         return worker[0].models() if worker is not None and not worker[1].done() else None
 
+    def count_asks(self) -> int:
+        """Tool calls waiting for the person's Allow or Deny, across every agent."""
+        return sum(
+            1
+            for worker, task in self._workers.values()
+            if not task.done() and (p := worker.current_progress()) is not None and p.asking
+        )
+
     def answer_ask(self, chat_id: str, ask_id: str, *, allow: bool) -> bool:
         """Settle a tool call waiting for the person in ``chat_id``; False when none waits."""
         for worker, task in self._workers.values():

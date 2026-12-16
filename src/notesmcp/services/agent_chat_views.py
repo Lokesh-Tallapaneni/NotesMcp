@@ -125,6 +125,15 @@ class UnreadAnswer:
 
 
 @dataclass(frozen=True, slots=True)
+class ChatAsking:
+    """An agent in the chat waiting for the person's Allow or Deny on a tool call."""
+
+    author: str
+    label: str
+    at: str
+
+
+@dataclass(frozen=True, slots=True)
 class ChatSummary:
     """A row of the chat list, and the header of an open chat."""
 
@@ -145,6 +154,8 @@ class ChatSummary:
     unread_answer: UnreadAnswer | None = None
     # Paused by the person rather than by the reply limit.
     paused_by_you: bool = False
+    # A tool call waiting for the person's Allow or Deny, which needs them like a held message.
+    asking: ChatAsking | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +269,7 @@ async def _summary(
     chat: StoredChat,
     waiting: int,
     unread: StoredChatMessage | None = None,
+    sup: Supervisor | None = None,
 ) -> ChatSummary:
     names = await member_names(cache, chat.id)
     members = [agents.member(prefix, name) for prefix, name in names.items()]
@@ -280,7 +292,19 @@ async def _summary(
         waiting=waiting,
         unread=unread is not None,
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
+        asking=_asking(sup, chat.id, members),
     )
+
+
+def _asking(sup: Supervisor | None, chat_id: str, members: list[MemberView]) -> ChatAsking | None:
+    """The first member's tool call in this chat that waits for the person, if any."""
+    if sup is None:
+        return None
+    for member in members:
+        view = sup.current_progress(member.agent_id) if member.agent_id else None
+        if view is not None and view.chat_id == chat_id and view.asking:
+            return ChatAsking(member.name, view.asking["label"], view.asking["at"])
+    return None
 
 
 async def _unread_answer(
@@ -345,7 +369,7 @@ async def _archived(cache: UnifiedCache, agents: _Agents) -> list[ChatSummary]:
     return [await _summary(cache, agents, c, 0) for c in chats if c.archived_at is not None]
 
 
-async def list_chats(cache: UnifiedCache) -> ChatList:
+async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> ChatList:
     """Every chat, newest activity first; agents with no messages yet have their direct chat."""
     _require_sees_chats()
     agents = await _Agents.load(cache)
@@ -360,7 +384,9 @@ async def list_chats(cache: UnifiedCache) -> ChatList:
     started: set[str] = set()
     unread = await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
     for chat in await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
-        summary = await _summary(cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id))
+        summary = await _summary(
+            cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id), sup
+        )
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
         (recent if is_recent else older).append(summary)
@@ -545,7 +571,7 @@ async def chat_view(
     newest = None
     if before is None:
         newest = (await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
-    summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)), newest)
+    summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)), newest, sup)
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
     else:
@@ -626,9 +652,12 @@ def sees_agent_chats() -> bool:
     return not is_agent(actor) and actor.fence is None and has_scope("admin")
 
 
-async def count_waiting(cache: UnifiedCache) -> int:
-    """The Agents badge: agents' messages waiting for the person's approval."""
-    return await cache.count_held() if sees_agent_chats() else 0
+async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> int:
+    """The Agents badge: agents' messages waiting for the person's approval, and tool calls
+    waiting for their Allow or Deny."""
+    if not sees_agent_chats():
+        return 0
+    return await cache.count_held() + (sup.count_asks() if sup is not None else 0)
 
 
 @dataclass(frozen=True, slots=True)

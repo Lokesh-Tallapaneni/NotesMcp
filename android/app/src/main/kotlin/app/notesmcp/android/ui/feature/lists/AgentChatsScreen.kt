@@ -182,7 +182,11 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             chat.lastActivityAt?.let { RowDetail(postTime(it)) }
-            if (chat.waiting > 0) WaitingBadge(chat.waiting)
+            if (chat.asking != null) {
+                NeedsYouBadge(stringResource(R.string.agents_chat_asks_you))
+            } else if (chat.waiting > 0) {
+                WaitingBadge(chat.waiting)
+            }
         }
     }
 }
@@ -228,7 +232,9 @@ private fun chatSentence(chat: Chat): String {
         stringResource(R.string.agents_chat_paused_word).takeIf { chat.paused },
         previewText(chat).ifBlank { null },
         agents.joinToString(", ").ifBlank { null } ?: outside,
-        stringResource(R.string.agents_chat_to_approve, chat.waiting).takeIf { chat.waiting > 0 },
+        stringResource(R.string.agents_chat_asks_you).takeIf { chat.asking != null },
+        stringResource(R.string.agents_chat_to_approve, chat.waiting)
+            .takeIf { chat.waiting > 0 && chat.asking == null },
         chat.lastActivityAt?.let { postTime(it) }
     ).joinToString(". ")
 }
@@ -242,6 +248,8 @@ private const val LOADING_CHATS = 3
  */
 @Composable
 private fun previewText(chat: Chat): String {
+    // A tool call waiting for your answer comes first: the agent stands still until you answer.
+    chat.asking?.let { return stringResource(R.string.agents_chat_asks_row, it.author, it.label) }
     chat.waitingMember?.let { member ->
         val waiting = member.waitingFor.orEmpty()
         return if (chat.kind == ChatKind.DIRECT) {
@@ -270,9 +278,12 @@ private const val HALF_TURN = 180f
 internal const val YOU = "You"
 
 @Composable
-internal fun WaitingBadge(count: Int) {
+internal fun WaitingBadge(count: Int) = NeedsYouBadge(stringResource(R.string.agents_chat_to_approve, count))
+
+@Composable
+private fun NeedsYouBadge(text: String) {
     AppText(
-        stringResource(R.string.agents_chat_to_approve, count),
+        text,
         Modifier.background(AppTheme.colors.waitSoft, Radii.full)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
         style = AppTheme.type.captionLabel,

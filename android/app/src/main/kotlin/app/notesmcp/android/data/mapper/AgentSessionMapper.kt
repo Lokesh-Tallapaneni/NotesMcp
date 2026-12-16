@@ -9,6 +9,7 @@ import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatAsking
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMember
@@ -74,7 +75,8 @@ fun AgentChatDto.toChat() = Chat(
     previewAuthor = previewAuthor,
     waiting = waiting,
     unread = unread,
-    unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) }
+    unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) },
+    asking = asking?.let { ChatAsking(it.author, it.label, instantOf(it.at)) }
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(

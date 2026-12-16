@@ -26,6 +26,7 @@ from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, LooseModel, 
 from notesmcp.web.schemas._base import _iso_offset as _iso_offset
 from notesmcp.web.schemas.agent_chats import (
     AgentChatAskAnsweredResponse,
+    AgentChatAskingResponse,
     AgentChatAskResponse,
     AgentChatListResponse,
     AgentChatMemberResponse,
@@ -294,6 +295,7 @@ __all__ = [
     "AgentBroadcastResponse",
     "AgentChatAskAnsweredResponse",
     "AgentChatAskResponse",
+    "AgentChatAskingResponse",
     "AgentChatListResponse",
     "AgentChatMemberResponse",
     "AgentChatPostResponse",

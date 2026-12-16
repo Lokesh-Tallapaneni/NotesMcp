@@ -533,6 +533,8 @@
     <string name="agents_chat_no_messages">No messages yet</string>
     <string name="agents_chat_empty_note">Messages in this chat show here. Tag an agent with @ to ask only that one.</string>
     <string name="agents_chat_to_approve">%1$d to approve</string>
+    <string name="agents_chat_asks_you">Asks you</string>
+    <string name="agents_chat_asks_row">%1$s asks to: %2$s</string>
     <string name="agents_chat_paused_word">paused</string>
     <string name="agents_chat_running_of">%1$d of %2$d running</string>
     <string name="agents_chat_paused_note">Paused after replies in a row. Messages between the agents wait until you resume.</string>
@@ -1118,6 +1120,7 @@
     <string name="agents_notice_channel">Agent chats</string>
     <string name="agents_notice_public">An agent needs you</string>
     <string name="agents_notice_answer">%1$s: %2$s</string>
+    <string name="agents_notice_ask">%1$s asks to: %2$s</string>
     <plurals name="agents_notice_waiting">
         <item quantity="one">%d message waits for your approval</item>
         <item quantity="other">%d messages wait for your approval</item>

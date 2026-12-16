@@ -16,7 +16,7 @@ router = APIRouter(prefix="/nav", tags=["nav"])
 @router.get("/counts")
 async def api_nav_counts(agg: Agg, request: Request) -> NavCountsResponse:
     """Sidebar badges and the per-source status list."""
-    counts = await nav_service.nav_counts(agg)
+    counts = await nav_service.nav_counts(agg, app_state.agent_supervisor(request.app))
     actor = current_actor()
     # The shell is drawn from the last unfenced answer; a fenced key sees part of the workspace.
     if actor is None or actor.fence is None:

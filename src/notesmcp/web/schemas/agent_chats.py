@@ -65,6 +65,13 @@ class AgentChatPostResponse(WireModel):
     hop_limit: bool = False
 
 
+class AgentChatAskingResponse(WireModel):
+    # The agent that asks, what it would do, and since when.
+    author: str
+    label: str
+    at: str
+
+
 class AgentUnreadAnswerResponse(WireModel):
     id: str
     at: str
@@ -94,6 +101,8 @@ class AgentChatResponse(WireModel):
     unread_answer: AgentUnreadAnswerResponse | None = None
     # Paused by you (Pause in the header), not by the reply limit.
     paused_by_you: bool = False
+    # An agent here waits for your Allow or Deny on a tool call (permissions "Ask me").
+    asking: AgentChatAskingResponse | None = None
 
 
 class AgentChatsResponse(PageFields):
@@ -163,6 +172,8 @@ class AgentChatAskResponse(WireModel):
     # The step it would be ("Run npm test") and what exactly: the command or the paths.
     label: str
     detail: str
+    # When it started waiting; refused 30 minutes later.
+    at: str
 
 
 class AgentChatAskAnsweredResponse(WireModel):

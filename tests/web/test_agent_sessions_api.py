@@ -36,6 +36,9 @@ class FakeSupervisor:
     def models_of(self, agent_id: str) -> None:
         return None
 
+    def count_asks(self) -> int:
+        return 0
+
     async def switch(self, agent_id: str) -> bool:
         return False
 

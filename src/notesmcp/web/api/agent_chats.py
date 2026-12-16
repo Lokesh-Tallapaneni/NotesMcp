@@ -65,7 +65,7 @@ async def agent_chats_list(
     if archived:
         chats = await views.list_archived(cache)
     else:
-        found = await views.list_chats(cache)
+        found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
         chats = [*found.recent, *found.older]
     return AgentChatsResponse(
         items=[_chat(c) for c in chats], next_cursor=None, limit=len(chats), total=len(chats)
@@ -269,7 +269,7 @@ async def agent_chats_remove_queued(request: Request, message_id: str) -> None:
 async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
     """The Agents page's chat list: recent chats, then Older chats, then the archived ones."""
     cache, _wake = get_cache_and_wake(request)
-    found = await views.list_chats(cache)
+    found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
     return AgentChatListResponse(
         recent=[_chat(c) for c in found.recent],
         older=[_chat(c) for c in found.older],

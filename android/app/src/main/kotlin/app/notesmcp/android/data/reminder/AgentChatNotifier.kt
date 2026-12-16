@@ -54,6 +54,7 @@ internal fun chatNotification(context: Context, notice: ChatAlert, open: Pending
 }
 
 internal fun noticeText(context: Context, notice: ChatAlert): String = when {
+    notice.asking -> context.getString(R.string.agents_notice_ask, notice.author.orEmpty(), notice.preview.orEmpty())
     notice.waiting > 0 ->
         context.resources.getQuantityString(R.plurals.agents_notice_waiting, notice.waiting, notice.waiting)
     notice.author != null && notice.preview != null ->

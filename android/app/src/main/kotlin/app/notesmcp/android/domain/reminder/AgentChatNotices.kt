@@ -13,7 +13,9 @@ data class ChatAlert(
     /** Messages waiting for approval; 0 for an answer. */
     val waiting: Int,
     val author: String?,
-    val preview: String?
+    val preview: String?,
+    /** A tool call waiting for your Allow or Deny; [preview] is what it would do. */
+    val asking: Boolean = false
 )
 
 /** Chooses which agent chats to announce now. Pure: no clock, no storage. */
@@ -23,9 +25,15 @@ object AgentChatNotices {
 
     fun plan(chats: ChatList, now: Instant, alreadyShown: Set<String>): List<ChatAlert> = (chats.recent + chats.older)
         .filter { !it.archived }
-        .mapNotNull { chat -> if (chat.waiting > 0) held(chat) else answer(chat) }
+        .mapNotNull { chat -> asked(chat) ?: if (chat.waiting > 0) held(chat) else answer(chat) }
         .filter { (alert, at) -> at >= now.minus(WINDOW) && alert.key !in alreadyShown }
         .map { it.first }
+
+    /** A tool call waiting for your answer, once per ask: it is refused unanswered after 30 minutes. */
+    private fun asked(chat: Chat): Pair<ChatAlert, Instant>? = chat.asking?.let { ask ->
+        ChatAlert("chat:${chat.id}:ask@${ask.at}", chat.id, chat.title, 0, ask.author, ask.label, asking = true) to
+            ask.at
+    }
 
     /** Messages waiting for approval, as of the chat's latest activity. */
     private fun held(chat: Chat): Pair<ChatAlert, Instant>? = chat.lastActivityAt?.let { at ->

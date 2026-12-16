@@ -30,7 +30,7 @@ from notesmcp.cache import pair_chat_id
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.services import agent_chats
+from notesmcp.services import agent_chat_views, agent_chats
 from notesmcp.sources.local.source import LocalSource
 from tests.agent_sessions.conftest import fake_program
 from tests.agent_sessions.fake_runtime import (
@@ -1814,6 +1814,55 @@ async def test_in_ask_mode_the_person_allows_or_denies_a_tool_call(env: Env) -> 
     assert replies[-2:] == ["allowed", f"denied: {managed.DENIED_BY_YOU}"]
     with pytest.raises(ConflictError):
         await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=True)
+
+
+async def test_a_waiting_tool_call_shows_on_its_chat_row_in_the_badge_and_as_a_notice(
+    env: Env,
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    env.agg.publish_event = publish  # type: ignore[method-assign]
+    script = Script()
+    script.behaviour = asks_first(script)
+    agent = await env.add_agent("Tester", script, runtime="switching", permission_mode="ask")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "run the tests")
+    asking = await _asking(sup, agent)
+    assert sup.count_asks() == 1
+    assert await agent_chat_views.count_waiting(env.cache, sup) == 1
+    row = next(c for c in (await agent_chat_views.list_chats(env.cache, sup)).recent)
+    assert row.asking is not None
+    assert (row.asking.author, row.asking.label, row.asking.at) == (
+        "Tester",
+        "Run npm test",
+        asking["at"],
+    )
+    started = [e for e in seen if e.get("change") == "asking"]
+    assert started == [
+        {
+            "type": "agent_chat",
+            "chat": asking["chat"],
+            "change": "asking",
+            "notify": {
+                "kind": "ask",
+                "author": "Tester",
+                "text": "Run npm test",
+                "post": asking["id"],
+            },
+        }
+    ]
+    await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=True)
+    await until(lambda: _done(env, agent, 1))
+    # Answered: the row, the badge and a second event (no notice) say it no longer waits.
+    assert sup.count_asks() == 0
+    assert await agent_chat_views.count_waiting(env.cache, sup) == 0
+    assert all(c.asking is None for c in (await agent_chat_views.list_chats(env.cache, sup)).recent)
+    ended = [e for e in seen if e.get("change") == "asking"][1:]
+    assert ended == [{"type": "agent_chat", "chat": asking["chat"], "change": "asking"}]
 
 
 async def test_stopping_an_answer_that_waits_on_you_denies_the_tool_call(env: Env) -> None:

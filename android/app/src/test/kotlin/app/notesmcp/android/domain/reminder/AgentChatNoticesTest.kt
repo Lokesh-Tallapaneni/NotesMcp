@@ -1,6 +1,7 @@
 package app.notesmcp.android.domain.reminder
 
 import app.notesmcp.android.domain.model.Chat
+import app.notesmcp.android.domain.model.ChatAsking
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
@@ -57,6 +58,19 @@ class AgentChatNoticesTest {
         assertTrue(plan(later, shown = shown).isEmpty())
         val alert = plan(later).single()
         assertEquals("Planner" to "Done", alert.author to alert.preview)
+    }
+
+    @Test
+    fun aToolCallWaitingForYourAnswerIsAnnouncedOnceBeforeAWaitingApproval() {
+        val ask = ChatAsking("Planner", "Run npm test", now.minusSeconds(60))
+        val asking = chat("a", 3, waiting = 1).copy(asking = ask)
+        val alert = plan(asking).single()
+        assertTrue(alert.asking)
+        assertEquals("Planner" to "Run npm test", alert.author to alert.preview)
+        assertTrue(plan(asking, shown = setOf(alert.key)).isEmpty())
+        // The next ask in the same chat is a new notice.
+        val next = asking.copy(asking = ChatAsking("Planner", "Edit app.py", now))
+        assertEquals(1, plan(next, shown = setOf(alert.key)).size)
     }
 
     @Test

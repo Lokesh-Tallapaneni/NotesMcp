@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""The Agents page's wording, run in node (agentsessions.js and agentchats.js after ds.js)."""
+"""The Agents page's wording, run in node (agentsessions.js, agentchatwords.js and agentchats.js after ds.js)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def view(**over: Any) -> dict[str, Any]:
 
 
 def sessions(expression: str) -> Any:
-    return run_ds(expression, extra=("agentsessions.js", "agentchats.js"))
+    return run_ds(expression, extra=("agentsessions.js", "agentchatwords.js", "agentchats.js"))
 
 
 def line(v: dict[str, Any]) -> str:
@@ -210,6 +210,11 @@ def test_an_approval_notice_says_who_the_message_is_for() -> None:
         "text": "\n\nplease review",
     }
     assert notice(n) == "Builder wants to send to Reviewer, Critic: please review"
+
+
+def test_an_ask_notice_names_the_agent_and_the_tool_call() -> None:
+    got = notice({"kind": "ask", "author": "Builder", "text": "Run npm test", "post": "k1"})
+    assert got == "Builder asks to: Run npm test"
 
 
 def test_a_long_first_line_is_cut_to_fit_a_toast() -> None:

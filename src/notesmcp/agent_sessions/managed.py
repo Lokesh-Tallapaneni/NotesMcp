@@ -57,10 +57,11 @@ TOKEN_SOURCE_PREFIX: Final = "agent-session:"
 TOKEN_KEY: Final = "token"
 DEFAULT_IDLE_S: Final = 120.0
 DEFAULT_CAP_S: Final = 900.0
-# How long a tool call waits for the person's Allow or Deny before it is refused.
-ASK_WAIT_S: Final = 600.0
+# How long a tool call waits for the person's Allow or Deny before it is refused: past the
+# phone's 15-minute check, so its notification still leaves time to answer.
+ASK_WAIT_S: Final = 1800.0
 DENIED_BY_YOU: Final = "The person denied this tool call in the chat. Do without it."
-NO_ANSWER: Final = "The person did not answer within 10 minutes, so this tool call was refused."
+NO_ANSWER: Final = "The person did not answer within 30 minutes, so this tool call was refused."
 DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
@@ -264,8 +265,12 @@ class ManagedAgent:
         ask_id = uuid.uuid4().hex[:12]
         decided: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._asking = (ask_id, decided)
-        progress.set_asking({"id": ask_id, "label": ask.label, "detail": ask.detail})
+        at = datetime.now(UTC).isoformat()
+        progress.set_asking({"id": ask_id, "label": ask.label, "detail": ask.detail, "at": at})
         await pump.flush_now()
+        # The chat list, the Agents badge and the other pages learn of it as of a held message.
+        notify = {"kind": "ask", "author": self._row.name, "text": ask.label, "post": ask_id}
+        await self._announce_asking(progress.chat_id, notify)
         try:
             allow = await asyncio.wait_for(decided, ASK_WAIT_S)
         except TimeoutError:
@@ -274,8 +279,15 @@ class ManagedAgent:
             self._asking = None
             progress.set_asking(None)
             await pump.flush_now()
+            await self._announce_asking(progress.chat_id, None)
         logger.info("agent_tool_answered", extra={"agent_id": self.agent_id, "allow": allow})
         return ToolAnswer(allow=True) if allow else ToolAnswer(allow=False, reason=DENIED_BY_YOU)
+
+    async def _announce_asking(self, chat_id: str, notify: dict[str, str] | None) -> None:
+        event: dict[str, object] = {"type": "agent_chat", "chat": chat_id, "change": "asking"}
+        if notify is not None:
+            event["notify"] = notify
+        await self._host.publish(event)
 
     def switch(self, row: StoredManagedAgent) -> bool:
         """Use ``row``'s mode and model in the running session; False when the runtime cannot

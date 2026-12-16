@@ -115,7 +115,8 @@
       "asking": {
         "id": "k1",
         "label": "Run npm test",
-        "detail": "npm test"
+        "detail": "npm test",
+        "at": "2026-12-13T10:16:00.000000+00:00"
       }
     }
   ],

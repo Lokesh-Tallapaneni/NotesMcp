@@ -70,6 +70,9 @@ data class ChatMember(
 /** The newest message for you that you have not opened: what an alert about the chat names. */
 data class UnreadAnswer(val id: String, val at: Instant, val author: String, val preview: String)
 
+/** An agent in the chat waiting since [at] for your Allow or Deny on a tool call ("Run npm test"). */
+data class ChatAsking(val author: String, val label: String, val at: Instant)
+
 data class Chat(
     val id: String,
     val kind: ChatKind,
@@ -88,7 +91,9 @@ data class Chat(
     /** That message; the preview is the chat's latest post, which may be your own. */
     val unreadAnswer: UnreadAnswer? = null,
     /** You paused it (Pause in the chat's menu), rather than the reply limit. */
-    val pausedByYou: Boolean = false
+    val pausedByYou: Boolean = false,
+    /** A tool call waiting for your answer: it needs you like a message to approve. */
+    val asking: ChatAsking? = null
 ) {
     /** The first member waiting on another agent or on your approval, shown in place of the preview. */
     val waitingMember: ChatMember? get() = members.firstOrNull { it.waitingFor != null }

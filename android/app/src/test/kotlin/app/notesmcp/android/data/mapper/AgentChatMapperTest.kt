@@ -32,6 +32,9 @@ class AgentChatMapperTest {
         assertEquals(ChatKind.PAIR, pair.kind)
         assertEquals(ChatMode.APPROVE, pair.mode)
         assertEquals(1, pair.waiting)
+        // A tool call waiting for your Allow or Deny, which the row and the phone's notice name.
+        assertEquals("Builder" to "Run npm test", pair.asking?.let { it.author to it.label })
+        assertNull(direct.asking)
         // Held because the two agents kept answering each other, not because the chat asks first.
         assertEquals(listOf(true), list.held.map { it.hopLimit })
         assertEquals(AgentState.WORKING, pair.members[0].state)

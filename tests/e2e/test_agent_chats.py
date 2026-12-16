@@ -1415,6 +1415,10 @@ async def test_ask_me_puts_a_tool_call_to_you_in_the_answer(
         ask = chat.get_by_role("group", name="Planner asks to use a tool")
         expect(ask).to_contain_text("Planner asks to: Run npm test")
         expect(ask.locator(".ac-ask-detail")).to_have_text("npm test")
+        if viewport is WIDE:
+            # The list beside the chat says it waits on you, like a message to approve.
+            row = page.locator(".ac-row", has_text="Planner asks to: Run npm test")
+            expect(row.locator(".ac-badge")).to_have_text("Asks you")
         allow = ask.get_by_role("button", name="Allow")
         box = allow.bounding_box()
         allow.click()
