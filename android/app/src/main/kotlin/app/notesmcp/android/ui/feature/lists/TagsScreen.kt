@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -11,14 +12,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.TagSummary
+import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
@@ -45,6 +51,8 @@ fun TagsRoute(
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    val loaded = (resource as? ResourceState.Content)?.value.orEmpty()
     var managing by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by rememberSaveable { mutableStateOf(TagDialog.NONE) }
     Box(modifier) {
@@ -76,7 +84,7 @@ fun TagsRoute(
             onDismiss = { dialog = TagDialog.NONE }
         )
     }
-    TagDialogs(managing, dialog, {
+    TagDialogs(managing, loaded, dialog, {
         dialog = TagDialog.NONE
         managing = null
     }, catalog::onEvent)
@@ -93,12 +101,21 @@ internal fun LazyListScope.tagRows(
     if (tags.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tags_empty)) }
     items(tags.size, key = { "tag:${tags[it].name}" }, contentType = { "tag" }) { index ->
         val tag = tags[index]
-        ListRow(
-            RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString()), statusSaid = false),
-            { onOpen(tag.name) },
-            Modifier.padding(horizontal = Spacing.md),
-            onLongClick = { onManage(tag.name) }
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ListRow(
+                RowContent("#${tag.name}", ItemStatus.NOTE, listOf(itemsLine(tag.itemCount)), statusSaid = false),
+                { onOpen(tag.name) },
+                Modifier.weight(1f).padding(start = Spacing.md),
+                onLongClick = { onManage(tag.name) }
+            )
+            // Rename, Merge and Delete are in plain sight, not only behind a long-press.
+            HeaderIconButton(
+                R.drawable.ic_more,
+                stringResource(R.string.tag_actions, tag.name),
+                { onManage(tag.name) },
+                Modifier.padding(end = Spacing.sm)
+            )
+        }
     }
 }
 
@@ -136,8 +153,46 @@ private fun TagMenu(
     }
 }
 
+/** "321 items", as the web writes a tag's count. */
 @Composable
-private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
+private fun itemsLine(count: Int): String = pluralStringResource(R.plurals.tags_item_count, count, count)
+
+/** Merge [from]: pick one of the other [tags] (with how many items each has), then confirm what will happen. */
+@Composable
+internal fun TagMergeFlow(from: String, tags: List<TagSummary>, close: () -> Unit, onMerge: (String) -> Unit) {
+    var into by rememberSaveable { mutableStateOf<String?>(null) }
+    val picked = into
+    if (picked == null) {
+        BottomSheet(visible = true, onDismiss = close) {
+            SheetTitle(stringResource(R.string.tag_merge_title, from))
+            tags.filter { it.name != from }.forEach { tag ->
+                ChoiceButton("#${tag.name} · ${itemsLine(tag.itemCount)}") { into = tag.name }
+            }
+        }
+        return
+    }
+    val count = tags.firstOrNull { it.name == from }?.itemCount ?: 0
+    ConfirmDialog(
+        title = stringResource(R.string.tag_merge_confirm_title, from, picked),
+        message = pluralStringResource(R.plurals.tag_merge_message, count, count, from, picked),
+        confirmLabel = stringResource(R.string.tag_merge_action),
+        onConfirm = {
+            close()
+            onMerge(picked)
+        },
+        onDismiss = close,
+        cancelLabel = stringResource(R.string.action_cancel)
+    )
+}
+
+@Composable
+private fun TagDialogs(
+    tag: String?,
+    tags: List<TagSummary>,
+    dialog: TagDialog,
+    close: () -> Unit,
+    onEvent: (CatalogEvent) -> Unit
+) {
     if (tag == null) return
     when (dialog) {
         TagDialog.NONE, TagDialog.CREATE -> Unit
@@ -151,16 +206,9 @@ private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEve
             },
             onDismiss = close
         )
-        TagDialog.MERGE -> NameDialog(
-            stringResource(R.string.tag_merge_title, tag),
-            stringResource(R.string.tag_merge_label),
-            "",
-            onSave = { into ->
-                close()
-                onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
-            },
-            onDismiss = close
-        )
+        TagDialog.MERGE -> TagMergeFlow(tag, tags, close) { into ->
+            onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
+        }
         TagDialog.DELETE -> ConfirmDialog(
             title = stringResource(R.string.tag_delete_title, tag),
             message = stringResource(R.string.tag_delete_message),

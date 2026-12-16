@@ -1056,9 +1056,19 @@
     <string name="project_archive_title">Archive this project?</string>
     <string name="project_archive_message">\"%1$s\" will be archived. Its tasks and notes stay where they are.</string>
     <string name="tag_rename_title">Rename tag</string>
-    <string name="tag_merge">Merge into another tag</string>
-    <string name="tag_merge_title">Merge #%1$s into</string>
-    <string name="tag_merge_label">Existing tag</string>
+    <string name="tag_merge">Merge into…</string>
+    <string name="tag_merge_title">Merge #%1$s into which tag?</string>
+    <string name="tag_merge_confirm_title">Merge #%1$s into #%2$s?</string>
+    <string name="tag_merge_action">Merge</string>
+    <plurals name="tag_merge_message">
+        <item quantity="one">The %1$d item tagged #%2$s will be tagged #%3$s instead, and #%2$s goes.</item>
+        <item quantity="other">The %1$d items tagged #%2$s will be tagged #%3$s instead, and #%2$s goes.</item>
+    </plurals>
+    <string name="tag_actions">Actions for #%1$s</string>
+    <plurals name="tags_item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="tag_delete">Delete tag</string>
     <string name="tag_delete_title">Delete #%1$s?</string>
     <string name="tag_delete_message">It is removed from every item that uses it. The items stay.</string>
