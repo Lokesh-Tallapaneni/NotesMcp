@@ -71,24 +71,6 @@ class InboxActionsViewModelTest {
     }
 
     @Test
-    fun `an undone run is put back oldest first and a refusal is shown`() = runTest {
-        val model = model()
-        model.onEvent(InboxActionsEvent.ReviewRun(listOf(4, 3), keep = false))
-        assertEquals(listOf(4L, 3L), (model.state.value.notice as ReviewNotice.RunReviewed).undone)
-        reviewer.result = AppResult.Failure(AppError.Conflict("title changed since this edit"))
-        model.onEvent(InboxActionsEvent.Restore(listOf(4, 3)))
-        assertEquals(listOf("revert 4", "revert 3", "restore 3", "restore 4"), reviewer.calls)
-        assertTrue(model.state.value.notice is ReviewNotice.Failed)
-    }
-
-    @Test
-    fun `a kept run has nothing to put back`() = runTest {
-        val model = model()
-        model.onEvent(InboxActionsEvent.ReviewRun(listOf(5), keep = true))
-        assertEquals(emptyList<Long>(), (model.state.value.notice as ReviewNotice.RunReviewed).undone)
-    }
-
-    @Test
     fun `accept revert and accept all each reach the server once and report`() = runTest {
         val model = model()
         model.onEvent(InboxActionsEvent.Accept(1))
@@ -98,21 +80,6 @@ class InboxActionsViewModelTest {
         model.onEvent(InboxActionsEvent.AcceptAll)
         assertTrue(model.state.value.notice is ReviewNotice.AllAccepted)
         assertEquals(listOf("accept 1", "revert 2", "all"), reviewer.calls)
-    }
-
-    @Test
-    fun `a run is kept or undone change by change and the toast counts them`() = runTest {
-        val model = model()
-        model.onEvent(InboxActionsEvent.ReviewRun(listOf(3, 2, 1), keep = false))
-        assertEquals(listOf("revert 3", "revert 2", "revert 1"), reviewer.calls)
-        val undone = model.state.value.notice as ReviewNotice.RunReviewed
-        assertEquals(listOf(false, 3, 0), listOf(undone.kept, undone.done, undone.failed))
-
-        reviewer.result = AppResult.Failure(AppError.Conflict("changed since"))
-        model.onEvent(InboxActionsEvent.ReviewRun(listOf(5, 4), keep = true))
-        val refused = model.state.value.notice as ReviewNotice.RunReviewed
-        assertEquals(listOf(true, 0, 2), listOf(refused.kept, refused.done, refused.failed))
-        assertEquals(AppError.Conflict("changed since"), refused.firstError)
     }
 
     @Test

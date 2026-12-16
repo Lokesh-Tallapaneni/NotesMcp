@@ -28,17 +28,6 @@ sealed interface ReviewNotice {
 
     data class AllAccepted(override val id: Long) : ReviewNotice
 
-    /** One run kept or undone: how many went through, and the first refusal when some did not. */
-    data class RunReviewed(
-        override val id: Long,
-        val kept: Boolean,
-        val done: Int,
-        val failed: Int,
-        val firstError: AppError?,
-        /** The changes undone, which the toast's Undo puts back (empty when the run was kept). */
-        val undone: List<Long> = emptyList()
-    ) : ReviewNotice
-
     data class Failed(override val id: Long, val error: AppError) : ReviewNotice
 
     data class Unavailable(override val id: Long, val offline: Boolean) : ReviewNotice
@@ -62,9 +51,6 @@ sealed interface InboxActionsEvent {
 
     /** The Undo in an "Undone" toast: the changes are applied again and wait in Review. */
     data class Restore(val changeIds: List<Long>) : InboxActionsEvent
-
-    /** Keep or Undo every change of one run (one actor, minutes apart), as the web's "Keep 6" and "Undo 6". */
-    data class ReviewRun(val changeIds: List<Long>, val keep: Boolean) : InboxActionsEvent
 
     data object TappedUnavailable : InboxActionsEvent
 
@@ -99,7 +85,6 @@ class InboxActionsViewModel(
             }
             is InboxActionsEvent.Restore -> restore(event.changeIds)
             InboxActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
-            is InboxActionsEvent.ReviewRun -> reviewRun(event.changeIds, event.keep)
             InboxActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is InboxActionsEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
@@ -122,34 +107,6 @@ class InboxActionsViewModel(
         viewModelScope.launch {
             val result = call()
             local.update { it.copy(busy = false, notice = noticeFor(result, done)) }
-        }
-    }
-
-    private fun reviewRun(ids: List<Long>, keep: Boolean) {
-        val current = state.value
-        if (!current.canWrite || !current.online) {
-            local.update { it.copy(notice = unavailable()) }
-            return
-        }
-        if (current.busy) return
-        local.update { it.copy(busy = true) }
-        viewModelScope.launch {
-            // One at a time, newest first, so undoing stacked changes to one item unwinds them in order.
-            val undone = mutableListOf<Long>()
-            val errors = ids.mapNotNull { id ->
-                val result = if (keep) reviewer.accept(id) else reviewer.revert(id)
-                if (!keep && result is AppResult.Success) undone += id
-                (result as? AppResult.Failure)?.error?.takeIf { it != AppError.AlreadyReviewed }
-            }
-            val notice = ReviewNotice.RunReviewed(
-                id = nextNoticeId++,
-                kept = keep,
-                done = ids.size - errors.size,
-                failed = errors.size,
-                firstError = errors.firstOrNull(),
-                undone = undone
-            )
-            local.update { it.copy(busy = false, notice = notice) }
         }
     }
 

@@ -1,10 +1,6 @@
 package app.notesmcp.android.ui.feature.inbox
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -22,7 +18,6 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeGroups
 import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.format.Markdown
-import app.notesmcp.android.domain.format.ReviewRuns
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.InboxTab
@@ -39,16 +34,16 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.SwipeChoice
+import app.notesmcp.android.ui.designsystem.components.SwipeRow
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
-import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.rememberTabSlide
@@ -136,11 +131,12 @@ private fun LazyListScope.changeSection(
         // A read-only key is not offered review at all; offline the buttons stay, dimmed, and explain themselves.
         if (review.canWrite) {
             Guarded(available, explain) {
-                // The count says what one tap keeps, as the web's "Keep 2 changes" does.
+                // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
                     pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
                     { onReview(InboxActionsEvent.AcceptAll) },
                     Modifier.padding(horizontal = Spacing.lg),
+                    style = ButtonStyle.PRIMARY,
                     enabled = available,
                     loading = review.busy
                 )
@@ -149,13 +145,10 @@ private fun LazyListScope.changeSection(
     }
     // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
     val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
-    // A run of one actor's changes gets Keep n and Undo n above its first row, as on the web.
-    val runs = ReviewRuns.group(changes.filter(reviewable)).filter { it.size > 1 }.associateBy { it.first().id }
-    val runHead = { change: ChangeEntry ->
-        runs[change.id]?.let { run -> @Composable { RunButtons(run, available, explain, onReview) } }
-    }
-    changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable, runHead) { change ->
-        { ReviewButtons(change.id, change.itemTitle, available, explain, onReview) }
+    changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
+        // Review by exception: a change stays unless you undo it, so the row keeps its whole width and a swipe to
+        // the left undoes it; offline the swipe explains why nothing happened. The "Undone" toast's Undo puts it back.
+        { if (available) onReview(InboxActionsEvent.Revert(change.id, change.itemTitle)) else explain() }
     }
 }
 
@@ -163,8 +156,7 @@ private fun LazyListScope.changeLines(
     lines: List<ChangeLine>,
     onOpen: (String) -> Unit,
     reviewable: (ChangeEntry) -> Boolean,
-    runHead: (ChangeEntry) -> (@Composable () -> Unit)?,
-    reviewFor: (ChangeEntry) -> (@Composable () -> Unit)
+    undo: (ChangeEntry) -> () -> Unit
 ) {
     items(
         lines.size,
@@ -180,75 +172,13 @@ private fun LazyListScope.changeLines(
             is ChangeLine.Repeated -> RepeatedChangeRow(line, LocalTabSlide.current)
             is ChangeLine.Single -> {
                 val change = line.first
-                val actions = if (reviewable(change)) reviewFor(change) else null
-                Column {
-                    runHead(change)?.invoke()
-                    ChangeRow(change, onClick = {
-                        onOpen(change.itemId)
-                    }, modifier = LocalTabSlide.current, trailing = actions)
+                val undoWord = stringResource(R.string.inbox_revert)
+                val swipe = if (reviewable(change)) SwipeChoice(undoWord, undo(change)) else null
+                SwipeRow(start = null, end = swipe, modifier = LocalTabSlide.current) {
+                    ChangeRow(change, onClick = { onOpen(change.itemId) })
                 }
             }
         }
-    }
-}
-
-/** "claude · 6 changes" with Keep 6 and Undo 6: the whole run at once. */
-@Composable
-private fun RunButtons(
-    run: List<ChangeEntry>,
-    available: Boolean,
-    explain: () -> Unit,
-    onReview: (InboxActionsEvent) -> Unit
-) {
-    val ids = run.map { it.id }
-    Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.md, top = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppText(
-            pluralStringResource(R.plurals.review_run_head, run.size, run.first().actor, run.size),
-            Modifier.weight(1f),
-            style = AppTheme.type.secondary
-        )
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.review_run_keep, run.size),
-                { onReview(InboxActionsEvent.ReviewRun(ids, keep = true)) },
-                style = ButtonStyle.QUIET,
-                enabled = available
-            )
-        }
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.review_run_undo, run.size),
-                { onReview(InboxActionsEvent.ReviewRun(ids, keep = false)) },
-                style = ButtonStyle.QUIET,
-                enabled = available
-            )
-        }
-    }
-}
-
-/**
- * Review by exception, as on the web: a change stays unless you undo it, so a row has one quiet Undo and
- * Keep all is the only Keep. The "Undone" toast's Undo puts the change back.
- */
-@Composable
-private fun ReviewButtons(
-    changeId: Long,
-    title: String,
-    available: Boolean,
-    explain: () -> Unit,
-    onReview: (InboxActionsEvent) -> Unit
-) {
-    Guarded(available, explain) {
-        AppButton(
-            stringResource(R.string.inbox_revert),
-            { onReview(InboxActionsEvent.Revert(changeId, title)) },
-            style = ButtonStyle.QUIET,
-            enabled = available
-        )
     }
 }
 
@@ -261,7 +191,6 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> U
         is ReviewNotice.Reverted ->
             reviewed(R.string.inbox_notice_reverted, R.string.inbox_notice_undone_item, notice.title)
         is ReviewNotice.AllAccepted -> stringResource(R.string.inbox_notice_all_accepted)
-        is ReviewNotice.RunReviewed -> runText(notice)
         is ReviewNotice.Failed -> notice.error.message()
         is ReviewNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
@@ -269,7 +198,6 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> U
     // An Undo can itself be undone: the toast's Undo puts the changes back.
     val putBack = when (notice) {
         is ReviewNotice.Reverted -> notice.changeIds
-        is ReviewNotice.RunReviewed -> notice.undone
         else -> emptyList()
     }
     val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(InboxActionsEvent.Restore(putBack)) })
@@ -315,16 +243,4 @@ private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) ->
 private fun reviewed(bare: Int, named: Int, title: String): String {
     val plain = Markdown.plainTitle(title)
     return if (plain.isBlank()) stringResource(bare) else stringResource(named, plain)
-}
-
-/** "Kept 6 changes", or "Undone 4 changes; 2 failed (this item changed since)", the web's run toast. */
-@Composable
-private fun runText(notice: ReviewNotice.RunReviewed): String {
-    val head = pluralStringResource(
-        if (notice.kept) R.plurals.review_run_kept else R.plurals.review_run_undone,
-        notice.done,
-        notice.done
-    )
-    val error = notice.firstError ?: return head
-    return head + stringResource(R.string.review_run_failed, notice.failed, error.message())
 }
