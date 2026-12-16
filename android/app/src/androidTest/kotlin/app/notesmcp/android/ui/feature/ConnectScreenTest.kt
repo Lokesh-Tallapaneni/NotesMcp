@@ -7,12 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -27,6 +28,7 @@ import app.notesmcp.android.ui.feature.connect.ConnectUiState
 import app.notesmcp.android.ui.feature.connect.StepState
 import app.notesmcp.android.ui.feature.connect.StepStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,9 +72,27 @@ class ConnectScreenTest {
     }
 
     @Test
-    fun theAddressFieldHasTheCursorOnArrival() {
+    fun noFieldTakesTheKeyboardOnArrivalSoScanIsSeenFirst() {
         show(ConnectUiState())
-        rule.onNode(hasSetTextAction() and hasContentDescription("Server address")).assertIsFocused()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Server address")).assertIsNotFocused()
+        rule.onNode(hasSetTextAction() and hasContentDescription("API key")).assertIsNotFocused()
+        rule.onNodeWithText("Scan QR code", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theReasonItFailedSitsRightUnderConnectAboveTheChecklist() {
+        show(
+            ConnectUiState(
+                address = "a",
+                key = "b",
+                steps = steps(StepStatus.DONE, StepStatus.FAILED),
+                failure = ConnectFailure.KeyRejected
+            )
+        )
+        val connect = rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top
+        val error = rule.onNodeWithText("That key was not accepted.", substring = true).getUnclippedBoundsInRoot().top
+        val checklist = rule.onNodeWithText("Server answers").getUnclippedBoundsInRoot().top
+        assertTrue("$connect < $error < $checklist", connect < error && error < checklist)
     }
 
     @Test
@@ -185,7 +205,7 @@ class ConnectScreenTest {
     @Test
     fun theKeyCanBeRevealed() {
         show(ConnectUiState(key = "nmcp_abc.def"))
-        rule.onNodeWithText("Show key").performClick()
+        rule.onNodeWithContentDescription("Show key").performClick()
         assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.ToggleKeyVisible), events)
     }
 
