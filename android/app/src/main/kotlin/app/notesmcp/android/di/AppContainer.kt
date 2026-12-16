@@ -18,6 +18,7 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.outbox.DiscardHold
 import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.AgentChatNotifier
 import app.notesmcp.android.data.reminder.AgentChatScheduler
@@ -55,6 +56,7 @@ import app.notesmcp.android.data.sync.LiveConnection
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.designsystem.components.ToastTiming
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.widget.TodayWidget
 import java.io.File
@@ -219,6 +221,9 @@ class AppContainer(context: Context) {
             editing.refresh.afterSend()
         }
     }
+
+    /** Discards wait out the toast's Undo (the same 8 s) on the app's scope, so leaving the page keeps them. */
+    val discards: DiscardHold by lazy { DiscardHold(outbox.repository, appScope, ToastTiming.ACTION_MS) }
 
     val editing: EditingModule by lazy {
         EditingModule(

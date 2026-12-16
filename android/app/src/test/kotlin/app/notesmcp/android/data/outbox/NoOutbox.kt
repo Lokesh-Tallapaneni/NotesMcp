@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.flowOf
 /** An outbox that only records the item it was asked to create; other calls are not used by its tests. */
 class NoOutbox : OutboxRepository {
     var created: NewItem? = null
+    val discarded = mutableListOf<Long>()
 
     override val actions: Flow<List<OutboxAction>> = flowOf(emptyList())
     override val openCount: Flow<Int> = flowOf(0)
@@ -31,7 +32,9 @@ class NoOutbox : OutboxRepository {
     override suspend fun withdrawCreate(localRef: String): AppResult<Withdrawal> =
         AppResult.Success(Withdrawal.Dropped)
 
-    override suspend fun discard(id: Long) = Unit
+    override suspend fun discard(id: Long) {
+        discarded += id
+    }
 
     override suspend fun retry(id: Long) = Unit
 

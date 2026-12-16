@@ -149,7 +149,7 @@ fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = v
 }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { QueueViewModel(outbox.repository) }
+    initializer { QueueViewModel(outbox.repository, discards) }
 }
 
 fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory {
