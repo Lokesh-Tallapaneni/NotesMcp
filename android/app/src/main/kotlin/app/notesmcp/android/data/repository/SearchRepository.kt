@@ -58,7 +58,9 @@ class DefaultSearchRepository(
                         records = matches?.hits.orEmpty(),
                         recordsTotal = matches?.total ?: 0,
                         recordsCursor = matches?.nextCursor,
-                        hiddenMatches = found.value.hiddenMatches ?: 0
+                        hiddenMatches = found.value.hiddenMatches ?: 0,
+                        didYouMean = found.value.didYouMean,
+                        didYouMeanCount = found.value.didYouMeanCount ?: 0
                     )
                 )
             }

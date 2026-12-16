@@ -39,7 +39,10 @@ data class ItemPageDto(
     val total: Int? = null,
     @SerialName("next_cursor") val nextCursor: String? = null,
     /** A search that found nothing: how many items match but are archived or snoozed (the server stops at 100). */
-    @SerialName("hidden_matches") val hiddenMatches: Int? = null
+    @SerialName("hidden_matches") val hiddenMatches: Int? = null,
+    /** A search that found nothing: a close spelling that does match, and how many results it has. */
+    @SerialName("did_you_mean") val didYouMean: String? = null,
+    @SerialName("did_you_mean_count") val didYouMeanCount: Int? = null
 )
 
 /** A task row from the task list and Today views; carries display names the plain item does not. */

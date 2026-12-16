@@ -113,6 +113,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+- Android Search: a search that finds nothing offers the server's close spelling, "Did you mean osprey? 2 results.", as the web does; a tap searches it.
 - Tree: when Find in tree matches nothing, a Search everything button runs the same words on the Search page, which also reads bodies.
 - Android crashed when Settings › Swipe right or Swipe left was tapped, when the ⋯ on a loaded Archive was tapped, and when the ⋮ on a loaded project page was tapped. Each sheet sat inside a scrolling list, with no height to fill. Each one now opens from the screen itself, as the other sheets do.
 - Android's Filter and display sheet on Tasks showed each saved view as borderless centred text, marked none of them as the one in use, and put a red Delete as large as the view beside every one. Saved views are now rows with the name and what the view does under it ("Overdue · Group by: Project"), and the view matching the list carries a tick. Delete moves into the view's ⋮, and keeps its Undo toast.

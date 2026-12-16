@@ -337,7 +337,10 @@ data class SearchResults(
     // Asks for the next page of records; null when every match is shown.
     val recordsCursor: String? = null,
     // Items that match but every list hides (archived, in an archived project, snoozed); 0 when none.
-    val hiddenMatches: Int = 0
+    val hiddenMatches: Int = 0,
+    // A search that found nothing: a close spelling that does match, and how many results it has.
+    val didYouMean: String? = null,
+    val didYouMeanCount: Int = 0
 )
 
 /** The Inbox: open tasks with no project and no date, newest capture first, as on the web. */

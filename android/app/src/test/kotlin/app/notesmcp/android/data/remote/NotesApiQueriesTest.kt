@@ -108,6 +108,14 @@ class NotesApiQueriesTest {
     }
 
     @Test
+    fun `an empty search reads the spelling the server suggests`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"did_you_mean":"osprey","did_you_mean_count":2}"""))
+        val page = (api.search("ospray") as AppResult.Success).value
+        assertEquals("osprey", page.didYouMean)
+        assertEquals(2, page.didYouMeanCount)
+    }
+
+    @Test
     fun `an empty search reads how many matches the lists hide`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"limit":20,"next_cursor":null,"hidden_matches":3}"""))
         assertEquals(3, (api.search("osprey") as AppResult.Success).value.hiddenMatches)

@@ -141,7 +141,7 @@ fun SearchScreen(
                 }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
-                is SearchUiState.Results -> Results(state, onJump, onMoreRecords, scope) { scope = it }
+                is SearchUiState.Results -> Results(state, onJump, onMoreRecords, scope, { scope = it }, onTextChanged)
             }
         }
     }
@@ -188,10 +188,11 @@ private fun Results(
     onJump: (JumpTarget) -> Unit,
     onMoreRecords: () -> Unit,
     scope: SearchScope,
-    onScope: (SearchScope) -> Unit
+    onScope: (SearchScope) -> Unit,
+    onSuggest: (String) -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-        searchRows(state, onJump, onMoreRecords, scope, onScope)
+        searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest)
     }
 }
 
@@ -200,7 +201,8 @@ internal fun LazyListScope.searchRows(
     onJump: (JumpTarget) -> Unit,
     onMoreRecords: () -> Unit = {},
     scope: SearchScope = SearchScope.ALL,
-    onScope: (SearchScope) -> Unit = {}
+    onScope: (SearchScope) -> Unit = {},
+    onSuggest: (String) -> Unit = {}
 ) {
     val results = state.results
     val shownScope = scopeFor(scope, results)
@@ -219,7 +221,9 @@ internal fun LazyListScope.searchRows(
         }
     }
     if (shownScope == SearchScope.ALL || shownScope == SearchScope.RECORDS) recordRows(state, onJump, onMoreRecords)
-    if (showsItems(shownScope, results)) itemRows(results, results.items.filter { it.matches(shownScope) }, onJump)
+    if (showsItems(shownScope, results)) {
+        itemRows(results, results.items.filter { it.matches(shownScope) }, onJump, onSuggest)
+    }
 }
 
 /** Records is offered only while some match; picked before they went, it reads as Everything. */
@@ -244,11 +248,17 @@ private fun NoteSummary.matches(scope: SearchScope): Boolean = when (scope) {
     else -> true
 }
 
-private fun LazyListScope.itemRows(results: SearchResults, shown: List<NoteSummary>, onJump: (JumpTarget) -> Unit) {
+private fun LazyListScope.itemRows(
+    results: SearchResults,
+    shown: List<NoteSummary>,
+    onJump: (JumpTarget) -> Unit,
+    onSuggest: (String) -> Unit
+) {
     item(key = "results-title") {
         SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
     }
     if (shown.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+    didYouMeanRow(results, onSuggest)
     if (results.items.isEmpty() && results.hiddenMatches > 0) {
         item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }
     }
@@ -347,6 +357,28 @@ private fun kindIcon(kind: String): Int = when (kind) {
     "tag" -> R.drawable.ic_tags
     else -> R.drawable.ic_search
 }
+
+/** An empty search offers the server's close spelling; a tap searches it, like a recent search. */
+private fun LazyListScope.didYouMeanRow(results: SearchResults, onSuggest: (String) -> Unit) {
+    val suggestion = results.didYouMean ?: return
+    if (results.items.isNotEmpty()) return
+    item(key = "did-you-mean") {
+        ListRow(
+            RowContent(
+                didYouMeanLine(suggestion, results.didYouMeanCount),
+                ItemStatus.NOTE,
+                iconRes = R.drawable.ic_search
+            ),
+            { onSuggest(suggestion) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
+    }
+}
+
+/** "Did you mean osprey? 2 results.", as the web words it. */
+@Composable
+private fun didYouMeanLine(suggestion: String, count: Int): String =
+    pluralStringResource(R.plurals.search_did_you_mean, count, suggestion, count)
 
 /** The server counts hidden matches up to [HIDDEN_MATCHES_CAP]; at the cap the count reads "100+". */
 @Composable

@@ -713,6 +713,10 @@
         <item quantity="one">%1$s match is hidden: it is archived, in an archived project, or snoozed.</item>
         <item quantity="other">%1$s matches are hidden: they are archived, in an archived project, or snoozed.</item>
     </plurals>
+    <plurals name="search_did_you_mean">
+        <item quantity="one">Did you mean %1$s? %2$d result.</item>
+        <item quantity="other">Did you mean %1$s? %2$d results.</item>
+    </plurals>
     <string name="search_records">Records</string>
     <string name="search_records_shown">%1$d of %2$d shown</string>
     <string name="search_from_saved">From saved data. Connect to search everything.</string>
