@@ -27,10 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -150,13 +148,10 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
             .clickable(onClick = onOpen)
-            .clearAndSetSemantics {
+            // One sentence for TalkBack, as ListRow does; the words stay in the tree for search and tests.
+            .semantics(mergeDescendants = true) {
                 contentDescription = spoken
                 role = Role.Button
-                onClick {
-                    onOpen()
-                    true
-                }
             }
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),

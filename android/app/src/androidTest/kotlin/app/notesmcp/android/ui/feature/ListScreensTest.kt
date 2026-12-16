@@ -133,7 +133,8 @@ class ListScreensTest {
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
         rule.onNodeWithText("What's holding things up").assertIsDisplayed()
         rule.onNodeWithText("Rest of this week").assertDoesNotExist()
-        rule.onNodeWithText("See upcoming").assertIsDisplayed()
+        // Nothing is due in the next seven days here, so the link to Upcoming is not drawn.
+        rule.onNodeWithText("See upcoming", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
         rule.onNodeWithText("Back from snooze").assertDoesNotExist()
     }

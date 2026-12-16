@@ -243,6 +243,7 @@ fun ProjectRoute(
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf(ProjectDialog.NONE) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val resource by viewModel.state.collectAsStateWithLifecycle()
     val current = (resource as? ResourceState.Content)?.value
     val notice = catalogState.notice
@@ -261,11 +262,7 @@ fun ProjectRoute(
             onBack = onBack,
             subtitle = crumb,
             headerEnd = current?.takeUnless { it.archived }?.let {
-                {
-                    ProjectMenu(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
-                        dialog = it
-                    }
-                }
+                { ProjectMenuButton { menuOpen = true } }
             },
             headerFrame = selection.headerFrame()
         ) { project ->
@@ -280,6 +277,9 @@ fun ProjectRoute(
         }
         Box(Modifier.fillMaxSize()) { CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter)) }
     }
+    ProjectMenu(menuOpen, catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }, {
+        menuOpen = false
+    }) { dialog = it }
     if (current != null) {
         ProjectDialogs(current, projects, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent, notice)
     }
@@ -313,12 +313,22 @@ internal fun LazyListScope.archivedProject(
 
 internal enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
 
+/** The header's ⋮; its sheet, [ProjectMenu], is drawn outside the list, since a list row has no height to fill. */
+@Composable
+internal fun ProjectMenuButton(onOpen: () -> Unit) {
+    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.project_actions), onOpen)
+}
+
 /** Rename, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start near the top. */
 @Composable
-internal fun ProjectMenu(available: Boolean, onUnavailable: () -> Unit, open: (ProjectDialog) -> Unit) {
-    var shown by rememberSaveable { mutableStateOf(false) }
-    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.project_actions), { shown = true })
-    BottomSheet(visible = shown, onDismiss = { shown = false }) {
+internal fun ProjectMenu(
+    visible: Boolean,
+    available: Boolean,
+    onUnavailable: () -> Unit,
+    close: () -> Unit,
+    open: (ProjectDialog) -> Unit
+) {
+    BottomSheet(visible = visible, onDismiss = close) {
         listOf(
             ProjectDialog.RENAME to R.string.action_rename,
             ProjectDialog.MOVE to R.string.project_move,
@@ -327,7 +337,7 @@ internal fun ProjectMenu(available: Boolean, onUnavailable: () -> Unit, open: (P
         ).forEach { (dialog, label) ->
             Guarded(available, onUnavailable) {
                 MenuItem(stringResource(label), null, {
-                    shown = false
+                    close()
                     open(dialog)
                 })
             }

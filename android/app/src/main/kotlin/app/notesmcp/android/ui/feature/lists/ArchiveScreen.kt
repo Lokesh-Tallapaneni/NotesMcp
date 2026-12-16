@@ -67,6 +67,7 @@ fun ArchiveRoute(
     val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var headerMenu by rememberSaveable { mutableStateOf(false) }
     // A restore (or its Undo) changes what is archived, so the list is read again.
     LaunchedEffect(batchState.notice?.id) { if (batchState.notice?.changedTheList() == true) viewModel.refreshNow() }
     Box(modifier) {
@@ -75,11 +76,7 @@ fun ArchiveRoute(
             viewModel,
             stringResource(R.string.archive_title),
             headerEnd = {
-                if (items.isNotEmpty()) {
-                    ArchiveMenu(state.adminAvailable, { catalog.onEvent(CatalogEvent.TappedAdminOnly) }) {
-                        confirming = ALL_ARCHIVED
-                    }
-                }
+                if (items.isNotEmpty()) ArchiveMenuButton { headerMenu = true }
             }
         ) { archived ->
             archiveRows(archived.notes, onOpen, openMenu = { menuFor = it })
@@ -100,6 +97,12 @@ fun ArchiveRoute(
         }
         CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
         BatchToast(batchState.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
+        ArchiveMenu(
+            visible = headerMenu,
+            adminAvailable = state.adminAvailable,
+            onAdminOnly = { catalog.onEvent(CatalogEvent.TappedAdminOnly) },
+            close = { headerMenu = false }
+        ) { confirming = ALL_ARCHIVED }
         ArchiveRowMenu(
             items.firstOrNull { it.id == menuFor },
             state.adminAvailable,
@@ -194,14 +197,24 @@ internal fun ArchiveRowMenu(
 
 private const val ALL_ARCHIVED = "*"
 
-/** The header's ⋯: Empty the archive, which asks first and names how many go; a key without admin is told why not. */
+/** The header's ⋯; its sheet, [ArchiveMenu], is drawn outside the list, since a list row has no height to fill. */
 @Composable
-internal fun ArchiveMenu(adminAvailable: Boolean, onAdminOnly: () -> Unit, onEmpty: () -> Unit) {
-    var shown by rememberSaveable { mutableStateOf(false) }
-    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.archive_actions), { shown = true })
-    BottomSheet(visible = shown, onDismiss = { shown = false }) {
+internal fun ArchiveMenuButton(onOpen: () -> Unit) {
+    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.archive_actions), onOpen)
+}
+
+/** Empty the archive, which asks first and names how many go; a key without admin is told why not. */
+@Composable
+internal fun ArchiveMenu(
+    visible: Boolean,
+    adminAvailable: Boolean,
+    onAdminOnly: () -> Unit,
+    close: () -> Unit,
+    onEmpty: () -> Unit
+) {
+    BottomSheet(visible = visible, onDismiss = close) {
         MenuItem(stringResource(R.string.archive_empty_title), null, {
-            shown = false
+            close()
             if (adminAvailable) onEmpty() else onAdminOnly()
         })
     }

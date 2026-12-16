@@ -4,10 +4,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.ui.designsystem.components.sourceMarkTag
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import org.junit.Assert.assertEquals
@@ -31,7 +33,7 @@ class SourcesScreenTest {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) { LazyColumn { sourceRows(listOf(notion, github), admin, {}) } }
         }
-        rule.onNodeWithText("GH").assertIsDisplayed()
+        rule.onNodeWithTag(sourceMarkTag("GH"), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Overdue").assertDoesNotExist()
         rule.onNodeWithText("Needs setup", substring = true).assertIsDisplayed()
         val github = rule.onNodeWithText("GitHub").fetchSemanticsNode().boundsInRoot.top

@@ -71,7 +71,8 @@ class SwipeRowTest {
         show(true, SwipeAction.COMPLETE, SwipeAction.ARCHIVE, fired)
         val actions = rule.onNodeWithTag("swipe").fetchSemanticsNode().config
             .getOrNull(SemanticsActions.CustomActions).orEmpty()
-        assertEquals(listOf("COMPLETE", "ARCHIVE"), actions.map { it.label })
+        // TalkBack reads the same words the swipe shows, not the enum names.
+        assertEquals(listOf("Complete", "Archive"), actions.map { it.label })
         actions.first().action()
         assertEquals(listOf(SwipeAction.COMPLETE), fired)
     }

@@ -30,8 +30,8 @@ class TagRowsAndMergeTest {
                 LazyColumn { tagRows(tags, {}, {}) { managed += it } }
             }
         }
-        rule.onNodeWithText("321 items", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("1 item", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("321 items").assertIsDisplayed()
+        rule.onNodeWithText("1 item").assertIsDisplayed()
         rule.onNodeWithContentDescription("Actions for #bill").performClick()
         assertEquals(listOf("bill"), managed)
     }

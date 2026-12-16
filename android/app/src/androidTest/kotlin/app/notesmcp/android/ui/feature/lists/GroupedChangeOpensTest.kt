@@ -21,7 +21,7 @@ class GroupedChangeOpensTest {
     val rule = createComposeRule()
 
     private fun created(n: Int) = ChangeEntry(
-        n.toLong(), "item-$n", "Item $n", "local", "create", "agent", "2026-12-16T10:00:00+00:00",
+        n.toLong(), "item-$n", "Item $n", "local", "add_item", "agent", "2026-12-16T10:00:00+00:00",
         emptyList(), true, null, false, null
     )
 

@@ -1,11 +1,19 @@
 package app.notesmcp.android.ui.feature.projects
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.designsystem.components.Fab
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import org.junit.Assert.assertEquals
@@ -24,7 +32,7 @@ class ProjectMenuTest {
         val opened = mutableListOf<ProjectDialog>()
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                ProjectMenu(available = true, onUnavailable = {}) { opened += it }
+                HeaderWithMenu { opened += it }
             }
         }
         rule.onNodeWithText("Rename").assertDoesNotExist()
@@ -35,6 +43,19 @@ class ProjectMenuTest {
     }
 
     @Test
+    fun theMenuOpensFromTheHeaderOfALoadedProject() {
+        val opened = mutableListOf<ProjectDialog>()
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                HeaderWithMenu { opened += it }
+            }
+        }
+        rule.onNodeWithContentDescription("Project actions").performClick()
+        rule.onNodeWithText("Rename").performClick()
+        assertEquals(listOf(ProjectDialog.RENAME), opened)
+    }
+
+    @Test
     fun theAddButtonCanSayWhatItAdds() {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
@@ -42,5 +63,15 @@ class ProjectMenuTest {
             }
         }
         rule.onNodeWithText("Add task").assertIsDisplayed()
+    }
+}
+
+/** As the project page draws it: the ⋮ in the header row of a loaded list, its sheet outside the list. */
+@Composable
+private fun HeaderWithMenu(open: (ProjectDialog) -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    Box {
+        LazyColumn { item { PageHeader("Ledger", end = { ProjectMenuButton { shown = true } }) } }
+        ProjectMenu(shown, available = true, onUnavailable = {}, close = { shown = false }, open = open)
     }
 }

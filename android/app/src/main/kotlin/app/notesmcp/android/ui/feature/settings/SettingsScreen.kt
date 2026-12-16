@@ -137,6 +137,7 @@ fun SettingsScreen(
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null
 ) {
+    var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -149,7 +150,7 @@ fun SettingsScreen(
         ) {
             AppText(stringResource(R.string.settings_title), style = AppTheme.type.pageTitleCompact)
             // What people change comes first, one topic per section; the server details people rarely touch are last.
-            if (local != null) PhoneSections(local, onLocal, remindersDenied)
+            if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
             if (palette != null) AppearancePanel(palette, local, onLocal)
             tabs?.let { BottomBarPanel(it) }
             if (local != null) {
@@ -164,6 +165,7 @@ fun SettingsScreen(
                 style = ButtonStyle.DANGER
             )
         }
+        if (local != null) SwipeSheet(swipeSheet, local, onLocal) { swipeSheet = null }
     }
     if (state.confirmingSignOut) {
         ConfirmDialog(
@@ -245,7 +247,8 @@ private fun KeyScope?.label(): Int = when (this) {
 private fun PhoneSections(
     state: LocalSettingsUiState,
     onEvent: (LocalSettingsEvent) -> Unit,
-    remindersDenied: Boolean
+    remindersDenied: Boolean,
+    openSwipe: (SwipeSide) -> Unit
 ) {
     SettingsSection(stringResource(R.string.settings_notifications)) {
         SwitchRow(
@@ -270,26 +273,43 @@ private fun PhoneSections(
         )
     }
     SettingsSection(stringResource(R.string.settings_swipe), stringResource(R.string.settings_swipe_hint)) {
-        SwipeChoiceRow(stringResource(R.string.settings_swipe_right_label), state.swipeStart) {
-            onEvent(LocalSettingsEvent.SetSwipeStart(it))
-        }
-        SwipeChoiceRow(stringResource(R.string.settings_swipe_left_label), state.swipeEnd) {
-            onEvent(LocalSettingsEvent.SetSwipeEnd(it))
+        SwipeSide.entries.forEach { side ->
+            ValueRow(
+                stringResource(side.label),
+                { openSwipe(side) },
+                value = side.current(state).label(),
+                opensMenu = true
+            )
         }
     }
 }
 
-/** One swipe direction: the row opens its four choices, the current one checked. */
+/** The two swipe directions on a row, each with its own setting. */
+private enum class SwipeSide(val label: Int) {
+    START(R.string.settings_swipe_right_label),
+    END(R.string.settings_swipe_left_label);
+
+    fun current(state: LocalSettingsUiState): SwipeAction = if (this == START) state.swipeStart else state.swipeEnd
+
+    fun set(action: SwipeAction): LocalSettingsEvent =
+        if (this == START) LocalSettingsEvent.SetSwipeStart(action) else LocalSettingsEvent.SetSwipeEnd(action)
+}
+
+/** One direction's four choices, the current one checked; drawn by the screen, outside the scrolling column. */
 @Composable
-private fun SwipeChoiceRow(label: String, current: SwipeAction, onPick: (SwipeAction) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    ValueRow(label, { open = true }, value = current.label(), opensMenu = true)
-    BottomSheet(visible = open, onDismiss = { open = false }) {
-        SheetTitle(label)
+private fun SwipeSheet(
+    side: SwipeSide?,
+    state: LocalSettingsUiState,
+    onEvent: (LocalSettingsEvent) -> Unit,
+    close: () -> Unit
+) {
+    BottomSheet(visible = side != null, onDismiss = close) {
+        if (side == null) return@BottomSheet
+        SheetTitle(stringResource(side.label))
         SwipeAction.entries.forEach { action ->
-            ChoiceButton(action.label(), selected = action == current) {
-                open = false
-                onPick(action)
+            ChoiceButton(action.label(), selected = action == side.current(state)) {
+                close()
+                onEvent(side.set(action))
             }
         }
     }
