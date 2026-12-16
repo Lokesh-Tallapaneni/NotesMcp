@@ -235,7 +235,9 @@ fun AppTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     focusRequester: FocusRequester? = null,
-    announceError: Boolean = false
+    announceError: Boolean = false,
+    /** Drawn at the end inside the box (a clear button); its slot is kept so the field never changes height. */
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -274,11 +276,21 @@ fun AppTextField(
                         .clip(Radii.control)
                         .background(colors.surface)
                         .border(if (focused) Sizes.focusRing else Sizes.hairline, borderColor, Radii.control)
-                        .padding(horizontal = Spacing.md, vertical = if (singleLine) 0.dp else Spacing.sm),
+                        .padding(
+                            start = Spacing.md,
+                            end = if (trailing != null) 0.dp else Spacing.md,
+                            top = if (singleLine) 0.dp else Spacing.sm,
+                            bottom = if (singleLine) 0.dp else Spacing.sm
+                        ),
                     contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
                 ) {
-                    if (value.isEmpty()) AppText(placeholder, style = textStyle, color = colors.ink3)
-                    inner()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            if (value.isEmpty()) AppText(placeholder, style = textStyle, color = colors.ink3)
+                            inner()
+                        }
+                        trailing?.invoke()
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth()

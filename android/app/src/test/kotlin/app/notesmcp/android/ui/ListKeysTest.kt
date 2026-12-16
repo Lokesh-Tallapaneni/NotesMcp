@@ -186,10 +186,11 @@ class ListKeysTest {
     fun `search results and jump entries with tricky ids get keys of their own`() {
         val results = SearchResults(
             items = TRICKY.map(::note),
-            jump = TRICKY.map { PaletteEntry("item", it, it, "", "") },
+            jump = TRICKY.map { PaletteEntry("project", it, it, "", "") },
             fromSavedData = true
         )
-        assertUnique(listed { searchRows(SearchUiState.Results(results), {}) }, TRICKY.size * 2 + 3)
+        // Items, places, then the saved-data line, the scope tabs and the two headings.
+        assertUnique(listed { searchRows(SearchUiState.Results(results), {}) }, TRICKY.size * 2 + 4)
     }
 
     @Test
