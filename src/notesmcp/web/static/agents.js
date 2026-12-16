@@ -12,6 +12,27 @@
   }
   // The chats load with the page, so its Retry and refreshes reload them too.
   var chats = NM.agentChats.mount($("agent-chats"), { autoload: false, onAgentsChanged: function () { loadAgents(); } });
+  /* With chats, they are the page and the keys, tiles and rules sit under Manage; without, there is
+     nothing to switch between. The choice rides in ?tab=manage, so a reload or a shared link keeps it. */
+  var tab = new URLSearchParams(location.search).get("tab") === "manage" ? "manage" : "chats";
+  function showTabs(on) {
+    var strip = document.querySelector(".agents-tabs");
+    strip.hidden = !on;
+    if (on) document.body.setAttribute("data-agents-tab", tab);
+    else document.body.removeAttribute("data-agents-tab");
+    strip.querySelectorAll("[data-agents-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-agents-tab") === tab)); });
+  }
+  if (chats && chats.seenBefore()) showTabs(true);
+  document.querySelector(".agents-tabs").addEventListener("click", function (e) {
+    var pick = e.target.closest("[data-agents-tab]");
+    if (!pick || pick.getAttribute("data-agents-tab") === tab) return;
+    tab = pick.getAttribute("data-agents-tab");
+    var url = new URL(location.href);
+    if (tab === "manage") url.searchParams.set("tab", "manage");
+    else url.searchParams.delete("tab");
+    history.replaceState(history.state, "", url);
+    showTabs(true);
+  });
   function fetchAgents() {
     // The chats load with the rest, so the page draws once.
     return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules(), chats ? chats.load() : null]);
@@ -62,7 +83,10 @@
     // The keys are what this page lists; the rules that govern them follow.
     // With no key nothing here has happened yet: one empty state that says how to start, no zero figures.
     var none = !k.items.length && !d.items.length;
-    $("top").innerHTML = banner + (none ? "" : tiles);
+    // What needs you stays above the tabs, so it shows whichever one is open.
+    $("agents-note").innerHTML = banner;
+    $("top").innerHTML = none ? "" : tiles;
+    showTabs(!!(chats && chats.any()));
     host.innerHTML = none
       ? '<div class="empty">No AI tool is connected yet. <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes show here.' + (newAgentButton() ? " Or let NotesMCP run one: " + newAgentButton() : "") + "</div>"
       : (table ? '<div class="section-head s-84aaa2b"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.items.length + (k.items.length === 1 ? " active key" : " active keys") + (newAgentButton() ? " · " + newAgentButton() : "") + "</span></div>" + table : "") + reg + talk;
@@ -75,6 +99,8 @@
   function agentsFailed(e, retry) {
     if (e.status !== 403) { NM.loadFailed(host, e, retry, "agents"); return; }
     $("top").innerHTML = "";
+    $("agents-note").innerHTML = "";
+    showTabs(false);
     $("agent-rules").innerHTML = "";
     $("sub").textContent = "Managing agents needs an admin key.";
     host.innerHTML = '<div class="empty">This page needs an admin key. Your key can read and write items but cannot manage agents. Use an admin key from <a class="link" href="/settings?tab=keys">Settings</a>.</div>';

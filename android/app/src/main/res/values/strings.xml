@@ -509,6 +509,7 @@
     <string name="agents_chat_empty_note">Messages in this chat show here. Tag an agent with @ to ask only that one.</string>
     <string name="agents_chat_to_approve">%1$d to approve</string>
     <string name="agents_chat_paused_word">paused</string>
+    <string name="agents_chat_running_of">%1$d of %2$d running</string>
     <string name="agents_chat_paused_note">Paused after replies in a row. Messages between the agents wait until you resume.</string>
     <string name="agents_chat_you_said">You: %1$s</string>
     <string name="agents_chat_someone_said">%1$s: %2$s</string>

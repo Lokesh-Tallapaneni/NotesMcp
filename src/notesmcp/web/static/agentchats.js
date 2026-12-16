@@ -73,11 +73,6 @@
     var parts = String(path || "").split(/[\\/]+/).filter(Boolean);
     return parts.length ? parts[parts.length - 1] : "";
   }
-  function chatFolders(chat) {
-    var seen = {};
-    chat.members.forEach(function (m) { var f = folderName(m.workdir); if (f) seen[f] = true; });
-    return Object.keys(seen).sort();
-  }
   /* What a member waits for stands in for the last message while it lasts, as "typing…" does. */
   function waitingLine(chat) {
     var m = chat.members.filter(function (x) { return x.waiting_for; })[0];
@@ -189,15 +184,23 @@
     function rowHtml(chat) {
       var badge = chat.waiting ? '<span class="ac-badge">' + NM.esc(waitingText(chat.waiting)) + "</span>" : "";
       var paused = chat.paused ? '<span class="meta"> · paused</span>' : "";
-      var folders = chatFolders(chat).join(", ");
-      var paths = chat.members.map(function (m) { return m.workdir; }).filter(Boolean).filter(function (w, i, all) { return all.indexOf(w) === i; }).join("\n");
-      var folder = folders ? '<span class="meta ac-row-folder" title="' + NM.esc(paths) + '">' + NM.esc(folders) + "</span>" : "";
+      var paths = chat.members.map(function (m) { return m.workdir; }).filter(Boolean).filter(function (w, i, all) { return all.indexOf(w) === i; }).sort().join(", ");
+      // The state and the full folder in words: a dot's colour says nothing alone, and a phone has no hover.
+      var where = [rowState(chat), paths].filter(Boolean).join(" · ");
       // Unread is a bold title and a dot, never a count: count badges mean "needs you" (approvals).
       var unread = chat.unread ? '<span class="ac-unread" aria-hidden="true"></span><span class="sr-only">Unread, </span>' : "";
       return '<button type="button" class="ac-row' + (chat.unread ? " unread" : "") + '" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
-        '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + folder + paused +
+        '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + paused +
         '<span class="meta ac-row-when">' + NM.esc(when(chat.last_activity_at)) + "</span></span>" +
-        '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span></span></button>";
+        '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span>" +
+        (where ? '<span class="meta ac-row-where" title="' + NM.esc(where) + '">' + NM.esc(where) + "</span>" : "") + "</span></button>";
+    }
+    function rowState(chat) {
+      if (chat.kind === "direct") return chat.members[0].state_text || "Runs outside this server";
+      var managed = chat.members.filter(function (m) { return m.state; });
+      if (!managed.length) return "";
+      var running = managed.filter(function (m) { return m.state === "idle" || m.state === "working"; }).length;
+      return running + " of " + managed.length + " running";
     }
     function canManage() { return !!(sessions.data() && sessions.data().can_manage); }
     function any() { return !!lists && (lists.recent.length + lists.older.length + lists.archived.length) > 0; }
@@ -1115,9 +1118,20 @@
         return loadList().then(function () { if (start && !openId) open(start, { replace: true }); else if (openId) loadView(); });
       });
     }
+    /* On a phone an open chat takes exactly the screen under the page header, however that header wraps,
+       so the chat scrolls and the page does not. Whatever sits below it (the page's own bottom room) is kept. */
+    function fitPhone() {
+      root.style.removeProperty("--ac-h");
+      if (NM.atLeast("panes").matches || root.getAttribute("data-view") !== "chat" || root.hidden) return;
+      var top = root.getBoundingClientRect().top + window.scrollY;
+      var below = document.documentElement.scrollHeight - (top + root.offsetHeight);
+      root.style.setProperty("--ac-h", Math.max(window.innerHeight - top - below, 320) + "px");
+    }
+    new MutationObserver(fitPhone).observe(root, { attributes: true, attributeFilter: ["data-view", "hidden"] });
+    window.addEventListener("resize", fitPhone);
     if (seenBefore()) { root.hidden = false; listHost.innerHTML = '<div class="empty">Loading…</div>'; }
     if (opts && opts.autoload !== false) load();
-    return { load: load, any: any, canManage: canManage, newAgent: function () { sessions.newAgent(); } };
+    return { load: load, any: any, seenBefore: seenBefore, canManage: canManage, newAgent: function () { sessions.newAgent(); } };
   }
 
   NM.agentChats = { hasTag: hasTag, switchQuestion: switchQuestion, statusLine: statusLine, noAnswer: noAnswer, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };

@@ -5796,15 +5796,11 @@ button.ac-folder::after {
   inset: -6px -4px;
   content: "";
 }
-.ac-row-folder {
-  flex: none;
-  max-width: 14ch;
+/* Whether the agents run and where they work, in words; it wraps on a phone, where there is no hover. */
+.ac-row-where {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ac-row-folder::before {
-  content: "· ";
 }
 .ac-row-when {
   margin-left: auto;
@@ -6307,7 +6303,12 @@ button.ac-folder::after {
 @media (max-width: 839.98px) {
   .ac {
     grid-template-columns: minmax(0, 1fr);
-    height: calc(100dvh - var(--tabbar-h) - 140px);
+    height: var(--ac-h, calc(100dvh - var(--tabbar-h) - 140px));
+    margin-bottom: 0;
+  }
+  .ac-row-where {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
   .ac[data-view="chat"] .ac-list,
   .ac[data-view="list"] .ac-chat {
@@ -7388,4 +7389,12 @@ html[data-auto-key-hidden] .auto-key-banner {
 }
 .as-full-ok[hidden] {
   display: none;
+}
+/* Agents page: Chats or Manage. Without chats the strip is hidden and Manage is all there is. */
+body[data-agents-tab="chats"] #agents-manage,
+body[data-agents-tab="manage"] #agent-chats {
+  display: none;
+}
+.agents-tabs {
+  margin-bottom: 12px;
 }

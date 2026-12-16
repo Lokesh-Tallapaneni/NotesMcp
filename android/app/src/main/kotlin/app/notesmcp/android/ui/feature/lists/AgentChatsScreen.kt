@@ -33,6 +33,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.chatFolders
+import app.notesmcp.android.domain.format.runningCount
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
@@ -162,17 +163,26 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                     style = if (chat.unread) unreadTitle() else AppTheme.type.bodyStrong,
                     maxLines = 1
                 )
-                val folders = chatFolders(chat.members)
-                if (folders.isNotEmpty()) RowDetail("· $folders", maxLines = 1)
                 if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
             }
             RowDetail(previewText(chat), maxLines = 1)
+            // Whether its agents run and the whole folder they work in, in words: a phone has no tooltip.
+            val where = listOf(rowState(chat, agent), chatFolders(chat.members)).filter { it.isNotEmpty() }
+            if (where.isNotEmpty()) RowDetail(where.joinToString(" · "))
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             chat.lastActivityAt?.let { RowDetail(postTime(it)) }
             if (chat.waiting > 0) WaitingBadge(chat.waiting)
         }
     }
+}
+
+/** A direct chat's agent state in words; a group's "2 of 3 running"; "" for a group NotesMCP runs none of. */
+@Composable
+private fun rowState(chat: Chat, agent: ChatMember?): String {
+    if (agent != null) return memberState(agent) ?: stringResource(R.string.agents_chat_outside)
+    val (running, managed) = runningCount(chat.members) ?: return ""
+    return stringResource(R.string.agents_chat_running_of, running, managed)
 }
 
 /**

@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from os import sep
 from pathlib import Path
 from typing import Any
 
@@ -394,10 +395,7 @@ async def test_new_group_chat_dialog(live: Live) -> None:
                 "el => getComputedStyle(el, '::before').animationName"
             ),
             "rows": page.locator(".ac-list [data-chat]").count(),
-            "folders": page.locator(".ac-list .ac-row-folder").all_inner_texts(),
-            "row_tips": page.locator(".ac-list .ac-row-folder").evaluate_all(
-                "els => els.map(e => e.title)"
-            ),
+            "wheres": page.locator(".ac-list .ac-row-where").all_inner_texts(),
             "folder_tip": chat.locator(".ac-member .ac-folder").first.get_attribute("title"),
             "chips": chat.locator(".ac-member").evaluate_all(
                 "els => els.map(e => [e.querySelector('.ac-name').textContent,"
@@ -420,10 +418,16 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert sorted(out["members"]) == ["Builder builder Running", "Planner planner Running"]
     assert out["pulse"] == "none"
     assert out["rows"] == 3
-    # Each row names the folder its agents work in, so chats about one project read together.
-    assert sorted(out["folders"]) == ["builder", "builder, planner", "planner"]
-    # A cut-off folder label shows the full path(s) on hover.
-    assert all(tip.endswith(("builder", "planner")) for tip in out["row_tips"])
+    # Each row says in words whether its agents run and the full folder they work in: a phone has no
+    # hover to read a tooltip, and a dot's colour alone says nothing.
+    root = str(live.root)
+    assert sorted(w.replace(root, "~") for w in out["wheres"]) == sorted(
+        [
+            f"Running · ~{sep}builder",
+            f"Running · ~{sep}planner",
+            f"2 of 2 running · ~{sep}builder, ~{sep}planner",
+        ]
+    ), out["wheres"]
     assert out["folder_tip"] is not None and out["folder_tip"].endswith(("builder", "planner"))
     # Each agent has its own chip colour, so a glance tells who is who.
     colours = dict(out["chips"])
@@ -490,6 +494,40 @@ async def test_phone_width_list_then_chat_with_back(live: Live) -> None:
     out = await _browse(live, PHONE, run)
     assert out["errors"] == []
     assert out == {"chat_hidden_first": True, "list_hidden": True, "fits": True, "errors": []}
+
+
+async def test_on_a_phone_chats_are_the_page_and_the_rest_is_under_manage(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        tabs = page.get_by_role("tablist", name="Agents page")
+        chats_tab = tabs.get_by_role("tab", name="Chats")
+        expect(chats_tab).to_have_attribute("aria-selected", "true")
+        rules_hidden = page.locator("#agent-rules").is_hidden()
+        _open_chat(page, "Planner")
+        # The open chat fills the screen: the page itself does not scroll under it.
+        page_scrolls = page.evaluate("document.documentElement.scrollHeight - window.innerHeight")
+        page.get_by_role("button", name="All chats").click()
+        tabs.get_by_role("tab", name="Manage").click()
+        expect(page.locator("#agent-rules")).to_be_visible()
+        chats_hidden = page.locator("#agent-chats").is_hidden()
+        url = page.url
+        page.reload()
+        expect(tabs.get_by_role("tab", name="Manage")).to_have_attribute("aria-selected", "true")
+        return {
+            "rules_hidden": rules_hidden,
+            "page_scrolls": page_scrolls,
+            "chats_hidden": chats_hidden,
+            "url": url,
+            "manage_after_reload": page.locator("#agent-rules").is_visible(),
+        }
+
+    out = await _browse(live, PHONE, run)
+    assert out["errors"] == []
+    assert out["rules_hidden"] is True and out["chats_hidden"] is True, out
+    assert out["page_scrolls"] <= 1, out
+    assert out["url"].endswith("/agents?tab=manage"), out
+    assert out["manage_after_reload"] is True
 
 
 async def test_another_device_cannot_add_agents(live: Live) -> None:
