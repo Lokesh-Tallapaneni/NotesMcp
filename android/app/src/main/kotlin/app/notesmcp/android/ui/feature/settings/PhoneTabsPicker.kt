@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -57,7 +56,7 @@ fun PhoneTabsPicker(choice: TabsChoice, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (choose == null) {
             val labels = choice.options.filter { it.first in choice.chosen }.joinToString(", ") { it.second }
-            FieldRow(stringResource(R.string.phone_tabs_title), labels, inset = 0.dp)
+            FieldRow(stringResource(R.string.phone_tabs_title), labels)
             choice.unavailable?.let { MutedText(stringResource(it)) }
             return@Column
         }

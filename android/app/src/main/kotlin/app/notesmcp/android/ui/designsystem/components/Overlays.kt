@@ -290,9 +290,8 @@ fun AppDialog(
                     AppText(title, style = AppTheme.type.dialogTitle)
                     Column(
                         Modifier.padding(top = Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        content = content
-                    )
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                    ) { InsetApplied { content() } }
                 }
             }
         }
@@ -395,7 +394,7 @@ fun BottomSheet(
                         .clip(CircleShape)
                         .background(colors.lineStrong)
                 )
-                content()
+                InsetApplied { content() }
             }
         }
         LaunchedEffect(visible) {

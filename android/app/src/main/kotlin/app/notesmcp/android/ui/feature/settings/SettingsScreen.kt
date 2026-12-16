@@ -30,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -333,11 +332,7 @@ private fun AppearancePanel(
             val choose = palette.choose
             if (choose == null) {
                 // It cannot be changed from here now, so it reads as information, not as a control.
-                FieldRow(
-                    stringResource(R.string.settings_palette),
-                    stringResource(palette.current.label()),
-                    inset = 0.dp
-                )
+                FieldRow(stringResource(R.string.settings_palette), stringResource(palette.current.label()))
                 palette.unavailable?.let { MutedText(stringResource(it)) }
             } else {
                 SegmentedControl(
@@ -482,7 +477,6 @@ private fun ServerZone(zone: String, source: String?) {
         "fallback" -> stringResource(R.string.settings_zone_fallback)
         else -> null
     }
-    // The section already has its margin, so the row adds none and lines up with the lines above it.
-    FieldRow(stringResource(R.string.settings_server_zone), listOfNotNull(zone, how).joinToString(" · "), inset = 0.dp)
+    FieldRow(stringResource(R.string.settings_server_zone), listOfNotNull(zone, how).joinToString(" · "))
     if (source == "fallback") Banner(stringResource(R.string.settings_zone_fallback_notice), tone = BannerTone.WARNING)
 }

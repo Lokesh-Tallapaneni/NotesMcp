@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppResult
@@ -203,8 +204,10 @@ private fun AgentKeyRow(key: AgentKey) {
                 stringResource(key.scope.label()),
                 stringResource(R.string.agents_changes, key.changesToday, key.changesWeek),
                 key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }
-            ).joinToString(" · ")
+            ).joinToString(" · "),
+            // The row already has the page margin.
+            inset = 0.dp
         )
-        if (key.reach.isNotBlank()) MutedText(stringResource(R.string.agents_reaches, key.reach))
+        if (key.reach.isNotBlank()) MutedText(stringResource(R.string.agents_reaches, key.reach), inset = 0.dp)
     }
 }

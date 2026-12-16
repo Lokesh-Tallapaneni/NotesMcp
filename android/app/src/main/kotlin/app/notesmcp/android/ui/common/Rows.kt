@@ -29,6 +29,7 @@ import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.LocalRowInset
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.divider
@@ -101,10 +102,10 @@ fun SectionHeader(
 
 /** Muted one-line text for an empty group. */
 @Composable
-fun MutedText(text: String, modifier: Modifier = Modifier) {
+fun MutedText(text: String, modifier: Modifier = Modifier, inset: Dp = LocalRowInset.current) {
     AppText(
         text,
-        modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        modifier = modifier.padding(horizontal = inset, vertical = Spacing.sm),
         style = AppTheme.type.secondary,
         color = AppTheme.colors.ink3
     )
@@ -250,8 +251,8 @@ fun FieldRow(
     value: String,
     modifier: Modifier = Modifier,
     problem: String? = null,
-    /** The row's own side margin: a page's; none inside a card or section that already has one. */
-    inset: Dp = Spacing.lg
+    /** The row's own side margin: a page's on a page, none inside a dialog, sheet or card (see [LocalRowInset]). */
+    inset: Dp = LocalRowInset.current
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = inset, vertical = Spacing.xs),
