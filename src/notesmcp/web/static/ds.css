@@ -7318,3 +7318,35 @@ body[data-page="notes"] .note-tools {
   justify-content: flex-end;
   margin-top: 16px;
 }
+/* Settings that are only stated here: name beside value, stacked on a phone. */
+.config-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.config-list dt {
+  font-weight: var(--fw-medium);
+}
+.config-list dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 599.98px) {
+  .config-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .config-list dd + dt {
+    margin-top: 8px;
+  }
+}
+.export-more {
+  margin: 8px 0 12px;
+}
+.export-more > summary {
+  cursor: pointer;
+  min-height: 24px;
+  color: var(--ink-2);
+}

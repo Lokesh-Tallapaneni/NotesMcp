@@ -25,7 +25,7 @@ def _flow(server: Server, width: int) -> dict[str, Any]:
         _sign_in(page, server, "data")
         note = page.locator("#db-note")
         expect(note).to_be_visible()
-        panel = note.locator("xpath=..")
+        panel = page.locator("#server-config")
         out = {
             "text": note.inner_text(),
             "controls": panel.locator("input, select, button, a").count(),

@@ -146,7 +146,16 @@ def _data_pane(server: Server) -> dict[str, object]:
         link = page.locator("#export-link")
         link.wait_for()
         out["href"] = link.get_attribute("href")
-        out["retention_shown"] = page.get_by_role("heading", name="Retention").count() == 1
+        out["retention_shown"] = (
+            page.locator("#server-config dt", has_text="Retention").count() == 1
+        )
+        out["config_terms"] = page.locator("#server-config dt").all_inner_texts()
+        out["headings"] = page.locator("#pane h2").all_inner_texts()
+        out["export_lede_words"] = len(page.locator("#export-lede").inner_text().split())
+        more = page.locator("#pane details", has_text="What is included")
+        out["detail_folded"] = more.get_attribute("open") is None
+        more.locator("summary").click()
+        out["detail_names_backup"] = "notesmcp --backup FILE" in more.inner_text()
         with page.expect_download() as dl:
             link.click()
         out["filename"] = dl.value.suggested_filename
@@ -157,6 +166,11 @@ def _data_pane(server: Server) -> dict[str, object]:
 async def test_the_data_tab_offers_a_json_export_download(locked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _data_pane(locked))
     assert out["href"] == "/api/v1/export" and out["retention_shown"] is True
+    # One sentence on Export, the detail folded; the read-only settings in one list.
+    assert out["export_lede_words"] <= 15 and out["detail_folded"] is True, out
+    assert out["detail_names_backup"] is True, out
+    assert out["config_terms"] == ["Time zone", "Database", "Retention"], out
+    assert out["headings"][:2] == ["Export", "Server configuration"], out
     assert str(out["filename"]).startswith("notesmcp-export-") and str(out["filename"]).endswith(
         ".json"
     )
