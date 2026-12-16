@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,7 +68,7 @@ fun QuickAddSheet(
     var picker by rememberSaveable { mutableStateOf<QuickAddPicker?>(null) }
     val close = { picker = null }
     val recent = LocalRecentProjects.current
-    BottomSheet(visible = visible, onDismiss = onClose, modifier = Modifier.imePadding()) {
+    BottomSheet(visible = visible, onDismiss = onClose) {
         QuickAddContent(state, viewModel::onEvent, focusNow = visible && picker == null) { picker = it }
     }
     QuickAddPickers(if (visible) picker else null, state, viewModel::now, viewModel::onEvent, close)

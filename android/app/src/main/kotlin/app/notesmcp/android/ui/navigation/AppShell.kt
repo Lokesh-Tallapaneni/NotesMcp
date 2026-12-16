@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -127,6 +129,7 @@ fun AppShell(
             }
         }
     }
+    var barHeight by remember { mutableIntStateOf(0) }
     CompositionLocalProvider(LocalSheetTracker provides sheets) {
         Box(modifier.fillMaxSize().background(AppTheme.colors.bg).windowInsetsPadding(sideInsets)) {
             // One layout for every size, with the bars as optional siblings: the screen is composed in the same place
@@ -138,12 +141,16 @@ fun AppShell(
                     Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(Modifier.weight(1f)) { body() }
+                    // The bar already covers this much of the screen's bottom (navigation bar included), so the
+                    // body's keyboard padding counts only the keyboard above it, as a Scaffold's content does.
+                    val underBar = if (windowSize == WindowSize.COMPACT) barHeight else 0
+                    Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets(bottom = underBar))) { body() }
                     if (windowSize == WindowSize.COMPACT) {
                         BottomNavBar(
                             phoneEntries,
                             phoneSelected,
                             onKey,
+                            modifier = Modifier.onSizeChanged { barHeight = it.height },
                             onLongPress = { tabsOpen = true }.takeIf { chooseTabs != null },
                             longPressLabel = stringResource(R.string.nav_choose_tabs)
                         )
