@@ -58,7 +58,11 @@ data class RowContent(
     /** A short muted word above the title (a link's type), as the web's pill. */
     val kicker: String? = null,
     /** How many lines the title may take before "…"; at large font it takes at least two. */
-    val titleLines: Int = 1
+    val titleLines: Int = 1,
+    /** Short muted text at the end of the title line (a note's date): never the part that is cut. */
+    val aside: String? = null,
+    /** How many lines [meta] may take; a note keeps its tags and preview to one. */
+    val metaLines: Int = META_MAX_LINES
 )
 
 /**
@@ -134,19 +138,31 @@ fun ListRow(
                     Motion.feedback(Motion.BASE),
                     label = "titleColor"
                 )
-                AppText(
-                    content.title,
-                    style = AppTheme.type.bodyStrong.copy(
-                        textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = titleColor,
-                    maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
-                        maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
-                    } else {
-                        content.titleLines
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(
+                        content.title,
+                        modifier = Modifier.weight(1f),
+                        style = AppTheme.type.bodyStrong.copy(
+                            textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = titleColor,
+                        maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                            maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
+                        } else {
+                            content.titleLines
+                        }
+                    )
+                    content.aside?.let { aside ->
+                        AppText(
+                            aside,
+                            modifier = Modifier.padding(start = Spacing.sm),
+                            style = AppTheme.type.caption,
+                            color = colors.ink3,
+                            maxLines = 1
+                        )
                     }
-                )
-                MetaLines(content.due, content.meta, colors.ink3)
+                }
+                MetaLines(content.due, content.meta, colors.ink3, content.metaLines)
             }
             if (content.pending) PendingBadge()
             if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
@@ -159,7 +175,7 @@ fun ListRow(
  * text gets its own line with no limit, so it can never be the part that is cut.
  */
 @Composable
-private fun MetaLines(due: String?, meta: List<String>, color: Color) {
+private fun MetaLines(due: String?, meta: List<String>, color: Color, maxLines: Int) {
     val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     if (due != null && large) {
         AppText(due, style = AppTheme.type.caption, color = color)
@@ -174,7 +190,7 @@ private fun MetaLines(due: String?, meta: List<String>, color: Color) {
             line.joinToString(META_SEPARATOR),
             style = AppTheme.type.caption,
             color = color,
-            maxLines = META_MAX_LINES
+            maxLines = maxLines
         )
     }
 }

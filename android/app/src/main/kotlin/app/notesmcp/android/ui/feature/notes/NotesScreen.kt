@@ -1,9 +1,11 @@
 package app.notesmcp.android.ui.feature.notes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,12 +13,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.NotesPage
 import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalSearchFor
@@ -36,7 +40,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
-/** Notes grouped by how recently they changed, with a filter box. Tapping a note opens the reader. */
+/** Notes grouped by how recently they changed; the funnel opens a filter box, as on Tasks. Tapping opens the reader. */
 @Composable
 fun NotesRoute(
     viewModel: ResourceViewModel<NotesPage>,
@@ -46,11 +50,37 @@ fun NotesRoute(
     onLoadMore: suspend () -> Unit = {}
 ) {
     var filter by rememberSaveable { mutableStateOf("") }
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    // Back closes the box and clears it, so a hidden filter never narrows the list.
+    BackHandler(enabled = filtering || filter.isNotEmpty()) {
+        filter = ""
+        filtering = false
+    }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val zone = LocalServerZone.current
-    ResourceRoute(viewModel, stringResource(R.string.notes_title), modifier) { page ->
-        notesContent(page.notes, today, filter, { filter = it }, onOpen, zone, more = page.left)
+    ResourceRoute(
+        viewModel,
+        stringResource(R.string.notes_title),
+        modifier,
+        headerEnd = {
+            HeaderIconButton(
+                R.drawable.ic_filter,
+                stringResource(R.string.notes_filter_open),
+                { filtering = !filtering }
+            )
+        }
+    ) { page ->
+        notesContent(
+            page.notes,
+            today,
+            filter,
+            { filter = it },
+            onOpen,
+            zone,
+            more = page.left,
+            filtering = filtering
+        )
         if (page.left > 0) {
             item(key = "load-more", contentType = "load-more") {
                 LoadMoreRow(page.left, loading) {
@@ -76,16 +106,11 @@ fun LazyListScope.notesContent(
     onOpen: (String) -> Unit,
     zone: ZoneId? = null,
     /** Notes the server holds that are not loaded yet: the filter then reads only part of them. */
-    more: Int = 0
+    more: Int = 0,
+    /** The funnel is open; a filter in use shows its box either way. */
+    filtering: Boolean = false
 ) {
-    item(key = "filter", contentType = "filter") {
-        AppTextField(
-            value = filter,
-            onValueChange = onFilter,
-            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            placeholder = stringResource(R.string.notes_filter_placeholder)
-        )
-    }
+    if (filtering || filter.isNotEmpty()) item(key = "filter", contentType = "filter") { FilterBox(filter, onFilter) }
     val shown = NoteGroups.filter(notes, filter)
     if (shown.isEmpty()) {
         item(key = "empty", contentType = "empty") {
@@ -114,6 +139,20 @@ fun LazyListScope.notesContent(
         }
     }
     searchedOnlyLoaded(notes.size, filter, more)
+}
+
+@Composable
+private fun FilterBox(filter: String, onFilter: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    // Opened empty means the person tapped the funnel to type, so the cursor goes there.
+    LaunchedEffect(Unit) { if (filter.isEmpty()) focus.requestFocus() }
+    AppTextField(
+        value = filter,
+        onValueChange = onFilter,
+        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        placeholder = stringResource(R.string.notes_filter_placeholder),
+        focusRequester = focus
+    )
 }
 
 /** Below the list, as on the web: a filter read only the [loaded] notes, so offer the search over all of them. */

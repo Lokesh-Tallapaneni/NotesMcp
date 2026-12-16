@@ -113,11 +113,8 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
         it > 0
     }?.let { stringResource(R.string.row_more_tags, it) }
     val tags = noteTagLine(note.tags, extraTags)
-    val meta = listOfNotNull(
-        note.preview.takeIf { it.isNotBlank() },
-        tags.takeIf { it.isNotBlank() },
-        date.takeIf { it.isNotBlank() }
-    )
+    // The date ends the title line so a long preview can never push it out; tags come first on the line below.
+    val meta = listOfNotNull(tags.takeIf { it.isNotBlank() }, note.preview.takeIf { it.isNotBlank() })
     ListRow(
         RowContent(
             note.title,
@@ -125,10 +122,9 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
             meta,
             source = note.source,
             done = note.done,
-            speakable = (
-                listOf(note.title) +
-                    meta
-                ).joinToString(", ")
+            speakable = (listOf(note.title, date) + meta).filter { it.isNotBlank() }.joinToString(", "),
+            aside = date.takeIf { it.isNotBlank() },
+            metaLines = 1
         ),
         onClick,
         modifier.padding(horizontal = Spacing.md),
