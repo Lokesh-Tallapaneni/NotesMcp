@@ -6,7 +6,7 @@ record type's table). Each page checks its own state and keeps its own cap.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core import limits
@@ -29,6 +29,16 @@ RECORD_KEYS = ("sort", "filters", "cols", "q", "layout", "group")
 RECORD_LAYOUTS = {"table", "board"}
 TASK_LAYOUTS = {"list", "board"}
 DIRECTIONS = ("asc", "desc")
+
+
+class SavedView(TypedDict):
+    """A view as a route answers it: page, name, choices, and what the page can no longer show."""
+
+    id: str
+    scope: str
+    name: str
+    state: dict[str, Any]
+    dropped: list[str]
 
 
 def _refuse_unknown(raw: dict[str, Any], known: set[str] | tuple[str, ...]) -> None:
@@ -251,7 +261,7 @@ async def create_view(
     return {**saved, "dropped": []}
 
 
-async def rename_view(agg: AggregatorService, view_id: str, name: str) -> dict[str, Any]:
+async def rename_view(agg: AggregatorService, view_id: str, name: str) -> SavedView:
     """Give a view a new name; its choices stay as they are."""
     clean = _clean_name(name)
     if await agg.cache.get_saved_view(view_id) is None:
@@ -259,7 +269,13 @@ async def rename_view(agg: AggregatorService, view_id: str, name: str) -> dict[s
     renamed = await agg.cache.rename_saved_view(view_id, clean)
     if renamed is None:
         raise ConflictError(f"a view named {clean!r} already exists")
-    return {**renamed, "dropped": []}
+    return SavedView(
+        id=renamed["id"],
+        scope=renamed["scope"],
+        name=renamed["name"],
+        state=renamed["state"],
+        dropped=[],
+    )
 
 
 async def delete_view(agg: AggregatorService, view_id: str) -> None:
