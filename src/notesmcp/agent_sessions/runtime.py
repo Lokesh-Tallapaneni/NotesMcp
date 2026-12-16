@@ -1,12 +1,16 @@
 """The contract every agent runtime (Claude Code, Codex, ACP agents) implements.
 
 A runtime owns one long-lived session. ``run_turn`` blocks until the agent finishes the turn or
-the supervisor's limits end it; the supervisor calls it through ``asyncio.to_thread``.
+the supervisor's limits end it; the supervisor calls it through ``asyncio.to_thread``. Each
+runtime lives in ``runtimes/<name>/`` and declares a ``RuntimeSpec`` as ``SPEC`` in its
+``spec.py``; this module imports only the standard library so a spec stays light to discover.
 """
 
 from __future__ import annotations
 
 import re
+import shutil
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -140,14 +144,71 @@ class Runtime(Protocol):
         """End the session and kill its process tree."""
 
 
+RuntimeFactory = Callable[[RuntimeConfig], Runtime]
+
+
+@dataclass(frozen=True, slots=True)
+class ProgramSearch:
+    """How to find a runtime's program: commands tried in order, then extra folders."""
+
+    # (program, extra args), e.g. ("hermes", ("acp",)).
+    commands: tuple[tuple[str, tuple[str, ...]], ...]
+    # Folders searched when the program is not on PATH.
+    extra_dirs: tuple[Path, ...] = ()
+
+    def find(self) -> tuple[str, ...] | None:
+        """The argv that starts the runtime, or None when it is not installed here."""
+        for program, args in self.commands:
+            found = shutil.which(program)
+            if found is None:
+                name = f"{program}.exe" if sys.platform == "win32" else program
+                found = next((str(d / name) for d in self.extra_dirs if (d / name).is_file()), None)
+            if found is not None:
+                return (found, *args)
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSpec:
+    """A runtime's manifest, declared as ``SPEC`` in ``runtimes/<name>/spec.py``."""
+
+    # The name stored in ``managed_agents.runtime``; it must match the folder.
+    name: str
+    label: str
+    # The program a person installs, as named in "not installed" messages.
+    program_name: str
+    program: ProgramSearch
+    # Imports the runtime module only when a session starts.
+    load: Callable[[], RuntimeFactory]
+    order: int = 100
+
+    def find_program(self) -> tuple[str, ...] | None:
+        return self.program.find()
+
+    def missing_text(self) -> str:
+        return f"{self.label} ({self.program_name}) is not installed on this computer"
+
+    def require_program(self, configured: tuple[str, ...] | None) -> tuple[str, ...]:
+        """The argv to start: the configured one, else the installed program."""
+        if configured is not None:
+            return configured
+        found = self.find_program()
+        if found is None:
+            raise TurnError("crashed", self.missing_text())
+        return found
+
+
 __all__ = [
     "MCP_SERVER_NAME",
     "PERMISSION_MODES",
+    "ProgramSearch",
     "Progress",
     "ProgressKind",
     "ProgressSink",
     "Runtime",
     "RuntimeConfig",
+    "RuntimeFactory",
+    "RuntimeSpec",
     "StepOutcome",
     "TurnError",
     "TurnErrorKind",

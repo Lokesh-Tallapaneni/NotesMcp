@@ -1,17 +1,15 @@
-"""Agents that speak the Agent Client Protocol over stdio, kept in one session (Hermes first).
+"""Agents that speak the Agent Client Protocol over stdio, kept in one session.
 
 Each turn is ``session/prompt``; the reply is the ``agent_message_chunk`` text streamed before the
 request returns its ``stopReason``. The agent's permission requests are answered from the
-agent's mode, since nobody is there to answer them. Another ACP agent is one more ``AcpAgent``.
+agent's mode, since nobody is there to answer them. An ACP agent is a runtime folder whose
+runtime subclasses ``AcpRuntime`` with its own ``RuntimeSpec`` (``hermes/``).
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import shutil
-import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,6 +19,7 @@ from notesmcp.agent_sessions.runtime import (
     Progress,
     ProgressSink,
     RuntimeConfig,
+    RuntimeSpec,
     StepOutcome,
     TurnError,
     TurnResult,
@@ -39,46 +38,6 @@ _ACP_OUTCOMES: Final[dict[str, StepOutcome]] = {"completed": "done", "failed": "
 # ACP tool kinds as the Claude Code tool names ``step_label`` knows.
 _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "Edit",
                      "execute": "Bash", "search": "Grep"}  # fmt: skip
-
-
-@dataclass(frozen=True, slots=True)
-class AcpAgent:
-    label: str
-    # Ways to start the agent in ACP mode, tried in order: (program, extra args).
-    commands: tuple[tuple[str, tuple[str, ...]], ...]
-    # Folders searched when the program is not on PATH.
-    extra_dirs: tuple[Path, ...] = ()
-
-
-def _hermes_dirs() -> tuple[Path, ...]:
-    home = Path.home()
-    local = os.environ.get("LOCALAPPDATA")
-    dirs = [home / ".local" / "bin", home / ".hermes" / "bin"]
-    if local:
-        dirs.insert(0, Path(local) / "hermes" / "bin")
-    return tuple(dirs)
-
-
-HERMES: Final = AcpAgent(
-    label="Hermes Agent",
-    commands=(("hermes-acp", ()), ("hermes", ("acp",))),
-    extra_dirs=_hermes_dirs(),
-)
-
-
-def find_program(agent: AcpAgent) -> tuple[str, ...] | None:
-    """The argv that starts ``agent`` in ACP mode, or None when it is not installed."""
-    for program, args in agent.commands:
-        found = shutil.which(program)
-        if found is None:
-            for folder in agent.extra_dirs:
-                path = folder / (f"{program}.exe" if sys.platform == "win32" else program)
-                if path.is_file():
-                    found = str(path)
-                    break
-        if found is not None:
-            return (found, *args)
-    return None
 
 
 def _inside(path: str, folder: Path) -> bool:
@@ -111,9 +70,9 @@ def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
 class AcpRuntime:
     """One ACP session; see ``runtime.Runtime``."""
 
-    def __init__(self, config: RuntimeConfig, agent: AcpAgent = HERMES) -> None:
+    def __init__(self, config: RuntimeConfig, spec: RuntimeSpec) -> None:
         self._config = config
-        self._agent = agent
+        self._spec = spec
         self._child = ChildProcess()
         self._session_ref = config.session_ref
         self._rpc: JsonRpc | None = None
@@ -126,7 +85,7 @@ class AcpRuntime:
 
     @property
     def label(self) -> str:
-        return self._agent.label
+        return self._spec.label
 
     @property
     def session_ref(self) -> str | None:
@@ -137,12 +96,7 @@ class AcpRuntime:
         return self._child.alive
 
     def _program(self) -> tuple[str, ...]:
-        if self._config.program is not None:
-            return self._config.program
-        found = find_program(self._agent)
-        if found is None:
-            raise TurnError("crashed", f"{self._agent.label} is not installed on this computer")
-        return found
+        return self._spec.require_program(self._config.program)
 
     def _mcp_servers(self) -> list[dict[str, Any]]:
         cfg = self._config
@@ -160,7 +114,7 @@ class AcpRuntime:
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         self._rpc = JsonRpc(
-            StdioTransport(self._child, self._agent.label),
+            StdioTransport(self._child, self._spec.label),
             header=True,
             on_notification=self._on_notification,
             on_request=self._on_request,
@@ -261,7 +215,7 @@ class AcpRuntime:
     ) -> TurnResult:
         rpc = self._rpc
         if rpc is None or not self.alive:
-            raise TurnError("crashed", f"{self._agent.label} is not running")
+            raise TurnError("crashed", f"{self._spec.label} is not running")
         self._turn_text, self._sent_to, self._in_turn = [], set(), True
         self._progress, self._step_labels = on_progress, {}
         prompt = {"sessionId": self._session_ref, "prompt": [{"type": "text", "text": text}]}
@@ -277,7 +231,7 @@ class AcpRuntime:
             self._in_turn, self._progress = False, None
         stop = str(result.get("stopReason") or "end_turn")
         if stop not in _OK_STOPS:
-            raise TurnError("refused", f"{self._agent.label} stopped: {stop}")
+            raise TurnError("refused", f"{self._spec.label} stopped: {stop}")
         return TurnResult(
             text="".join(self._turn_text).strip(),
             session_ref=self._session_ref,
@@ -290,8 +244,4 @@ class AcpRuntime:
         self._child.kill_tree()
 
 
-def hermes_runtime(config: RuntimeConfig) -> AcpRuntime:
-    return AcpRuntime(config, HERMES)
-
-
-__all__ = ["HERMES", "AcpAgent", "AcpRuntime", "find_program", "hermes_runtime"]
+__all__ = ["AcpRuntime"]

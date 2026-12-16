@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-import shutil
 import socket
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -30,6 +29,7 @@ from notesmcp.agent_sessions.runtime import (
 )
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
 from notesmcp.agent_sessions.runtimes._transports import WebSocketTransport
+from notesmcp.agent_sessions.runtimes.codex.spec import SPEC
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +58,6 @@ def _free_port() -> int:
 
 class CodexRuntime:
     """One Codex thread; see ``runtime.Runtime``."""
-
-    label: Final = "Codex"
-    program_name: Final = "codex"
 
     def __init__(self, config: RuntimeConfig) -> None:
         self._config = config
@@ -97,12 +94,7 @@ class CodexRuntime:
         )
 
     def _program(self) -> tuple[str, ...]:
-        if self._config.program is not None:
-            return self._config.program
-        found = shutil.which(self.program_name)
-        if found is None:
-            raise TurnError("crashed", "Codex (codex) is not installed on this computer")
-        return (found,)
+        return SPEC.require_program(self._config.program)
 
     def start(self) -> None:
         cfg = self._config
@@ -122,7 +114,7 @@ class CodexRuntime:
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         url = f"ws://127.0.0.1:{self._port}"
-        self._transport = WebSocketTransport.open(url, self._token, self._child, self.label)
+        self._transport = WebSocketTransport.open(url, self._token, self._child, SPEC.label)
         self._rpc = JsonRpc(
             self._transport,
             header=False,
@@ -214,7 +206,7 @@ class CodexRuntime:
     ) -> TurnResult:
         rpc = self._rpc
         if rpc is None or not self.alive:
-            raise TurnError("crashed", "Codex is not running")
+            raise TurnError("crashed", f"{SPEC.label} is not running")
         limits = Limits(idle_s=idle_s, cap_s=cap_s)
         rpc.drain()
         if self._busy:

@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from websockets.sync.client import connect
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agent_sessions.runtimes import RUNTIMES
-from notesmcp.agent_sessions.runtimes.codex import CodexRuntime
+from notesmcp.agent_sessions.runtimes.codex.runtime import CodexRuntime
 from tests.agent_sessions.conftest import fake_program
 
 
@@ -48,7 +48,7 @@ def _requests(path: Path, method: str) -> list[dict[str, object]]:
 
 
 def test_registered_as_codex() -> None:
-    assert RUNTIMES["codex"] is CodexRuntime
+    assert runtime_registry.factories()["codex"] is CodexRuntime
 
 
 def test_two_turns_one_thread_reply_is_the_final_message(tmp_path: Path, record: Path) -> None:

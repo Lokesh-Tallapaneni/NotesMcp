@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.managed import (
     DEFAULT_PAIR_LIMIT,
     INTERRUPTED,
@@ -32,11 +33,10 @@ from notesmcp.agent_sessions.managed import (
     AgentHost,
     ClaimLostError,
     ManagedAgent,
-    RuntimeFactory,
 )
 from notesmcp.agent_sessions.process import pid_alive
 from notesmcp.agent_sessions.progress import ProgressView
-from notesmcp.agent_sessions.runtimes import RUNTIMES
+from notesmcp.agent_sessions.runtime import RuntimeFactory
 from notesmcp.core.errors import ConfigError, NotFoundError
 from notesmcp.core.ulid import new_ulid
 
@@ -96,7 +96,7 @@ class Supervisor:
         wake: WakeRegistry,
         mcp_url: str,
         state_root: Path,
-        runtimes: Mapping[str, RuntimeFactory] = RUNTIMES,
+        runtimes: Mapping[str, RuntimeFactory] | None = None,
         pair_limit: int = DEFAULT_PAIR_LIMIT,
     ) -> None:
         self._agg = agg
@@ -105,7 +105,7 @@ class Supervisor:
             wake=wake,
             credentials=agg.credential_store,
             publish=agg.publish_event,
-            runtimes=runtimes,
+            runtimes=runtime_registry.factories() if runtimes is None else runtimes,
             mcp_url=mcp_url,
             state_root=state_root,
             pair_limit=pair_limit,

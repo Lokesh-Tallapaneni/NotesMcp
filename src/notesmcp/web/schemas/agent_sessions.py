@@ -16,7 +16,7 @@ class AgentPausedThreadResponse(WireModel):
 class AgentSessionResponse(WireModel):
     id: str
     name: str
-    # claude, codex or hermes, and how to show it.
+    # A registered runtime name (claude, codex, hermes, ...), and how to show it.
     runtime: str
     runtime_label: str
     workdir: str

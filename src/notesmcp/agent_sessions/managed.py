@@ -21,17 +21,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
     Runtime,
     RuntimeConfig,
+    RuntimeFactory,
     TurnError,
     TurnResult,
     limited_error,
 )
-from notesmcp.agent_sessions.runtimes import RUNTIME_LABELS
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import DuplicateAskError, NotesMCPError
 
@@ -122,7 +123,6 @@ _NOT_SENT_WHY: Final[dict[str, str]] = {
     "message_too_large": "it was too long",
 }
 
-RuntimeFactory = Callable[[RuntimeConfig], Runtime]
 Publish = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -912,7 +912,7 @@ def _member_line(
 ) -> str:
     """A peer as another agent reads it: what runs it and the job the person gave it, else what
     it says it does (quoted: its own words), and whether it waits out a usage limit."""
-    about = [RUNTIME_LABELS.get(agent.runtime, agent.runtime)] if agent is not None else []
+    about = [runtime_registry.label(agent.runtime)] if agent is not None else []
     if agent is not None and agent.role:
         about.append(f"role: {agent.role}")
     elif card:
@@ -981,7 +981,6 @@ __all__ = [
     "AgentHost",
     "Batch",
     "ManagedAgent",
-    "RuntimeFactory",
     "fit_reply",
     "token_source",
 ]

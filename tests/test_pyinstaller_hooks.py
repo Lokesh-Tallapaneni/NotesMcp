@@ -12,7 +12,7 @@ from pathlib import Path
 from notesmcp._pyinstaller import get_hook_dirs
 
 ROOT = Path(__file__).resolve().parents[1]
-SCANNED = ("notesmcp.sources", "notesmcp.web.api")
+SCANNED = ("notesmcp.sources", "notesmcp.web.api", "notesmcp.agent_sessions.runtimes")
 
 
 def test_each_scanned_package_has_a_hook_that_collects_it() -> None:

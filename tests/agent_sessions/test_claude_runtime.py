@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agent_sessions.runtimes import RUNTIMES
-from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
+from notesmcp.agent_sessions.runtimes.claude.runtime import ClaudeRuntime
 from tests.agent_sessions.conftest import fake_program
 
 
@@ -39,7 +39,7 @@ def _argv(path: Path) -> list[str]:
 
 
 def test_registered_as_claude() -> None:
-    assert RUNTIMES["claude"] is ClaudeRuntime
+    assert runtime_registry.factories()["claude"] is ClaudeRuntime
 
 
 def test_two_turns_one_process(tmp_path: Path) -> None:

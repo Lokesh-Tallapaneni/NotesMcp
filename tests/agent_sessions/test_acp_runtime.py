@@ -7,9 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agent_sessions.runtimes import RUNTIMES
-from notesmcp.agent_sessions.runtimes.acp import HERMES, AcpAgent, AcpRuntime, find_program
+from notesmcp.agent_sessions import runtime_registry
+from notesmcp.agent_sessions.runtime import (
+    ProgramSearch,
+    Progress,
+    RuntimeConfig,
+    TurnError,
+    TurnResult,
+)
+from notesmcp.agent_sessions.runtimes._acp import AcpRuntime
+from notesmcp.agent_sessions.runtimes.hermes.runtime import HermesRuntime
 from tests.agent_sessions.conftest import fake_program
 
 
@@ -39,7 +46,7 @@ def _sent(path: Path, method: str) -> list[dict[str, object]]:
 
 
 def _run(tmp_path: Path, *texts: str, **over: object) -> list[str]:
-    rt = AcpRuntime(_config(tmp_path, **over), HERMES)
+    rt = HermesRuntime(_config(tmp_path, **over))
     rt.start()
     try:
         return [rt.run_turn(t, idle_s=10, cap_s=30).text for t in texts]
@@ -48,7 +55,7 @@ def _run(tmp_path: Path, *texts: str, **over: object) -> list[str]:
 
 
 def test_hermes_is_registered() -> None:
-    rt = RUNTIMES["hermes"](_config(Path(".")))
+    rt = runtime_registry.factories()["hermes"](_config(Path(".")))
     assert isinstance(rt, AcpRuntime)
     assert rt.label == "Hermes Agent"
 
@@ -75,7 +82,7 @@ def test_new_session_gets_this_server_with_the_key(tmp_path: Path, requests: Pat
 def test_resume_loads_the_session_and_ignores_replayed_history(
     tmp_path: Path, requests: Path
 ) -> None:
-    rt = AcpRuntime(_config(tmp_path, session_ref="acp-old"), HERMES)
+    rt = HermesRuntime(_config(tmp_path, session_ref="acp-old"))
     rt.start()
     try:
         assert rt.session_ref == "acp-old"
@@ -86,14 +93,14 @@ def test_resume_loads_the_session_and_ignores_replayed_history(
 
 
 def test_a_session_that_cannot_load_starts_fresh(tmp_path: Path, requests: Path) -> None:
-    rt = AcpRuntime(_config(tmp_path, session_ref="gone"), HERMES)
+    rt = HermesRuntime(_config(tmp_path, session_ref="gone"))
     rt.start()
     rt.stop()
     assert rt.session_ref == "acp-session-1"
 
 
 def test_idle_cancels_then_raises(tmp_path: Path, requests: Path) -> None:
-    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt = HermesRuntime(_config(tmp_path))
     rt.start()
     try:
         with pytest.raises(TurnError) as caught:
@@ -105,7 +112,7 @@ def test_idle_cancels_then_raises(tmp_path: Path, requests: Path) -> None:
 
 
 def test_error_answer_is_refused(tmp_path: Path) -> None:
-    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt = HermesRuntime(_config(tmp_path))
     rt.start()
     try:
         with pytest.raises(TurnError) as caught:
@@ -116,7 +123,7 @@ def test_error_answer_is_refused(tmp_path: Path) -> None:
 
 
 def test_crash_is_crashed(tmp_path: Path) -> None:
-    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt = HermesRuntime(_config(tmp_path))
     rt.start()
     try:
         with pytest.raises(TurnError) as caught:
@@ -146,7 +153,7 @@ def test_permission_answers_follow_the_mode(
 
 
 def test_sent_to_from_send_message_tool_calls(tmp_path: Path) -> None:
-    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt = HermesRuntime(_config(tmp_path))
     rt.start()
     try:
         assert rt.run_turn("SEND:nmcp_bob", idle_s=10, cap_s=30).sent_to == frozenset({"nmcp_bob"})
@@ -154,17 +161,17 @@ def test_sent_to_from_send_message_tool_calls(tmp_path: Path) -> None:
         rt.stop()
 
 
-def test_find_program_looks_in_extra_dirs(tmp_path: Path) -> None:
+def test_program_search_looks_in_extra_dirs(tmp_path: Path) -> None:
     program = tmp_path / ("fake-acp.exe" if __import__("sys").platform == "win32" else "fake-acp")
     program.write_text("", encoding="utf-8")
-    agent = AcpAgent(label="X", commands=(("fake-acp", ("--acp",)),), extra_dirs=(tmp_path,))
-    assert find_program(agent) == (str(program), "--acp")
-    assert find_program(AcpAgent(label="Y", commands=(("no-such-acp", ()),))) is None
+    search = ProgramSearch(commands=(("fake-acp", ("--acp",)),), extra_dirs=(tmp_path,))
+    assert search.find() == (str(program), "--acp")
+    assert ProgramSearch(commands=(("no-such-acp", ()),)).find() is None
 
 
 def _streamed(tmp_path: Path, text: str) -> tuple[TurnResult, list[Progress]]:
     seen: list[Progress] = []
-    rt = AcpRuntime(_config(tmp_path), HERMES)
+    rt = HermesRuntime(_config(tmp_path))
     rt.start()
     try:
         result = rt.run_turn(text, idle_s=10, cap_s=30, on_progress=seen.append)

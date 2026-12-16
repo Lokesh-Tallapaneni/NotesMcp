@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,6 +27,7 @@ from notesmcp.agent_sessions.runtime import (
     limited_error,
     step_label,
 )
+from notesmcp.agent_sessions.runtimes.claude.spec import SPEC
 
 _READ_TOOLS: Final = "Read,Grep,Glob"
 _MODE_FLAGS: Final[dict[str, tuple[str, ...]]] = {
@@ -49,9 +49,6 @@ _GRACE_S: Final = 3.0
 class ClaudeRuntime:
     """One Claude Code session; see ``runtime.Runtime``."""
 
-    label: Final = "Claude Code"
-    program_name: Final = "claude"
-
     def __init__(self, config: RuntimeConfig) -> None:
         self._config = config
         self._child = ChildProcess()
@@ -70,12 +67,7 @@ class ClaudeRuntime:
         return self._child.pid
 
     def _program(self) -> tuple[str, ...]:
-        if self._config.program is not None:
-            return self._config.program
-        found = shutil.which(self.program_name)
-        if found is None:
-            raise TurnError("crashed", "Claude Code (claude) is not installed on this computer")
-        return (found,)
+        return SPEC.require_program(self._config.program)
 
     def _mcp_config_file(self) -> str:
         cfg = self._config
@@ -252,7 +244,7 @@ def _send_targets(event: dict[str, Any]) -> set[str]:
 
 def _exit_text(e: ChildExitedError) -> str:
     tail = e.stderr_tail.strip().splitlines()
-    return tail[-1] if tail else f"Claude Code exited (code {e.returncode})"
+    return tail[-1] if tail else f"{SPEC.label} exited (code {e.returncode})"
 
 
 __all__ = ["ClaudeRuntime"]

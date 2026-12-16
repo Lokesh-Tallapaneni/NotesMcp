@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.managed import (
     ANSWER_WINDOW,
     DEFAULT_PAIR_LIMIT,
@@ -22,12 +23,6 @@ from notesmcp.agent_sessions.managed import (
     token_source,
 )
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES
-from notesmcp.agent_sessions.runtimes import (
-    RUNTIME_LABELS,
-    RUNTIMES,
-    find_runtime_program,
-    missing_text,
-)
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
@@ -112,13 +107,20 @@ def workdir_example() -> str:
     return "/home/you/project"  # personal-scan: allow
 
 
+def find_runtime_program(runtime: str) -> str | None:
+    """Where the program behind ``runtime`` is on this computer, or None when it is missing."""
+    spec = runtime_registry.get(runtime)
+    found = spec.find_program() if spec is not None else None
+    return found[0] if found else None
+
+
 def runtimes_status() -> list[RuntimeStatus]:
     """Each runtime and whether its program is installed here (signing in is not checked)."""
     out = []
-    for runtime in RUNTIMES:
-        found = find_runtime_program(runtime) is not None
-        reason = None if found else missing_text(runtime)
-        out.append(RuntimeStatus(runtime, RUNTIME_LABELS[runtime], found, reason))
+    for spec in runtime_registry.specs():
+        found = find_runtime_program(spec.name) is not None
+        reason = None if found else spec.missing_text()
+        out.append(RuntimeStatus(spec.name, spec.label, found, reason))
     return out
 
 
@@ -161,7 +163,7 @@ async def _view(
         id=row.id,
         name=row.name,
         runtime=row.runtime,
-        runtime_label=RUNTIME_LABELS.get(row.runtime, row.runtime),
+        runtime_label=runtime_registry.label(row.runtime),
         workdir=row.workdir,
         permission_mode=row.permission_mode,
         model=model if isinstance(model, str) else None,
@@ -244,8 +246,9 @@ def _checked_role(role: str) -> str:
 
 
 def _checked_runtime(runtime: str) -> str:
-    if runtime not in RUNTIMES:
-        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    if runtime not in runtime_registry.names():
+        allowed = ", ".join(runtime_registry.names())
+        raise ValidationError(field="runtime", reason=f"Use one of: {allowed}.")
     return runtime
 
 
@@ -393,7 +396,7 @@ async def update_agent(
         if switch:
             settings.pop("model", None)
             settings["handoff"] = {
-                "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
+                "from": runtime_registry.label(row.runtime),
                 "at": datetime.now(UTC).isoformat(),
             }
         if model is not None:

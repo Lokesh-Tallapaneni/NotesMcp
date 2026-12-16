@@ -20,7 +20,7 @@ from notesmcp.agent_sessions import managed, mentioned
 from notesmcp.agent_sessions import supervisor as supervisor_module
 from notesmcp.agent_sessions.managed import CONTEXT_HEAD, NO_REPLY, RESUMED_NOTE, token_source
 from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
-from notesmcp.agent_sessions.runtimes.claude import ClaudeRuntime
+from notesmcp.agent_sessions.runtimes.claude.runtime import ClaudeRuntime
 from notesmcp.agent_sessions.supervisor import Supervisor
 from notesmcp.agents import messaging
 from notesmcp.agents.messaging import LOOPBACK_PREFIX
