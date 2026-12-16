@@ -222,16 +222,21 @@ async def list_views(agg: AggregatorService, page: str) -> list[dict[str, Any]]:
     return answered
 
 
-async def create_view(
-    agg: AggregatorService, page: str, name: str, state: dict[str, Any]
-) -> dict[str, Any]:
-    """Validate and store a view on its page."""
-    _require_scope(page)
+def _clean_name(name: str) -> str:
     clean = require_text(name, "name").strip()
     if not clean:
         raise ValidationError(field="name", reason="a view needs a name")
     if len(clean) > MAX_NAME:
         raise ValidationError(field="name", reason=f"a name is at most {MAX_NAME} characters")
+    return clean
+
+
+async def create_view(
+    agg: AggregatorService, page: str, name: str, state: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate and store a view on its page."""
+    _require_scope(page)
+    clean = _clean_name(name)
     if not isinstance(state, dict):
         raise ValidationError(field="state", reason="must be an object")
     if page == TASKS:
@@ -244,6 +249,17 @@ async def create_view(
     if saved is None:
         raise ConflictError(f"a view named {clean!r} already exists")
     return {**saved, "dropped": []}
+
+
+async def rename_view(agg: AggregatorService, view_id: str, name: str) -> dict[str, Any]:
+    """Give a view a new name; its choices stay as they are."""
+    clean = _clean_name(name)
+    if await agg.cache.get_saved_view(view_id) is None:
+        raise NotFoundError(f"saved view not found: {view_id}")
+    renamed = await agg.cache.rename_saved_view(view_id, clean)
+    if renamed is None:
+        raise ConflictError(f"a view named {clean!r} already exists")
+    return {**renamed, "dropped": []}
 
 
 async def delete_view(agg: AggregatorService, view_id: str) -> None:

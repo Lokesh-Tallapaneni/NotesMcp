@@ -198,6 +198,7 @@
       // A view belongs to one page: "tasks", or "record_type:<id>" for a record type's table.
       list: function (scope) { return get("/saved-views?scope=" + enc(scope)); },
       save: function (scope, name, state) { return post("/saved-views", { scope: scope, name: name, state: state }); },
+      rename: function (id, name) { return send("PATCH", "/saved-views/" + enc(id), { name: name }); },
       remove: function (id) { return send("DELETE", "/saved-views/" + enc(id)); }
     },
     settings: {

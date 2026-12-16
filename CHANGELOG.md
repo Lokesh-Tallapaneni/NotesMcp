@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- A saved Tasks view can be renamed: `PATCH /api/v1/saved-views/{id}` with `{name}` changes only the name (the same 60-character limit, and a 409 when another view on the page has that name in any case). On the web, double-click a view's tab or press F2 on it; on Android, Rename sits beside Delete in the view's ⋮. The toast reads "Renamed view: <name>" on both.
 - Choose the phone bar's tabs: up to four of Today, Inbox, Review, Tasks, Notes, Upcoming and every other page, with Menu holding the rest. Hold the bar, or use Settings › Appearance. The choice is kept on the server (`GET`/`PUT /api/v1/settings/phone-tabs`), so the web phone bar and the Android app share it. Review's and Agents' badges move from Menu to their own tab when they have one.
 - Tasks can be grouped by Source (Display › Group by, offered when two or more sources are connected, and kept by saved views). A task's source chip now opens the item in its own app (GitHub, Notion, Todoist and so on) in a new tab, on Tasks, the board, Today, the peek and the item page. Task rows carry `external_url` for this.
 - An item page shows only the properties an item has. Due date, Plan for, Repeat, Priority, Assignee, Project and File wait under one Add property menu, and choosing one opens its control. Attachments appear once there is a file, and a file dropped anywhere on the item is added.

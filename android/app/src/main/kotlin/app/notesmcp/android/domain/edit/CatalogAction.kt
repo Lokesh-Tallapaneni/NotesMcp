@@ -43,6 +43,9 @@ sealed interface CatalogAction {
         val idempotencyKey: String = java.util.UUID.randomUUID().toString()
     ) : CatalogAction
 
+    /** Gives a saved view a new [name]; its choices stay. */
+    data class RenameView(val id: String, val name: String) : CatalogAction
+
     /** Removes a saved view; [name] and [query] let Undo save it again as it was. */
     data class DeleteView(val id: String, val name: String = "", val query: TaskQuery? = null) : CatalogAction
 

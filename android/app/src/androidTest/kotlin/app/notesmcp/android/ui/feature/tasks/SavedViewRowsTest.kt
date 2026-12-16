@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Saved views are rows that say what they do, the one in use is ticked, and Delete sits behind ⋮. */
+/** Saved views are rows that say what they do, the one in use is ticked, and Rename and Delete sit behind ⋮. */
 @RunWith(AndroidJUnit4::class)
 class SavedViewRowsTest {
     @get:Rule
@@ -30,6 +30,7 @@ class SavedViewRowsTest {
     private val mine = SavedView("v2", "Mine", TaskQuery(mine = true))
     private val events = mutableListOf<TasksUiEvent>()
     private val catalog = mutableListOf<CatalogEvent>()
+    private val renamed = mutableListOf<SavedView>()
 
     private fun show() = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
@@ -39,6 +40,7 @@ class SavedViewRowsTest {
                 onEvent = { events += it },
                 onCatalog = { catalog += it },
                 onSaveCurrent = {},
+                onRename = { renamed += it },
                 onClose = {}
             )
         }
@@ -58,6 +60,14 @@ class SavedViewRowsTest {
         show()
         rule.onNodeWithText("Mine").performClick()
         assertEquals(TasksUiEvent.ViewApplied(mine.query), events.last())
+    }
+
+    @Test
+    fun renameIsBehindTheViewsMenu() {
+        show()
+        rule.onNodeWithContentDescription("Actions for Mine").performClick()
+        rule.onNodeWithText("Rename").performClick()
+        assertEquals(listOf(mine), renamed)
     }
 
     @Test

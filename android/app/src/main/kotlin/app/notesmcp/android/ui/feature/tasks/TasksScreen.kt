@@ -161,6 +161,7 @@ fun TasksScreen(
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<SavedView?>(null) }
     val moves = rememberBoardMoves()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
@@ -191,7 +192,21 @@ fun TasksScreen(
         BatchSheets(sheet, clock(), { sheet = it }, onBatch, batch, projects, selectableIds(shown))
         BoardMoveSheet(moves)
         if (viewSheet != null) {
-            TaskViewSheet(viewOpen, viewSheet, onEvent, onCatalog, { naming = true }) { viewOpen = false }
+            TaskViewSheet(viewOpen, viewSheet, onEvent, onCatalog, { naming = true }, { renaming = it }) {
+                viewOpen = false
+            }
+            renaming?.let { view ->
+                NameDialog(
+                    title = stringResource(R.string.tasks_rename_view),
+                    label = stringResource(R.string.tasks_view_name),
+                    initial = view.name,
+                    onSave = { name ->
+                        renaming = null
+                        onCatalog(CatalogEvent.Run(CatalogAction.RenameView(view.id, name)))
+                    },
+                    onDismiss = { renaming = null }
+                )
+            }
             if (naming) {
                 NameDialog(
                     title = stringResource(R.string.tasks_save_view),

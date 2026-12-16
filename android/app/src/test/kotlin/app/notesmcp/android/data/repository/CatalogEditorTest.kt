@@ -233,6 +233,17 @@ class CatalogEditorTest {
     }
 
     @Test
+    fun `renaming a view patches its name and a blank name is refused`() = runTest {
+        reply(200, "{}")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.RenameView("v1", " Late ")))
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/saved-views/v1", request.path)
+        assertEquals("""{"name":"Late"}""", request.body.readUtf8())
+        assertTrue(editor.perform(CatalogAction.RenameView("v1", " ")).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
     fun `a duplicate view name is a conflict and a blank name is refused`() = runTest {
         reply(409, Fixtures.load("error_409_saved_view_name"))
         val duplicate = editor.perform(CatalogAction.SaveView("Same", TaskQuery())).errorOrNull()

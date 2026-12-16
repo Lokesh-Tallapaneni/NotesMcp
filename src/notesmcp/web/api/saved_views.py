@@ -55,6 +55,14 @@ async def create_view(
     return made
 
 
+@router.patch("/{view_id}", dependencies=[needs_scope("write")])
+async def rename_view(
+    agg: Agg, view_id: str, name: Annotated[str, Body(embed=True)]
+) -> SavedViewResponse:
+    """Rename a saved view; its choices stay."""
+    return SavedViewResponse(**await service.rename_view(agg, view_id, name))
+
+
 @router.delete("/{view_id}", dependencies=[needs_scope("write")], status_code=204)
 async def delete_view(agg: Agg, view_id: str) -> None:
     """Remove a saved view."""

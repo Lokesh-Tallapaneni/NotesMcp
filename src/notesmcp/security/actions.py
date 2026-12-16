@@ -60,6 +60,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "list_rules",
         "list_sources",
         "list_views",
+        "rename_view",
         "restore_change",
         "revert_change",
         "set_rule",

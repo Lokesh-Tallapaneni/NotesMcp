@@ -123,6 +123,7 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.StarProject ->
         (if (starred) R.string.notice_starred_named else R.string.notice_unstarred_named) to listOf(name)
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
+    is CatalogAction.RenameView -> R.string.notice_renamed_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
@@ -157,7 +158,8 @@ private fun namedText(res: Int, names: List<String>): String = when (names.size)
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
-    is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
+    is CatalogAction.RenameProject, is CatalogAction.RenameTag, is CatalogAction.RenameView ->
+        R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
     is CatalogAction.UnarchiveProject, is CatalogAction.StarProject -> R.string.notice_done_saved
     is CatalogAction.MoveProject -> R.string.notice_done_moved

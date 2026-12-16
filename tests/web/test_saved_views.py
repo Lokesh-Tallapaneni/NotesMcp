@@ -139,3 +139,45 @@ def test_an_empty_object_state_is_still_a_valid_view(client: TestClient) -> None
     )
     assert r.status_code == 201
     assert _views(client)[0]["state"] == {}
+
+
+def _save(client: TestClient, name: str) -> str:  # noqa: F811
+    r = client.post(
+        "/api/v1/saved-views", json={"scope": "tasks", "name": name, "state": STATE}, headers=H
+    )
+    assert r.status_code == 201
+    return str(r.json()["id"])
+
+
+def test_a_view_can_be_renamed_and_keeps_its_choices(client: TestClient) -> None:  # noqa: F811
+    view_id = _save(client, "Sprint")
+    r = client.patch(f"/api/v1/saved-views/{view_id}", json={"name": " Late work "}, headers=H)
+    assert r.status_code == 200 and r.json()["name"] == "Late work"
+    [view] = _views(client)
+    assert view["id"] == view_id and view["name"] == "Late work" and view["state"] == STATE
+
+
+def test_renaming_to_another_views_name_is_a_conflict_in_any_case(client: TestClient) -> None:  # noqa: F811
+    _save(client, "Sprint")
+    other = _save(client, "Mine")
+    r = client.patch(f"/api/v1/saved-views/{other}", json={"name": "SPRINT"}, headers=H)
+    assert r.status_code == 409
+    assert sorted(v["name"] for v in _views(client)) == ["Mine", "Sprint"]
+
+
+def test_a_view_may_change_only_the_case_of_its_own_name(client: TestClient) -> None:  # noqa: F811
+    view_id = _save(client, "sprint")
+    r = client.patch(f"/api/v1/saved-views/{view_id}", json={"name": "Sprint"}, headers=H)
+    assert r.status_code == 200 and _views(client)[0]["name"] == "Sprint"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 61])
+def test_a_rename_needs_a_name_of_the_allowed_length(client: TestClient, name: str) -> None:  # noqa: F811
+    view_id = _save(client, "Sprint")
+    r = client.patch(f"/api/v1/saved-views/{view_id}", json={"name": name}, headers=H)
+    assert r.status_code == 422 and r.json()["details"]["field"] == "name"
+
+
+def test_renaming_a_view_that_is_gone_is_not_found(client: TestClient) -> None:  # noqa: F811
+    r = client.patch("/api/v1/saved-views/nope", json={"name": "A"}, headers=H)
+    assert r.status_code == 404

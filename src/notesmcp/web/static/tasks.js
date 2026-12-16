@@ -150,8 +150,15 @@
   }
 
   document.addEventListener("keydown", function (e) {
-    var tab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view]") : null;
-    if (tab) { e.preventDefault(); deleteView(tab.getAttribute("data-view")); }
+    var tab = (e.key === "Delete" || e.key === "F2") && e.target.closest ? e.target.closest("[data-view]") : null;
+    if (!tab) return;
+    e.preventDefault();
+    if (e.key === "F2") openViewDialog(tab.getAttribute("data-view"));
+    else deleteView(tab.getAttribute("data-view"));
+  });
+  document.addEventListener("dblclick", function (e) {
+    var tab = e.target.closest ? e.target.closest("[data-view]") : null;
+    if (tab) openViewDialog(tab.getAttribute("data-view"));
   });
 
   function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.items.filter(function (t) { return !t.done; }).length; }
@@ -166,7 +173,7 @@
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
+      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="F2 Delete" title="Saved view (double-click or F2 to rename, Delete to remove)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -759,8 +766,24 @@
   });
 
   var vdlg = document.getElementById("view-dialog");
+  // One dialog saves the current choices as a new view, or (given a view id) renames that view.
+  var renaming = null;
+  function openViewDialog(id) {
+    var view = id ? state.views.filter(function (v) { return v.id === id; })[0] : null;
+    if (id && !view) return;
+    renaming = view ? view.id : null;
+    document.getElementById("vd-h").textContent = view ? "Rename view" : "Save this view";
+    document.getElementById("vd-save").textContent = view ? "Rename" : "Save view";
+    document.getElementById("vd-hint").hidden = !!view;
+    document.getElementById("vd-err").textContent = "";
+    var field = document.getElementById("vd-name");
+    field.value = view ? view.name : "";
+    vdlg.showModal();
+    field.focus();
+    if (view) field.select();
+  }
   document.addEventListener("click", function (e) {
-    if (e.target.id === "save-view") { document.getElementById("vd-err").textContent = ""; document.getElementById("vd-name").value = ""; vdlg.showModal(); document.getElementById("vd-name").focus(); return; }
+    if (e.target.id === "save-view") { openViewDialog(null); return; }
     if (e.target.id === "vd-cancel") { vdlg.close(); return; }
     var pick = e.target.closest("[data-view]");
     if (pick) {
@@ -780,7 +803,10 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    var done = renaming
+      ? NM.server.savedViews.rename(renaming, name).then(function (v) { vdlg.close(); NM.toast("Renamed view: " + v.name); return loadViews(); })
+      : NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); });
+    done.catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   function clearCell() {
     if (!state.cell) return;

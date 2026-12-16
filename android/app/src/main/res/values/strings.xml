@@ -1014,6 +1014,8 @@
     <string name="project_star">Star %1$s</string>
     <string name="project_unstar">Unstar %1$s</string>
     <string name="notice_saved_view_named">Saved view: %1$s</string>
+    <string name="notice_renamed_view_named">Renamed view: %1$s</string>
+    <string name="tasks_rename_view">Rename view</string>
     <string name="notice_rule_on">Rule on: %1$s</string>
     <string name="notice_agent_started">Started: %1$s</string>
     <string name="notice_agent_stopped">Stopped: %1$s</string>

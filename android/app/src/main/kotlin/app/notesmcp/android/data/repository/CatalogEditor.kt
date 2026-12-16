@@ -76,6 +76,7 @@ class DefaultCatalogEditor(
         action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
         action is CatalogAction.DeleteForever && action.ids.isEmpty() -> AppError.Validation("ids", "nothing selected")
         action is CatalogAction.SaveView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
+        action is CatalogAction.RenameView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
         else -> null
     }
 
@@ -100,8 +101,9 @@ class DefaultCatalogEditor(
         is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, storedTagName(action.into))
         is CatalogAction.DeleteTag -> api.tagEdits.deleteTag(action.name)
         is CatalogAction.SaveView ->
-            api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)
-        is CatalogAction.DeleteView -> api.deleteSavedView(action.id)
+            api.savedViewEdits.create(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)
+        is CatalogAction.RenameView -> api.savedViewEdits.rename(action.id, action.name.trim())
+        is CatalogAction.DeleteView -> api.savedViewEdits.delete(action.id)
         is CatalogAction.SetRule -> api.agents.setRule(action.rule, action.enabled)
         is CatalogAction.SyncSource -> error("a source sync is read by syncOutcome")
         CatalogAction.SyncAll -> api.syncAllSources()

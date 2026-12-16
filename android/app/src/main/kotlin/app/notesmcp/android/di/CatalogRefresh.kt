@@ -41,7 +41,8 @@ internal class CatalogRefresh(
                 if (action is CatalogAction.RenameProject) add { readRepository.project(action.projectId).refresh() }
                 add { todayRepository.refresh() }
             }
-            is CatalogAction.SaveView, is CatalogAction.DeleteView -> add { readRepository.savedViews().refresh() }
+            is CatalogAction.SaveView, is CatalogAction.RenameView, is CatalogAction.DeleteView ->
+                add { readRepository.savedViews().refresh() }
             is CatalogAction.SetRule, is CatalogAction.RunAgent ->
                 add { readRepository.agents().refresh() }
             is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {

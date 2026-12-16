@@ -59,6 +59,7 @@ fun TaskViewSheet(
     onEvent: (TasksUiEvent) -> Unit,
     onCatalog: (CatalogEvent) -> Unit,
     onSaveCurrent: () -> Unit,
+    onRename: (SavedView) -> Unit,
     onClose: () -> Unit
 ) {
     // A view's ⋮ turns the sheet to that view's actions; Back (or closing) returns to the choices.
@@ -70,7 +71,7 @@ fun TaskViewSheet(
     BottomSheet(visible = visible, onDismiss = close) {
         val view = state.views.firstOrNull { it.id == managing }
         if (view != null) {
-            SavedViewActions(view, state.catalog, onCatalog, back = { managing = null })
+            SavedViewActions(view, state.catalog, onCatalog, onRename, back = { managing = null })
             return@BottomSheet
         }
         AppText(stringResource(R.string.tasks_view_title), style = AppTheme.type.dialogTitle)
@@ -181,16 +182,23 @@ internal fun viewSummary(query: TaskQuery): String {
     ).joinToString(" · ")
 }
 
-/** One view's actions, in place of the sheet's choices; Delete keeps its Undo toast. */
+/** One view's actions, Rename and Delete, in place of the sheet's choices; Delete keeps its Undo toast. */
 @Composable
 private fun SavedViewActions(
     view: SavedView,
     catalog: CatalogUiState,
     onCatalog: (CatalogEvent) -> Unit,
+    onRename: (SavedView) -> Unit,
     back: () -> Unit
 ) {
     val explain = { onCatalog(CatalogEvent.TappedUnavailable) }
     PageHeader(view.name, onBack = back)
+    Guarded(catalog.available, explain) {
+        MenuItem(stringResource(R.string.action_rename), null, {
+            back()
+            onRename(view)
+        })
+    }
     Guarded(catalog.available, explain) {
         MenuItem(stringResource(R.string.action_delete), null, {
             back()
