@@ -649,6 +649,9 @@
     <string name="map_title">Map</string>
     <string name="map_view_list">List</string>
     <string name="map_view_graph">Graph</string>
+    <string name="map_zoom_in">Zoom in</string>
+    <string name="map_zoom_out">Zoom out</string>
+    <string name="map_zoom_fit">Fit</string>
     <plurals name="map_graph_description">
         <item quantity="one">Dependency graph with %1$d task. Drag to move, pinch to zoom, tap a task to open it.</item>
         <item quantity="other">Dependency graph with %1$d tasks. Drag to move, pinch to zoom, tap a task to open it.</item>

@@ -1,13 +1,16 @@
 package app.notesmcp.android.ui.feature
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +21,9 @@ import app.notesmcp.android.domain.task.GraphLayouts
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.map.GRAPH_CANVAS_TAG
 import app.notesmcp.android.ui.feature.map.GraphCanvas
+import app.notesmcp.android.ui.feature.map.GraphViewState
+import app.notesmcp.android.ui.feature.map.GraphZoomControls
+import app.notesmcp.android.ui.feature.map.rememberGraphViewState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -59,5 +65,28 @@ class MapGraphTest {
         rule.onNodeWithTag(GRAPH_CANVAS_TAG).performTouchInput { click(Offset(4.dp.toPx(), 280.dp.toPx())) }
         rule.waitForIdle()
         assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun zoomButtonsChangeTheZoomAndFitShowsTheWholeGraph() {
+        val layout = GraphLayouts.layered(Graph(listOf(node("a"), node("b")), listOf("a" to "b")))
+        lateinit var view: GraphViewState
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                view = rememberGraphViewState()
+                Box {
+                    GraphCanvas(layout, { opened += it }, Modifier.requiredWidth(WIDE).height(300.dp), view)
+                    GraphZoomControls(view)
+                }
+            }
+        }
+        assertEquals(1f, view.viewport.scale, 0.001f)
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.waitForIdle()
+        assertEquals(1.25f, view.viewport.scale, 0.001f)
+        rule.onNodeWithContentDescription("Zoom out").performClick()
+        rule.onNodeWithContentDescription("Fit").performClick()
+        rule.waitForIdle()
+        assertEquals(1f, view.viewport.scale, 0.001f)
     }
 }

@@ -1,6 +1,11 @@
 package app.notesmcp.android.ui.feature.map
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -8,9 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
@@ -20,14 +27,18 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphLayouts
 import app.notesmcp.android.domain.task.GraphViews
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private fun GraphNode.itemStatus(): ItemStatus = when (status) {
@@ -49,12 +60,51 @@ fun MapRoute(
     onOpenCluster: (MapCluster) -> Unit = {}
 ) {
     var graphMode by rememberSaveable { mutableStateOf(false) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val graph = ((state as? ResourceState.Content)?.value as? MapOverview.Board)?.graph
+        ?.takeIf { GraphViews.blockers(it).isNotEmpty() }
+    // The graph gets the whole area under the switch, outside the scrolling list, so a drag always moves the graph.
+    if (graphMode && graph != null) {
+        WhileVisible(viewModel) { viewModel.keepFresh() }
+        MapGraphPage(graph, { graphMode = it }, onOpen, modifier)
+        return
+    }
     ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { overview ->
         when (overview) {
-            is MapOverview.Board -> mapBoard(overview.graph, graphMode, { graphMode = it }, onOpen)
+            is MapOverview.Board -> mapBoard(overview.graph, { graphMode = it }, onOpen)
             is MapOverview.Clusters -> clusterRows(overview, onOpenCluster)
         }
     }
+}
+
+/** The graph view: title, the List or Graph switch, then the graph filling the rest, its zoom buttons in a corner. */
+@Composable
+private fun MapGraphPage(graph: Graph, onMode: (Boolean) -> Unit, onOpen: (String) -> Unit, modifier: Modifier) {
+    val layout = remember(graph) { GraphLayouts.layered(graph) }
+    val view = rememberGraphViewState()
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
+            PageHeader(stringResource(R.string.map_title))
+            MapViewSwitch(graphMode = true, onMode)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                GraphCanvas(layout, onOpen, Modifier.fillMaxSize(), view)
+                GraphZoomControls(view, Modifier.align(Alignment.TopEnd).padding(Spacing.sm))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapViewSwitch(graphMode: Boolean, onMode: (Boolean) -> Unit) {
+    SegmentedControl(
+        listOf(
+            VIEW_LIST to stringResource(R.string.map_view_list),
+            VIEW_GRAPH to stringResource(R.string.map_view_graph)
+        ),
+        if (graphMode) VIEW_GRAPH else VIEW_LIST,
+        { onMode(it == VIEW_GRAPH) },
+        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+    )
 }
 
 /** One cluster of a large map, as the same list. */
@@ -73,40 +123,16 @@ fun MapClusterRoute(
     }
 }
 
-/** The map as the list or as the graph, with a switch between them when there is something to show. */
-internal fun LazyListScope.mapBoard(
-    graph: Graph,
-    graphMode: Boolean,
-    onMode: (Boolean) -> Unit,
-    onOpen: (String) -> Unit
-) {
-    val hasEdges = GraphViews.blockers(graph).isNotEmpty()
-    if (hasEdges) {
-        item(key = "view-switch", contentType = "switch") {
-            SegmentedControl(
-                listOf(
-                    VIEW_LIST to stringResource(R.string.map_view_list),
-                    VIEW_GRAPH to stringResource(R.string.map_view_graph)
-                ),
-                if (graphMode) VIEW_GRAPH else VIEW_LIST,
-                { onMode(it == VIEW_GRAPH) },
-                Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
-            )
-        }
+/** The map as the list, with the switch to the graph when there is something to draw. */
+internal fun LazyListScope.mapBoard(graph: Graph, onMode: (Boolean) -> Unit, onOpen: (String) -> Unit) {
+    if (GraphViews.blockers(graph).isNotEmpty()) {
+        item(key = "view-switch", contentType = "switch") { MapViewSwitch(graphMode = false, onMode) }
     }
-    if (graphMode && hasEdges) {
-        item(key = "graph", contentType = "graph") {
-            val layout = remember(graph) { GraphLayouts.layered(graph) }
-            GraphCanvas(layout, onOpen, Modifier.fillParentMaxHeight(GRAPH_HEIGHT_FRACTION))
-        }
-    } else {
-        mapRows(graph, onOpen)
-    }
+    mapRows(graph, onOpen)
 }
 
 private const val VIEW_LIST = "list"
 private const val VIEW_GRAPH = "graph"
-private const val GRAPH_HEIGHT_FRACTION = 0.8f
 
 internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenCluster: (MapCluster) -> Unit) {
     item(key = "clusters-note", contentType = "note") {

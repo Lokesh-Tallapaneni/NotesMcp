@@ -1,19 +1,25 @@
 package app.notesmcp.android.ui.feature.map
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -24,6 +30,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -37,16 +44,19 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphLayout
 import app.notesmcp.android.domain.task.GraphPlacement
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.AppColors
+import app.notesmcp.android.ui.designsystem.tokens.Radii
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 const val GRAPH_CANVAS_TAG = "map-graph"
 
-private const val MIN_ZOOM = 0.3f
-private const val MAX_ZOOM = 3f
+internal const val MIN_ZOOM = 0.3f
+internal const val MAX_ZOOM = 3f
 
-// A wide graph opens no smaller than this, so its text stays readable; the rest is a drag away.
-private const val OPENING_MIN_ZOOM = 0.6f
+/** One press of Zoom in or Zoom out, the web map's step. */
+internal const val ZOOM_STEP = 1.25f
 private const val NODE_WIDTH_DP = 168f
 private const val NODE_HEIGHT_DP = 52f
 private const val GAP_X_DP = 64f
@@ -79,7 +89,55 @@ internal class GraphGeometry(unit: Float, val nodeHeight: Float = NODE_HEIGHT_DP
 
     fun contentWidth(layout: GraphLayout): Float =
         2 * margin + layout.columns * nodeWidth + (layout.columns - 1).coerceAtLeast(0) * gapX
+
+    fun contentHeight(layout: GraphLayout): Float =
+        2 * margin + layout.rows * nodeHeight + (layout.rows - 1).coerceAtLeast(0) * gapY
 }
+
+/** How the graph is shown: its zoom and how far it is moved, in screen pixels. The pinch and the buttons share it. */
+data class GraphViewport(val scale: Float = 1f, val pan: Offset = Offset.Zero) {
+    /** Zoomed by [factor], keeping the graph point under [center] (on screen) where it is. */
+    fun zoomed(factor: Float, center: Offset): GraphViewport {
+        val next = (scale * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        return GraphViewport(next, (pan - center) * (next / scale) + center)
+    }
+
+    fun moved(by: Offset): GraphViewport = copy(pan = pan + by)
+
+    companion object {
+        /** The whole graph on [screen], centred, and never drawn larger than full size. */
+        fun fit(content: Size, screen: Size): GraphViewport {
+            if (content.width <= 0f || content.height <= 0f) return GraphViewport()
+            val scale = minOf(screen.width / content.width, screen.height / content.height).coerceIn(MIN_ZOOM, 1f)
+            val left = ((screen.width - content.width * scale) / HALF).coerceAtLeast(0f)
+            val top = ((screen.height - content.height * scale) / HALF).coerceAtLeast(0f)
+            return GraphViewport(scale, Offset(left, top))
+        }
+    }
+}
+
+/** The graph's viewport with what Fit needs: the canvas and graph sizes, set as the canvas is laid out. */
+@Stable
+class GraphViewState {
+    var viewport by mutableStateOf(GraphViewport())
+    internal var screen by mutableStateOf(Size.Zero)
+    internal var content by mutableStateOf(Size.Zero)
+
+    fun zoomIn() {
+        viewport = viewport.zoomed(ZOOM_STEP, screen.center)
+    }
+
+    fun zoomOut() {
+        viewport = viewport.zoomed(1 / ZOOM_STEP, screen.center)
+    }
+
+    fun fit() {
+        viewport = GraphViewport.fit(content, screen)
+    }
+}
+
+@Composable
+fun rememberGraphViewState(): GraphViewState = remember { GraphViewState() }
 
 /** The task under [point] (in graph pixels), or null. */
 internal fun GraphLayout.nodeAt(point: Offset, geometry: GraphGeometry = GraphGeometry(1f)): GraphPlacement? =
@@ -87,11 +145,16 @@ internal fun GraphLayout.nodeAt(point: Offset, geometry: GraphGeometry = GraphGe
 
 /**
  * The dependency graph: a box per task in columns (blockers on the left), an arrow from each blocker to the task it
- * holds up. It opens fitted to the screen's width; drag to move, pinch to zoom, tap a task to open it. The list view
- * stays the accessible, searchable form.
+ * holds up. It opens at full size, so task names are readable; drag to move, pinch or [GraphZoomControls] to zoom,
+ * tap a task to open it. The list view stays the accessible, searchable form.
  */
 @Composable
-fun GraphCanvas(layout: GraphLayout, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun GraphCanvas(
+    layout: GraphLayout,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    state: GraphViewState = rememberGraphViewState()
+) {
     val colors = AppTheme.colors
     val measurer = rememberTextMeasurer()
     val style = AppTheme.type.secondary.copy(color = colors.ink)
@@ -101,9 +164,6 @@ fun GraphCanvas(layout: GraphLayout, onOpen: (String) -> Unit, modifier: Modifie
         val twoLines = measurer.measure(AnnotatedString("Ag\nAg"), style).size.height
         GraphGeometry(density.density, nodeHeight = twoLines + HALF * TEXT_PADDING_DP * density.density)
     }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    var moved by remember { mutableStateOf(false) }
     val description =
         pluralStringResource(R.plurals.map_graph_description, layout.placements.size, layout.placements.size)
     val byId = remember(layout) { layout.placements.associateBy { it.node.id } }
@@ -114,28 +174,26 @@ fun GraphCanvas(layout: GraphLayout, onOpen: (String) -> Unit, modifier: Modifie
             .testTag(GRAPH_CANVAS_TAG)
             .semantics { contentDescription = description }
             .onSizeChanged { size ->
-                // Until the reader moves it, the graph fits the width: not past its size, not too small to read.
-                if (!moved && size.width > 0) {
-                    scale = (size.width / geometry.contentWidth(layout)).coerceIn(OPENING_MIN_ZOOM, 1f)
-                    pan = Offset.Zero
-                }
+                state.screen = Size(size.width.toFloat(), size.height.toFloat())
+                state.content = Size(geometry.contentWidth(layout), geometry.contentHeight(layout))
             }
             .pointerInput(layout) {
                 detectTransformGestures { centroid, drag, zoom, _ ->
-                    moved = true
-                    val next = (scale * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    // Keep the point under the fingers where it is while zooming.
-                    pan = (pan - centroid) * (next / scale) + centroid + drag
-                    scale = next
+                    // The point under the fingers stays where it is while zooming.
+                    state.viewport = state.viewport.zoomed(zoom, centroid).moved(drag)
                 }
             }
             .pointerInput(layout, geometry) {
-                detectTapGestures { tap -> layout.nodeAt((tap - pan) / scale, geometry)?.let { onOpen(it.node.id) } }
+                detectTapGestures { tap ->
+                    val view = state.viewport
+                    layout.nodeAt((tap - view.pan) / view.scale, geometry)?.let { onOpen(it.node.id) }
+                }
             }
     ) {
+        val view = state.viewport
         withTransform({
-            translate(pan.x, pan.y)
-            scale(scale, scale, Offset.Zero)
+            translate(view.pan.x, view.pan.y)
+            scale(view.scale, view.scale, Offset.Zero)
         }) {
             layout.edges.forEach { (from, to) ->
                 val a = byId[from]?.let(geometry::bounds) ?: return@forEach
@@ -195,4 +253,20 @@ private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, paint: Node
         constraints = Constraints(maxWidth = (box.width - HALF * geometry.padding).toInt())
     )
     drawText(text, topLeft = Offset(box.left + geometry.padding, box.top + (box.height - text.size.height) / HALF))
+}
+
+/** Zoom out, Zoom in and Fit, the web map's buttons, in a corner of the graph. */
+@Composable
+fun GraphZoomControls(state: GraphViewState, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    Row(
+        modifier
+            .clip(Radii.control)
+            .background(colors.surface)
+            .border(Sizes.hairline, colors.line, Radii.control)
+    ) {
+        HeaderIconButton(R.drawable.ic_minus, stringResource(R.string.map_zoom_out), state::zoomOut)
+        HeaderIconButton(R.drawable.ic_plus, stringResource(R.string.map_zoom_in), state::zoomIn)
+        HeaderIconButton(R.drawable.ic_fit, stringResource(R.string.map_zoom_fit), state::fit)
+    }
 }
