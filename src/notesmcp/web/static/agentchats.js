@@ -16,6 +16,11 @@
   var MARK = { sent: "✓", read: "✓✓", answered: "✓✓", queued: "◷", waiting: "◷", failed: "!", not_sent: "✕", waiting_for_approval: "◷" };
   // Why a message waits when the chat is not in Approve each (the server holds it past MAX_HOPS).
   var HOP_LIMIT = "These agents keep answering each other";
+  // Messages between agents, in the same words as the New chat dialog and Android.
+  var MODE_WORDS = {
+    approve: ["Approve each", "You see each message one agent sends another before it is sent."],
+    auto: ["Auto", "Agents' messages to each other go straight through; after 20 in a row the chat pauses."]
+  };
   var AT_BOTTOM = 48;
   var STEP_MARK = { done: "✓", running: "⟳", failed: "✕" };
   var STEP_WORD = { done: "done", running: "running", failed: "failed" };
@@ -384,9 +389,8 @@
       if (agent && agent.state === "limited" && canSwitchRuntime()) where += ' · <button type="button" class="link" data-ac-switch-runtime>Switch runtime</button>';
       var role = c.kind === "direct" && roleHtml(c.members[0]) ? roleHtml(c.members[0]) + " · " : "";
       var line = agent ? '<div class="meta">' + role + '<span data-ac-state>' + NM.esc(NM.agentSessions.stateLine(agent, Date.now())) + "</span>" + where + "</div>" : c.kind === "direct" ? '<div class="meta">' + role + NM.esc(c.members[0].state_text || "Runs outside this server") + "</div>" : "";
-      var mode = c.kind === "direct" ? "" : '<div class="seg" role="group" aria-label="Messages between agents">' +
-        '<button type="button" data-ac-mode="approve" aria-pressed="' + (c.mode === "approve") + '">Approve each</button>' +
-        '<button type="button" data-ac-mode="auto" aria-pressed="' + (c.mode === "auto") + '">Auto</button></div>';
+      var words = MODE_WORDS[c.mode] || MODE_WORDS.approve;
+      var mode = c.kind === "direct" ? "" : '<button type="button" class="status-chip ac-mode-chip" data-ac-mode-menu aria-haspopup="menu" title="' + NM.esc(words[1]) + '"><span>Messages between agents: ' + words[0] + "</span></button>";
       var main = agent ? NM.agentSessions.mainAction(agent) : null;
       var actions = (c.paused ? '<button type="button" class="btn primary" data-ac-resume>Resume</button>' : "") +
         (main ? '<button type="button" class="btn" data-ac-act="' + main + '">' + NM.agentSessions.label(main) + "</button>" : "") +
@@ -765,7 +769,7 @@
       if (btn.hasAttribute("data-ac-new-mode")) {
         var auto = btn.getAttribute("data-ac-new-mode") === "auto";
         newDialog.querySelectorAll("[data-ac-new-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
-        newDialog.querySelector("[data-ac-new-note]").textContent = auto ? "Agents' messages to each other go straight through; after 20 in a row the chat pauses." : "You see each message one agent sends another before it is sent.";
+        newDialog.querySelector("[data-ac-new-note]").textContent = MODE_WORDS[auto ? "auto" : "approve"][1];
       }
     });
     newDialog.addEventListener("submit", function (e) {
@@ -876,6 +880,32 @@
         }).catch(function (err) { NM.reportError(err); });
       });
     }
+    function switchMode(btn, mode) {
+      var c = view.chat;
+      if (mode === c.mode) return;
+      var switchTo = function (sendWaiting) {
+        return did(btn, NM.server.agentChats.update(c.id, { mode: mode, send_waiting: sendWaiting }), MODE_WORDS[mode][0] + ": " + c.title).then(loadList);
+      };
+      if (mode === "auto" && c.waiting) askSendWaiting(c, switchTo);
+      else switchTo(false);
+    }
+    // The chip opens the two choices, each with what it does; picking one runs the data-ac-mode switch.
+    function modeMenu(anchor) {
+      var c = view.chat, menu = document.createElement("div"), box = anchor.getBoundingClientRect();
+      menu.className = "menu ac-mode-menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Messages between agents");
+      menu.innerHTML = ["approve", "auto"].map(function (m) {
+        return '<button type="button" role="menuitemradio" aria-checked="' + (c.mode === m) + '" class="menu-item" data-ac-mode="' + m + '"><span><b>' + MODE_WORDS[m][0] + '</b><span class="meta">' + NM.esc(MODE_WORDS[m][1]) + "</span></span></button>";
+      }).join("");
+      var stop = NM.popover(menu, { anchor: anchor, at: function (m) { return { left: Math.max(8, box.right - m.offsetWidth), top: box.bottom + 4 }; } });
+      menu.addEventListener("click", function (e) {
+        var pick = e.target.closest("[data-ac-mode]");
+        if (!pick) return;
+        stop(true);
+        switchMode(anchor, pick.getAttribute("data-ac-mode"));
+      });
+      var first = menu.querySelector('[aria-checked="true"]') || menu.querySelector(".menu-item");
+      if (first) first.focus();
+    }
     function chatMenu(anchor) {
       var c = view.chat, items = [];
       var agent = c.kind === "direct" ? sessions.byId(c.members[0].agent_id) : null;
@@ -974,17 +1004,10 @@
       else if (btn.hasAttribute("data-ac-older")) {
         btn.disabled = true;
         loadEarlier().catch(function (err) { btn.disabled = false; NM.showError(err); });
-      } else if (btn.hasAttribute("data-ac-mode")) {
-        var mode = btn.getAttribute("data-ac-mode");
-        if (mode === c.mode) return;
-        var switchTo = function (sendWaiting) {
-          return did(btn, NM.server.agentChats.update(c.id, { mode: mode, send_waiting: sendWaiting }), (mode === "auto" ? "Auto: " : "Approve each: ") + c.title).then(loadList);
-        };
-        if (mode === "auto" && c.waiting) askSendWaiting(c, switchTo);
-        else switchTo(false);
       } else if (btn.hasAttribute("data-ac-resume")) did(btn, NM.server.agentChats.update(c.id, { paused: false }), "Resumed: " + c.title);
       else if (btn.hasAttribute("data-ac-act")) sessions.act(btn, btn.getAttribute("data-ac-act"), c.members[0].agent_id);
       else if (btn.hasAttribute("data-ac-more")) chatMenu(btn);
+      else if (btn.hasAttribute("data-ac-mode-menu")) modeMenu(btn);
       else if (btn.hasAttribute("data-ac-send")) {
         var id = btn.getAttribute("data-ac-send"), p = heldPost(id);
         did(btn, NM.server.agentChats.approve([id]), sentText(p, p.body)).then(loadList);

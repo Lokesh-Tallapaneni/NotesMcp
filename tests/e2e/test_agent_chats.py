@@ -379,13 +379,16 @@ async def test_new_group_chat_dialog(live: Live) -> None:
         dialog.get_by_role("button", name="Start chat").click()
         chat = page.locator(".ac-chat")
         expect(chat.locator(".ac-head h2")).to_have_text("Launch")
-        mode = chat.get_by_role("group", name="Messages between agents")
+        mode = chat.locator("[data-ac-mode-menu]")
+        mode.click()
+        menu = page.get_by_role("menu", name="Messages between agents")
+        choices = menu.get_by_role("menuitemradio").all_inner_texts()
+        page.keyboard.press("Escape")
         return {
+            "choices": [" ".join(c.split()) for c in choices],
+            "chip": mode.inner_text(),
             "empty": empty,
             "toast": page.locator(".toast-stack").inner_text(),
-            "approve": mode.get_by_role("button", name="Approve each").get_attribute(
-                "aria-pressed"
-            ),
             "members": [" ".join(t.split()) for t in chat.locator(".ac-member").all_inner_texts()],
             "pulse": chat.locator(".ac-member .as-dot").first.evaluate(
                 "el => getComputedStyle(el, '::before').animationName"
@@ -406,7 +409,13 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert out["errors"] == []
     assert out["empty"] == "Pick at least one agent."
     assert "Started: Launch" in out["toast"]
-    assert out["approve"] == "true"
+    # The mode is one chip in words; its menu says what each choice does.
+    assert out["chip"] == "Messages between agents: Approve each", out
+    assert out["choices"] == [
+        "Approve each You see each message one agent sends another before it is sent.",
+        "Auto Agents' messages to each other go straight through;"
+        " after 20 in a row the chat pauses.",
+    ], out
     # Each member says in words whether it runs, not only by the colour of its dot.
     assert sorted(out["members"]) == ["Builder builder Running", "Planner planner Running"]
     assert out["pulse"] == "none"
@@ -516,6 +525,18 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
         folder = live.root / "planner"
         folder.mkdir()
         dialog.get_by_label("Name").fill("Planner")
+        placeholder = dialog.get_by_label("Working folder").get_attribute("placeholder")
+        # Full access asks for a tick before Create agent works.
+        dialog.get_by_role("button", name="Full access").click()
+        trust = dialog.get_by_label("I trust it to run any command on this computer")
+        expect(trust).to_be_visible()
+        create = dialog.get_by_role("button", name="Create agent")
+        full_blocked = create.is_disabled()
+        warning = dialog.locator("[data-as-mode-note]").get_attribute("class")
+        trust.check()
+        full_allowed = create.is_enabled()
+        dialog.get_by_role("button", name="Read only").click()
+        trust_gone = trust.is_hidden()
         dialog.get_by_label("Working folder").fill(str(folder))
         dialog.get_by_label("Role (optional)").fill("Plans the work")
         dialog.get_by_role("button", name="Create agent").click()
@@ -525,6 +546,9 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
             "hidden": hidden,
             "toast": page.locator(".toast-stack").inner_text(),
             "role": chat.locator(".ac-head .ac-role").inner_text(),
+            "placeholder": placeholder,
+            "full": [full_blocked, full_allowed, trust_gone],
+            "warning": warning,
         }
 
     out = await _browse(live, WIDE, run)
@@ -532,6 +556,9 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
     assert out["hidden"] is True
     assert "Created: Planner" in out["toast"]
     assert out["role"] == "Plans the work"
+    # The folder hint is a path on the server's own system.
+    assert out["placeholder"] == sessions_service.workdir_example(), out
+    assert out["full"] == [True, True, True] and "due-over" in str(out["warning"]), out
 
 
 async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> None:

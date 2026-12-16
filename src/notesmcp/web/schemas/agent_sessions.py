@@ -66,3 +66,5 @@ class AgentSessionsResponse(PageFields):
     can_manage: bool
     # Replies in a row between two agents before their thread pauses.
     pair_limit: int
+    # A working-folder hint in the server's own path style (the form's placeholder).
+    workdir_example: str

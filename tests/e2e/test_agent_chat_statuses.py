@@ -192,14 +192,15 @@ async def test_switch_to_auto_asks_about_waiting(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         chat = _pair(page, live, ["one", "two"])
         expect(chat.locator(".ac-approve")).to_have_count(2)
-        mode = chat.get_by_role("group", name="Messages between agents")
-        mode.get_by_role("button", name="Auto").click()
+        mode = chat.locator("[data-ac-mode-menu]")
+        mode.click()
+        page.get_by_role("menuitemradio", name="Auto").click()
         dialog = page.locator("#agent-chat-dialog")
         question = dialog.locator("h2").inner_text()
         buttons = dialog.get_by_role("button").all_inner_texts()
         dialog.get_by_role("button", name="Send them").click()
         expect(chat.locator(".ac-approve")).to_have_count(0)
-        expect(mode.get_by_role("button", name="Auto")).to_have_attribute("aria-pressed", "true")
+        expect(mode).to_contain_text("Auto")
         return {"question": question, "buttons": buttons}
 
     out = await _browse(live, WIDE, run)

@@ -8,6 +8,7 @@ starts it. Starting and stopping go through the supervisor, which runs only in `
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -100,6 +101,15 @@ class RuntimeStatus:
     label: str
     available: bool
     reason: str | None
+
+
+def workdir_example() -> str:
+    """A working-folder hint written the way the server's own system writes paths."""
+    if sys.platform == "win32":
+        return r"C:\work\project"
+    if sys.platform == "darwin":
+        return "/Users/you/project"  # personal-scan: allow
+    return "/home/you/project"  # personal-scan: allow
 
 
 def runtimes_status() -> list[RuntimeStatus]:

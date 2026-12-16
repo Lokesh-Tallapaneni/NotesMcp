@@ -452,7 +452,8 @@
     "pair_limit",
     "running",
     "runtimes",
-    "total"
+    "total",
+    "workdir_example"
    ]
   },
   "GET /api/v1/agent-sessions/runtimes": {
@@ -1934,7 +1935,8 @@
     "pair_limit",
     "running",
     "runtimes",
-    "total"
+    "total",
+    "workdir_example"
    ]
   },
   "POST /api/v1/agent-sessions/{agent_id}/restart": {
