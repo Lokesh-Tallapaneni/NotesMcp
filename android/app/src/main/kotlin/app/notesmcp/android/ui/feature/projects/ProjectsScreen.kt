@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
@@ -32,6 +33,7 @@ import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ProjectPicker
@@ -41,6 +43,7 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.dueWords
 import app.notesmcp.android.ui.common.rowWords
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -443,13 +446,22 @@ private fun ProjectFacts(project: ProjectDetail) {
         if (project.overdue > 0) FieldRow(stringResource(R.string.tasks_tab_overdue), project.overdue.toString())
         if (project.waiting > 0) FieldRow(stringResource(R.string.tasks_tab_waiting), project.waiting.toString())
         project.targetAt?.let { target ->
-            val days = project.daysToTarget
-            val left = days?.let {
-                " (" + pluralStringResource(R.plurals.project_days_to_target, it, it) + ")"
-            }.orEmpty()
-            FieldRow(stringResource(R.string.project_target), dateTime(target) + left)
+            FieldRow(stringResource(R.string.project_target), targetText(target, project.daysToTarget))
         }
     }
+}
+
+/** A project's target is a day, as the web writes it: "Sat 30 Jan (45 days left)", "(today)", "(3 days past)". */
+@Composable
+internal fun targetText(targetAt: String, days: Int?): String {
+    val day = dueDay(targetAt, LocalServerZone.current)?.let { dayText(it) } ?: dateTime(targetAt)
+    val distance = when {
+        days == null -> null
+        days > 0 -> pluralStringResource(R.plurals.project_days_to_target, days, days)
+        days == 0 -> stringResource(R.string.project_target_today)
+        else -> pluralStringResource(R.plurals.project_days_past_target, -days, -days)
+    }
+    return distance?.let { "$day ($it)" } ?: day
 }
 
 /** The web's words for a health ("Off track"); a value this build does not know is shown as sent. */
@@ -483,13 +495,18 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     }
 }
 
-private fun LazyListScope.projectTasks(project: ProjectDetail, onOpenItem: (String) -> Unit, selection: RowSelection?) {
+internal fun LazyListScope.projectTasks(
+    project: ProjectDetail,
+    onOpenItem: (String) -> Unit,
+    selection: RowSelection?
+) {
     item(key = "tasks-title") {
         SectionHeader(stringResource(R.string.nav_tasks), count = project.tasks.size.toString())
     }
     if (project.tasks.isEmpty()) item(key = "tasks-empty") { MutedText(stringResource(R.string.project_no_tasks)) }
     items(project.tasks.size, key = { "task:${project.tasks[it].id}" }, contentType = { "task" }) { index ->
-        SelectableTaskRow(project.tasks[index], selection, onOpenItem)
+        // The page is the project, so its rows leave the name out.
+        SelectableTaskRow(project.tasks[index], selection, onOpenItem, showProject = false)
     }
 }
 

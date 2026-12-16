@@ -57,7 +57,10 @@ fun PageHeader(
 ) {
     val back = stringResource(R.string.a11y_back)
     Row(
-        modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.lg),
+        // Back sits in the margin; without it the title starts at the page margin, like the rows below it.
+        modifier
+            .fillMaxWidth()
+            .padding(start = if (onBack != null) Spacing.sm else Spacing.lg, end = Spacing.lg, top = Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -65,8 +68,6 @@ fun PageHeader(
             TouchTarget(onBack, Modifier.semantics { contentDescription = back }) {
                 AppIcon(R.drawable.ic_chevron_left, tint = AppTheme.colors.ink, size = Spacing.xl)
             }
-        } else {
-            Box(Modifier.padding(start = Spacing.sm))
         }
         Column(Modifier.weight(1f)) {
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)

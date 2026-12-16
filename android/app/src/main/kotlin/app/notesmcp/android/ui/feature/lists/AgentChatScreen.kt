@@ -58,6 +58,7 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -652,7 +653,7 @@ private fun TextDialog(edit: TextEdit, onDismiss: () -> Unit, onDone: (String) -
     AppDialog(edit.title, onDismiss) {
         AppTextField(text, { text = it }, singleLine = false)
         val close = LocalCloseDialog.current ?: onDismiss
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
             AppButton(
                 edit.confirm,

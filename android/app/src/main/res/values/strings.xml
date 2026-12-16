@@ -82,6 +82,9 @@
     <string name="row_waits_on">waits on %1$d</string>
     <string name="row_holds_up">holds up %1$d</string>
     <string name="row_due">Due %1$s</string>
+    <string name="row_day_today">Today</string>
+    <string name="row_day_tomorrow">Tomorrow</string>
+    <string name="row_day_yesterday">Yesterday</string>
     <string name="row_more_tags">+%1$d</string>
     <string name="row_pending_badge">Pending</string>
     <string name="row_pending">Not sent yet</string>
@@ -303,6 +306,11 @@
     <plurals name="project_days_to_target">
         <item quantity="one">%1$d day left</item>
         <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="project_target_today">today</string>
+    <plurals name="project_days_past_target">
+        <item quantity="one">%1$d day past</item>
+        <item quantity="other">%1$d days past</item>
     </plurals>
 
     <!-- Tags, sources, archive, activity, inbox, agents -->
@@ -909,6 +917,7 @@
     <string name="toast_reopened">Reopened: %1$s</string>
     <string name="toast_unsnoozed">Back in your list: %1$s</string>
     <string name="toast_pinned">Pinned: %1$s</string>
+    <string name="toast_saved">Saved: %1$s</string>
     <string name="toast_unpinned">Unpinned: %1$s</string>
     <string name="toast_assigned">Assigned to %1$s: %2$s</string>
     <!-- The web's words for a tag added from the palette ("Tagged #tag: title"), and its opposite. -->

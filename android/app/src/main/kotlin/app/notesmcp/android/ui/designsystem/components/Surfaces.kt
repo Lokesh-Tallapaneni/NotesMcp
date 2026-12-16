@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,12 +18,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,14 +44,28 @@ fun Panel(
     padding: PaddingValues = PaddingValues(Spacing.lg),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val padded = padding.calculateStartPadding(LocalLayoutDirection.current) > 0.dp
     Column(
         modifier = modifier
             .clip(Radii.panel)
             .background(AppTheme.colors.surface)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
-            .padding(padding),
-        content = content
-    )
+            .padding(padding)
+    ) {
+        if (padded) InsetApplied { content() } else content()
+    }
+}
+
+/**
+ * The side margin a page-level row (a hint, a label and its value) adds of its own: the page's on a page, none inside
+ * a dialog, a sheet or a card, which already have theirs, so the row lines up with the title above it.
+ */
+val LocalRowInset = compositionLocalOf { Spacing.lg }
+
+/** Marks [content] as already inside a container's side margin. */
+@Composable
+fun InsetApplied(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalRowInset provides 0.dp, content = content)
 }
 
 /** A 1 dp divider in the line colour. */

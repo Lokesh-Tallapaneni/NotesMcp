@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -198,7 +199,9 @@ fun ItemRoute(
             title = headerTitle(detail),
             onBack = onBack,
             subtitle = { null },
-            headerEnd = headerEnd
+            headerEnd = headerEnd,
+            // The list ends at the keyboard, so bringing an open editor into view lifts Cancel and Save above it.
+            modifier = Modifier.imePadding()
         ) { detail ->
             itemContent(detail, onOpenItem, onOpenProject, extras) {
                 ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = openSheet)

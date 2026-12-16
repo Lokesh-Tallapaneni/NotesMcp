@@ -298,4 +298,19 @@ class ReadLogicTest {
         assertEquals(listOf("c", "a"), groups.map { it.blocker.id })
         assertEquals(listOf("b", "d"), groups[0].blocked.map { it.id })
     }
+
+    @Test
+    fun `a body opening with its own title as a heading previews what follows, as the web's notes list does`() {
+        val body = "# Payments architecture\n\n## Services\n\n- Ledger owns balances"
+        assertEquals("Services", Markdown.preview(body, 140, title = "payments Architecture "))
+        assertEquals("Payments architecture", Markdown.preview(body, 140, title = "Ledger"))
+    }
+
+    @Test
+    fun `past a repeated title an image or a rule is skipped to the next text`() {
+        val image = "# Plan\n\n![Diagram](attachment:abc)\n\nCall the bank"
+        assertEquals("Call the bank", Markdown.preview(image, 140, title = "Plan"))
+        assertEquals("Call the bank", Markdown.preview("# Plan\n---\nCall the bank", 140, title = "Plan"))
+        assertEquals("", Markdown.preview("# Plan", 140, title = "Plan"))
+    }
 }

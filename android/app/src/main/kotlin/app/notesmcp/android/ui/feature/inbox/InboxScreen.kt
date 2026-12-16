@@ -108,9 +108,19 @@ internal fun LazyListScope.inboxSections(
     if (changes.isEmpty() && sources.isEmpty() && due.isEmpty()) {
         item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
     }
+    // A kind's own tab already names and counts it; only All needs a heading per kind.
+    val headed = tab == InboxTab.ALL
+    changesHeading(changes.size, headed)
     changeSection(content.copy(changes = changes), onOpen, review, onReview, zone)
-    sourceSection(sources)
-    dueSection(due, onOpen)
+    sourceSection(sources, headed)
+    dueSection(due, onOpen, headed)
+}
+
+private fun LazyListScope.changesHeading(count: Int, headed: Boolean) {
+    if (!headed || count == 0) return
+    item(key = "changes-title") {
+        SectionHeader(stringResource(R.string.inbox_tab_changes), count = count.toString())
+    }
 }
 
 /** The changes of [inbox] the tab shows, with Keep all for every change still waiting. */
@@ -126,16 +136,16 @@ private fun LazyListScope.changeSection(
     if (changes.isEmpty()) return
     val available = review.canWrite && review.online && !review.busy
     val explain = { onReview(InboxActionsEvent.TappedUnavailable) }
-    item(key = "changes-title") {
-        SectionHeader(stringResource(R.string.inbox_tab_changes), count = changes.size.toString())
-        // A read-only key is not offered review at all; offline the buttons stay, dimmed, and explain themselves.
-        if (review.canWrite) {
+    // A read-only key is not offered review at all; offline the buttons stay, dimmed, and explain themselves.
+    if (review.canWrite) {
+        item(key = "changes-keep") {
             Guarded(available, explain) {
                 // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
                     pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
                     { onReview(InboxActionsEvent.AcceptAll) },
-                    Modifier.padding(horizontal = Spacing.lg),
+                    // Room from the tab strip, which it sits right under on the Changes tab.
+                    Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
                     style = ButtonStyle.PRIMARY,
                     enabled = available,
                     loading = review.busy
@@ -208,10 +218,12 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> U
     )
 }
 
-private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
+private fun LazyListScope.sourceSection(sources: List<SourceSummary>, headed: Boolean) {
     if (sources.isEmpty()) return
-    item(key = "sources-title") {
-        SectionHeader(stringResource(R.string.inbox_tab_sources), count = sources.size.toString())
+    if (headed) {
+        item(key = "sources-title") {
+            SectionHeader(stringResource(R.string.inbox_tab_sources), count = sources.size.toString())
+        }
     }
     items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
         val source = sources[index]
@@ -229,9 +241,11 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
     }
 }
 
-private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) -> Unit) {
+private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) -> Unit, headed: Boolean) {
     if (due.isEmpty()) return
-    item(key = "due-title") { SectionHeader(stringResource(R.string.inbox_tab_due), count = due.size.toString()) }
+    if (headed) {
+        item(key = "due-title") { SectionHeader(stringResource(R.string.inbox_tab_due), count = due.size.toString()) }
+    }
     items(due.size, key = { "due:${due[it].id}" }, contentType = { "task" }) { index ->
         val task = due[index]
         ListRow(task.toRowContent(), { onOpen(task.id) }, rowMotion().padding(horizontal = Spacing.md))

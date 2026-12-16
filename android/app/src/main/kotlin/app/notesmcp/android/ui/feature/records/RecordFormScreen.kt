@@ -51,6 +51,7 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -162,11 +163,10 @@ private fun ColumnScope.FormActions(message: String?, saving: Boolean, onSave: (
         ) { FieldError(it) }
     }
     Column(Modifier.fillMaxWidth().background(AppTheme.colors.bg)) {
-        Row(
+        ActionRow(
             // The bar is the bottom of the page, so it keeps the room the + button, the offline chip or a toast need.
-            Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
-                .padding(bottom = listBottomPadding()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)
+            Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
+                .padding(bottom = listBottomPadding())
         ) {
             AppButton(stringResource(R.string.action_cancel), onCancel, style = ButtonStyle.QUIET)
             AppButton(stringResource(R.string.action_save), onSave, style = ButtonStyle.PRIMARY, loading = saving)

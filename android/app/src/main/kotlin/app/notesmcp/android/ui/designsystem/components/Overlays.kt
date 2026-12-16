@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -289,9 +290,8 @@ fun AppDialog(
                     AppText(title, style = AppTheme.type.dialogTitle)
                     Column(
                         Modifier.padding(top = Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        content = content
-                    )
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                    ) { InsetApplied { content() } }
                 }
             }
         }
@@ -316,11 +316,25 @@ fun ConfirmDialog(
 ) {
     AppDialog(title, onDismiss) {
         AppText(message, color = AppTheme.colors.ink2)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+        ActionRow {
             AppButton(cancelLabel, LocalCloseDialog.current ?: onDismiss, style = ButtonStyle.QUIET)
             AppButton(confirmLabel, onConfirm, style = if (danger) ButtonStyle.DANGER else ButtonStyle.PRIMARY)
         }
     }
+}
+
+/**
+ * A dialog's or form's Cancel and Save (or Keep and Delete): on the right, the main action last, where the eye ends,
+ * the same in every dialog, form and in-place editor.
+ */
+@Composable
+fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 /** Bottom sheet with a scrim, grabber and top radius 16; tapping the scrim closes it. */
@@ -380,7 +394,7 @@ fun BottomSheet(
                         .clip(CircleShape)
                         .background(colors.lineStrong)
                 )
-                content()
+                InsetApplied { content() }
             }
         }
         LaunchedEffect(visible) {

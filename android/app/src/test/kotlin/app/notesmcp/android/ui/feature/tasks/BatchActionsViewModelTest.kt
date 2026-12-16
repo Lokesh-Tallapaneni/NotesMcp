@@ -155,6 +155,17 @@ class BatchActionsViewModelTest {
     }
 
     @Test
+    fun `undo of a named swipe still names the item`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Complete(), title = "Call Sam"))
+        val done = model.state.value.notice as BatchNotice.Done
+        model.onEvent(BatchEvent.Undo(done.id))
+        val after = model.state.value.notice as BatchNotice.Done
+        assertEquals(ItemAction.Reopen, after.action)
+        assertEquals("Call Sam", after.title)
+    }
+
+    @Test
     fun `undo of an older notice does nothing`() = runTest {
         val model = model()
         model.onEvent(BatchEvent.RunOn("a", ItemAction.Complete()))

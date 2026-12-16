@@ -40,16 +40,30 @@ class ReviewRowActionsTest {
 
     private fun show(
         review: InboxActionsUiState,
-        changes: List<ChangeEntry> = listOf(change(7, "Pay rent", "2026-11-30T09:00:00Z"))
+        changes: List<ChangeEntry> = listOf(change(7, "Pay rent", "2026-11-30T09:00:00Z")),
+        tab: InboxTab = InboxTab.CHANGES
     ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             Box(Modifier.width(360.dp)) {
                 val content = InboxContent(changes, emptyList(), emptyList(), changesWaiting = 308)
                 LazyColumn {
-                    inboxSections(content, InboxTab.CHANGES, onOpen = {}, review = review, onReview = { sent += it })
+                    inboxSections(content, tab, onOpen = {}, review = review, onReview = { sent += it })
                 }
             }
         }
+    }
+
+    @Test
+    fun theChangesTabDoesNotRepeatItsNameAsAHeading() {
+        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        rule.onNodeWithText("Changes").assertDoesNotExist()
+        rule.onNodeWithText("Keep 308 changes").assertExists()
+    }
+
+    @Test
+    fun allKeepsAHeadingPerKind() {
+        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"), tab = InboxTab.ALL)
+        rule.onNodeWithText("Changes").assertExists()
     }
 
     @Test

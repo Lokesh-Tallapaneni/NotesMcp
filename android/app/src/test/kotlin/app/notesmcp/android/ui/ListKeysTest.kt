@@ -153,7 +153,17 @@ class ListKeysTest {
     @Test
     fun `activity events get keys of their own`() {
         val events = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) }
-        assertUnique(framed { activityRows(events.map(ChangeLine::Single), ANY) }, TRICKY.size + 2)
+        // All on one day: one day heading above the rows.
+        assertUnique(framed { activityRows(events.map(ChangeLine::Single), onOpen = ANY) }, TRICKY.size + 3)
+    }
+
+    @Test
+    fun `a day that comes back later in the feed gets a heading key of its own`() {
+        // A folded edit keeps its id but takes a later time, so the days can run 16, 15, 16.
+        val events = listOf("2026-12-16", "2026-12-15", "2026-12-16").mapIndexed { index, day ->
+            change(index.toLong(), "i$index").copy(at = "${day}T10:00:00+00:00")
+        }
+        assertUnique(framed { activityRows(events.map(ChangeLine::Single), onOpen = ANY) }, 3 + 3 + 2)
     }
 
     @Test
@@ -279,7 +289,8 @@ class ListKeysTest {
             due = TRICKY.map { task(it) }
         )
         val keys = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        assertUnique(keys, 2 + 3 + TRICKY.size * 3)
+        // Two frame rows, three headings, Keep all, and the rows.
+        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
     }
 
     @Test
@@ -292,7 +303,7 @@ class ListKeysTest {
         val readOnly = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(), {}) }
         assertUnique(readOnly, 2 + 1 + 1)
         val writable = framed { inboxSections(content, InboxTab.ALL, ANY, InboxActionsUiState(canWrite = true), {}) }
-        assertUnique(writable, 2 + 1 + TRICKY.size)
+        assertUnique(writable, 2 + 1 + 1 + TRICKY.size)
     }
 
     @Test

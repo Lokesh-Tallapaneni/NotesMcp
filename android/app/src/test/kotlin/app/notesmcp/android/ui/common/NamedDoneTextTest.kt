@@ -34,4 +34,13 @@ class NamedDoneTextTest {
     fun `an edit on the open item keeps its short wording`() {
         assertNull(ItemAction.ClearDue.namedDoneRes())
     }
+
+    @Test
+    fun `saving a note or a title names the item, as the web does`() {
+        assertEquals(R.string.toast_saved, ItemAction.EditBody("New body", null).namedDoneRes())
+        assertEquals(R.string.toast_saved, ItemAction.EditTitleAndBody("Pay rent", "", null).namedDoneRes())
+        assertEquals(R.string.toast_saved, ItemAction.Rename("Pay rent", null).namedDoneRes())
+        val xml = File("src/main/res/values/strings.xml").readText()
+        assertTrue(xml.contains("<string name=\"toast_saved\">Saved: %1\$s</string>"))
+    }
 }

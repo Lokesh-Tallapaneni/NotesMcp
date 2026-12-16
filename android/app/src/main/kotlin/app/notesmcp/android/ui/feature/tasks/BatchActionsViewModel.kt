@@ -115,8 +115,10 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         local.update { it.copy(notice = null) }
         viewModelScope.launch {
             val result = batch.perform(done.changed, back)
-            // The undo itself reports plainly: no Undo of an Undo.
-            local.update { it.copy(notice = noticeFor(result, back, queued = !state.value.online, undoable = false)) }
+            // The undo names the same item ("Reopened: Call Sam"), with no Undo of an Undo.
+            val notice = noticeFor(result, back, queued = !state.value.online, undoable = false)
+            val named = (notice as? BatchNotice.Done)?.copy(title = done.title) ?: notice
+            local.update { it.copy(notice = named) }
         }
     }
 

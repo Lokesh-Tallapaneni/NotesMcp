@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -46,22 +47,40 @@ const val ROW_MAX_TAGS = 2
 /**
  * Builds the text a task row shows: overdue days or due day first (never cut), then project, waiting and holding
  * counts, priority and up to [maxTags] tags with "+n" for the rest, joined by the row with " · ". [showTags] false
- * drops tags (Today). The spoken description repeats the status in words (never colour alone).
+ * drops tags (Today); [showDue] false drops a due day the list heading already names (Upcoming's day groups), but
+ * the spoken description still says it; [showProject] false drops the project on that project's own page. The
+ * spoken description repeats the status in words (never colour alone).
  */
 @Composable
-fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent =
-    rowContent(rowWords(), showTags, maxTags)
+fun TaskSummary.toRowContent(
+    showTags: Boolean = true,
+    maxTags: Int = ROW_MAX_TAGS,
+    showDue: Boolean = true,
+    showProject: Boolean = true
+): RowContent = rowContent(rowWords(), showTags, maxTags, showDue, showProject)
 
 /** What turns a task into row text outside composition: strings, the server's zone and the day format. */
-class RowWords(val resources: Resources, val zone: ZoneId?, val dayFormat: DateTimeFormatter)
+class RowWords(
+    val resources: Resources,
+    val zone: ZoneId?,
+    val dayFormat: DateTimeFormatter,
+    /** The day "Today" means, in the server's zone. */
+    val today: LocalDate = LocalDate.now(zone ?: ZoneId.systemDefault())
+)
 
 /** The same row text as [toRowContent], built without composition (the Tasks list measures rows ahead of time). */
-fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
+fun TaskSummary.rowContent(
+    words: RowWords,
+    showTags: Boolean = true,
+    maxTags: Int = ROW_MAX_TAGS,
+    showDue: Boolean = true,
+    showProject: Boolean = true
+): RowContent {
     val res = words.resources
     val statusLabel = res.getString(status.labelRes())
     val due = dueText(words)
     val parts = buildList {
-        projectName?.let(::add)
+        projectName?.takeIf { showProject }?.let(::add)
         // "@Sam", as on the web, so the person reads apart from tags ("#") and the project.
         assignee?.let { add("@$it") }
         if (waitingOn > 0) add(res.getString(R.string.row_waits_on, waitingOn))
@@ -77,7 +96,7 @@ fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: I
         title = title,
         status = status.toItemStatus(),
         meta = parts,
-        due = due,
+        due = due.takeIf { showDue },
         source = source,
         pending = pending,
         done = done,
@@ -91,16 +110,35 @@ fun visibleTags(tags: List<String>, max: Int): List<String> = tags.take(max.coer
 private fun TaskSummary.dueText(words: RowWords): String? =
     dueWords(if (status == TaskStatus.OVERDUE) daysOverdue else 0, dueAt, words)
 
-/** "5 days overdue" when late, else "Due Dec 12"; null without a due date. */
+/**
+ * "5 days overdue" when late, else "Due Today", "Due Tomorrow" or "Due Fri 18 Dec", as the web's NM.day says it;
+ * null without a due date.
+ */
 fun dueWords(daysOverdue: Int, dueAt: String?, words: RowWords): String? {
-    if (daysOverdue > 0) return words.resources.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
+    val res = words.resources
+    if (daysOverdue > 0) return res.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     val day = dueDay(dueAt, words.zone) ?: return null
-    return words.resources.getString(R.string.row_due, words.dayFormat.format(day))
+    return res.getString(R.string.row_due, dayWords(day, words))
+}
+
+/** "Today", "Tomorrow", "Yesterday" or "Fri 18 Dec" for [day], as the web's NM.day says it. */
+fun dayWords(day: LocalDate, words: RowWords): String {
+    val res = words.resources
+    return when (day) {
+        words.today -> res.getString(R.string.row_day_today)
+        words.today.plusDays(1) -> res.getString(R.string.row_day_tomorrow)
+        words.today.minusDays(1) -> res.getString(R.string.row_day_yesterday)
+        else -> words.dayFormat.format(day)
+    }
 }
 
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */
 @Composable
-fun rowWords(): RowWords = RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter())
+fun rowWords(): RowWords {
+    val zone = LocalServerZone.current
+    val today = LocalRowToday.current ?: LocalDate.now(zone ?: ZoneId.systemDefault())
+    return RowWords(LocalContext.current.resources, zone, rowDayFormatter(), today)
+}
 
 /** One formatter per locale for every row: parsing the pattern per row cost measurable time when a list filled. */
 @Composable
@@ -108,6 +146,6 @@ fun rowDayFormatter(): DateTimeFormatter {
     val configuration = LocalConfiguration.current
     return remember(configuration) {
         val locale = ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()
-        DateTimeFormatter.ofPattern("MMM d", locale)
+        DateTimeFormatter.ofPattern("EEE d MMM", locale)
     }
 }

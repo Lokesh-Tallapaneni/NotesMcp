@@ -1,8 +1,5 @@
 package app.notesmcp.android.ui.feature.projects
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +20,7 @@ import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppIcon
@@ -32,7 +30,6 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
-import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** A dialog with one text field and Cancel / Save, used to rename a project or tag and to name a merge target. */
 @Composable
@@ -63,7 +60,7 @@ fun NameDialog(
     AppDialog(title, onDismiss) {
         AppTextField(text, { text = it }, label = label, error = error)
         extra()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
             AppButton(
                 stringResource(R.string.action_save),

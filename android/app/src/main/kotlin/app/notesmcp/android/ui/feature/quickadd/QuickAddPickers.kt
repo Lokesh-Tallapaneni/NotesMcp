@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -104,7 +103,7 @@ internal fun QuickAddPickers(
             }
         }
     }
-    BottomSheet(visible = picker == QuickAddPicker.TAG, onDismiss = onClose, modifier = Modifier.imePadding()) {
+    BottomSheet(visible = picker == QuickAddPicker.TAG, onDismiss = onClose) {
         TagChoices(state) { name ->
             onEvent(QuickAddEvent.AddTag(name))
             onClose()

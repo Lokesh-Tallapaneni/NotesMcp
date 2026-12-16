@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeLine
@@ -28,6 +29,7 @@ import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.LocalRowInset
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.divider
@@ -54,6 +56,20 @@ internal fun shortDay(iso: String?, zone: ZoneId, locale: Locale): String {
     if (iso.isNullOrBlank()) return ""
     return try {
         DateTimeFormatter.ofPattern("MMM d", locale).format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
+    } catch (_: DateTimeException) {
+        iso
+    }
+}
+
+/** "18:38" (or "6:38 PM") for a server timestamp, in the server's zone: a row under a day heading. */
+@Composable
+fun shortTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return ""
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    val locale = currentLocale()
+    return try {
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+            .format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
     } catch (_: DateTimeException) {
         iso
     }
@@ -100,10 +116,10 @@ fun SectionHeader(
 
 /** Muted one-line text for an empty group. */
 @Composable
-fun MutedText(text: String, modifier: Modifier = Modifier) {
+fun MutedText(text: String, modifier: Modifier = Modifier, inset: Dp = LocalRowInset.current) {
     AppText(
         text,
-        modifier = modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        modifier = modifier.padding(horizontal = inset, vertical = Spacing.sm),
         style = AppTheme.type.secondary,
         color = AppTheme.colors.ink3
     )
@@ -142,28 +158,37 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
 
 /**
  * One entry of the Inbox or Activity list: the item, what happened to it as a sentence, who did it and when.
- * Further sentences (a change that touched several fields) follow underneath.
+ * Further sentences (a change that touched several fields) follow underneath, inside the row.
  */
 @Composable
 fun ChangeRow(
     entry: ChangeEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** Under a day heading the row gives its time, not its date again. */
+    timeOnly: Boolean = false
 ) {
     val sentences = changeSentences(entry)
+    val whenText = if (timeOnly) shortTime(entry.at) else shortDate(entry.at)
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
         Row(
             if (trailing != null) Modifier.divider(AppTheme.colors.line) else Modifier,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), whenText)
+                .filter { it.isNotBlank() }
+            val notes = sentences.drop(1).take(MAX_EXTRA_SENTENCES) +
+                listOfNotNull(stringResource(R.string.change_refused).takeIf { entry.refused })
             ListRow(
                 RowContent(
                     title = entry.itemTitle,
                     status = changeStatus(entry),
-                    meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
-                        .filter { it.isNotBlank() },
-                    source = entry.source
+                    meta = meta,
+                    source = entry.source,
+                    notes = notes,
+                    // The merged row is read by its description alone, so it carries every line the row shows.
+                    speakable = (listOf(entry.itemTitle) + meta + notes).joinToString(", ")
                 ),
                 onClick,
                 Modifier.weight(1f),
@@ -171,8 +196,6 @@ fun ChangeRow(
             )
             trailing?.invoke()
         }
-        sentences.drop(1).take(MAX_EXTRA_SENTENCES).forEach { MutedText(it) }
-        if (entry.refused) MutedText(stringResource(R.string.change_refused))
     }
 }
 
@@ -181,7 +204,12 @@ fun ChangeRow(
  * A tap opens it in place to every item it covers, each opening like any change row, with "Show fewer" to fold it.
  */
 @Composable
-fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun RepeatedChangeRow(
+    group: ChangeLine.Repeated,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    timeOnly: Boolean = false
+) {
     var open by rememberSaveable(group.first.id) { mutableStateOf(false) }
     val first = group.first
     val count = group.entries.size
@@ -194,7 +222,7 @@ fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modi
                     meta = listOf(
                         if (open) "" else groupTitles(group),
                         actorName(first.actor, first.kind),
-                        shortDate(first.at)
+                        if (timeOnly) shortTime(first.at) else shortDate(first.at)
                     ).filter { it.isNotBlank() }
                 ),
                 onClick = { open = !open },
@@ -205,7 +233,12 @@ fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modi
         }
         if (open) {
             group.entries.forEach { entry ->
-                ChangeRow(entry, onClick = { onOpen(entry.itemId) }, modifier = Modifier.padding(start = Spacing.lg))
+                ChangeRow(
+                    entry,
+                    onClick = { onOpen(entry.itemId) },
+                    modifier = Modifier.padding(start = Spacing.lg),
+                    timeOnly = timeOnly
+                )
             }
             AppButton(
                 stringResource(R.string.change_group_fold),
@@ -244,9 +277,16 @@ internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry))
 
 /** A label with its value on one line, for the item page's details; [problem] says a rule the value breaks. */
 @Composable
-fun FieldRow(label: String, value: String, modifier: Modifier = Modifier, problem: String? = null) {
+fun FieldRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    problem: String? = null,
+    /** The row's own side margin: a page's on a page, none inside a dialog, sheet or card (see [LocalRowInset]). */
+    inset: Dp = LocalRowInset.current
+) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        modifier.fillMaxWidth().padding(horizontal = inset, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         AppText(

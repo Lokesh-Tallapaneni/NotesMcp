@@ -54,7 +54,13 @@ enum class ActorKind {
     }
 }
 
-data class ChangeInfo(val op: String, val actor: String, val at: String, val kind: ActorKind = ActorKind.UNKNOWN)
+data class ChangeInfo(
+    val op: String,
+    val actor: String,
+    val at: String,
+    val kind: ActorKind = ActorKind.UNKNOWN,
+    val diff: List<DiffLine> = emptyList()
+)
 
 /** A file attached to an item. */
 data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long, val mimeType: String = "")

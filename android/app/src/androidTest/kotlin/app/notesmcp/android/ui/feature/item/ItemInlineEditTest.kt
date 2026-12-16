@@ -8,21 +8,26 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -115,6 +120,32 @@ class ItemInlineEditTest {
         rule.onNodeWithText("Cancel").performClick()
         assertEquals(emptyList<ItemAction>(), saved)
         rule.onNodeWithText("Bank transfer").assertIsDisplayed()
+    }
+
+    @Test
+    fun reopeningTheNotesAfterCancelShowsTheStoredNotesNotTheDroppedDraft() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithContentDescription("Notes").performTextReplacement("Cash")
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithText("Save").performClick()
+        // Nothing changed, so Save only closes the field: the dropped "Cash" draft is gone.
+        assertEquals(emptyList<ItemAction>(), saved)
+        rule.onAllNodesWithText("Cash").assertCountEquals(0)
+    }
+
+    @Test
+    fun aLongNoteKeepsCancelAndSaveInViewOnTheRight() {
+        val long = (1..60).joinToString("\n\n") { "Line $it" }
+        show(task.copy(body = long, blocks = Markdown.blocks(long)))
+        rule.onNodeWithText("Line 1").performClick()
+        rule.onNodeWithText("Save").assertIsDisplayed()
+        val width = rule.onRoot().getBoundsInRoot().width
+        val cancel = rule.onNodeWithText("Cancel").getBoundsInRoot()
+        val save = rule.onNodeWithText("Save").getBoundsInRoot()
+        assertTrue("Cancel sits on the right", cancel.left > width / 2)
+        assertTrue("Save comes last", save.left > cancel.right)
     }
 
     @Test

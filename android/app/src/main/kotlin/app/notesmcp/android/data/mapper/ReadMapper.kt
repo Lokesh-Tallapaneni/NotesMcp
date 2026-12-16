@@ -82,7 +82,7 @@ private fun statusOf(value: String?): TaskStatus? =
 fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     id = id,
     title = Markdown.plainTitle(title),
-    preview = Markdown.preview(body, PREVIEW_LENGTH),
+    preview = Markdown.preview(body, PREVIEW_LENGTH, title),
     updatedAt = updatedAt,
     source = source,
     isTask = isTask,
@@ -376,7 +376,7 @@ fun CommentsDto.toComments(): List<ItemComment> =
     }
 
 fun HistoryDto.toChanges(): List<ChangeInfo> =
-    changes.map { ChangeInfo(it.op, it.actor, it.at, ActorKind.parse(it.actorKind)) }
+    changes.map { ChangeInfo(it.op, it.actor, it.at, ActorKind.parse(it.actorKind), it.diff.toDiffLines()) }
 
 fun AttachmentsDto.toAttachments(): List<ItemAttachment> =
     attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes, it.mimeType) }
