@@ -76,4 +76,9 @@ class AddButtonTest {
         assertEquals(null, Destination.addsToProject(null))
         assertEquals(null, Destination.addsToProject(DetailRoute.Item("a")))
     }
+
+    @Test
+    fun `a record type's list keeps it, since adding a record is its main action`() {
+        assertTrue(Destination.showsAddButton(Destination.RECORDS, DetailRoute.RecordType("p", "job")))
+    }
 }

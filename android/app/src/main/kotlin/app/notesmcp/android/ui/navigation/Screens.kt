@@ -219,7 +219,6 @@ internal fun DetailScreen(
             title = Names.human(route.typeName),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
-            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) },
             batch = viewModel(
                 key = "record-batch:$scope:${route.projectId}:${route.typeName}",
                 factory = container.recordBatchFactory(route.projectId, route.typeName)

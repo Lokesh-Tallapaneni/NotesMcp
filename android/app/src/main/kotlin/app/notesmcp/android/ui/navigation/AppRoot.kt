@@ -33,6 +33,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.quickadd.AddedItem
@@ -264,8 +265,8 @@ private fun Shell(
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
-                ?.let { add -> { addFrom(add, destination, stack.lastOrNull()) } },
-            addLabel = Destination.addsToProject(stack.lastOrNull())?.let { stringResource(R.string.project_add_task) }
+                ?.let { add -> { addFrom(add, destination, stack.lastOrNull(), ::open) } },
+            addLabel = addLabel(stack.lastOrNull())
         ) {
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
@@ -400,8 +401,26 @@ internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared
 
 private const val PURGE_STATE_DELAY_MS = 600L
 
-/** The + button: on a project's page it adds a task there; elsewhere the kind the screen lists. */
-private fun addFrom(add: QuickAddLauncher, destination: Destination, detail: DetailRoute?) {
+/** The + button: a record on a record type's list, a task on a project's page, else the kind the screen lists. */
+private fun addFrom(
+    add: QuickAddLauncher,
+    destination: Destination,
+    detail: DetailRoute?,
+    open: (DetailRoute) -> Unit
+) {
     val project = Destination.addsToProject(detail)
-    if (project != null) add.open(asTask = true, projectId = project) else add.open(Destination.addsAsTask(destination))
+    when {
+        detail is DetailRoute.RecordType -> open(DetailRoute.RecordForm(detail.projectId, detail.typeName, null))
+        project != null -> add.open(asTask = true, projectId = project)
+        else -> add.open(Destination.addsAsTask(destination))
+    }
+}
+
+/** What a wider + button says it adds ("Add task", "Add job"); null where the round + is enough. */
+@Composable
+private fun addLabel(detail: DetailRoute?): String? = when {
+    detail is DetailRoute.RecordType ->
+        stringResource(R.string.record_add_type, Names.midSentence(Names.human(detail.typeName)))
+    Destination.addsToProject(detail) != null -> stringResource(R.string.project_add_task)
+    else -> null
 }

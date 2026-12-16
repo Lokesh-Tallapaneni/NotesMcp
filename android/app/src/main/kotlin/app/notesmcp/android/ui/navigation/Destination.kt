@@ -119,7 +119,8 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
 
         /** Whether the + button belongs on [destination], or on [detail] when a page is open over it. */
         fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
-            is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record, is DetailRoute.RecordType,
+            // A record type's list keeps it: there it adds a record of that type.
+            is DetailRoute.Item, is DetailRoute.Attachment, is DetailRoute.Record,
             is DetailRoute.RecordForm, is DetailRoute.AgentChat -> false
             null -> destination !in WITHOUT_ADD_BUTTON
             else -> true

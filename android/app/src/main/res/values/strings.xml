@@ -317,6 +317,11 @@
         <item quantity="one">%1$d saved setting no longer applies</item>
         <item quantity="other">%1$d saved settings no longer apply</item>
     </plurals>
+    <string name="record_display">Display</string>
+    <string name="record_display_summary">Display: %1$s</string>
+    <string name="record_views">Views</string>
+    <string name="record_layout">Layout</string>
+    <string name="record_add_filter">Add filter</string>
     <string name="record_sort">Sort</string>
     <string name="record_sort_none">No sort</string>
     <string name="record_sort_asc">%1$s ↑</string>
