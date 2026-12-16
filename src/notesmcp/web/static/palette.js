@@ -41,11 +41,12 @@
     var input = document.getElementById("palette-input");
     var list = document.getElementById("palette-list");
     var preview = document.getElementById("palette-preview");
+    var hint = document.getElementById("palette-hint");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
     var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["action", "choice", "recent", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "more"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -102,6 +103,8 @@
     }
     function query() {
       var mine = ++seq;
+      // The line on what to type helps only before typing.
+      hint.hidden = !!(mode || input.value.trim());
       if (mode) {
         mode.choices(input.value).then(function (choices) {
           if (mine !== seq) return;

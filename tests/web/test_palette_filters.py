@@ -27,7 +27,7 @@ def test_text_after_the_prefix_narrows_the_commands(client: TestClient) -> None:
 def test_commands_also_show_up_in_ordinary_results(client: TestClient) -> None:  # noqa: F811
     items = _feed(client, "")
     assert any(i["kind"] == "command" and i["action"] == "new-item" for i in items)
-    assert any(i["kind"] == "scope" for i in items)
+    assert not any(i["kind"] == "scope" for i in items)
 
 
 def test_commands_do_not_crowd_out_a_specific_search(client: TestClient) -> None:  # noqa: F811

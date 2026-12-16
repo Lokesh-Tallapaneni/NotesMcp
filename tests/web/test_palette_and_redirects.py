@@ -8,10 +8,16 @@ from veloce import TestClient
 from tests.web.conftest import client  # noqa: F401
 
 
-def test_palette_lists_page_shortcuts_when_empty(client: TestClient) -> None:  # noqa: F811
+def test_an_empty_palette_leaves_the_pages_to_the_sidebar(client: TestClient) -> None:  # noqa: F811
+    # The sidebar lists every page; an empty box shows commands, and pages come up as you type.
     items = client.get("/api/ui/palette").json()["items"]
-    hrefs = {i["href"] for i in items if i["kind"] == "scope"}
-    assert {"/today", "/tasks", "/inbox", "/settings", "/insights", "/map"} <= hrefs
+    assert not [i for i in items if i["kind"] == "scope"]
+    assert any(i["kind"] == "command" for i in items)
+
+
+def test_a_typed_page_name_finds_the_page(client: TestClient) -> None:  # noqa: F811
+    items = client.get("/api/ui/palette", params={"q": "insi"}).json()["items"]
+    assert [i["href"] for i in items if i["kind"] == "scope"] == ["/insights"]
 
 
 def test_palette_filters_shortcuts_by_text(client: TestClient) -> None:  # noqa: F811

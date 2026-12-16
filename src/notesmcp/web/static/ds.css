@@ -616,12 +616,11 @@
 .s-ad7f18b {
   margin: 0 0 6px !important;
 }
-.s-ada43a2 {
-  position: absolute !important;
-  top: 14px !important;
-  right: 12px !important;
-  display: flex !important;
-  pointer-events: none !important;
+.pal-hint {
+  margin: 6px 2px 0;
+}
+.pal-hint kbd {
+  font: var(--type-mono);
 }
 .s-aed5bfb {
   display: flex !important;

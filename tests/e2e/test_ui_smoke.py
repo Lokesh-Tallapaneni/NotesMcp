@@ -2300,7 +2300,8 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
               const colour = getComputedStyle(probe).backgroundColor;
               probe.remove(); return colour; }"""
         )
-        out["scope"] = page.locator("#palette-scope").inner_text()
+        out["scope_pill"] = page.locator("#palette-scope").count()
+        out["hint"] = page.locator("#palette-hint").inner_text()
         box = page.locator("#palette").bounding_box()
         assert box is not None
         out["centred"] = abs((box["x"] + box["width"] / 2) - 640) < 4
@@ -2315,7 +2316,8 @@ async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: See
     red, green, blue, alpha = (float(v) for v in str(out["backdrop"])[5:-1].split(","))
     assert out["backdrop"] == out["scrim"], out
     assert max(red, green, blue) < 40 and alpha >= 0.4, out  # dark and dimming, in every palette
-    assert out["scope"] == "Everything"
+    assert out["scope_pill"] == 0, out
+    assert out["hint"] == "Type a page name, > for commands, # for tags, @ for people.", out
     assert out["centred"] is True
 
 

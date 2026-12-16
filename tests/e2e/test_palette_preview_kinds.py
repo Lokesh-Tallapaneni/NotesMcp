@@ -25,9 +25,10 @@ def _palette(seeded: Seeded, project_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         page.keyboard.press("Control+k")
         page.locator("#palette-input").fill("project:previewless")
-        row = page.get_by_role("option", name="Previewless", exact=True)
-        expect(row).to_be_visible()
-        page.locator("#palette-input").press("ArrowDown")
+        # The project row comes first, ahead of See all results, so it is the selected one.
+        row = page.locator("#palette-list .pal-row").first
+        expect(row).to_have_attribute("aria-selected", "true")
+        expect(row).to_contain_text("Previewless")
         out["rows"] = page.eval_on_selector_all(
             "#palette-list .pal-row",
             "rs => rs.map(r => [r.textContent, r.getAttribute('aria-selected')])",

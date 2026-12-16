@@ -294,3 +294,32 @@ async def test_a_body_checkbox_ticks_its_line_on_the_item_page_and_in_notes(seed
         "item_ticked": "- [x] one\n- [ ] two\n",
         "notes_unticked": "- [ ] one\n- [ ] two\n",
     }
+
+
+def _empty_and_typed(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        page.keyboard.press("Control+k")
+        expect(page.locator("#palette-list .pal-row").first).to_be_visible()
+        groups = "els => els.map(e => e.textContent.trim())"
+        out["empty_groups"] = page.eval_on_selector_all("#palette-list .pal-group", groups)
+        out["hint_shown"] = page.locator("#palette-hint").is_visible()
+        page.locator("#palette-input").fill("tas")
+        expect(page.locator("#palette-list .pal-row", has_text="See all results")).to_be_visible()
+        out["typed_groups"] = page.eval_on_selector_all("#palette-list .pal-group", groups)
+        out["last"] = palette_labels(page)[-1]
+        out["hint_while_typing"] = page.locator("#palette-hint").is_visible()
+        browser.close()
+    return out
+
+
+async def test_an_empty_palette_shows_commands_and_see_all_comes_last(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _empty_and_typed(seeded))
+    assert "Go to" not in out["empty_groups"] and "Commands" in out["empty_groups"], out
+    assert out["hint_shown"] is True and out["hint_while_typing"] is False, out
+    # Pages come up as you type, and the way to every result stays the last row.
+    assert "Go to" in out["typed_groups"], out
+    assert out["typed_groups"][-1] == "More" and out["last"].startswith("See all results"), out
