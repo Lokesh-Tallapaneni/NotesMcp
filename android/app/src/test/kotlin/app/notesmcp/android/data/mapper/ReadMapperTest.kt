@@ -8,6 +8,7 @@ import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
+import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
@@ -25,6 +26,7 @@ import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.DayCount
+import app.notesmcp.android.domain.model.DiffLine
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
@@ -399,5 +401,14 @@ class ReadMapperTest {
         val only = dto.toComments().single()
         assertNull(only.id)
         assertTrue(!only.editable && !only.byYou)
+    }
+
+    @Test
+    fun `an item history row keeps its field diff, so it can say what changed`() {
+        val json = """{"items": [{"op": "set_priority", "actor": "You", "at": "2026-12-16T08:23:00+00:00",
+            "diff": {"priority": [null, "low"]}}, {"op": "add_comment", "actor": "You", "at": "2026-12-16T10:20:00+00:00"}]}"""
+        val changes = ApiClient.defaultJson.decodeFromString(HistoryDto.serializer(), json).toChanges()
+        assertEquals(listOf(DiffLine("priority", null, "low")), changes[0].diff)
+        assertEquals(emptyList<DiffLine>(), changes[1].diff)
     }
 }

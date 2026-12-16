@@ -8,6 +8,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeSentence
 import app.notesmcp.android.domain.format.ChangeSentences
 import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.domain.model.DiffLine
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -22,6 +23,13 @@ private const val DAY_PATTERN = "EEE d MMM"
 fun changeSentences(entry: ChangeEntry): List<String> {
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     return ChangeSentences.of(entry.op, entry.diff, zone).map { it.text() }
+}
+
+/** What a history row did, said from its diff when it has one ("Priority set to Low"), as the web's history does. */
+@Composable
+fun historyText(op: String, diff: List<DiffLine>): String {
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    return ChangeSentences.of(op, diff, zone).map { it.text() }.joinToString(" · ")
 }
 
 /** What an operation did, for history rows that carry no field diff. */

@@ -115,6 +115,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Fixed
 - Android: Undo on a swiped or ticked task now names it, "Reopened: Pay rent", instead of "1 item updated."
 - Android: a project's target reads as a day, as on the web: "Sat 30 Jan (45 days left)", "(today)" or "(3 days past)". It no longer shows "12:00 am", and a passed target no longer reads "-3 days left".
+- Android item History says what each change did, as the web does: "Priority set to Low", "Due changed to Fri 18 Dec", instead of "Priority changed". The app now reads the diff the history route already sends.
 - Android Tags: each tag row shows the tag icon, as tag results in Search do, instead of a note's page icon.
 - Activity: a grouped line such as "You created 6 items" opens with Show all 6 to every item as a link, and Show fewer folds it again, as Android's grouped change already does.
 - Android Search: a search that finds nothing offers the server's close spelling, "Did you mean osprey? 2 results.", as the web does; a tap searches it.

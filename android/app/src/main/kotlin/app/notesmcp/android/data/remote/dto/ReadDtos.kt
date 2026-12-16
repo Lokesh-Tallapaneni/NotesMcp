@@ -84,7 +84,9 @@ data class ChangeDto(
     val actor: String = "",
     val at: String = "",
     /** `person`, `agent` or `system` (round 4); null from older servers. */
-    @SerialName("actor_kind") val actorKind: String? = null
+    @SerialName("actor_kind") val actorKind: String? = null,
+    /** What the change did, field by field (`{"priority": [null, "low"]}`); null when it records none. */
+    val diff: JsonObject? = null
 )
 
 @Serializable
