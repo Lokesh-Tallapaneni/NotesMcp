@@ -276,9 +276,11 @@
     else document.documentElement.setAttribute("data-palette", p);
   }
   function appearance() {
-    var cur = document.documentElement.getAttribute("data-theme");
+    var cur = NM.themeChoice();
     var pal = document.documentElement.getAttribute("data-palette") || "graphite";
-    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div>' +
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme">' +
+      [["light", "Light"], ["dark", "Dark"], ["system", "System"]].map(function (t) { return '<button type="button" data-theme-set="' + t[0] + '" aria-pressed="' + (cur === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
+      '<p class="meta palette-note" id="theme-note">Kept in this browser only.</p>' +
       '<h2 class="h2 u-mb-8 palette-head">Palette</h2><div class="seg" id="palette-seg" role="group" aria-label="Palette">' +
       PALETTES.map(function (p) { return '<button type="button" data-palette-set="' + p[0] + '" aria-pressed="' + (pal === p[0]) + '">' + p[1] + "</button>"; }).join("") + "</div>" +
       '<p class="meta palette-note" id="palette-note" role="status">' + NM.esc(PALETTES.filter(function (p) { return p[0] === pal; })[0][2]) + " Saved for every device you sign in from.</p></div>" +
@@ -477,7 +479,7 @@
       return;
     }
     var th = e.target.closest("[data-theme-set]");
-    if (th) { document.documentElement.setAttribute("data-theme", th.getAttribute("data-theme-set")); try { localStorage.setItem("nm-theme", th.getAttribute("data-theme-set")); } catch (x) {} appearance(); }
+    if (th) { NM.setTheme(th.getAttribute("data-theme-set")); appearance(); }
     var pl = e.target.closest("[data-palette-set]");
     if (pl) {
       var was = document.documentElement.getAttribute("data-palette") || "graphite", v = pl.getAttribute("data-palette-set");

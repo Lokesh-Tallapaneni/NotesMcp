@@ -105,6 +105,20 @@
   }
 
   /* --- theme + mobile menu ---------------------------------------------------------------- */
+  // The theme is kept in this browser; with none saved it follows the computer, as the page head does on load.
+  NM.themeChoice = function () {
+    var saved = null;
+    try { saved = localStorage.getItem("nm-theme"); } catch (e) {}
+    return saved === "light" || saved === "dark" ? saved : "system";
+  };
+  NM.setTheme = function (choice) {
+    try {
+      if (choice === "system") localStorage.removeItem("nm-theme");
+      else localStorage.setItem("nm-theme", choice);
+    } catch (e) {}
+    var theme = choice === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : choice;
+    document.documentElement.setAttribute("data-theme", theme);
+  };
   function wireChrome() {
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
@@ -156,16 +170,8 @@
         if (e.key === "Escape") toggle(false);
       });
     }
-    var t = document.getElementById("theme-toggle");
-    if (t) {
-      t.addEventListener("click", function () {
-        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem("nm-theme", next);
-        } catch (e) {}
-      });
-    }
+    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+    if (dark && dark.addEventListener) dark.addEventListener("change", function () { if (NM.themeChoice() === "system") NM.setTheme("system"); });
     wireRailTips(side);
     NM.wirePalette();
   }
