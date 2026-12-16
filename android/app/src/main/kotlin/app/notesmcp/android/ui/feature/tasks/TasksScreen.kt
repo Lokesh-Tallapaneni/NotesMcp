@@ -485,7 +485,7 @@ private fun EmptyRows(hasAnyTasks: Boolean) {
     }
 }
 
-private fun TaskTab.label(): Int = when (this) {
+internal fun TaskTab.label(): Int = when (this) {
     TaskTab.ALL_OPEN -> R.string.tasks_tab_all_open
     TaskTab.OVERDUE -> R.string.tasks_tab_overdue
     TaskTab.DUE_TODAY -> R.string.tasks_tab_due_today

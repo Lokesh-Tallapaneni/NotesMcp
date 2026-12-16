@@ -1,12 +1,19 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -20,14 +27,18 @@ import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
-import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
@@ -50,7 +61,18 @@ fun TaskViewSheet(
     onSaveCurrent: () -> Unit,
     onClose: () -> Unit
 ) {
-    BottomSheet(visible = visible, onDismiss = onClose) {
+    // A view's ⋮ turns the sheet to that view's actions; Back (or closing) returns to the choices.
+    var managing by rememberSaveable { mutableStateOf<String?>(null) }
+    val close = {
+        managing = null
+        onClose()
+    }
+    BottomSheet(visible = visible, onDismiss = close) {
+        val view = state.views.firstOrNull { it.id == managing }
+        if (view != null) {
+            SavedViewActions(view, state.catalog, onCatalog, back = { managing = null })
+            return@BottomSheet
+        }
         AppText(stringResource(R.string.tasks_view_title), style = AppTheme.type.dialogTitle)
         SwitchRow(stringResource(R.string.tasks_show_done), state.query.showDone, {
             onEvent(TasksUiEvent.ShowDoneChanged(it))
@@ -79,7 +101,7 @@ fun TaskViewSheet(
                 )
             }
         }
-        SavedViewList(state, onEvent, onCatalog, onSaveCurrent, onClose)
+        SavedViewList(state, onEvent, onCatalog, onSaveCurrent, close) { managing = it }
     }
 }
 
@@ -89,7 +111,8 @@ private fun SavedViewList(
     onEvent: (TasksUiEvent) -> Unit,
     onCatalog: (CatalogEvent) -> Unit,
     onSaveCurrent: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onManage: (String) -> Unit
 ) {
     val available = state.catalog.available
     val explain = { onCatalog(CatalogEvent.TappedUnavailable) }
@@ -102,28 +125,9 @@ private fun SavedViewList(
         )
     }
     state.views.forEach { view ->
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppButton(
-                view.name,
-                {
-                    onEvent(TasksUiEvent.ViewApplied(view.query))
-                    onClose()
-                },
-                Modifier.weight(1f),
-                style = ButtonStyle.QUIET
-            )
-            Guarded(available, explain) {
-                AppButton(
-                    stringResource(R.string.action_delete),
-                    { onCatalog(CatalogEvent.Run(CatalogAction.DeleteView(view.id, view.name, view.query))) },
-                    style = ButtonStyle.DANGER,
-                    enabled = available
-                )
-            }
+        SavedViewRow(view, inUse = view.query == state.query, onManage = { onManage(view.id) }) {
+            onEvent(TasksUiEvent.ViewApplied(view.query))
+            onClose()
         }
     }
     Guarded(available, explain) {
@@ -134,6 +138,64 @@ private fun SavedViewList(
             enabled = available,
             fillWidth = true
         )
+    }
+}
+
+/** A saved view as a row: its name, what it does under it, a tick when it is the list on screen, and ⋮. */
+@Composable
+private fun SavedViewRow(view: SavedView, inUse: Boolean, onManage: () -> Unit, onApply: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f)
+                .heightIn(min = Sizes.listRow)
+                .clickable(onClick = onApply)
+                .padding(vertical = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                AppText(view.name, style = AppTheme.type.bodyStrong, maxLines = 1)
+                AppText(viewSummary(view.query), style = AppTheme.type.secondary, color = AppTheme.colors.ink2)
+            }
+            if (inUse) {
+                val said = stringResource(R.string.tasks_view_in_use, view.name)
+                AppIcon(R.drawable.ic_check, description = said, tint = AppTheme.colors.accent)
+            }
+        }
+        HeaderIconButton(R.drawable.ic_more, stringResource(R.string.tasks_view_actions, view.name), onManage)
+    }
+}
+
+/** What a view does, in the sheet's own words: "Overdue · Group by: Project · Assigned to me". */
+@Composable
+internal fun viewSummary(query: TaskQuery): String {
+    val groupBy = stringResource(R.string.tasks_group_by)
+    val orderBy = stringResource(R.string.tasks_order_by)
+    return listOfNotNull(
+        stringResource(query.tab.label()),
+        "$groupBy: ${stringResource(query.group.label())}".takeIf { query.group != TaskGroup.NONE },
+        "$orderBy: ${stringResource(query.order.label())}".takeIf { query.order != TaskOrder.DEFAULT },
+        stringResource(R.string.tasks_assigned_to_me).takeIf { query.mine },
+        stringResource(R.string.tasks_view_with_done).takeIf { query.showDone },
+        stringResource(R.string.tasks_view_text, query.text).takeIf { query.text.isNotBlank() }
+    ).joinToString(" · ")
+}
+
+/** One view's actions, in place of the sheet's choices; Delete keeps its Undo toast. */
+@Composable
+private fun SavedViewActions(
+    view: SavedView,
+    catalog: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit,
+    back: () -> Unit
+) {
+    val explain = { onCatalog(CatalogEvent.TappedUnavailable) }
+    PageHeader(view.name, onBack = back)
+    Guarded(catalog.available, explain) {
+        MenuItem(stringResource(R.string.action_delete), null, {
+            back()
+            onCatalog(CatalogEvent.Run(CatalogAction.DeleteView(view.id, view.name, view.query)))
+        })
     }
 }
 

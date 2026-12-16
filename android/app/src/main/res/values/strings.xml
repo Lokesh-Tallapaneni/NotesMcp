@@ -1110,6 +1110,10 @@
     <string name="action_delete">Delete</string>
     <string name="tasks_view_title">Filter and display</string>
     <string name="tasks_group_by">Group by</string>
+    <string name="tasks_view_in_use">In use: %1$s</string>
+    <string name="tasks_view_actions">Actions for %1$s</string>
+    <string name="tasks_view_with_done">With done</string>
+    <string name="tasks_view_text">“%1$s”</string>
     <string name="tasks_group_loaded">%1$d loaded</string>
     <string name="tasks_order_by">Order</string>
     <string name="tasks_group_none">None</string>
