@@ -6,7 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  var state = { editing: null, confirm: null };
+  var state = { editing: null, confirm: null, openRepeats: {} };
 
   var fail = NM.showError;
   function clear() { $("err").textContent = ""; }
@@ -216,9 +216,13 @@
   }
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = []; state.names = {};
   function diffLine(d, op) { return NM.diffLine(d, op, state.names); }
+  /* "You created 6 items": three names, then Show all n lists every item as a link, as Android's group opens. */
   function repeatRow(items, time) {
-    var e = items[0], names = items.slice(0, 3).map(function (x) { return NM.title(x.item_title, x.item_id); }).join(", ");
-    return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta prose s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + '</div></div><span class="meta nums">' + time + "</span></div>";
+    var e = items[0], key = e.id, open = !!state.openRepeats[key];
+    var names = items.slice(0, 3).map(function (x) { return NM.title(x.item_title, x.item_id); }).join(", ");
+    var toggle = '<button type="button" class="link meta" data-repeat-toggle="' + NM.esc(key) + '" aria-expanded="' + open + '">' + (open ? "Show fewer" : "Show all " + items.length) + "</button>";
+    var list = open ? '<ul class="meta prose s-7a21c6a" data-repeat-list>' + items.map(function (x) { return "<li>" + itemRef(x) + "</li>"; }).join("") + "</ul>" : "";
+    return '<div class="row s-c8a0128">' + NM.actorBadge(e) + '<div class="grow"><div><b>' + NM.esc(NM.actorName(e)) + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta prose s-7a21c6a">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + " " + toggle + "</div>" + list + '</div><span class="meta nums">' + time + "</span></div>";
   }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
@@ -340,6 +344,14 @@
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
+    if ((a = t.closest("[data-repeat-toggle]"))) {
+      var rk = a.getAttribute("data-repeat-toggle");
+      state.openRepeats[rk] = !state.openRepeats[rk];
+      renderFeed();
+      var again = document.querySelector('[data-repeat-toggle="' + CSS.escape(rk) + '"]');
+      if (again) again.focus();
+      return;
+    }
     if ((a = t.closest("[data-act-older]"))) { a.disabled = true; loadActivity(true).catch(fail); return; }
     if ((a = t.closest("[data-merge]"))) {
       var pair = a.getAttribute("data-merge").split("|");
