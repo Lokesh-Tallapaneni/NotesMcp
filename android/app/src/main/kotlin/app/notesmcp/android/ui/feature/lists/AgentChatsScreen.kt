@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,16 +26,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.chatFolders
-import app.notesmcp.android.domain.format.runningCount
+import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
@@ -41,6 +46,7 @@ import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -83,7 +89,7 @@ internal fun LazyListScope.chatList(
     if (state is ResourceState.Content && !state.value.allowed) return
     item(key = "chats-title") { ChatsHeader(actions.onNewChat) }
     when (state) {
-        ResourceState.Loading -> Unit
+        ResourceState.Loading -> item(key = "chats-loading") { LoadingRows(rows = LOADING_CHATS) }
         is ResourceState.Error -> item(key = "chats-error") { ErrorState(state.error, actions.onRetry) }
         is ResourceState.Content -> {
             val list = state.value
@@ -133,21 +139,29 @@ private fun ChatsHeader(onNewChat: () -> Unit) {
     }
 }
 
-/** State dot (a direct chat shows its agent's), name, the last message, its time, and what waits for approval. */
+/**
+ * Name, the last message, each agent with its mark and state in words, its time, and what waits for approval.
+ * TalkBack hears the row as one sentence in that order, not as loose bits.
+ */
 @Composable
 private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
-    val unreadWord = stringResource(R.string.agents_chat_unread)
+    val spoken = chatSentence(chat)
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
             .clickable(onClick = onOpen)
-            .semantics { if (chat.unread) stateDescription = unreadWord }
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick {
+                    onOpen()
+                    true
+                }
+            }
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
-        Box(Modifier.size(Sizes.statusIcon)) { agent?.state?.let { AgentStateMark(it) } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -166,9 +180,9 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                 if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
             }
             RowDetail(previewText(chat), maxLines = 1)
-            // Whether its agents run and the whole folder they work in, in words: a phone has no tooltip.
-            val where = listOf(rowState(chat, agent), chatFolders(chat.members)).filter { it.isNotEmpty() }
-            if (where.isNotEmpty()) RowDetail(where.joinToString(" · "))
+            AgentStates(chat)
+            // The whole folder they work in, in words: a phone has no tooltip.
+            chatFolders(chat.members).takeIf { it.isNotEmpty() }?.let { RowDetail(it) }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             chat.lastActivityAt?.let { RowDetail(postTime(it)) }
@@ -177,13 +191,54 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
     }
 }
 
-/** A direct chat's agent state in words; a group's "2 of 3 running"; "" for a group NotesMCP runs none of. */
+/** Each agent NotesMCP runs, with its mark and "Planner · Answering a message"; an outside agent says so. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun rowState(chat: Chat, agent: ChatMember?): String {
-    if (agent != null) return memberState(agent) ?: stringResource(R.string.agents_chat_outside)
-    val (running, managed) = runningCount(chat.members) ?: return ""
-    return stringResource(R.string.agents_chat_running_of, running, managed)
+private fun AgentStates(chat: Chat) {
+    val run = runAgents(chat)
+    if (run.isEmpty()) {
+        if (chat.kind == ChatKind.DIRECT) RowDetail(stringResource(R.string.agents_chat_outside))
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        run.take(STATES_SHOWN).forEach { (member, state) ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AgentStateMark(state)
+                RowDetail(agentWord(member), maxLines = 1)
+            }
+        }
+        if (run.size > STATES_SHOWN) RowDetail("+${run.size - STATES_SHOWN}")
+    }
 }
+
+private fun runAgents(chat: Chat): List<Pair<ChatMember, AgentState>> =
+    chat.members.mapNotNull { member -> member.state?.let { member to it } }
+
+@Composable
+private fun agentWord(member: ChatMember): String = listOfNotNull(member.name, memberState(member)).joinToString(" · ")
+
+/** The row read aloud: "launch. Unread. Planner: Done. Planner · Answering a message. 2 to approve. 10:42". */
+@Composable
+private fun chatSentence(chat: Chat): String {
+    val agents = runAgents(chat).map { agentWord(it.first) }
+    val outside = stringResource(R.string.agents_chat_outside)
+        .takeIf { agents.isEmpty() && chat.kind == ChatKind.DIRECT }
+    return listOfNotNull(
+        chat.title,
+        stringResource(R.string.agents_chat_unread).takeIf { chat.unread },
+        stringResource(R.string.agents_chat_paused_word).takeIf { chat.paused },
+        previewText(chat).ifBlank { null },
+        agents.joinToString(", ").ifBlank { null } ?: outside,
+        stringResource(R.string.agents_chat_to_approve, chat.waiting).takeIf { chat.waiting > 0 },
+        chat.lastActivityAt?.let { postTime(it) }
+    ).joinToString(". ")
+}
+
+private const val STATES_SHOWN = 3
+private const val LOADING_CHATS = 3
 
 /**
  * "You: …", "Planner: …" in a group, the text alone in a direct chat; "No messages yet" for a new direct chat.
