@@ -1,10 +1,15 @@
 package app.notesmcp.android.ui.feature
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.attachment.AttachmentKind
@@ -14,6 +19,7 @@ import app.notesmcp.android.ui.feature.attachment.AttachmentScreen
 import app.notesmcp.android.ui.feature.attachment.AttachmentUiState
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +30,8 @@ class AttachmentScreenTest {
     val rule = createComposeRule()
 
     private val file = File("/dev/null")
+    private val tabletPane = 1200.dp
+    private val wholePane = 0.95f
     private var retries = 0
     private val opened = mutableListOf<File>()
 
@@ -59,9 +67,43 @@ class AttachmentScreenTest {
     fun aFileWithoutAPreviewOffersOpenWithAndShare() {
         show("report.docx", AttachmentKind.OTHER, AttachmentUiState.Ready(file, AttachmentPreview.Card()))
         rule.onNodeWithText("No preview for this kind of file.").assertIsDisplayed()
-        rule.onNodeWithText("Share").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Share").assertIsDisplayed()
         rule.onNodeWithText("Open with").performClick()
         assertEquals(listOf(file), opened)
+    }
+
+    @Test
+    fun openWithAndShareSitInTheHeaderSoAPreviewKeepsItsHeight() {
+        val text = AttachmentPreview.Text(listOf("id,name"), truncated = false, markup = false)
+        show("data.csv", AttachmentKind.TEXT, AttachmentUiState.Ready(file, text))
+        rule.onNodeWithText("Open with").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Share").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Open with").performClick()
+        assertEquals(listOf(file), opened)
+    }
+
+    @Test
+    fun anImageUsesTheWholePaneOnATablet() {
+        val image = AttachmentPreview.Image(Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.requiredWidth(tabletPane)) {
+                    AttachmentScreen(
+                        "photo.png",
+                        AttachmentKind.IMAGE,
+                        AttachmentUiState.Ready(file, image),
+                        onBack = {},
+                        onRetry = {},
+                        onOpenWith = {},
+                        onShare = {}
+                    )
+                }
+            }
+        }
+        val picture = rule.onNodeWithContentDescription("Attached image. Pinch to zoom.")
+        val width = picture.fetchSemanticsNode().boundsInRoot.width
+        val pane = with(rule.density) { tabletPane.toPx() }
+        assertTrue("$width of $pane", width > pane * wholePane)
     }
 
     @Test
