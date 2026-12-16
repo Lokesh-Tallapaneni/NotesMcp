@@ -46,6 +46,7 @@ import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -449,7 +450,7 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
                 else -> error?.message()
             }
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
             AppButton(stringResource(R.string.action_save), {
                 scope.launch {

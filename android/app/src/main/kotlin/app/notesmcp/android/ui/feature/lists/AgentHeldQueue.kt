@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.HeldMessage
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -157,7 +158,7 @@ internal fun DeclineDialog(
             singleLine = false
         )
         val close = LocalCloseDialog.current ?: onDismiss
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
             AppButton(
                 stringResource(R.string.agents_chat_dont_send),

@@ -1,8 +1,5 @@
 package app.notesmcp.android.ui.common
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -20,6 +16,7 @@ import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.format.Mentions
 import app.notesmcp.android.domain.model.Person
 import app.notesmcp.android.domain.model.ProjectPeople
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -27,7 +24,6 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
-import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.util.Locale
 
 /** A project's people by project id, saved for offline use; null where people cannot be read. */
@@ -114,7 +110,7 @@ fun AssigneeDialog(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
         }
     }

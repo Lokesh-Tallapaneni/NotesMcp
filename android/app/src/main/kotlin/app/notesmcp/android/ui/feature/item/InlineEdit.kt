@@ -1,11 +1,17 @@
 package app.notesmcp.android.ui.feature.item
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -17,12 +23,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.ui.common.MentionSuggestions
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -83,6 +93,8 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
         AppTextField(
             body,
             { body = it },
+            // A long note scrolls inside the field, so Cancel and Save under it stay above the keyboard.
+            Modifier.heightIn(max = notesMaxHeight()),
             label = stringResource(R.string.edit_body_label),
             singleLine = false,
             focusRequester = focus
@@ -91,7 +103,19 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
     }
 }
 
-/** A field with Cancel and Save under it; it takes the cursor on arrival, and Back cancels. */
+/** The tallest the notes field may grow: the window above the keyboard, less the page header and the buttons. */
+@Composable
+private fun notesMaxHeight(): Dp {
+    val window = LocalConfiguration.current.screenHeightDp.dp
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    return (window - keyboard - EDITOR_RESERVE).coerceAtLeast(EDITOR_MIN)
+}
+
+/**
+ * A field with Cancel and Save under it; it takes the cursor on arrival, and Back cancels. When the keyboard opens or
+ * closes, the whole editor is brought into view, so the buttons are never left under the keyboard.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InPlaceEditor(
     onCancel: () -> Unit,
@@ -100,19 +124,25 @@ private fun InPlaceEditor(
     field: @Composable (FocusRequester) -> Unit
 ) {
     val focus = remember { FocusRequester() }
+    val whole = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(keyboard) { whole.bringIntoView() }
     BackHandler(onBack = onCancel)
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        Modifier.fillMaxWidth().bringIntoViewRequester(whole).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         field(focus)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), onCancel, style = ButtonStyle.QUIET)
             AppButton(stringResource(R.string.action_save), onSave, style = ButtonStyle.PRIMARY, enabled = canSave)
         }
     }
 }
+
+private val EDITOR_RESERVE = 220.dp
+private val EDITOR_MIN = 120.dp
 
 /** Only what changed is sent; a changed title and body travel together so neither is dropped. */
 internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {

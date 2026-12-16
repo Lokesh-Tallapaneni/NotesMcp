@@ -47,6 +47,7 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -373,7 +374,7 @@ internal fun NewChatDialog(
         ModeChoice(mode) { mode = it }
         error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
         val close = LocalCloseDialog.current ?: onDismiss
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)) {
+        ActionRow {
             AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
             AppButton(
                 stringResource(R.string.agents_new_chat_create),
