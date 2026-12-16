@@ -142,4 +142,11 @@ class AgentChatsRepositoryTest {
         chats.sendNow(chat)
         assertEquals("POST /api/v1/agent-chats/$chat/send-now {}", request())
     }
+
+    @Test
+    fun stopAllGoesToTheChatsOwnRoute() = runBlocking {
+        reply(200, """{"stopped":["Planner","Builder"]}""")
+        chats.stopAnswers(chat)
+        assertEquals("POST /api/v1/agent-chats/$chat/stop-answers {}", request())
+    }
 }

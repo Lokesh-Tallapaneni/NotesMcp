@@ -76,6 +76,7 @@ data class ChatNotice(
         RESUMED,
         PAUSED,
         SENT_NOW,
+        STOPPED_ALL,
         RENAMED,
         FAILED
     }
@@ -169,6 +170,9 @@ sealed interface ChatEvent {
 
     data object Pause : ChatEvent
 
+    /** Stop every answer being written in this chat. */
+    data object StopAll : ChatEvent
+
     /** Stop the answer being written here so the queued messages go next. */
     data object SendNow : ChatEvent
 
@@ -254,7 +258,8 @@ class AgentChatViewModel(
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
-            is ChatEvent.Resume, is ChatEvent.Pause, is ChatEvent.SendNow, is ChatEvent.Rename -> actOnChat(event)
+            ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.Rename ->
+                actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -288,6 +293,9 @@ class AgentChatViewModel(
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
             ChatEvent.Pause -> perform(null, { store.pause(chat.id) }) {
                 notice(ChatNotice.Kind.PAUSED, chat.title, undo = { onEvent(ChatEvent.Resume) })
+            }
+            ChatEvent.StopAll -> perform(null, { store.stopAnswers(chat.id) }) {
+                notice(ChatNotice.Kind.STOPPED_ALL, chat.title)
             }
             ChatEvent.SendNow -> {
                 val first = state.value.queued.firstOrNull()?.body.orEmpty()

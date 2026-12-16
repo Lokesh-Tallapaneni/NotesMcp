@@ -130,8 +130,8 @@ class AgentChatStepResponse(WireModel):
     outcome: str
 
 
-class AgentChatSendNowResponse(WireModel):
-    # The agents whose answers were stopped; your queued messages are their next turn.
+class AgentChatStoppedResponse(WireModel):
+    # The agents whose answers were stopped.
     stopped: list[str]
 
 

@@ -129,6 +129,8 @@ class AgentChatScreenTest {
 
         override suspend fun sendNow(chatId: String) = ok("send now")
 
+        override suspend fun stopAnswers(chatId: String) = ok("stop all")
+
         /** While set, a read mark waits for it: a request still on its way to the server. */
         var markGate: CompletableDeferred<Unit>? = null
 
@@ -412,6 +414,15 @@ class AgentChatScreenTest {
         assertEquals(listOf(chat.title), notice.words)
         notice.undo!!.invoke()
         assertEquals(listOf("pause", "resume"), store.calls)
+    }
+
+    @Test
+    fun `stop all names the chat`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.StopAll)
+        assertEquals(listOf("stop all"), store.calls)
+        assertEquals(ChatNotice.Kind.STOPPED_ALL, model.state.value.notice?.kind)
+        assertEquals(listOf(chat.title), model.state.value.notice?.words)
     }
 
     @Test

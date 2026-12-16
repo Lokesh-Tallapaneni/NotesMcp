@@ -409,6 +409,7 @@
       chatHost.innerHTML = '<header class="ac-head"></header>' +
         '<div class="ac-log" role="log" aria-label="Messages" tabindex="0"></div>' +
         '<button type="button" class="ac-pill" data-ac-pill hidden></button>' +
+        '<div class="ac-answering" hidden></div>' +
         '<div class="ac-queued" hidden></div>' +
         '<form class="ac-compose" autocomplete="off"><div class="ac-replying" hidden></div>' +
         '<div class="ac-compose-row"><textarea class="field ac-box" rows="1" aria-label="Message" placeholder=""></textarea>' +
@@ -598,10 +599,23 @@
       NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
       tick();
-      // The strip's Stop and send now follows whether an answer is being written here.
+      // The strip's Stop and send now and the Stop all row follow who is answering here.
       if (answeringHere() !== paintedAnswering) { paintedAnswering = answeringHere(); paintQueued(); }
+      paintAnswering();
     }
     function answeringHere() { return Object.keys(progress).length > 0; }
+    /* Two or more agents answering here get one Stop all; a single answer has its own Stop in its bubble. */
+    function paintAnswering() {
+      var row = chatHost.querySelector(".ac-answering");
+      if (!row) return;
+      var names = members().filter(function (m) { return progress[m.agent_id]; }).map(function (m) { return m.name; });
+      var key = names.length > 1 ? names.join("|") : "";
+      if (row.getAttribute("data-names") === key) return;
+      row.setAttribute("data-names", key);
+      row.hidden = !key;
+      row.innerHTML = key ? '<span class="meta">' + NM.esc(names.slice(0, -1).join(", ") + " and " + names[names.length - 1]) + " are answering</span>" +
+        '<button type="button" class="btn quiet" data-ac-stop-all>Stop all</button>' : "";
+    }
     function tick() {
       var agent = view && view.chat.kind === "direct" ? sessions.byId(view.chat.members[0].agent_id) : null;
       var any = Object.keys(progress).length > 0 || !!(agent && agent.state === "starting");
@@ -1051,7 +1065,9 @@
         btn.setAttribute("aria-expanded", String(!opened));
         list.hidden = opened;
       } else if (btn.hasAttribute("data-ac-stop")) sessions.act(btn, "stopAnswer", btn.getAttribute("data-ac-stop"), "Stopped the answer: ");
-      else if (btn.hasAttribute("data-ac-send-now")) {
+      else if (btn.hasAttribute("data-ac-stop-all")) {
+        did(btn, NM.server.agentChats.stopAnswers(openId), "Stopped all answers in " + view.chat.title);
+      } else if (btn.hasAttribute("data-ac-send-now")) {
         var first = view.queued[0];
         did(btn, NM.server.agentChats.sendNow(openId), "Stopped and sent now: " + NM.plainTitle(first ? first.body : "").slice(0, 60));
       } else if (btn.hasAttribute("data-ac-q-remove")) {

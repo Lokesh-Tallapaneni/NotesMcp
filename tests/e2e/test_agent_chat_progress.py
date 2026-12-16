@@ -379,3 +379,47 @@ async def test_stop_and_send_now_answers_the_queued_message_next(
     out = await _browse(live, viewport, run)
     assert out["errors"] == []
     assert out["status"].startswith("■ Stopped by you")
+
+
+async def test_stop_all_shows_while_two_agents_answer_and_stops_both(live: Live) -> None:
+    gate = threading.Event()
+
+    def held(text: str, n: int) -> str:
+        if n == 1:
+            gate.wait(20)
+        return f"done:{n}"
+
+    live.scripts["planner"] = Script(behaviour=held, progress=[Progress("text", "Planning")])
+    live.scripts["builder"] = Script(behaviour=held, progress=[Progress("text", "Building")])
+
+    def run(page: Any) -> dict[str, Any]:
+        planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-chats",
+            data={
+                "name": "Launch",
+                "members": [planner["key_prefix"], builder["key_prefix"]],
+                "mode": "auto",
+            },
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Launch")
+        _say(chat, "go, both of you")
+        row = chat.locator(".ac-answering")
+        expect(row).to_contain_text("are answering")
+        words = " ".join(row.inner_text().split())
+        row.get_by_role("button", name="Stop all").click()
+        expect(page.locator(".toast-stack")).to_contain_text("Stopped all answers in Launch")
+        expect(chat.locator("[data-progress]")).to_have_count(0)
+        expect(row).to_be_hidden()
+        gate.set()
+        return {"words": words}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["words"] in (
+        "Builder and Planner are answering Stop all",
+        "Planner and Builder are answering Stop all",
+    )

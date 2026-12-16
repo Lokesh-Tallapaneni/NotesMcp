@@ -1123,6 +1123,29 @@ async def test_a_chat_you_pause_waits_until_you_resume_it(env: Env) -> None:
     assert not await env.cache.is_chat_paused_by_you(group.id)
 
 
+async def test_stop_all_stops_every_answer_in_the_chat(env: Env) -> None:
+    planner, p_script = await _stoppable(env, "Planner", progress=[Progress("text", text="Plan")])
+    builder, b_script = await _stoppable(env, "Builder", progress=[Progress("text", text="Build")])
+    sup = env.make_supervisor()
+    await sup.start()
+    group = await agent_chats.create_group(
+        env.cache, name="Team", members=["nmcp_planner", "nmcp_builder"], mode="auto"
+    )
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="go, both of you", reply_to=None,
+    )  # fmt: skip
+    await until(lambda: p_script.texts and b_script.texts)
+    stopped = await agent_chats.stop_answers(env.cache, sup, group.id)
+    assert sorted(stopped) == ["Builder", "Planner"]
+    for agent in (planner, builder):
+        assert sup.state_of(agent) == "idle"
+        turns = await _turns(env, agent)
+        assert [(t.outcome, t.error) for t in turns] == [("done", "stopped by you")]
+    with pytest.raises(ConflictError):
+        await agent_chats.stop_answers(env.cache, sup, group.id)
+
+
 async def test_start_and_restart_agent(env: Env) -> None:
     agent = await env.add_agent("Planner", enabled=False)
     sup = env.make_supervisor()

@@ -82,6 +82,7 @@ internal object Endpoints {
 
     fun agentChatRead(chatId: String) = "$AGENT_CHATS/$chatId/read"
     fun agentChatSendNow(chatId: String) = "$AGENT_CHATS/$chatId/send-now"
+    fun agentChatStopAnswers(chatId: String) = "$AGENT_CHATS/$chatId/stop-answers"
     fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
 
     fun item(id: String) = "$ITEMS/$id"

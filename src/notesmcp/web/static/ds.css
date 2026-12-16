@@ -6220,6 +6220,14 @@ button.ac-folder::after {
   background: var(--bg);
   color: var(--ink-2);
 }
+.ac-answering {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin: 0 16px 8px;
+}
 .ac-queued-head {
   display: flex;
   flex-wrap: wrap;

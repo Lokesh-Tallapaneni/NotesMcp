@@ -640,6 +640,10 @@
     <string name="agents_toast_approve">Approve each: %1$s</string>
     <string name="agents_toast_resumed">Resumed: %1$s</string>
     <string name="agents_toast_paused">Paused: %1$s</string>
+    <string name="agents_toast_stopped_all">Stopped all answers in %1$s</string>
+    <string name="agents_chat_stop_all">Stop all</string>
+    <string name="agents_chat_several_answering">%1$s are answering</string>
+    <string name="agents_chat_names_and">%1$s and %2$s</string>
     <string name="agents_chat_pause">Pause</string>
     <string name="agents_toast_sent_now">Stopped and sent now: %1$s</string>
     <string name="agents_chat_send_now">Stop and send now</string>

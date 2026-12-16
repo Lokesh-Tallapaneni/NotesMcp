@@ -69,6 +69,9 @@ interface AgentChatStore {
     /** Stop the answer being written in [chatId] so your queued messages are the agent's next turn. */
     suspend fun sendNow(chatId: String): AppResult<Unit>
 
+    /** Stop every answer being written in [chatId], keeping what each agent wrote. */
+    suspend fun stopAnswers(chatId: String): AppResult<Unit>
+
     /** The page of posts before [before]; not saved, since the open chat keeps only its newest page. */
     suspend fun earlier(chatId: String, before: String): AppResult<ChatView>
 }
@@ -168,6 +171,8 @@ class AgentSessionsRepository(
     override suspend fun removeQueued(messageId: String): AppResult<Unit> = api.removeQueued(messageId)
 
     override suspend fun sendNow(chatId: String): AppResult<Unit> = api.sendNow(chatId)
+
+    override suspend fun stopAnswers(chatId: String): AppResult<Unit> = api.stopAnswers(chatId)
 }
 
 private const val EXPORT_MAX_BYTES = 20L * 1024 * 1024

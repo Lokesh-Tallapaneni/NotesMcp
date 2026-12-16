@@ -16,7 +16,7 @@ from notesmcp.services.agent_sessions import STATE_TEXT
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache import StoredChat, StoredChatMessage, StoredTurn
+    from notesmcp.cache import StoredChat, StoredChatMessage, StoredManagedAgent, StoredTurn
     from notesmcp.cache.unified import UnifiedCache
 
 CHAT_MODES: Final = frozenset({"approve", "auto"})
@@ -341,29 +341,52 @@ async def set_paused(
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
 
 
+async def _answering_here(
+    cache: UnifiedCache, sup: Supervisor | None, chat_id: str
+) -> tuple[Supervisor, list[StoredManagedAgent]]:
+    """The running supervisor and the agents writing an answer in ``chat_id`` now; one answering
+    in another chat is not listed."""
+    if await cache.get_chat(chat_id) is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    if sup is None:
+        raise ConflictError("agents run only in the web server (notesmcp --web)")
+    agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
+    return sup, [
+        agents[m.prefix]
+        for m in await cache.list_chat_members(chat_id)
+        if m.prefix in agents and await cache.get_current_turn_chat(m.prefix) == chat_id
+    ]
+
+
+async def stop_answers(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
+    """Stop all: stop every answer being written in this chat, keeping what each wrote.
+
+    Returns the names of the agents stopped; an agent answering in another chat goes on.
+    """
+    running, stopping = await _answering_here(cache, sup, chat_id)
+    if not stopping:
+        raise ConflictError("Nothing to stop: no agent is answering in this chat")
+    await asyncio.gather(*(running.stop_answer(a.id) for a in stopping))
+    return [a.name for a in stopping]
+
+
 async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
     """Stop and send now: stop each answer being written in this chat that has your messages
     queued behind it, so they are the agent's next turn. Returns the names of the agents stopped.
 
     An agent answering in another chat is left alone; your message waits for it there.
     """
-    if await cache.get_chat(chat_id) is None:
-        raise NotFoundError(f"chat not found: {chat_id}")
-    if sup is None:
-        raise ConflictError("agents run only in the web server (notesmcp --web)")
-    agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
+    running, answering = await _answering_here(cache, sup, chat_id)
     stopping = [
-        agents[m.prefix]
-        for m in await cache.list_chat_members(chat_id)
-        if m.prefix in agents
-        and await cache.get_current_turn_chat(m.prefix) == chat_id
-        and await cache.has_queued_in_chat(
-            chat_id, to_prefix=m.prefix, from_prefix=chat_routing.LOOPBACK_PREFIX
+        a
+        for a in answering
+        if await cache.has_queued_in_chat(
+            chat_id, to_prefix=a.key_prefix, from_prefix=chat_routing.LOOPBACK_PREFIX
         )
     ]
     if not stopping:
         raise ConflictError("Nothing to send now: no agent here is answering in this chat")
-    await asyncio.gather(*(sup.stop_answer(a.id) for a in stopping))
+    await asyncio.gather(*(running.stop_answer(a.id) for a in stopping))
     return [a.name for a in stopping]
 
 

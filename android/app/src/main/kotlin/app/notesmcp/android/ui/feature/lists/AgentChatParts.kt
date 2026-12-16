@@ -558,6 +558,30 @@ private fun withMentions(body: String, chat: Chat): AnnotatedString {
     }
 }
 
+/** Two or more agents answering here get one Stop all; a single answer has its own Stop in its bubble. */
+@Composable
+internal fun AnsweringRow(state: AgentChatState, chat: Chat, onEvent: (ChatEvent) -> Unit) {
+    val names = chat.members.filter { it.agentId != null && it.agentId in state.answers }.map { it.name }
+    if (names.size < 2) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val who = stringResource(
+            R.string.agents_chat_names_and,
+            names.dropLast(1).joinToString(", "),
+            names.last()
+        )
+        Box(Modifier.weight(1f)) { RowDetail(stringResource(R.string.agents_chat_several_answering, who)) }
+        AppButton(
+            stringResource(R.string.agents_chat_stop_all),
+            { onEvent(ChatEvent.StopAll) },
+            style = ButtonStyle.QUIET
+        )
+    }
+}
+
 /** Your messages waiting while the agent works, oldest first and numbered, each with Edit and Remove. */
 @Composable
 internal fun QueuedStrip(state: AgentChatState, onEvent: (ChatEvent) -> Unit, onEdit: (ChatPost) -> Unit) {

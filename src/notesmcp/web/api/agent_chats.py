@@ -37,9 +37,9 @@ from notesmcp.web.schemas import (
     AgentChatResponse,
     AgentChatSearchHitResponse,
     AgentChatSearchResponse,
-    AgentChatSendNowResponse,
     AgentChatsResponse,
     AgentChatStepsResponse,
+    AgentChatStoppedResponse,
     AgentChatViewResponse,
     AgentHeldMessageResponse,
     OkResponse,
@@ -163,12 +163,21 @@ async def agent_chats_post(
 
 
 @router.post("/{chat_id}/send-now", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_chats_send_now(request: Request, chat_id: str) -> AgentChatSendNowResponse:
+async def agent_chats_send_now(request: Request, chat_id: str) -> AgentChatStoppedResponse:
     """Stop the answer being written in this chat so your queued messages go next (409 when
     no agent here is answering in this chat)."""
     cache, _wake = get_cache_and_wake(request)
     sup = app_state.agent_supervisor(request.app)
-    return AgentChatSendNowResponse(stopped=await service.send_queued_now(cache, sup, chat_id))
+    return AgentChatStoppedResponse(stopped=await service.send_queued_now(cache, sup, chat_id))
+
+
+@router.post("/{chat_id}/stop-answers", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_stop_answers(request: Request, chat_id: str) -> AgentChatStoppedResponse:
+    """Stop every answer being written in this chat, keeping what each agent wrote (409 when
+    none is)."""
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    return AgentChatStoppedResponse(stopped=await service.stop_answers(cache, sup, chat_id))
 
 
 @router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])

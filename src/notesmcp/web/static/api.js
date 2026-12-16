@@ -56,6 +56,7 @@
       sendEdited: function (id, body) { return post("/agent-chats/messages/" + enc(id) + "/send-edited", { body: body }); },
       read: function (id) { return post("/agent-chats/" + enc(id) + "/read", {}); },
       sendNow: function (id) { return post("/agent-chats/" + enc(id) + "/send-now", {}); },
+      stopAnswers: function (id) { return post("/agent-chats/" + enc(id) + "/stop-answers", {}); },
       decline: function (id, reason) { return post("/agent-chats/messages/" + enc(id) + "/decline", reason ? { reason: reason } : {}); },
       editQueued: function (id, body) { return send("PATCH", "/agent-chats/messages/" + enc(id), { body: body }); },
       removeQueued: function (id) { return send("DELETE", "/agent-chats/messages/" + enc(id)); },
