@@ -182,6 +182,9 @@ data class ChatPost(
 
 data class TurnStep(val id: String, val label: String, val outcome: StepOutcome)
 
+/** A tool call waiting for your Allow or Deny (permissions "Ask me"): "Run npm test" and the exact command or paths. */
+data class ToolAsk(val id: String, val label: String, val detail: String)
+
 /** What an agent has written and done so far in the turn it is answering. */
 data class TurnProgress(
     val agentId: String,
@@ -195,7 +198,8 @@ data class TurnProgress(
     /** How many live events this holds: the next one to apply is [part] + 1. */
     val part: Int,
     /** How many lines of [text] are finished blocks, drawn as markdown. */
-    val stableLines: Int = 0
+    val stableLines: Int = 0,
+    val asking: ToolAsk? = null
 )
 
 /** One open chat: its posts oldest first, your queued messages, approvals and answers in progress. */

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from notesmcp.agent_sessions import runtime_registry
-from notesmcp.agent_sessions.runtime import Progress, RuntimeConfig, TurnError, TurnResult
+from notesmcp.agent_sessions.runtime import (
+    Progress,
+    RuntimeConfig,
+    ToolAnswer,
+    ToolAsk,
+    TurnError,
+    TurnResult,
+)
 from notesmcp.agent_sessions.runtimes.claude.runtime import ClaudeRuntime
 from tests.agent_sessions.conftest import fake_program
 
@@ -309,3 +317,48 @@ def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
 def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
     result, _ = _streamed(tmp_path)
     assert result.text == "Hello there"
+
+
+def test_ask_mode_puts_the_tool_call_to_the_person(tmp_path: Path) -> None:
+    asked: list[ToolAsk] = []
+    answers = iter([ToolAnswer(True), ToolAnswer(False, "not now")])
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return next(answers)
+
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(person)
+        outside = tmp_path.parent / "elsewhere.txt"
+        assert rt.run_turn(f"ASK:Write:{outside}", idle_s=10, cap_s=30).text == "allow"
+        assert rt.run_turn(f"ASK:Write:{outside}", idle_s=10, cap_s=30).text == "deny"
+        assert rt.run_turn(f"ASK:Read:{tmp_path / 'a.txt'}", idle_s=10, cap_s=30).text == "allow"
+        assert [(a.label, a.detail) for a in asked] == [(f"Edit {outside}", str(outside))] * 2
+    finally:
+        rt.stop()
+
+
+def test_ask_mode_without_anyone_to_ask_refuses(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        assert rt.run_turn(f"ASK:Write:{tmp_path / 'a.txt'}", idle_s=10, cap_s=30).text == "deny"
+    finally:
+        rt.stop()
+
+
+def test_time_waiting_for_the_person_does_not_count_against_the_turn(tmp_path: Path) -> None:
+    def slow_person(ask: ToolAsk) -> ToolAnswer:
+        time.sleep(2.5)
+        return ToolAnswer(True)
+
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(slow_person)
+        ask = f"ASK:Write:{tmp_path / 'a.txt'}"
+        assert rt.run_turn(ask, idle_s=10, cap_s=2).text == "allow"
+    finally:
+        rt.stop()

@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.mapper
 
+import app.notesmcp.android.data.remote.dto.AgentChatAskDto
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
@@ -20,6 +21,7 @@ import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.model.UnreadAnswer
@@ -101,6 +103,8 @@ fun AgentChatPostDto.toPost() = ChatPost(
     hopLimit = hopLimit
 )
 
+fun AgentChatAskDto.toAsk() = ToolAsk(id, label, detail)
+
 fun AgentChatStepDto.toStep() = TurnStep(
     id = id,
     label = label,
@@ -127,7 +131,8 @@ fun AgentChatViewDto.toChatView() = ChatView(
             p.steps.map { it.toStep() },
             p.moreSteps,
             p.part,
-            p.stableLines
+            p.stableLines,
+            p.asking?.toAsk()
         )
     },
     nextCursor = nextCursor

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from notesmcp.agent_sessions.runtime import ToolAnswer, ToolAsk, ToolAsker
+
 ToolKind = Literal["read", "edit", "other"]
 
 
@@ -25,22 +27,42 @@ class ToolCall:
 
 
 def inside(path: str, folder: Path) -> bool:
+    """``path`` is in ``folder``; a relative path is read from ``folder``, the agent's own."""
     try:
-        return Path(path).resolve().is_relative_to(folder.resolve())
+        return (folder / path).resolve().is_relative_to(folder.resolve())
     except (OSError, ValueError):
         return False
 
 
-def allowed(mode: str, call: ToolCall, workdir: Path) -> bool:
-    """Whether ``call`` runs in ``mode``: reads (read-only) or reads and edits (edit) inside the
-    agent's folder, anything (full)."""
+Decision = Literal["allow", "deny", "ask"]
+
+
+def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
+    """What ``mode`` says to ``call``: reads (read-only) or reads and edits (edit) inside the
+    agent's folder run, anything runs (full), and in ask mode what is not a read inside the
+    folder goes to the person."""
     if mode == "full" or call.notesmcp:
-        return True
-    if not all(inside(p, workdir) for p in call.paths):
-        return False
+        return "allow"
+    within = all(inside(p, workdir) for p in call.paths)
+    if mode == "ask":
+        return "allow" if call.kind == "read" and within else "ask"
+    if not within:
+        return "deny"
     if mode == "edit":
-        return call.kind in ("read", "edit")
-    return call.kind == "read"
+        return "allow" if call.kind in ("read", "edit") else "deny"
+    return "allow" if call.kind == "read" else "deny"
 
 
-__all__ = ["ToolCall", "ToolKind", "allowed", "inside"]
+def answer(decision: Decision, asker: ToolAsker | None, ask: ToolAsk) -> ToolAnswer:
+    """The answer to a tool call: the mode's, or the person's when the mode leaves it to them."""
+    if decision == "ask" and asker is not None:
+        return asker(ask)
+    if decision == "allow":
+        return ToolAnswer(allow=True)
+    return ToolAnswer(allow=False, reason=_NOT_ALLOWED)
+
+
+_NOT_ALLOWED = "This agent's permissions do not allow this tool. Do without it."
+
+
+__all__ = ["Decision", "ToolCall", "ToolKind", "answer", "decide", "inside"]

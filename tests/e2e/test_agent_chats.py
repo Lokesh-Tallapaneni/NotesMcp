@@ -24,7 +24,12 @@ from notesmcp.agents import messaging  # noqa: E402
 from notesmcp.services import agent_sessions as sessions_service  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
 from notesmcp.web.state import wake_registry  # noqa: E402
-from tests.agent_sessions.fake_runtime import FakeRuntime, Script, SwitchingRuntime  # noqa: E402
+from tests.agent_sessions.fake_runtime import (  # noqa: E402
+    FakeRuntime,
+    Script,
+    SwitchingRuntime,
+    asks_first,
+)
 from tests.e2e._waits import wait_for_fetched  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
@@ -1387,3 +1392,43 @@ async def test_permissions_and_model_change_under_the_message_box(
     script = live.scripts["planner"]
     assert script.switches == [("read-only", "deep"), ("full", "deep")]
     assert len(script.configs) == 1
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_ask_me_puts_a_tool_call_to_you_in_the_answer(
+    live: Live, viewport: dict[str, int]
+) -> None:
+    script = live.scripts["planner"] = Script()
+    script.behaviour = asks_first(script)
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner", runtime="hermes")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        tools = chat.locator(".ac-tools")
+        tools.locator("[data-ac-tool=mode]").click()
+        page.get_by_role("menu", name="Permissions for Planner").get_by_text("Ask me").click()
+        expect(page.locator(".toast-stack")).to_contain_text(
+            "Permissions changed for Planner: Ask me"
+        )
+        _say(chat, "run the tests")
+        ask = chat.get_by_role("group", name="Planner asks to use a tool")
+        expect(ask).to_contain_text("Planner asks to: Run npm test")
+        expect(ask.locator(".ac-ask-detail")).to_have_text("npm test")
+        allow = ask.get_by_role("button", name="Allow")
+        box = allow.bounding_box()
+        allow.click()
+        expect(page.locator(".toast-stack")).to_contain_text("Allowed: Run npm test")
+        expect(chat.locator(".ac-ask")).to_have_count(0)
+        expect(chat.locator(".ac-log")).to_contain_text("allowed")
+        _say(chat, "again")
+        chat.get_by_role("group", name="Planner asks to use a tool").get_by_role(
+            "button", name="Deny"
+        ).click()
+        expect(page.locator(".toast-stack")).to_contain_text("Denied: Run npm test")
+        expect(chat.locator(".ac-log")).to_contain_text("denied:")
+        return {"allow_h": box["height"] if box else 0, "allow_w": box["width"] if box else 0}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["allow_h"] >= 24 and out["allow_w"] >= 24

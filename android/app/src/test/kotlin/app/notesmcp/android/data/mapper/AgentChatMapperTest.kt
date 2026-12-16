@@ -12,6 +12,7 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import java.time.Instant
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
@@ -141,5 +142,10 @@ class AgentChatMapperTest {
             "agent_chat_post"
         ).replace(Regex("\"recipients\": \\[.*?\\],", RegexOption.DOT_MATCHES_ALL), "")
         json.decodeFromString(AgentChatPostDto.serializer(), text)
+    }
+
+    @Test
+    fun `a tool call waiting for you comes with the answer in progress`() {
+        assertEquals(ToolAsk("k1", "Run npm test", "npm test"), view().progress.single().asking)
     }
 }

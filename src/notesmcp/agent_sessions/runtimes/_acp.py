@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from pathlib import Path
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildProcess
@@ -21,17 +23,23 @@ from notesmcp.agent_sessions.runtime import (
     RuntimeConfig,
     RuntimeSpec,
     StepOutcome,
+    ToolAsk,
+    ToolAsker,
     TurnError,
     TurnResult,
+    ask_label,
     step_label,
 )
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
-from notesmcp.agent_sessions.runtimes._permissions import ToolCall, allowed
+from notesmcp.agent_sessions.runtimes._permissions import ToolCall, decide
+from notesmcp.agent_sessions.runtimes._permissions import answer as answer_tool
 from notesmcp.agent_sessions.runtimes._transports import StdioTransport
 
 logger = logging.getLogger(__name__)
 
 _SETUP: Final = Limits(idle_s=60, cap_s=180)
+_DETAIL_CHARS: Final = 2000
+_PATH_KEYS: Final = ("path", "file_path", "filepath")
 _READ_KINDS: Final = frozenset({"read", "search", "think"})
 _EDIT_KINDS: Final = frozenset({"edit", "delete", "move"})
 _OK_STOPS: Final = frozenset({"end_turn", "max_tokens", "max_turn_requests"})
@@ -44,12 +52,39 @@ _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "
 def _tool_call(tool_call: dict[str, Any]) -> ToolCall:
     """An ACP tool call as the permission policy sees it."""
     kind = str(tool_call.get("kind") or "other")
-    paths = tuple(str(loc["path"]) for loc in tool_call.get("locations") or [] if loc.get("path"))
     return ToolCall(
         kind="read" if kind in _READ_KINDS else "edit" if kind in _EDIT_KINDS else "other",
-        paths=paths,
+        paths=_paths(tool_call),
         notesmcp=MCP_SERVER_NAME in str(tool_call.get("title") or "").lower(),
     )
+
+
+def _paths(tool_call: dict[str, Any]) -> tuple[str, ...]:
+    """Every path a tool call names: its locations, its diffs and its input. Hermes sends an
+    edit's path only in the diff and the input, and a path the check misses is no path at all."""
+    found: list[str] = []
+    for part in [*(tool_call.get("locations") or []), *(tool_call.get("content") or [])]:
+        if isinstance(part, dict) and isinstance(part.get("path"), str):
+            found.append(part["path"])
+    raw = tool_call.get("rawInput")
+    if isinstance(raw, dict):
+        nested = raw.get("arguments")
+        for args in (raw, nested if isinstance(nested, dict) else {}):
+            found += [str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str)]
+    return tuple(dict.fromkeys(found))
+
+
+def _ask(tool_call: dict[str, Any], call: ToolCall, workdir: Path) -> ToolAsk:
+    """A permission request as put to the person: its step label and the command or paths."""
+    given = tool_call.get("rawInput")
+    raw: dict[str, Any] = given if isinstance(given, dict) else {}
+    label = ask_label(_acp_label(tool_call, str(tool_call.get("title") or ""), raw))
+    nested = raw.get("arguments")
+    args: dict[str, Any] = nested if isinstance(nested, dict) else raw
+    command = next((str(args[k]) for k in ("command", "code") if isinstance(args.get(k), str)), "")
+    # One line per file: Hermes names an edit both absolutely and from the folder.
+    files = dict.fromkeys(str((workdir / p).resolve()) for p in call.paths)
+    return ToolAsk(label=label, detail=command[:_DETAIL_CHARS] or "\n".join(files))
 
 
 def _models(result: dict[str, Any]) -> tuple[tuple[ModelChoice, ...], str | None]:
@@ -76,9 +111,9 @@ def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
     if tool is None:
         return title or "Tool"
     args = dict(raw)
-    locations = update.get("locations") or []
-    if locations and isinstance(locations[0], dict) and locations[0].get("path"):
-        args.setdefault("path", locations[0]["path"])
+    paths = _paths(update)
+    if paths:
+        args.setdefault("path", paths[0])
     return step_label(tool, args)
 
 
@@ -105,6 +140,7 @@ class AcpRuntime:
         # The model to change to before the next prompt; the RPC is read on the turn's thread.
         self._model_wanted: str | None = config.model
         self._model_in_use: str | None = None
+        self._asker: ToolAsker | None = None
 
     @property
     def label(self) -> str:
@@ -187,6 +223,9 @@ class AcpRuntime:
         self._mode = permission_mode
         self._model_wanted = model
 
+    def set_asker(self, asker: ToolAsker | None) -> None:
+        self._asker = asker
+
     def _use_wanted_model(self, rpc: JsonRpc, limits: Limits) -> None:
         """Change the session's model if the agent's differs; the provider checks the id."""
         wanted = self._model_wanted or self._default_model
@@ -243,8 +282,13 @@ class AcpRuntime:
             raise LookupError(method)
         tool_call = params.get("toolCall") or {}
         options = params.get("options") or []
-        ok = allowed(self._mode, _tool_call(tool_call), self._config.workdir)
-        wanted = "allow" if ok else "reject"
+        call = _tool_call(tool_call)
+        began = time.monotonic()
+        decided = answer_tool(decide(self._mode, call, self._config.workdir), self._asker,
+                              _ask(tool_call, call, self._config.workdir))  # fmt: skip
+        if self._rpc is not None:
+            self._rpc.extend(time.monotonic() - began)
+        wanted = "allow" if decided.allow else "reject"
         for option in options:
             if str(option.get("kind", "")).startswith(wanted):
                 return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}

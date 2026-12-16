@@ -133,6 +133,40 @@ def main() -> None:
             if text == "ERROR":
                 out({"id": mid, "error": {"code": -32603, "message": "provider refused"}})
                 continue
+            if text.startswith("EDIT:"):
+                # Hermes' own shape: the path only in the diff and the tool's input, no locations.
+                path = text[5:]
+                out({"id": 900 + turn, "method": "session/request_permission", "params": {
+                    "sessionId": session,
+                    "toolCall": {"toolCallId": "edit-approval-1", "kind": "edit",
+                                 "title": f"Approve edit: {path}", "status": "pending",
+                                 "content": [{"type": "diff", "path": path, "newText": "x"}],
+                                 "rawInput": {"tool": "write_file",
+                                              "arguments": {"path": path, "content": "x"}}},
+                    "options": [
+                        {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+                        {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
+                    ]}})  # fmt: skip
+                chosen = read()["result"]["outcome"].get("optionId")  # type: ignore[index]
+                update(session, {"sessionUpdate": "agent_message_chunk",
+                                 "content": {"type": "text", "text": str(chosen)}})  # fmt: skip
+                out({"id": mid, "result": {"stopReason": "end_turn"}})
+                continue
+            if text.startswith("RUN:"):
+                out({"id": 900 + turn, "method": "session/request_permission", "params": {
+                    "sessionId": session,
+                    "toolCall": {"toolCallId": "t1", "title": "terminal", "kind": "execute",
+                                 "rawInput": {"command": text[4:]}},
+                    "options": [
+                        {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+                    ]}})  # fmt: skip
+                outcome = read()["result"]["outcome"]  # type: ignore[index]
+                said = "ran" if outcome.get("optionId") == "yes" else "refused"
+                update(session, {"sessionUpdate": "agent_message_chunk",
+                                 "content": {"type": "text", "text": said}})  # fmt: skip
+                out({"id": mid, "result": {"stopReason": "end_turn"}})
+                continue
             if text.startswith("ASK:"):
                 _, kind, path = text.split(":", 2)
                 out({"id": 900 + turn, "method": "session/request_permission", "params": {

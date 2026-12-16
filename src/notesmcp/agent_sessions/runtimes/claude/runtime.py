@@ -27,12 +27,16 @@ from notesmcp.agent_sessions.runtime import (
     ProgressSink,
     RuntimeConfig,
     StepOutcome,
+    ToolAsk,
+    ToolAsker,
     TurnError,
     TurnResult,
+    ask_label,
     limited_error,
     step_label,
 )
-from notesmcp.agent_sessions.runtimes._permissions import ToolCall, ToolKind, allowed
+from notesmcp.agent_sessions.runtimes._permissions import ToolCall, ToolKind, decide
+from notesmcp.agent_sessions.runtimes._permissions import answer as answer_tool
 from notesmcp.agent_sessions.runtimes.claude.spec import SPEC
 
 logger = logging.getLogger(__name__)
@@ -53,7 +57,7 @@ _DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
 _GRACE_S: Final = 3.0
 _INIT_S: Final = 60.0
 _STOPPED: Final = "stopped by you"
-_DENIED: Final = "This agent's permission mode ({mode}) does not allow this tool. Do without it."
+_DETAIL_CHARS: Final = 2000
 
 
 class ClaudeRuntime:
@@ -71,6 +75,7 @@ class ClaudeRuntime:
         # Started with ``--model``; a change is sent before the next message.
         self._model_wanted = config.model
         self._model_in_use = config.model
+        self._asker: ToolAsker | None = None
 
     @property
     def session_ref(self) -> str | None:
@@ -147,6 +152,9 @@ class ClaudeRuntime:
         self._mode = permission_mode
         self._model_wanted = model
 
+    def set_asker(self, asker: ToolAsker | None) -> None:
+        self._asker = asker
+
     def _send_control(self, request_id: str, request: dict[str, Any]) -> None:
         line = {"type": "control_request", "request_id": request_id, "request": request}
         try:
@@ -169,16 +177,21 @@ class ClaudeRuntime:
             raise TurnError("refused", reason)
         self._model_in_use = self._model_wanted
 
-    def _answer_tool(self, event: dict[str, Any]) -> None:
-        """Answer ``can_use_tool`` from the agent's mode."""
+    def _answer_tool(self, event: dict[str, Any]) -> float:
+        """Answer ``can_use_tool`` from the agent's mode, or the person's word in ask mode;
+        returns the seconds spent waiting for the person."""
         request = event.get("request") or {}
         given = request.get("input")
         args: dict[str, Any] = given if isinstance(given, dict) else {}
         name = str(request.get("tool_name") or "")
-        if allowed(self._mode, _tool_call(name, args), self._config.workdir):
+        call = _tool_call(name, args)
+        began = time.monotonic()
+        ask = ToolAsk(ask_label(step_label(name, args)), _detail(args, call))
+        decided = answer_tool(decide(self._mode, call, self._config.workdir), self._asker, ask)
+        if decided.allow:
             answer: dict[str, Any] = {"behavior": "allow", "updatedInput": args}
         else:
-            answer = {"behavior": "deny", "message": _DENIED.format(mode=self._mode)}
+            answer = {"behavior": "deny", "message": decided.reason}
         reply = {
             "type": "control_response",
             "response": {
@@ -191,6 +204,7 @@ class ClaudeRuntime:
             self._child.write_line(json.dumps(reply))
         except ChildExitedError as e:
             raise TurnError("crashed", _exit_text(e)) from e
+        return time.monotonic() - began
 
     def run_turn(
         self, text: str, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None = None
@@ -234,7 +248,8 @@ class ClaudeRuntime:
             kind = event.get("type")
             if kind == "control_request":
                 if (event.get("request") or {}).get("subtype") == "can_use_tool":
-                    self._answer_tool(event)
+                    # Time spent waiting for the person does not count against the turn.
+                    deadline += self._answer_tool(event)
             elif kind == "rate_limit_event":
                 limit = _Limit.read(event.get("rate_limit_info"))
             elif kind == "stream_event":
@@ -299,6 +314,14 @@ def _tool_call(name: str, args: dict[str, Any]) -> ToolCall:
     paths = tuple(str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k])
     kind: ToolKind = "read" if name in _READ_TOOLS else "edit" if name in _EDIT_TOOLS else "other"
     return ToolCall(kind=kind, paths=paths, notesmcp=name.startswith(f"mcp__{MCP_SERVER_NAME}__"))
+
+
+def _detail(args: dict[str, Any], call: ToolCall) -> str:
+    """What the person needs to judge a tool call: the whole command, else the paths."""
+    command = args.get("command")
+    if isinstance(command, str) and command:
+        return command[:_DETAIL_CHARS]
+    return "\n".join(call.paths)
 
 
 def _claude_models(answer: object) -> tuple[ModelChoice, ...]:

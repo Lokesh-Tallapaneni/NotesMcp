@@ -18,7 +18,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Literal, Protocol, runtime_checkable
 
-PERMISSION_MODES: Final[tuple[str, ...]] = ("read-only", "edit", "full")
+PERMISSION_MODES: Final[tuple[str, ...]] = ("read-only", "edit", "ask", "full")
+# "ask" needs a runtime that can put a tool call to the person (``RuntimeCapability.ASK``).
+ASK_MODE: Final = "ask"
 # The name the runtimes give this server among their MCP servers.
 MCP_SERVER_NAME: Final[str] = "notesmcp"
 
@@ -96,6 +98,17 @@ def step_label(tool: str, args: Mapping[str, Any]) -> str:
     return tool
 
 
+_PRESENT: Final = (("Edited ", "Edit "), ("Ran ", "Run "), ("Searched", "Search"))
+
+
+def ask_label(step: str) -> str:
+    """A step label worded as what it would do ("Run npm test"), for asking before it runs."""
+    for done, doing in _PRESENT:
+        if step.startswith(done):
+            return doing + step[len(done) :]
+    return {"Edited a file": "Edit a file", "Ran a command": "Run a command"}.get(step, step)
+
+
 class TurnError(Exception):
     """A turn that did not finish: silent too long, over the cap, crashed, refused, refused
     because the account hit its usage limit (``limited``, with ``resume_at`` when it is known),
@@ -160,6 +173,8 @@ class RuntimeCapability(StrEnum):
     INTERRUPT = "interrupt"
     # List the provider's models and change the mode or model without a restart (``Switchable``).
     SWITCH = "switch"
+    # Put a tool call the mode does not settle to the person, in "ask" mode (``AsksPerson``).
+    ASK = "ask"
 
 
 @runtime_checkable
@@ -188,10 +203,37 @@ class Switchable(Protocol):
         from the next turn, in the same session. Called from another thread."""
 
 
+@dataclass(frozen=True, slots=True)
+class ToolAsk:
+    """A tool call put to the person: a short label and what exactly it would do."""
+
+    label: str
+    # The full command, or the paths it touches; empty when the label says it all.
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ToolAnswer:
+    allow: bool
+    # Told to the agent when it is refused.
+    reason: str = ""
+
+
+# Called on the runtime's turn thread; blocks until the person answers or the wait ends.
+ToolAsker = Callable[[ToolAsk], ToolAnswer]
+
+
+@runtime_checkable
+class AsksPerson(Protocol):
+    def set_asker(self, asker: ToolAsker | None) -> None:
+        """Who answers the tool calls "ask" mode does not settle; None refuses them."""
+
+
 # Each capability and the protocol a runtime implements for it.
 CAPABILITY_PROTOCOLS: Final[dict[RuntimeCapability, type]] = {
     RuntimeCapability.INTERRUPT: Interruptible,
     RuntimeCapability.SWITCH: Switchable,
+    RuntimeCapability.ASK: AsksPerson,
 }
 
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
@@ -239,6 +281,13 @@ class RuntimeSpec:
     def find_program(self) -> tuple[str, ...] | None:
         return self.program.find()
 
+    @property
+    def modes(self) -> tuple[str, ...]:
+        """The permission modes its agents may have."""
+        if RuntimeCapability.ASK in self.capabilities:
+            return PERMISSION_MODES
+        return tuple(m for m in PERMISSION_MODES if m != ASK_MODE)
+
     def can(self, capability: RuntimeCapability, runtime: object) -> bool:
         """Whether the spec declares ``capability`` and ``runtime`` implements it."""
         return capability in self.capabilities and isinstance(
@@ -259,9 +308,11 @@ class RuntimeSpec:
 
 
 __all__ = [
+    "ASK_MODE",
     "CAPABILITY_PROTOCOLS",
     "MCP_SERVER_NAME",
     "PERMISSION_MODES",
+    "AsksPerson",
     "Interruptible",
     "ModelChoice",
     "ProgramSearch",
@@ -275,9 +326,13 @@ __all__ = [
     "RuntimeSpec",
     "StepOutcome",
     "Switchable",
+    "ToolAnswer",
+    "ToolAsk",
+    "ToolAsker",
     "TurnError",
     "TurnErrorKind",
     "TurnResult",
+    "ask_label",
     "limited_error",
     "step_label",
 ]

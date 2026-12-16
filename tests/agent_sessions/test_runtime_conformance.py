@@ -5,7 +5,8 @@ script: ``<n>:<text>`` echoes, ``SILENT`` never answers, ``CRASH`` exits, ``ERRO
 ``SEND:<prefix>`` messages that agent, ``STREAM`` streams text and steps, and in a runtime that
 declares ``INTERRUPT``, ``SLOW`` streams until ``interrupt()`` stops it; in one that declares
 ``SWITCH``, the fake offers two models (the second ends in ``two``) and ``MODEL`` answers with
-the one in use.
+the one in use; in one that declares ``ASK``, ``RUN:<command>`` asks before running it and
+answers ``ran`` or ``refused``.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import pytest
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import (
     CAPABILITY_PROTOCOLS,
+    AsksPerson,
     Interruptible,
     ProgramSearch,
     Progress,
@@ -28,6 +30,8 @@ from notesmcp.agent_sessions.runtime import (
     RuntimeConfig,
     RuntimeSpec,
     Switchable,
+    ToolAnswer,
+    ToolAsk,
     TurnError,
 )
 from tests.agent_sessions.conftest import fake_program
@@ -36,6 +40,7 @@ FAKES = {"claude": "fake_claude.py", "codex": "fake_codex.py", "hermes": "fake_a
 SPECS = runtime_registry.specs()
 INTERRUPTIBLE = [s for s in SPECS if RuntimeCapability.INTERRUPT in s.capabilities]
 SWITCHABLE = [s for s in SPECS if RuntimeCapability.SWITCH in s.capabilities]
+ASKING = [s for s in SPECS if RuntimeCapability.ASK in s.capabilities]
 
 
 def _config(tmp_path: Path, spec: RuntimeSpec, *, fake: bool = True) -> RuntimeConfig:
@@ -218,3 +223,36 @@ def test_a_model_the_provider_refuses_fails_the_turn_in_words(
         assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == rt.models()[0].id
     finally:
         rt.stop()
+
+
+@pytest.mark.parametrize("spec", ASKING, ids=[s.name for s in ASKING])
+def test_ask_mode_puts_a_command_to_the_person_and_keeps_their_answer(
+    tmp_path: Path, spec: RuntimeSpec
+) -> None:
+    asked: list[ToolAsk] = []
+    answers = iter([True, False])
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(allow=next(answers), reason="not now")
+
+    rt = spec.load()(_config(tmp_path, spec))
+    rt.start()
+    try:
+        assert isinstance(rt, AsksPerson) and isinstance(rt, Switchable)
+        rt.switch(permission_mode="ask", model=None)
+        rt.set_asker(person)
+        assert rt.run_turn("RUN:npm test", idle_s=10, cap_s=30).text == "ran"
+        assert rt.run_turn("RUN:npm test", idle_s=10, cap_s=30).text == "refused"
+        assert [(a.label, a.detail) for a in asked] == [("Run npm test", "npm test")] * 2
+        # Read-only never asks: the command is refused by the mode itself.
+        rt.switch(permission_mode="read-only", model=None)
+        assert rt.run_turn("RUN:npm test", idle_s=10, cap_s=30).text == "refused"
+        assert len(asked) == 2
+    finally:
+        rt.stop()
+
+
+def test_ask_needs_switch_so_the_mode_can_change_live() -> None:
+    for spec in ASKING:
+        assert RuntimeCapability.SWITCH in spec.capabilities, spec.name

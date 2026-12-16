@@ -98,7 +98,7 @@ async def test_final_event_marks_done() -> None:
             "type": "agent_progress", "agent": "a1", "turn": "t1", "chat": "direct:nmcp_a",
             "text": "Hello", "thinking": "",
             "steps": [{"id": "s1", "label": "Read a.py", "outcome": "done"}],
-            "more_steps": 0, "part": 1, "html": "", "stable_lines": 0, "done": True,
+            "more_steps": 0, "part": 1, "html": "", "stable_lines": 0, "asking": None, "done": True,
         }
     ]  # fmt: skip
 
@@ -225,3 +225,18 @@ def test_written_holds_text_not_yet_sent_to_the_page() -> None:
     progress.add(Progress("text", text="not yet"))
     assert progress.snapshot().text == "sent "
     assert progress.written() == "sent not yet"
+
+
+def test_a_tool_call_waiting_for_the_person_goes_out_with_the_next_event() -> None:
+    p = TurnProgress(agent_id="a", turn_id="t", chat_id="c")
+    p.set_asking({"id": "k1", "label": "Run npm test", "detail": "npm test"})
+    delta = p.drain_delta()
+    assert delta is not None and delta.asking == {
+        "id": "k1",
+        "label": "Run npm test",
+        "detail": "npm test",
+    }
+    assert p.snapshot().asking == delta.asking
+    p.set_asking(None)
+    cleared = p.drain_delta()
+    assert cleared is not None and cleared.asking is None and p.snapshot().asking is None

@@ -181,6 +181,19 @@ class Supervisor:
         worker = self._workers.get(agent_id)
         return worker[0].models() if worker is not None and not worker[1].done() else None
 
+    def answer_ask(self, chat_id: str, ask_id: str, *, allow: bool) -> bool:
+        """Settle a tool call waiting for the person in ``chat_id``; False when none waits."""
+        for worker, task in self._workers.values():
+            progress = worker.current_progress()
+            if (
+                not task.done()
+                and progress is not None
+                and progress.chat_id == chat_id
+                and worker.answer_ask(ask_id, allow=allow)
+            ):
+                return True
+        return False
+
     async def switch(self, agent_id: str) -> bool:
         """Give a running agent its saved mode and model in the same session; False when it is
         not running or its runtime cannot (the caller restarts it)."""

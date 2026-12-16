@@ -17,6 +17,7 @@ import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedPlace
@@ -130,6 +131,9 @@ class AgentChatScreenTest {
         override suspend fun sendNow(chatId: String) = ok("send now")
 
         override suspend fun stopAnswers(chatId: String) = ok("stop all")
+
+        override suspend fun answerAsk(chatId: String, askId: String, allow: Boolean) =
+            ok("${if (allow) "allow" else "deny"} $askId")
 
         /** While set, a read mark waits for it: a request still on its way to the server. */
         var markGate: CompletableDeferred<Unit>? = null
@@ -423,6 +427,28 @@ class AgentChatScreenTest {
         assertEquals(listOf("stop all"), store.calls)
         assertEquals(ChatNotice.Kind.STOPPED_ALL, model.state.value.notice?.kind)
         assertEquals(listOf(chat.title), model.state.value.notice?.words)
+    }
+
+    @Test
+    fun `allow and deny answer the tool call and name it`() {
+        open(view(emptyList()))
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertEquals(ChatNotice.Kind.ALLOWED, model.state.value.notice?.kind)
+        assertEquals(listOf("Run npm test"), model.state.value.notice?.words)
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = false))
+        assertEquals(listOf("allow k1", "deny k1"), store.calls)
+        assertEquals(ChatNotice.Kind.DENIED, model.state.value.notice?.kind)
+    }
+
+    @Test
+    fun `a live answer shows the tool call it waits on until an event clears it`() {
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        fun event(part: Int, asking: ToolAsk?) =
+            LiveEvent.AgentProgress("a1", "t1", chat.id, "", "", emptyList(), 0, part, false, 0, asking)
+        val waiting = LiveAnswer("a1", "t1", "", "", emptyList(), 0, at).plus(event(1, ask))!!
+        assertEquals(ask, waiting.asking)
+        assertNull(waiting.plus(event(2, null))!!.asking)
     }
 
     @Test

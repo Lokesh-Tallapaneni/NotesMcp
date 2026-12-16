@@ -15,6 +15,7 @@ import collections
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -26,12 +27,15 @@ from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
+    AsksPerson,
     Interruptible,
     ModelChoice,
     Runtime,
     RuntimeConfig,
     RuntimeFactory,
     Switchable,
+    ToolAnswer,
+    ToolAsk,
     TurnError,
     TurnResult,
     limited_error,
@@ -53,6 +57,10 @@ TOKEN_SOURCE_PREFIX: Final = "agent-session:"
 TOKEN_KEY: Final = "token"
 DEFAULT_IDLE_S: Final = 120.0
 DEFAULT_CAP_S: Final = 900.0
+# How long a tool call waits for the person's Allow or Deny before it is refused.
+ASK_WAIT_S: Final = 600.0
+DENIED_BY_YOU: Final = "The person denied this tool call in the chat. Do without it."
+NO_ANSWER: Final = "The person did not answer within 10 minutes, so this tool call was refused."
 DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
@@ -208,6 +216,10 @@ class ManagedAgent:
         self._session_ref = row.session_ref
         self._crashes: collections.deque[float] = collections.deque()
         self._progress: TurnProgress | None = None
+        self._pump: ProgressPump | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        # The tool call waiting for the person: its id and the future their answer resolves.
+        self._asking: tuple[str, asyncio.Future[bool]] | None = None
         # How long to wait out a usage limit, and whether the sender was told about this one.
         self._limit_wait_s: float | None = None
         self._limit_told = False
@@ -229,6 +241,41 @@ class ManagedAgent:
         """The provider's models while the session runs; None when it cannot switch live."""
         runtime = self._runtime
         return runtime.models() if isinstance(runtime, Switchable) else None
+
+    def answer_ask(self, ask_id: str, *, allow: bool) -> bool:
+        """Settle the tool call ``ask_id`` that waits for the person; False when none does."""
+        asking = self._asking
+        if asking is None or asking[0] != ask_id or asking[1].done():
+            return False
+        asking[1].set_result(allow)
+        return True
+
+    def _ask_from_thread(self, ask: ToolAsk) -> ToolAnswer:
+        """The runtime's asker: runs on its turn thread, waits on the event loop."""
+        loop = self._loop
+        if loop is None:
+            return ToolAnswer(allow=False, reason=NO_ANSWER)
+        return asyncio.run_coroutine_threadsafe(self._ask(ask), loop).result()
+
+    async def _ask(self, ask: ToolAsk) -> ToolAnswer:
+        progress, pump = self._progress, self._pump
+        if progress is None or pump is None or self._stop_asked:
+            return ToolAnswer(allow=False, reason=DENIED_BY_YOU)
+        ask_id = uuid.uuid4().hex[:12]
+        decided: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._asking = (ask_id, decided)
+        progress.set_asking({"id": ask_id, "label": ask.label, "detail": ask.detail})
+        await pump.flush_now()
+        try:
+            allow = await asyncio.wait_for(decided, ASK_WAIT_S)
+        except TimeoutError:
+            return ToolAnswer(allow=False, reason=NO_ANSWER)
+        finally:
+            self._asking = None
+            progress.set_asking(None)
+            await pump.flush_now()
+        logger.info("agent_tool_answered", extra={"agent_id": self.agent_id, "allow": allow})
+        return ToolAnswer(allow=True) if allow else ToolAnswer(allow=False, reason=DENIED_BY_YOU)
 
     def switch(self, row: StoredManagedAgent) -> bool:
         """Use ``row``'s mode and model in the running session; False when the runtime cannot
@@ -255,6 +302,8 @@ class ManagedAgent:
             return False
         # A turn still being framed checks this before it starts the runtime.
         self._stop_asked = True
+        # A runtime waiting on the person reads no stop until that wait ends.
+        self.answer_ask(self._asking[0] if self._asking else "", allow=False)
         await asyncio.to_thread(runtime.interrupt)
         try:
             await asyncio.wait_for(self._between_turns.wait(), wait_s)
@@ -395,6 +444,9 @@ class ManagedAgent:
             await self._fail(e.message)
             return False
         self._runtime = runtime
+        self._loop = asyncio.get_running_loop()
+        if isinstance(runtime, AsksPerson):
+            runtime.set_asker(self._ask_from_thread)
         await self._save_session_ref(runtime.session_ref)
         await self._set_state("idle")
         return True
@@ -717,7 +769,7 @@ class ManagedAgent:
         """One turn of the runtime, its progress published while it runs and its steps kept."""
         progress = TurnProgress(agent_id=self.agent_id, turn_id=turn.id, chat_id=batch.chat.id)
         pump = ProgressPump(progress, self._host.publish)
-        self._progress = progress
+        self._progress, self._pump = progress, pump
         pumping = asyncio.create_task(pump.run())
         try:
             return await asyncio.to_thread(
@@ -734,7 +786,7 @@ class ManagedAgent:
         finally:
             pumping.cancel()
             await asyncio.wait({pumping})
-            self._progress = None
+            self._progress, self._pump = None, None
             await pump.finish()
             steps = progress.snapshot().steps
             if steps:

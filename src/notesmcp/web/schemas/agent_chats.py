@@ -157,6 +157,18 @@ class AgentChatSearchResponse(WireModel):
     items: list[AgentChatSearchHitResponse]
 
 
+class AgentChatAskResponse(WireModel):
+    # Answer it with POST /agent-chats/{chat_id}/asks/{id}.
+    id: str
+    # The step it would be ("Run npm test") and what exactly: the command or the paths.
+    label: str
+    detail: str
+
+
+class AgentChatAskAnsweredResponse(WireModel):
+    allow: bool
+
+
 class AgentChatProgressResponse(WireModel):
     agent_id: str
     turn_id: str
@@ -170,6 +182,8 @@ class AgentChatProgressResponse(WireModel):
     # The finished blocks of text as markdown; the lines after stable_lines are still open.
     html: str = ""
     stable_lines: int = 0
+    # A tool call waiting for your Allow or Deny (permissions "Ask me"); null when none is.
+    asking: AgentChatAskResponse | None = None
 
 
 class AgentChatViewResponse(WireModel):

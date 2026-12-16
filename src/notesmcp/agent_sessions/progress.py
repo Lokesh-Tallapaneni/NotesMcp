@@ -46,6 +46,8 @@ class ProgressView:
     # The finished blocks of ``text`` as markdown, and how many of its lines they cover.
     html: str = ""
     stable_lines: int = 0
+    # The tool call waiting for the person's Allow or Deny: id, label and detail.
+    asking: Step | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +62,8 @@ class ProgressDelta:
     # Blocks finished since the last delta, as markdown; ``stable_lines`` counts from the start.
     html: str = ""
     stable_lines: int = 0
+    # Every delta carries the waiting tool call, or None once it is answered.
+    asking: Step | None = None
 
 
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
@@ -121,6 +125,8 @@ class TurnProgress:
         self._sent_thinking = ""
         self._html = ""
         self._stable_lines = 0
+        self._asking: Step | None = None
+        self._asking_changed = False
 
     def add(self, progress: Progress) -> None:
         with self._lock:
@@ -148,6 +154,12 @@ class TurnProgress:
         if step_id not in self._changed:
             self._changed.append(step_id)
 
+    def set_asking(self, asking: Step | None) -> None:
+        """Show (or clear) the tool call waiting for the person; it is sent with the next event."""
+        with self._lock:
+            self._asking = dict(asking) if asking is not None else None
+            self._asking_changed = True
+
     def written(self) -> str:
         """All the answer text the runtime has reported, sent to the page or not yet."""
         with self._lock:
@@ -166,6 +178,7 @@ class TurnProgress:
                 part=self._part,
                 html=self._html,
                 stable_lines=self._stable_lines,
+                asking=dict(self._asking) if self._asking is not None else None,
             )
 
     def drain_delta(self) -> ProgressDelta | None:
@@ -175,7 +188,13 @@ class TurnProgress:
         thread keeps adding meanwhile, and that text goes in the next delta.
         """
         with self._lock:
-            if not (self._new_text or self._new_thinking or self._changed or self._more_changed):
+            if not (
+                self._new_text
+                or self._new_thinking
+                or self._changed
+                or self._more_changed
+                or self._asking_changed
+            ):
                 return None
             text, thinking, new_text, new_thinking = (
                 self._text, self._thinking, self._new_text, self._new_thinking
@@ -184,6 +203,8 @@ class TurnProgress:
             more_steps = self._more_steps
             self._new_text, self._new_thinking = "", ""
             self._changed, self._more_changed = [], False
+            self._asking_changed = False
+            asking = dict(self._asking) if self._asking is not None else None
         stable = _stable_lines(text)
         html = ""
         if stable > self._stable_lines:
@@ -202,6 +223,7 @@ class TurnProgress:
                 part=self._part,
                 html=html,
                 stable_lines=self._stable_lines,
+                asking=asking,
             )
 
 
@@ -220,6 +242,10 @@ class ProgressPump:
         while True:
             await asyncio.sleep(self._interval_s)
             await self._flush(done=False)
+
+    async def flush_now(self) -> None:
+        """Publish now rather than at the next tick: a tool call waits for the person."""
+        await self._flush(done=False)
 
     async def finish(self) -> None:
         """Publish what is left, marked done, so clients replace the progress with the answer."""
@@ -243,6 +269,7 @@ class ProgressPump:
                 "part": delta.part if delta else p.snapshot().part,
                 "html": delta.html if delta else "",
                 "stable_lines": delta.stable_lines if delta else p.snapshot().stable_lines,
+                "asking": delta.asking if delta and not done else None,
                 "done": done,
             }
         )

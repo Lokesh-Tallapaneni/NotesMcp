@@ -111,7 +111,12 @@
         {"id": "s2", "label": "Search items", "outcome": "running"}
       ],
       "more_steps": 0,
-      "part": 3
+      "part": 3,
+      "asking": {
+        "id": "k1",
+        "label": "Run npm test",
+        "detail": "npm test"
+      }
     }
   ],
   "next_cursor": null

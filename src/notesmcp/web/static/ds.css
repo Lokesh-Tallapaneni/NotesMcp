@@ -6220,6 +6220,35 @@ button.ac-folder::after {
   background: var(--bg);
   color: var(--ink-2);
 }
+/* A tool call waiting for you: framed in the wait colour so it reads as "needs you". */
+.ac-ask {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--wait);
+  border-radius: var(--r-ctl);
+  background: var(--wait-soft);
+}
+.ac-ask-what {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ac-ask-detail {
+  margin: 6px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font: var(--type-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ac-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
 .ac-answering {
   display: flex;
   flex-wrap: wrap;

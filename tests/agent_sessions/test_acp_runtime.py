@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ from notesmcp.agent_sessions.runtime import (
     ProgramSearch,
     Progress,
     RuntimeConfig,
+    ToolAnswer,
+    ToolAsk,
     TurnError,
     TurnResult,
 )
@@ -232,3 +235,71 @@ def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
 def test_turn_result_text_unchanged_with_progress(tmp_path: Path) -> None:
     result, _ = _streamed(tmp_path, "hello")
     assert result.text == "1:hello"
+
+
+def test_ask_mode_puts_the_permission_request_to_the_person(tmp_path: Path) -> None:
+    asked: list[ToolAsk] = []
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(allow=len(asked) == 1)
+
+    rt = HermesRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(person)
+        path = tmp_path / "a.txt"
+        assert rt.run_turn(f"ASK:execute:{path}", idle_s=10, cap_s=30).text == "yes"
+        assert rt.run_turn(f"ASK:edit:{path}", idle_s=10, cap_s=30).text == "no"
+        assert rt.run_turn(f"ASK:read:{path}", idle_s=10, cap_s=30).text == "yes"
+        assert len(asked) == 2 and asked[0].detail == str(path)
+    finally:
+        rt.stop()
+
+
+def test_time_waiting_for_the_person_does_not_count_against_the_turn(tmp_path: Path) -> None:
+    def slow_person(ask: ToolAsk) -> ToolAnswer:
+        time.sleep(2.5)
+        return ToolAnswer(True)
+
+    rt = HermesRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(slow_person)
+        assert rt.run_turn(f"ASK:edit:{tmp_path / 'a.txt'}", idle_s=10, cap_s=2).text == "yes"
+    finally:
+        rt.stop()
+
+
+def test_an_edit_named_only_in_its_diff_is_still_checked_against_the_folder(
+    tmp_path: Path,
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    rt = HermesRuntime(_config(work, permission_mode="edit"))
+    rt.start()
+    try:
+        outside = tmp_path / "elsewhere.txt"
+        assert rt.run_turn(f"EDIT:{outside}", idle_s=10, cap_s=30).text == "deny"
+        assert rt.run_turn("EDIT:note.txt", idle_s=10, cap_s=30).text == "allow_once"
+        assert rt.run_turn("EDIT:../elsewhere.txt", idle_s=10, cap_s=30).text == "deny"
+    finally:
+        rt.stop()
+
+
+def test_ask_mode_names_the_file_hermes_wants_to_edit(tmp_path: Path) -> None:
+    asked: list[ToolAsk] = []
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(allow=True)
+
+    rt = HermesRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(person)
+        path = tmp_path / "note.txt"
+        assert rt.run_turn(f"EDIT:{path}", idle_s=10, cap_s=30).text == "allow_once"
+        assert asked == [ToolAsk(f"Edit {path}", str(path))]
+    finally:
+        rt.stop()

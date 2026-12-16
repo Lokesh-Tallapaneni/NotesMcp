@@ -100,8 +100,9 @@ def control_response(request: dict[str, object]) -> None:
 
 def ask(tool: str, path: str) -> str:
     """Ask before a tool, as Claude Code does with ``--permission-prompt-tool stdio``."""
+    args = {"command": path} if tool == "Bash" else {"file_path": path}
     emit({"type": "control_request", "request_id": "ask-1", "request": {
-        "subtype": "can_use_tool", "tool_name": tool, "input": {"file_path": path},
+        "subtype": "can_use_tool", "tool_name": tool, "input": args,
         "tool_use_id": "tu-ask"}})  # fmt: skip
     while True:
         message = inbox.get()
@@ -164,6 +165,11 @@ def main() -> None:
             time.sleep(3600)
         if text == "CRASH":
             sys.exit(3)
+        if text.startswith("RUN:"):
+            ran = ask("Bash", text[4:]) == "allow"
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": "ran" if ran else "refused", "session_id": session})  # fmt: skip
+            continue
         if text == "MODEL" or text.startswith("ASK:"):
             _, tool, path = text.split(":", 2) if text != "MODEL" else ("", "", "")
             answer = str(state["model"] or "default") if text == "MODEL" else ask(tool, path)

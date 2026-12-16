@@ -286,6 +286,22 @@ async def test_a_role_saved_while_a_runtime_switch_waits_is_kept(env: Env) -> No
     assert row.settings["role"] == "Reviews the tests"
 
 
+async def test_ask_me_needs_a_runtime_that_can_ask(env: Env) -> None:
+    view = await env.create(permission_mode="ask")
+    assert view.permission_mode == "ask" and "ask" in view.modes
+    with pytest.raises(ValidationError, match="Codex cannot ask you"):
+        await env.create("Coder", runtime="codex", permission_mode="ask")
+    # Switching an "ask" agent to a runtime that cannot ask is refused, not quietly downgraded.
+    with pytest.raises(ValidationError, match="Codex cannot ask you"):
+        await svc.update_agent(env.agg, env.sup, view.id, runtime="codex")
+    coder = await env.create("Coder", runtime="codex")
+    assert "ask" not in coder.modes
+    with pytest.raises(ValidationError, match="Codex cannot ask you"):
+        await svc.update_agent(env.agg, env.sup, coder.id, permission_mode="ask")
+    statuses = {r.runtime: r.modes for r in svc.runtimes_status()}
+    assert "ask" in statuses["claude"] and "ask" not in statuses["codex"]
+
+
 async def test_a_model_given_with_the_switch_is_kept(env: Env) -> None:
     view = await env.create(model="opus")
     changed = await svc.update_agent(env.agg, env.sup, view.id, runtime="codex", model="gpt-5")

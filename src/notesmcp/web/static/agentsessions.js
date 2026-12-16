@@ -4,10 +4,11 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var MODES = { "read-only": "Read only", edit: "Can edit files", full: "Full access" };
+  var MODES = { "read-only": "Read only", edit: "Can edit files", ask: "Ask me", full: "Full access" };
   var MODE_NOTES = {
     "read-only": "It reads files and answers; it changes nothing in the folder.",
     edit: "It may edit files in the working folder, without asking.",
+    ask: "It reads files in the working folder on its own and asks you in the chat before anything else. No answer in 10 minutes means no.",
     full: "It may run any command on this computer, without asking. Use only for a folder you trust it with."
   };
   var DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
@@ -36,7 +37,7 @@
      read-only and edit notes say they limit only its file edits. */
   function modeNote(mode, v) {
     var note = MODE_NOTES[mode];
-    if (v && v.asks_before_commands === false && mode !== "full") note += " " + v.runtime_label + " runs commands and code without asking, so this limits only its file edits.";
+    if (v && v.asks_before_commands === false && mode !== "full") note += " " + v.runtime_label + " runs commands and code without asking, so " + (mode === "ask" ? "it asks you only before file edits." : "this limits only its file edits.");
     return note;
   }
   /* The model's name from the provider's list; an id it does not list shows as given. */
@@ -102,6 +103,7 @@
         '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="submit" class="btn primary"' + (first ? "" : " disabled") + ">Create agent</button></div></form>";
       if (first) dialog.querySelector("[name=runtime]").value = first.runtime;
       else dialog.querySelector("#as-form-err").textContent = "No runtime is installed on the server's computer.";
+      fitModes();
       dialog.showModal();
       dialog.querySelector("[name=name]").focus();
       // Projects only when the form opens: the page itself never needs them.
@@ -109,6 +111,18 @@
         var select = dialog.querySelector("[name=project]");
         if (select) select.insertAdjacentHTML("beforeend", NM.projectOptions(r.items.filter(function (p) { return !p.archived; }), ""));
       }, function () { /* every project stays the choice */ });
+    }
+    /* Ask me only for a runtime that can put a tool call to you; picking another falls back to Read only. */
+    function fitModes() {
+      var form = document.getElementById("agent-session-form");
+      if (!form) return;
+      var r = data.runtimes.filter(function (x) { return x.runtime === form.elements.runtime.value; })[0];
+      var allowed = r && r.modes && r.modes.length ? r.modes : Object.keys(MODES);
+      form.querySelectorAll("[data-as-mode]").forEach(function (b) {
+        var ok = allowed.indexOf(b.getAttribute("data-as-mode")) >= 0;
+        b.hidden = !ok;
+        if (!ok && b.getAttribute("aria-pressed") === "true") form.querySelector('[data-as-mode="read-only"]').click();
+      });
     }
     function fullGate() {
       var form = document.getElementById("agent-session-form");
@@ -156,7 +170,10 @@
         }).catch(function (err) { btn.disabled = false; document.getElementById("as-delete-err").textContent = err.message; });
       }
     });
-    dialog.addEventListener("change", function (e) { if (e.target.name === "full_ok") fullGate(); });
+    dialog.addEventListener("change", function (e) {
+      if (e.target.name === "full_ok") fullGate();
+      if (e.target.name === "runtime") fitModes();
+    });
     dialog.addEventListener("submit", function (e) {
       if (e.target.id !== "agent-session-form") return;
       e.preventDefault();

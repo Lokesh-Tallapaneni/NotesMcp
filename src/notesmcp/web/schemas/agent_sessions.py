@@ -29,7 +29,7 @@ class AgentSessionResponse(WireModel):
     runtime: str
     runtime_label: str
     workdir: str
-    # read-only, edit or full.
+    # read-only, edit, ask or full.
     permission_mode: str
     model: str | None
     # What the person said it does ("Writes and runs tests"); sent with every turn.
@@ -63,6 +63,8 @@ class AgentSessionResponse(WireModel):
     # False when its provider runs commands and code without asking (Hermes Agent): read-only
     # and edit then limit only its file edits.
     asks_before_commands: bool = True
+    # The permission modes it may have; "ask" only where the runtime can ask you.
+    modes: list[str] = Field(default_factory=list)
 
 
 class AgentRuntimeResponse(WireModel):
@@ -71,6 +73,8 @@ class AgentRuntimeResponse(WireModel):
     # Whether its program is installed on the server's computer, and if not, the sentence why.
     available: bool
     reason: str | None
+    # The permission modes its agents may have.
+    modes: list[str] = Field(default_factory=list)
 
 
 class AgentSessionsResponse(PageFields):

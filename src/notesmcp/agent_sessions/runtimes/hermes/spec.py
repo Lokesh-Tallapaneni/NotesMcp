@@ -37,7 +37,9 @@ SPEC = RuntimeSpec(
         commands=(("hermes-acp", ()), ("hermes", ("acp",))), extra_dirs=_hermes_dirs()
     ),
     load=load_hermes,
-    capabilities=frozenset({RuntimeCapability.INTERRUPT, RuntimeCapability.SWITCH}),
+    capabilities=frozenset(
+        {RuntimeCapability.INTERRUPT, RuntimeCapability.SWITCH, RuntimeCapability.ASK}
+    ),
     # Hermes asks over ACP before file edits only; execute_code and terminal never ask.
     asks_before_commands=False,
 )

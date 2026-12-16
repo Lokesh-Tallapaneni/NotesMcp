@@ -37,6 +37,16 @@ class FakeSupervisor:
     def __init__(self) -> None:
         self.progress: dict[str, ProgressView] = {}
         self.resumed: list[str] = []
+        # (chat, ask id) of the tool calls waiting for the person, and what each was answered.
+        self.asks: set[tuple[str, str]] = set()
+        self.answered: list[tuple[str, str, bool]] = []
+
+    def answer_ask(self, chat_id: str, ask_id: str, *, allow: bool) -> bool:
+        if (chat_id, ask_id) not in self.asks:
+            return False
+        self.asks.discard((chat_id, ask_id))
+        self.answered.append((chat_id, ask_id, allow))
+        return True
 
     def current_progress(self, agent_id: str) -> ProgressView | None:
         return self.progress.get(agent_id)
@@ -192,9 +202,31 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
         {
             "agent_id": agent_id, "turn_id": "t1", "chat_id": "direct:nmcp_plan", "text": "Hel",
             "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running"}],
-            "more_steps": 0, "part": 3, "html": "", "stable_lines": 0,
+            "more_steps": 0, "part": 3, "html": "", "stable_lines": 0, "asking": None,
         }
     ]  # fmt: skip
+
+
+def test_a_tool_call_waiting_for_you_shows_and_takes_your_answer(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
+    server.post("direct:nmcp_plan", "go")
+    asking = {"id": "k1", "label": "Run npm test", "detail": "npm test"}
+    server.sup.progress[agent_id] = ProgressView(
+        agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="", thinking="",
+        steps=[], more_steps=0, part=1, asking=asking,
+    )  # fmt: skip
+    server.sup.asks.add(("direct:nmcp_plan", "k1"))
+    assert server.view("direct:nmcp_plan")["progress"][0]["asking"] == asking
+    r = server.client.post(f"{P}/direct:nmcp_plan/asks/k1", json={"allow": False}, headers=H)
+    assert r.status_code == 200 and r.json() == {"allow": False}
+    assert server.sup.answered == [("direct:nmcp_plan", "k1", False)]
+    # Answered, stopped or timed out: it no longer waits.
+    r = server.client.post(f"{P}/direct:nmcp_plan/asks/k1", json={"allow": True}, headers=H)
+    assert r.status_code == 409 and "no longer waiting" in r.text
+    r = server.client.post(f"{P}/direct:nobody/asks/k1", json={"allow": True}, headers=H)
+    assert r.status_code == 404
+    r = server.client.post(f"{P}/direct:nmcp_plan/asks/k1", json={"allow": [1]}, headers=H)
+    assert r.status_code == 422
 
 
 def test_queued_strip_is_owner_rows_only_oldest_first(server: Server) -> None:
@@ -541,6 +573,7 @@ def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     server.sup.progress[agent_id] = ProgressView(
         agent_id=agent_id, turn_id="t1", chat_id="direct:nmcp_plan", text="Hel", thinking="",
         steps=[{"id": "s1", "label": "Read a.py", "outcome": "running"}], more_steps=0, part=3,
+        asking={"id": "k1", "label": "Run npm test", "detail": "npm test"},
     )  # fmt: skip
     live = {
         "agent_chats_list": lambda: server.client.get(f"{UI}/list", headers=H).json(),

@@ -358,6 +358,16 @@ async def _answering_here(
     ]
 
 
+async def answer_ask(
+    cache: UnifiedCache, sup: Supervisor | None, chat_id: str, ask_id: str, *, allow: bool
+) -> None:
+    """Allow or deny the tool call an agent waits on in this chat (permissions "Ask me")."""
+    if await cache.get_chat(chat_id) is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    if sup is None or not sup.answer_ask(chat_id, ask_id, allow=allow):
+        raise ConflictError("It is no longer waiting: it was answered, stopped or timed out.")
+
+
 async def stop_answers(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
     """Stop all: stop every answer being written in this chat, keeping what each wrote.
 

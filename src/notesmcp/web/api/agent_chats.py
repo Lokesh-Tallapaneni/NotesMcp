@@ -32,6 +32,7 @@ from notesmcp.web.deps import (
     read_flag,
 )
 from notesmcp.web.schemas import (
+    AgentChatAskAnsweredResponse,
     AgentChatListResponse,
     AgentChatPostResponse,
     AgentChatResponse,
@@ -178,6 +179,22 @@ async def agent_chats_stop_answers(request: Request, chat_id: str) -> AgentChatS
     cache, _wake = get_cache_and_wake(request)
     sup = app_state.agent_supervisor(request.app)
     return AgentChatStoppedResponse(stopped=await service.stop_answers(cache, sup, chat_id))
+
+
+@router.post("/{chat_id}/asks/{ask_id}", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_answer_ask(
+    request: Request,
+    chat_id: str,
+    ask_id: str,
+    allow: Annotated[Flag, Body(None, embed=True)] = None,
+) -> AgentChatAskAnsweredResponse:
+    """Allow or deny the tool call an agent in this chat waits on (permissions "Ask me"); 409
+    when it no longer waits."""
+    allowed = read_flag(allow, "allow")
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    await service.answer_ask(cache, sup, chat_id, ask_id, allow=allowed)
+    return AgentChatAskAnsweredResponse(allow=allowed)
 
 
 @router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])

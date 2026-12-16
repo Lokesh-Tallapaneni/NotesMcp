@@ -11,6 +11,8 @@ from notesmcp.agent_sessions.runtime import (
     Progress,
     ProgressSink,
     RuntimeConfig,
+    ToolAsk,
+    ToolAsker,
     TurnError,
     TurnResult,
 )
@@ -40,6 +42,8 @@ class Script:
     honour_interrupt: bool = True
     # What ``SwitchingRuntime.switch`` was given: (permission mode, model).
     switches: list[tuple[str, str | None]] = field(default_factory=list)
+    # The person's asker the worker gave a ``SwitchingRuntime``; a behaviour calls it to ask.
+    asker: ToolAsker | None = None
 
 
 class FakeRuntime:
@@ -98,6 +102,20 @@ class SwitchingRuntime(InterruptibleRuntime):
 
     def switch(self, *, permission_mode: str, model: str | None) -> None:
         self._script.switches.append((permission_mode, model))
+
+    def set_asker(self, asker: ToolAsker | None) -> None:
+        self._script.asker = asker
+
+
+def asks_first(script: Script) -> Behaviour:
+    """Each turn asks the person before "Run npm test" and answers with what they said."""
+
+    def behaviour(text: str, n: int) -> str:
+        assert script.asker is not None
+        answer = script.asker(ToolAsk("Run npm test", "npm test"))
+        return "allowed" if answer.allow else f"denied: {answer.reason}"
+
+    return behaviour
 
 
 def stop_when_asked(script: Script, first_turns: int = 1) -> Behaviour:

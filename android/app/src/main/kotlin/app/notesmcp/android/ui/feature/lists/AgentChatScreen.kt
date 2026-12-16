@@ -400,7 +400,8 @@ private fun Messages(
                         agentColour(chat, answer),
                         answer,
                         stopFor(answer, chat, agents),
-                        pinned = pinned == answer.agentId
+                        pinned = pinned == answer.agentId,
+                        onAnswer = { ask, allow -> onEvent(ChatEvent.AnswerAsk(ask, allow)) }
                     )
                 }
             }
@@ -704,6 +705,8 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
         ChatNotice.Kind.PAUSED -> stringResource(R.string.agents_toast_paused, w[0])
         ChatNotice.Kind.STOPPED_ALL -> stringResource(R.string.agents_toast_stopped_all, w[0])
+        ChatNotice.Kind.ALLOWED -> stringResource(R.string.agents_toast_allowed, w[0])
+        ChatNotice.Kind.DENIED -> stringResource(R.string.agents_toast_denied, w[0])
         ChatNotice.Kind.SENT_NOW -> stringResource(R.string.agents_toast_sent_now, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()

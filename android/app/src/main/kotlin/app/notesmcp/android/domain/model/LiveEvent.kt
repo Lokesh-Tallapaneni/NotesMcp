@@ -20,7 +20,9 @@ sealed interface LiveEvent {
         val part: Int,
         val done: Boolean,
         /** How many lines of the answer so far are finished blocks, drawn as markdown; the rest is still open. */
-        val stableLines: Int = 0
+        val stableLines: Int = 0,
+        /** The tool call waiting for you; every event carries it, null once it is answered. */
+        val asking: ToolAsk? = null
     ) : LiveEvent
 
     data class AgentSession(val id: String, val state: String) : LiveEvent

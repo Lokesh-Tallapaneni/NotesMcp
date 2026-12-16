@@ -72,6 +72,8 @@ interface AgentChatStore {
     /** Stop every answer being written in [chatId], keeping what each agent wrote. */
     suspend fun stopAnswers(chatId: String): AppResult<Unit>
 
+    suspend fun answerAsk(chatId: String, askId: String, allow: Boolean): AppResult<Unit>
+
     /** The page of posts before [before]; not saved, since the open chat keeps only its newest page. */
     suspend fun earlier(chatId: String, before: String): AppResult<ChatView>
 }
@@ -173,6 +175,9 @@ class AgentSessionsRepository(
     override suspend fun sendNow(chatId: String): AppResult<Unit> = api.sendNow(chatId)
 
     override suspend fun stopAnswers(chatId: String): AppResult<Unit> = api.stopAnswers(chatId)
+
+    override suspend fun answerAsk(chatId: String, askId: String, allow: Boolean): AppResult<Unit> =
+        api.answerAsk(chatId, askId, allow)
 }
 
 private const val EXPORT_MAX_BYTES = 20L * 1024 * 1024

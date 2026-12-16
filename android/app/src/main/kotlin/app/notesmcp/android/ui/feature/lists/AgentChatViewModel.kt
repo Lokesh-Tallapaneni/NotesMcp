@@ -12,6 +12,7 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedItem
@@ -40,7 +41,9 @@ data class LiveAnswer(
     val part: Int = 0,
     val waiting: List<LiveEvent.AgentProgress> = emptyList(),
     /** Lines of [text] in finished blocks: shown as markdown, the open block after them as growing text. */
-    val stableLines: Int = 0
+    val stableLines: Int = 0,
+    /** The tool call waiting for your Allow or Deny. */
+    val asking: ToolAsk? = null
 ) {
     /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
     fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
@@ -52,7 +55,8 @@ data class LiveAnswer(
             steps = mergeSteps(steps, event.steps),
             moreSteps = event.moreSteps,
             part = event.part,
-            stableLines = maxOf(stableLines, event.stableLines)
+            stableLines = maxOf(stableLines, event.stableLines),
+            asking = event.asking
         )
     }
 }
@@ -77,6 +81,8 @@ data class ChatNotice(
         PAUSED,
         SENT_NOW,
         STOPPED_ALL,
+        ALLOWED,
+        DENIED,
         RENAMED,
         FAILED
     }
@@ -173,6 +179,9 @@ sealed interface ChatEvent {
     /** Stop every answer being written in this chat. */
     data object StopAll : ChatEvent
 
+    /** Allow or deny the tool call an agent waits on (permissions "Ask me"). */
+    data class AnswerAsk(val ask: ToolAsk, val allow: Boolean) : ChatEvent
+
     /** Stop the answer being written here so the queued messages go next. */
     data object SendNow : ChatEvent
 
@@ -258,7 +267,8 @@ class AgentChatViewModel(
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
-            ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.Rename ->
+            ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.AnswerAsk,
+            is ChatEvent.Rename ->
                 actOnChat(event)
             else -> actOnPost(event)
         }
@@ -296,6 +306,9 @@ class AgentChatViewModel(
             }
             ChatEvent.StopAll -> perform(null, { store.stopAnswers(chat.id) }) {
                 notice(ChatNotice.Kind.STOPPED_ALL, chat.title)
+            }
+            is ChatEvent.AnswerAsk -> perform(null, { store.answerAsk(chat.id, event.ask.id, event.allow) }) {
+                notice(if (event.allow) ChatNotice.Kind.ALLOWED else ChatNotice.Kind.DENIED, event.ask.label)
             }
             ChatEvent.SendNow -> {
                 val first = state.value.queued.firstOrNull()?.body.orEmpty()
@@ -395,14 +408,7 @@ class AgentChatViewModel(
         mutableState.update { it.copy(loadingEarlier = true) }
         viewModelScope.launch {
             when (val result = store.earlier(chatId, first.id)) {
-                is AppResult.Success -> mutableState.update {
-                    it.copy(
-                        earlier = result.value.posts + it.earlier,
-                        earlierRead = true,
-                        earlierCursor = result.value.nextCursor,
-                        loadingEarlier = false
-                    )
-                }
+                is AppResult.Success -> mutableState.update { it.withEarlier(result.value) }
                 is AppResult.Failure -> {
                     mutableState.update { it.copy(loadingEarlier = false) }
                     fail(result.error)
@@ -485,6 +491,14 @@ private fun AgentChatState.withMention(name: String): AgentChatState {
     )
 }
 
+/** [page], read with Earlier messages, put before what this chat holds. */
+private fun AgentChatState.withEarlier(page: ChatView) = copy(
+    earlier = page.posts + earlier,
+    earlierRead = true,
+    earlierCursor = page.nextCursor,
+    loadingEarlier = false
+)
+
 private fun AgentChatState.withDraftOf(sent: AgentChatState) =
     copy(draft = sent.draft.trim(), replyTo = sent.replyTo, picked = sent.picked)
 
@@ -531,7 +545,8 @@ internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): Live
         progress.moreSteps,
         same?.since ?: now,
         progress.part,
-        stableLines = progress.stableLines
+        stableLines = progress.stableLines,
+        asking = progress.asking
     )
     return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
         answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)

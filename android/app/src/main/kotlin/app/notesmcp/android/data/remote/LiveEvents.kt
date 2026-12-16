@@ -1,7 +1,9 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.logging.AppLog
+import app.notesmcp.android.data.mapper.toAsk
 import app.notesmcp.android.data.mapper.toStep
+import app.notesmcp.android.data.remote.dto.AgentChatAskDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.domain.model.LiveEvent
 import java.io.IOException
@@ -105,7 +107,8 @@ class LiveEvents(
                 it.moreSteps,
                 it.part,
                 it.done,
-                it.stableLines
+                it.stableLines,
+                it.asking?.toAsk()
             )
         }
         "agent_session" -> json.decodeFromString(SessionEventDto.serializer(), data).let {
@@ -160,7 +163,8 @@ class LiveEvents(
         @SerialName("more_steps") val moreSteps: Int,
         val part: Int,
         val done: Boolean,
-        @SerialName("stable_lines") val stableLines: Int = 0
+        @SerialName("stable_lines") val stableLines: Int = 0,
+        val asking: AgentChatAskDto? = null
     )
 
     @Serializable

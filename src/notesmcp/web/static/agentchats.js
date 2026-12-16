@@ -535,7 +535,7 @@
     /* Each progress event carries ``part``, one past the last; the view's snapshot holds everything up to its own part.
        An event at or below what is shown was already counted; one that skips a number means some were missed, so it
        waits while the view is read again. */
-    function blank(turn, chat) { return { turn: turn, chat: chat, part: 0, text: "", html: "", lines: 0, thinking: "", steps: {}, order: [], more: 0, since: Date.now(), waiting: [] }; }
+    function blank(turn, chat) { return { turn: turn, chat: chat, part: 0, text: "", html: "", lines: 0, thinking: "", steps: {}, order: [], more: 0, since: Date.now(), waiting: [], asking: null }; }
     function apply(p, ev) {
       if (ev.part <= p.part) return true;
       if (ev.part !== p.part + 1) return false;
@@ -546,13 +546,15 @@
       p.thinking += ev.thinking || "";
       (ev.steps || []).forEach(function (s) { if (!p.steps[s.id]) p.order.push(s.id); p.steps[s.id] = s; });
       p.more = ev.more_steps || 0;
+      // Every event carries the tool call waiting for you, or none once it is answered.
+      p.asking = ev.asking || null;
       return true;
     }
     function seed(s) {
       var known = progress[s.agent_id], same = known && known.turn === s.turn_id;
       if (same && known.part >= s.part) return;
       var p = blank(s.turn_id, s.chat_id);
-      p.part = s.part; p.text = s.text; p.html = s.html; p.lines = s.stable_lines; p.thinking = s.thinking; p.more = s.more_steps;
+      p.part = s.part; p.text = s.text; p.html = s.html; p.lines = s.stable_lines; p.thinking = s.thinking; p.more = s.more_steps; p.asking = s.asking || null;
       s.steps.forEach(function (st) { p.steps[st.id] = st; p.order.push(st.id); });
       if (same) {
         p.since = known.since;
@@ -589,8 +591,17 @@
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
         return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + agentChip(agentId) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
-          '<div class="ac-body md">' + liveBody(p) + "</div></article>";
+          '<div class="ac-body md">' + liveBody(p) + "</div>" + askHtml(agentId, p.asking) + "</article>";
       }).join("");
+    }
+    /* Permissions "Ask me": the tool call waits here for Allow or Deny; the agent does nothing meanwhile. */
+    function askHtml(agentId, a) {
+      if (!a) return "";
+      var who = (members().filter(function (m) { return m.agent_id === agentId; })[0] || {}).name || "The agent";
+      return '<div class="ac-ask" role="group" aria-label="' + NM.esc(who) + ' asks to use a tool"><p class="ac-ask-what"><b>' + NM.esc(who) + " asks to:</b> " + NM.esc(a.label) + "</p>" +
+        (a.detail && a.detail !== a.label ? '<pre class="ac-ask-detail">' + NM.esc(a.detail) + "</pre>" : "") +
+        '<div class="ac-ask-actions"><button type="button" class="btn" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="false" data-ac-label="' + NM.esc(a.label) + '">Deny</button>' +
+        '<button type="button" class="btn primary" data-ac-ask="' + NM.esc(a.id) + '" data-ac-allow="true" data-ac-label="' + NM.esc(a.label) + '">Allow</button></div></div>';
     }
     /* Finished blocks come rendered from the server; the block still being written stays plain text, so half a table never flickers. */
     function liveBody(p) {
@@ -609,8 +620,13 @@
       var folds = {};
       function key(d) { return d.closest("[data-progress]").getAttribute("data-progress") + " " + d.className; }
       log.querySelectorAll("[data-progress] details").forEach(function (d) { folds[key(d)] = d.open; });
+      // Another agent's progress redraws this too; a focused Allow or Deny keeps the focus.
+      var focused = document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-ac-ask]");
+      var refocus = focused ? '[data-ac-ask="' + focused.getAttribute("data-ac-ask") + '"][data-ac-allow="' + focused.getAttribute("data-ac-allow") + '"]' : null;
       log.querySelectorAll("[data-progress]").forEach(function (el) { el.remove(); });
       log.insertAdjacentHTML("beforeend", progressHtml());
+      var again = refocus && log.querySelector(refocus);
+      if (again) again.focus();
       log.querySelectorAll("[data-progress] details").forEach(function (d) { if (key(d) in folds) d.open = folds[key(d)]; });
       NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
@@ -965,7 +981,8 @@
     }
     function permissionsMenu(anchor) {
       var agent = directAgent();
-      radioMenu(anchor, "Permissions for " + agent.name, NM.agentSessions.modes().map(function (m) {
+      var modes = agent.modes && agent.modes.length ? agent.modes : NM.agentSessions.modes();
+      radioMenu(anchor, "Permissions for " + agent.name, modes.map(function (m) {
         return { value: m, title: NM.agentSessions.modeLabel(m), note: NM.agentSessions.modeNote(m, agent), checked: agent.permission_mode === m };
       }), function (mode) {
         if (mode === agent.permission_mode) return;
@@ -1107,6 +1124,11 @@
       else if (btn.hasAttribute("data-ac-act")) sessions.act(btn, btn.getAttribute("data-ac-act"), c.members[0].agent_id);
       else if (btn.hasAttribute("data-ac-more")) chatMenu(btn);
       else if (btn.hasAttribute("data-ac-mode-menu")) modeMenu(btn);
+      else if (btn.hasAttribute("data-ac-ask")) {
+        var allow = btn.getAttribute("data-ac-allow") === "true";
+        btn.closest(".ac-ask").querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+        did(btn, NM.server.agentChats.answerAsk(c.id, btn.getAttribute("data-ac-ask"), allow), (allow ? "Allowed: " : "Denied: ") + btn.getAttribute("data-ac-label"));
+      }
       else if (btn.getAttribute("data-ac-tool") === "mode") permissionsMenu(btn);
       else if (btn.getAttribute("data-ac-tool") === "model") modelMenu(btn);
       else if (btn.hasAttribute("data-ac-send")) {

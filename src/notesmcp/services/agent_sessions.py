@@ -93,6 +93,8 @@ class AgentView:
     switches_live: bool = False
     # False when read-only and edit limit only file edits (see ``RuntimeSpec``).
     asks_before_commands: bool = True
+    # The permission modes it may have ("ask" needs a runtime that can ask).
+    modes: tuple[str, ...] = PERMISSION_MODES
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +103,8 @@ class RuntimeStatus:
     label: str
     available: bool
     reason: str | None
+    # The permission modes its agents may have.
+    modes: tuple[str, ...] = PERMISSION_MODES
 
 
 def workdir_example() -> str:
@@ -125,7 +129,7 @@ def runtimes_status() -> list[RuntimeStatus]:
     for spec in runtime_registry.specs():
         found = find_runtime_program(spec.name) is not None
         reason = None if found else spec.missing_text()
-        out.append(RuntimeStatus(spec.name, spec.label, found, reason))
+        out.append(RuntimeStatus(spec.name, spec.label, found, reason, spec.modes))
     return out
 
 
@@ -195,6 +199,7 @@ async def _view(
         models=models or (),
         switches_live=models is not None,
         asks_before_commands=_asks_before_commands(row.runtime),
+        modes=_modes(row.runtime),
     )
 
 
@@ -289,10 +294,20 @@ def _checked_workdir(workdir: str) -> str:
     return str(path.resolve())
 
 
-def _checked_mode(mode: str) -> str:
+def _checked_mode(mode: str, runtime: str) -> str:
     if mode not in PERMISSION_MODES:
-        raise ValidationError(field="permission_mode", reason="Use read-only, edit or full.")
+        raise ValidationError(field="permission_mode", reason="Use read-only, edit, ask or full.")
+    if mode not in _modes(runtime):
+        label = runtime_registry.label(runtime)
+        reason = f"{label} cannot ask you about a tool call; use read-only, edit or full."
+        raise ValidationError(field="permission_mode", reason=reason)
     return mode
+
+
+def _modes(runtime: str) -> tuple[str, ...]:
+    """The permission modes an agent of ``runtime`` may have."""
+    spec = runtime_registry.get(runtime)
+    return spec.modes if spec is not None else PERMISSION_MODES
 
 
 def _checked_seconds(value: int | None, field: str, default_max: int) -> int | None:
@@ -328,7 +343,7 @@ async def create_agent(
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
     folder = _checked_workdir(workdir)
-    mode = _checked_mode(permission_mode)
+    mode = _checked_mode(permission_mode, runtime)
     role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
@@ -397,11 +412,14 @@ async def update_agent(
         await _require_free_name(agg, fields["name"], other_than=agent_id)
     if workdir is not None:
         fields["workdir"] = _checked_workdir(workdir)
-    if permission_mode is not None:
-        fields["permission_mode"] = _checked_mode(permission_mode)
     switch = runtime is not None and _checked_runtime(runtime) != row.runtime
     if switch:
         fields.update(runtime=runtime, session_ref=None)
+    if permission_mode is not None or switch:
+        mode = permission_mode if permission_mode is not None else row.permission_mode
+        checked = _checked_mode(mode, fields.get("runtime", row.runtime))
+        if checked != row.permission_mode:
+            fields["permission_mode"] = checked
     role = _checked_role(role) if role is not None else None
     for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
         _checked_seconds(value, key, top)

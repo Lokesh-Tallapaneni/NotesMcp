@@ -38,6 +38,8 @@ from tests.agent_sessions.fake_runtime import (
     FakeRuntime,
     InterruptibleRuntime,
     Script,
+    SwitchingRuntime,
+    asks_first,
     stop_when_asked,
 )
 from tests.databases import make_cache
@@ -64,6 +66,7 @@ class Env:
         runtimes = {
             "fake": lambda cfg: FakeRuntime(cfg, self.scripts[cfg.workdir.name]),
             "stoppable": lambda cfg: InterruptibleRuntime(cfg, self.scripts[cfg.workdir.name]),
+            "switching": lambda cfg: SwitchingRuntime(cfg, self.scripts[cfg.workdir.name]),
         }
         values: dict[str, Any] = {
             "wake": self.wake,
@@ -1783,3 +1786,44 @@ async def test_a_group_turn_says_which_peer_waits_out_a_usage_limit(env: Env) ->
     await until(lambda: _done(env, planner, 1))
     at = reset.astimezone(env.agg.local_day.zone)
     assert f"Coder (fake; at its usage limit until {at:%H:%M})" in env.scripts["Planner"].texts[0]
+
+
+async def _asking(sup: Supervisor, agent: str) -> dict[str, str]:
+    progress = await until(lambda: (p := sup.current_progress(agent)) and p.asking and p)
+    return {"chat": progress.chat_id, **progress.asking}
+
+
+async def test_in_ask_mode_the_person_allows_or_denies_a_tool_call(env: Env) -> None:
+    script = Script()
+    script.behaviour = asks_first(script)
+    agent = await env.add_agent("Tester", script, runtime="switching", permission_mode="ask")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "run the tests")
+    asking = await _asking(sup, agent)
+    assert (asking["label"], asking["detail"]) == ("Run npm test", "npm test")
+    with pytest.raises(ConflictError):
+        await agent_chats.answer_ask(env.cache, sup, asking["chat"], "not-this-one", allow=True)
+    await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=True)
+    await until(lambda: _done(env, agent, 1))
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "again")
+    asking = await _asking(sup, agent)
+    await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=False)
+    await until(lambda: _done(env, agent, 2))
+    replies = [m.body for m in await env.inbox(LOOPBACK_PREFIX)]
+    assert replies[-2:] == ["allowed", f"denied: {managed.DENIED_BY_YOU}"]
+    with pytest.raises(ConflictError):
+        await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=True)
+
+
+async def test_stopping_an_answer_that_waits_on_you_denies_the_tool_call(env: Env) -> None:
+    script = Script()
+    script.behaviour = asks_first(script)
+    agent = await env.add_agent("Tester", script, runtime="switching", permission_mode="ask")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "run the tests")
+    await _asking(sup, agent)
+    await asyncio.wait_for(sup.stop_answer(agent), 5)
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert sup.current_progress(agent) is None

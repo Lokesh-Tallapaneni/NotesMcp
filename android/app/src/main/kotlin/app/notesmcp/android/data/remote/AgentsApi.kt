@@ -3,6 +3,7 @@ package app.notesmcp.android.data.remote
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
+import app.notesmcp.android.data.remote.dto.AgentChatAskAnswerRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatBodyRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatDeclineRequestDto
@@ -124,6 +125,13 @@ class AgentsApi(private val client: ApiClient) {
     /** Stop every answer being written in [chatId]; 409 when none is. */
     suspend fun stopAnswers(chatId: String): AppResult<Unit> =
         client.post(Endpoints.agentChatStopAnswers(chatId), strategy = JsonElement.serializer()).map { }
+
+    /** Allow or deny the tool call an agent in [chatId] waits on; 409 when it no longer waits. */
+    suspend fun answerAsk(chatId: String, askId: String, allow: Boolean): AppResult<Unit> = client.post(
+        Endpoints.agentChatAsk(chatId, askId),
+        encode(AgentChatAskAnswerRequestDto.serializer(), AgentChatAskAnswerRequestDto(allow)),
+        strategy = JsonElement.serializer()
+    ).map { }
 
     /** Don't send a held message; [reason], when given, reaches the agent that wrote it. */
     suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit> = client.post(

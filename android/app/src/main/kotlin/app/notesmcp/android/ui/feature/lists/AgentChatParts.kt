@@ -62,6 +62,7 @@ import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
+import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.ui.common.MarkdownBlocks
 import app.notesmcp.android.ui.common.shortDate
@@ -411,7 +412,8 @@ internal fun AnswerInProgress(
     colour: Int?,
     answer: LiveAnswer,
     onStop: (() -> Unit)?,
-    pinned: Boolean = false
+    pinned: Boolean = false,
+    onAnswer: (ToolAsk, Boolean) -> Unit = { _, _ -> }
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -446,8 +448,59 @@ internal fun AnswerInProgress(
             StepRows(answer.steps, answer.moreSteps)
         }
         if (answer.text.isNotEmpty()) LiveText(answer)
+        answer.asking?.let { AskCard(name, it, onAnswer) }
     }
 }
+
+/**
+ * Permissions "Ask me": the tool call this agent waits on, with Deny and Allow. The agent does nothing until
+ * you answer; a tapped answer greys both buttons until the next live event takes the card away.
+ */
+@Composable
+private fun AskCard(name: String, ask: ToolAsk, onAnswer: (ToolAsk, Boolean) -> Unit) {
+    var sent by rememberSaveable(ask.id) { mutableStateOf(false) }
+    val described = stringResource(R.string.agents_chat_ask_group, name)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(AppTheme.colors.waitSoft, Radii.control)
+            .border(Sizes.hairline, AppTheme.colors.wait, Radii.control)
+            .padding(Spacing.sm)
+            .semantics { contentDescription = described },
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        AppRichText(
+            buildAnnotatedString {
+                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
+                append(stringResource(R.string.agents_chat_asks_to, name))
+                pop()
+                append(" ")
+                append(ask.label)
+            }
+        )
+        if (ask.detail.isNotEmpty() && ask.detail != ask.label) {
+            AppText(
+                ask.detail,
+                Modifier.fillMaxWidth()
+                    .heightIn(max = ASK_DETAIL_MAX)
+                    .background(AppTheme.colors.surface, Radii.small)
+                    .padding(Spacing.xs),
+                style = AppTheme.type.mono
+            )
+        }
+        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AppButton(stringResource(R.string.agents_chat_deny), {
+                sent = true
+                onAnswer(ask, false)
+            }, enabled = !sent)
+            AppButton(stringResource(R.string.agents_chat_allow), {
+                sent = true
+                onAnswer(ask, true)
+            }, style = ButtonStyle.PRIMARY, enabled = !sent)
+        }
+    }
+}
+
+private val ASK_DETAIL_MAX = 160.dp
 
 /** Finished blocks as markdown, so a table or list does not jump when the answer ends; the open block grows as text. */
 @Composable
