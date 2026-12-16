@@ -59,7 +59,7 @@ def resolve_master_key(request: Request) -> str:
     return os.environ.get("NOTESMCP_MASTER_KEY", "")
 
 
-def _settings_store(request: Request) -> AppSettingsStore | None:
+def _settings_store(request: Request | WebSocket) -> AppSettingsStore | None:
     state = getattr(getattr(request, "app", None), "state", None)
     store: AppSettingsStore | None = getattr(state, "app_settings_store", None)
     return store
@@ -95,6 +95,12 @@ async def has_valid_session(request: Request) -> bool:
     return valid
 
 
+async def agents_present(request: Request | WebSocket) -> bool:
+    """True while managed agents exist: then a keyless call from this computer is not the person."""
+    store = _settings_store(request)
+    return store is not None and (await store.snapshot()).agents_present
+
+
 async def revoke_sessions(request: Request) -> None:
     """Sign out every browser: cookies issued before now stop verifying."""
     store = _settings_store(request)
@@ -110,6 +116,8 @@ def may_read_items(request: Request) -> bool:
     """
     if getattr(request.state, "signed_in", False):
         return True
+    if getattr(request.state, "agents_present", False):
+        return False
     local = is_loopback_peer(getattr(request, "client", None), request.headers)
     return local and not request_policy(request).require_auth
 
@@ -234,7 +242,7 @@ def _check(request: Request, cfg: AppSettings) -> None:
         raise Forbidden(reason=refusal)
     remote = not is_loopback_peer(request.client, request.headers)
     needs_session = cfg.require_master_key_for_dashboard or (
-        remote and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
+        (remote or cfg.agents_present) and not path.startswith(_OPEN_TO_REMOTE_WITHOUT_SESSION)
     )
     if needs_session and _session_check_applies(path):
         mk = resolve_master_key(request)
@@ -286,6 +294,7 @@ def build_gate(store: AppSettingsStore) -> Gate:
 
         # Pages read this to decide what a signed-out visitor may see (the auto-key banner).
         request.state.signed_in = await has_valid_session(request)
+        request.state.agents_present = cfg.agents_present
         return await call_next(request)
 
     return gate

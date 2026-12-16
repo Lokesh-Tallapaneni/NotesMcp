@@ -278,6 +278,8 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     except Exception:
         # exc_info=True so the root cause survives the best-effort swallow.
         logger.warning("api_key_last_used_update_failed", extra={"prefix": prefix}, exc_info=True)
+    if row["replaces"]:
+        await _finish_handover(cache, prefix, now)
     fences = await cache.list_api_key_projects([prefix])
     if row["fenced"] and not fences.get(prefix):
         # Every project it was fenced to is gone: refuse rather than fall back to no fence.
@@ -285,6 +287,19 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     key = _key_from_row({**row, "last_used_at": now}, fences.get(prefix, ()))
     verify_cache.store(secret_hash, key, now_mono + _VERIFY_TTL_SECS, generation=generation)
     return key
+
+
+async def _finish_handover(cache: UnifiedCache, prefix: str, now: str) -> None:
+    """A replacement key's first use turns off the key it replaces. Best-effort: a failure
+    leaves the handover in place, and the next uncached request tries again."""
+    try:
+        old = await cache.mark_api_key_handed_over(prefix, now)
+    except Exception:
+        logger.warning("api_key_handover_failed", extra={"prefix": prefix}, exc_info=True)
+        return
+    if old is not None:
+        clear_verify_cache(cache)
+        logger.info("api_key_replaced", extra={"prefix": prefix, "replaced": old})
 
 
 async def list_keys(cache: UnifiedCache) -> list[APIKey]:
@@ -326,6 +341,15 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
         clear_verify_cache(cache)
         logger.info("api_key_revoked", extra={"prefix": prefix})
     return affected
+
+
+async def revoke_if_unused(cache: UnifiedCache, *, prefix: str) -> bool:
+    """Revoke a key only if it was never used, checked in the same write; whether it was."""
+    revoked = await cache.mark_api_key_revoked_if_unused(prefix, _now_iso())
+    if revoked:
+        clear_verify_cache(cache)
+        logger.info("api_key_revoked_unused", extra={"prefix": prefix})
+    return revoked
 
 
 async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) -> Fence:

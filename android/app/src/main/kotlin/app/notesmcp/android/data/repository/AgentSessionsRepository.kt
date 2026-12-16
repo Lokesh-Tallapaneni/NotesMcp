@@ -7,6 +7,7 @@ import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.toChat
 import app.notesmcp.android.data.mapper.toChatList
 import app.notesmcp.android.data.mapper.toChatView
+import app.notesmcp.android.data.mapper.toHits
 import app.notesmcp.android.data.mapper.toStep
 import app.notesmcp.android.data.outbox.AgentPostQueue
 import app.notesmcp.android.data.remote.AgentsApi
@@ -14,12 +15,16 @@ import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
+import app.notesmcp.android.domain.format.chatExportName
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.TurnStep
+import java.io.File
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -30,7 +35,13 @@ interface AgentChatStore {
 
     fun queuedOnPhone(chatId: String): Flow<List<ChatPost>>
 
-    suspend fun post(chat: Chat, body: String, replyTo: String? = null): AppResult<Unit>
+    /** [mentions]: agents picked from the @ menu, by prefix, so a rename before sending still tags them. */
+    suspend fun post(
+        chat: Chat,
+        body: String,
+        replyTo: String? = null,
+        mentions: List<String> = emptyList()
+    ): AppResult<Unit>
 
     suspend fun steps(postId: String): AppResult<List<TurnStep>>
 
@@ -40,13 +51,13 @@ interface AgentChatStore {
 
     suspend fun rename(chatId: String, name: String): AppResult<Unit>
 
-    suspend fun archive(chatId: String): AppResult<Unit>
-
     suspend fun approve(messageIds: List<String>): AppResult<Unit>
 
     suspend fun sendEdited(messageId: String, body: String): AppResult<Unit>
 
-    suspend fun decline(messageId: String): AppResult<Unit>
+    suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit>
+
+    suspend fun markRead(chatId: String): AppResult<Unit>
 
     suspend fun editQueued(messageId: String, body: String): AppResult<Unit>
 
@@ -81,6 +92,19 @@ class AgentSessionsRepository(
         work
     )
 
+    /** The chat as a Markdown file under [folder], named as the server names it, to share from the phone. */
+    suspend fun exportChat(chat: Chat, folder: File): AppResult<File> {
+        val now = clock.now()
+        val name = chatExportName(chat.title, now.atZone(ZoneId.systemDefault()).toLocalDate())
+        val file = ExportFiles.fresh(folder, name, now.toEpochMilli())
+        val result = api.export(chat.id, file, EXPORT_MAX_BYTES).map { file }
+        if (result is AppResult.Failure) file.parentFile?.deleteRecursively()
+        return result
+    }
+
+    /** Posts that contain [text], read from the server each time: the phone saves no message text to search. */
+    suspend fun searchChats(text: String): AppResult<List<ChatSearchHit>> = api.search(text).map { it.toHits() }
+
     /** One chat, dropped when the server no longer has it (a group deleted elsewhere). */
     override fun chatView(chatId: String): Resource<ChatView> = DispatchedResource(
         CachedResource(
@@ -99,8 +123,8 @@ class AgentSessionsRepository(
     /** Your messages to [chatId] still on this phone; the chat draws them after the server's posts. */
     override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = posts.observe(chatId)
 
-    override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
-        posts.enqueue(chat.id, chat.title, body, replyTo)
+    override suspend fun post(chat: Chat, body: String, replyTo: String?, mentions: List<String>): AppResult<Unit> =
+        posts.enqueue(chat.id, chat.title, body, replyTo, mentions)
 
     /** The steps an agent's answer took, read when you open its "n steps". */
     override suspend fun steps(postId: String): AppResult<List<TurnStep>> =
@@ -115,9 +139,6 @@ class AgentSessionsRepository(
     override suspend fun rename(chatId: String, name: String): AppResult<Unit> =
         api.update(chatId, AgentChatUpdateRequestDto(name = name))
 
-    override suspend fun archive(chatId: String): AppResult<Unit> =
-        api.update(chatId, AgentChatUpdateRequestDto(archived = true))
-
     override suspend fun earlier(chatId: String, before: String): AppResult<ChatView> =
         api.chatView(chatId, before).map { it.toChatView() }
 
@@ -129,9 +150,13 @@ class AgentSessionsRepository(
 
     override suspend fun sendEdited(messageId: String, body: String): AppResult<Unit> = api.sendEdited(messageId, body)
 
-    override suspend fun decline(messageId: String): AppResult<Unit> = api.decline(messageId)
+    override suspend fun decline(messageId: String, reason: String?): AppResult<Unit> = api.decline(messageId, reason)
+
+    override suspend fun markRead(chatId: String): AppResult<Unit> = api.markRead(chatId)
 
     override suspend fun editQueued(messageId: String, body: String): AppResult<Unit> = api.editQueued(messageId, body)
 
     override suspend fun removeQueued(messageId: String): AppResult<Unit> = api.removeQueued(messageId)
 }
+
+private const val EXPORT_MAX_BYTES = 20L * 1024 * 1024

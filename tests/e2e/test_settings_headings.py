@@ -25,10 +25,12 @@ def _flow(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        _sign_in(page, server, "access")
+        _sign_in(page, server, "signin")
         for tab, last in (
-            ("access", "Sign-in password"),
-            ("keys", "Create a key"),
+            ("profile", "Sign-in password"),
+            ("network", "Where can NotesMCP be reached from?"),
+            ("signin", "Signed-in browsers"),
+            ("keys", "Your keys"),
             ("master", "Master key"),
             ("webhooks", "Webhooks"),
         ):
@@ -41,12 +43,9 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_settings_panels_have_matching_titles(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    access = [h[0] for h in out["access"]]
-    assert access == [
-        "Who can reach NotesMCP?",
-        "Who can open NotesMCP?",
-        "Signed-in browsers",
-        "Sign-in password",
-    ], access
+    # Network and Sign-in are two tabs, each asking one question.
+    assert [h[0] for h in out["network"]] == ["Where can NotesMCP be reached from?"], out
+    assert [h[0] for h in out["signin"]] == ["Who can open NotesMCP?", "Signed-in browsers"], out
+    assert [h[0] for h in out["profile"]] == ["Your name", "Sign-in password"]
     sizes = {(h[1], h[2]) for tab in out.values() for h in tab}
     assert len(sizes) == 1, out

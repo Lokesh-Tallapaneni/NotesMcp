@@ -34,7 +34,7 @@ async def _held_from_amy_to_zed(cache: UnifiedCache, held: str) -> str:
     ok = await cache.insert_post(
         chat_id=chat.id, post_id="h1", message_ids=["h1"], to_prefixes=["zed"],
         from_prefix="amy", body="secret", reply_to=None, mentions=None, held=held,
-        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=100,
     )  # fmt: skip
     assert ok
     return "h1"

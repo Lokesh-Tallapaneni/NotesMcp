@@ -22,14 +22,16 @@ def _flow(server: Server) -> dict[str, object]:
         page.goto(f"{server.base_url}/settings/login?next=/settings?tab=keys")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.locator("#mint-form").wait_for()
+        page.get_by_role("button", name="New key").wait_for()
         page.evaluate(
             "NM.server.projects.create('Acme').then(p => NM.server.projects.create('Web', p.id))"
         )
         page.reload()
+        page.get_by_role("button", name="New key").click()
         form = page.locator("#mint-form")
         form.wait_for()
         limits = form.locator("fieldset[data-limits]")
+        form.get_by_text("Limit to some projects or actions").click()
         form.locator("input[name=kind][value=person]").check()
         out["hidden_for_person"] = limits.is_hidden()
         form.locator("input[name=kind][value=agent]").check()

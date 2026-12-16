@@ -43,6 +43,8 @@ NAV_FIELDS = {
     "agents",
     "timezone",
     "timezone_source",
+    "projects",
+    "pages_in_use",
 }
 
 

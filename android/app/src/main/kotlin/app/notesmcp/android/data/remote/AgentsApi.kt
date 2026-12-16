@@ -5,11 +5,13 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.AgentChatBodyRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatDeclineRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatIdsRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostRequestDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepsDto
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
@@ -17,6 +19,7 @@ import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.domain.model.AgentMainAction
+import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 
@@ -78,6 +81,17 @@ class AgentsApi(private val client: ApiClient) {
         strategy = AgentChatPostDto.serializer()
     )
 
+    /** Posts in every chat that contain [text], newest first. */
+    suspend fun search(text: String): AppResult<AgentChatSearchDto> = client.get(
+        Endpoints.AGENT_CHAT_SEARCH,
+        query = mapOf("q" to text),
+        strategy = AgentChatSearchDto.serializer()
+    )
+
+    /** The whole chat as Markdown, written to [target]. */
+    suspend fun export(chatId: String, target: File, maxBytes: Long): AppResult<Unit> =
+        client.download(Endpoints.agentChatExport(chatId), target, maxBytes, { _, _ -> })
+
     suspend fun steps(postId: String): AppResult<AgentChatStepsDto> =
         client.get(Endpoints.agentChatPostSteps(postId), strategy = AgentChatStepsDto.serializer())
 
@@ -99,8 +113,16 @@ class AgentsApi(private val client: ApiClient) {
         strategy = JsonElement.serializer()
     ).map { }
 
-    suspend fun decline(messageId: String): AppResult<Unit> =
-        client.post(Endpoints.agentChatMessageDecline(messageId), strategy = JsonElement.serializer()).map { }
+    /** You have seen [chatId] so far; its row stops showing as unread everywhere. */
+    suspend fun markRead(chatId: String): AppResult<Unit> =
+        client.post(Endpoints.agentChatRead(chatId), strategy = JsonElement.serializer()).map { }
+
+    /** Don't send a held message; [reason], when given, reaches the agent that wrote it. */
+    suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit> = client.post(
+        Endpoints.agentChatMessageDecline(messageId),
+        encode(AgentChatDeclineRequestDto.serializer(), AgentChatDeclineRequestDto(reason?.takeIf { it.isNotBlank() })),
+        strategy = JsonElement.serializer()
+    ).map { }
 
     suspend fun editQueued(messageId: String, body: String): AppResult<Unit> = client.patch(
         Endpoints.agentChatMessage(messageId),

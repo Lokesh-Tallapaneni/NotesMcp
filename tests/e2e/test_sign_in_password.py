@@ -23,23 +23,24 @@ def _flow(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Daccess")
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dprofile")
         out["asks_for"] = page.locator("label[for=passphrase]").inner_text()
         out["key_path_shown"] = (
             "master.key" in page.content() or "file" in page.locator("p.meta").last.inner_text()
         )
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.wait_for_url("**/settings?tab=access")
+        page.wait_for_url("**/settings?tab=profile")
         card = page.locator("#password-form")
         expect(card).to_contain_text("Not set")
+        out["warns"] = card.locator("#password-relogin").inner_text()
         card.locator("input[name=new_password]").fill(MINE)
         card.locator("input[name=confirm]").fill("typo-" + MINE)
-        card.get_by_role("button", name="Set password").click()
+        card.get_by_role("button", name="Set password and sign in again").click()
         expect(card.locator(".field-err")).to_be_visible()
         out["mismatch_message"] = page.locator("body").inner_text()
         card.locator("input[name=confirm]").fill(MINE)
-        card.get_by_role("button", name="Set password").click()
+        card.get_by_role("button", name="Set password and sign in again").click()
         page.wait_for_url("**/settings/login**")
         out["asks_for_after"] = page.locator("label[for=passphrase]").inner_text()
         page.fill("input[name=passphrase]", PASSPHRASE)
@@ -56,6 +57,10 @@ def _flow(server: Server) -> dict[str, Any]:
 async def test_s08_set_a_password_then_only_it_signs_in(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
     assert out["asks_for"] == "Master key" and out["asks_for_after"] == "Password"
+    assert (
+        out["warns"]
+        == "Saving signs out every browser, this one included. Sign in again with the new password."
+    ), out
     assert "does not match" in out["mismatch_message"]
     assert out["signed_in_with_password"] is True
 
@@ -65,10 +70,10 @@ def _sign_out_everywhere(server: Server) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Daccess")
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dsignin")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.wait_for_url("**/settings?tab=access")
+        page.wait_for_url("**/settings?tab=signin")
         page.get_by_role("button", name="Sign out everywhere").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_be_visible()
@@ -92,6 +97,6 @@ async def test_sign_out_everywhere_asks_first_and_cancel_keeps_you_signed_in(
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _sign_out_everywhere(unlocked))
     assert out["question"] == "Sign out every browser, this one included?"
-    assert out["url_after_click"].endswith("/settings?tab=access")
+    assert out["url_after_click"].endswith("/settings?tab=signin")
     assert out["still_signed_in"] == 200
     assert out["signed_out"] is True

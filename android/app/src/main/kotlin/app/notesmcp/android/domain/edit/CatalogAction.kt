@@ -26,6 +26,9 @@ sealed interface CatalogAction {
     /** Brings an archived project back; [name] is for the toast. */
     data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
 
+    /** Stars or unstars a project: starred ones are the Menu's and the web sidebar's list. [name] is for the toast. */
+    data class StarProject(val projectId: String, val name: String, val starred: Boolean) : CatalogAction
+
     data class RenameTag(val name: String, val newName: String) : CatalogAction
 
     /** Moves every use of [name] to the existing tag [into]. */
@@ -39,6 +42,9 @@ sealed interface CatalogAction {
         val query: TaskQuery,
         val idempotencyKey: String = java.util.UUID.randomUUID().toString()
     ) : CatalogAction
+
+    /** Gives a saved view a new [name]; its choices stay. */
+    data class RenameView(val id: String, val name: String) : CatalogAction
 
     /** Removes a saved view; [name] and [query] let Undo save it again as it was. */
     data class DeleteView(val id: String, val name: String = "", val query: TaskQuery? = null) : CatalogAction
@@ -60,6 +66,19 @@ sealed interface CatalogAction {
 
     /** Admin only: start, stop or restart an agent NotesMCP runs; [name] is for the toast. */
     data class RunAgent(val id: String, val name: String, val action: AgentMainAction) : CatalogAction
+
+    /** Admin only: archive a chat with agents; [title] is for the toast, whose Undo restores it. */
+    data class ArchiveChat(val chatId: String, val title: String) : CatalogAction
+
+    /** Admin only: bring an archived chat back to the list. */
+    data class RestoreChat(val chatId: String, val title: String) : CatalogAction
+
+    /** Admin only: send agents' held messages; [to] and [preview] name a single one in the toast. */
+    data class SendHeld(val messageIds: List<String>, val to: String, val preview: String) : CatalogAction
+
+    /** Admin only: don't send a held message, telling its [author] the [reason] if there is one. */
+    data class DeclineHeld(val messageId: String, val author: String, val to: String, val reason: String) :
+        CatalogAction
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
@@ -68,6 +87,8 @@ enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {
     is CatalogAction.UnarchiveProject -> CatalogAction.ArchiveProject(projectId, name)
+    is CatalogAction.StarProject -> copy(starred = !starred)
+    is CatalogAction.ArchiveChat -> CatalogAction.RestoreChat(chatId, title)
     is CatalogAction.DeleteView -> query?.let { CatalogAction.SaveView(name, it) }
     else -> null
 }

@@ -167,6 +167,27 @@ class RecordPageResponse(WireModel):
     violations: list[RecordErrorResponse]
 
 
+class RecordChangeResponse(WireModel):
+    """One entry of a record's History."""
+
+    id: int
+    # create, update, archive or restore.
+    op: str
+    # The key's label; actor_kind is "person", "agent" or "system".
+    actor: str
+    actor_kind: str
+    # {field: [old, new]} for create and update; None for archive and restore.
+    diff: dict[str, list[Any]] | None
+    at: str
+
+
+class RecordHistoryResponse(PageFields):
+    """A record's History, newest first."""
+
+    record_id: str
+    items: list[RecordChangeResponse]
+
+
 class RecordResponse(LooseModel):
     """One record: the user's own fields plus id, archived, created_at and updated_at."""
 

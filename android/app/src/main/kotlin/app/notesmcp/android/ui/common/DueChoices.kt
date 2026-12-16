@@ -1,0 +1,67 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.PickDate
+import app.notesmcp.android.domain.edit.PickedDue
+import app.notesmcp.android.domain.edit.SnoozeChoice
+import app.notesmcp.android.domain.edit.SnoozeChoices
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * The due date choices one item and a selection share: the coming days, a typed date, and Clear when [canClear].
+ * A due date is a day, at its local midnight, as a typed "tomorrow" is.
+ */
+@Composable
+fun DueChoices(now: Instant, zone: ZoneId, canClear: Boolean, choose: (ItemAction) -> Unit) {
+    SheetTitle(stringResource(R.string.due_title))
+    SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
+        ChoiceButton(stringResource(choice.label())) {
+            choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, now, zone), zone)))
+        }
+    }
+    PickADate(now, zone) { picked -> choose(ItemAction.SetDue(PickDate.dueAt(picked.day, zone, picked.time))) }
+    if (canClear) ChoiceButton(stringResource(R.string.due_clear)) { choose(ItemAction.ClearDue) }
+}
+
+/** A date typed in quick-add words ("fri", "tomorrow", "next week", "2026-12-04"), shown as the day it means. */
+@Composable
+private fun PickADate(now: Instant, zone: ZoneId, onPick: (PickedDue) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val local = now.atZone(zone)
+    val picked = PickDate.whenOf(text, local.toLocalDate(), local.toLocalTime())
+    val day = picked?.day
+    AppTextField(
+        text,
+        { text = it },
+        label = stringResource(R.string.due_pick),
+        placeholder = stringResource(R.string.due_pick_hint),
+        error = if (text.isNotBlank() && day == null) stringResource(R.string.due_pick_unknown) else null,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { picked?.let(onPick) })
+    )
+    if (picked != null && day != null) {
+        AppButton(
+            stringResource(R.string.due_pick_set, dayText(day, picked.time)),
+            { onPick(picked) },
+            Modifier.fillMaxWidth(),
+            style = ButtonStyle.PRIMARY,
+            fillWidth = true
+        )
+    }
+}

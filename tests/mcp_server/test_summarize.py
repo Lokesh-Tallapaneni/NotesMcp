@@ -161,3 +161,28 @@ async def test_an_overdue_task_that_waits_is_counted_once_as_overdue() -> None:
     rows = _rows(await mcp_call(server, "summarize_items", group_by=["status"], is_task=True))
     assert rows[("overdue",)]["waiting"] == 0
     assert sum(v["waiting"] for v in rows.values()) == rows[("waiting",)]["count"]
+
+
+async def test_same_named_projects_are_separate_rows_with_their_ids_as_keys() -> None:
+    # Two "API" projects under different parents once merged into one row.
+    svc = await make_service()
+    server = await make_server(svc)
+    data, web = await svc.create_project(name="Data"), await svc.create_project(name="Web")
+    one = await svc.create_project(name="API", parent_id=data.id)
+    two = await svc.create_project(name="API", parent_id=web.id)
+    await svc.add_item(title="a", is_task=True, project_id=one.id)
+    await svc.add_item(title="b", is_task=True, project_id=two.id)
+    await svc.add_item(title="c", is_task=True, project_id=two.id)
+    await svc.add_item(title="d", is_task=True)
+    out = await mcp_call(server, "summarize_items", group_by=["project"])
+    rows = sorted((r["group"][0], r["keys"][0], r["count"]) for r in out["rows"])
+    assert rows == sorted([("API", str(one.id), 1), ("API", str(two.id), 2), ("No project", "", 1)])
+
+
+async def test_keys_name_what_each_label_stands_for() -> None:
+    _, server = await _corpus()
+    out = await mcp_call(server, "summarize_items", group_by=["due_week", "source"])
+    keys = {tuple(r["group"]): r["keys"] for r in out["rows"]}
+    for (week, source), (week_key, source_key) in keys.items():
+        assert source_key == source
+        assert week_key == ("none" if week == "No due date" else week)

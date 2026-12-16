@@ -60,3 +60,38 @@ async def test_a_removed_view_is_named_and_can_be_undone(seeded: Seeded) -> None
     assert out["back"] == [("Late work", {"tab": "overdue", "group": "none"})], out
     # Undo puts you back on the view you were using.
     assert out["selected"] == "true", out
+
+
+def _rename(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        state = {"tab": "overdue", "group": "none"}
+        page.request.post(
+            f"{base}/api/v1/saved-views",
+            data={"scope": "tasks", "name": "Late work", "state": state},
+            headers=HDR,
+        )
+        page.goto(f"{base}/tasks")
+        tab = page.locator("[data-view]", has_text="Late work")
+        tab.focus()
+        page.keyboard.press("F2")
+        dialog = page.locator("#view-dialog")
+        expect(dialog.get_by_role("heading", name="Rename view")).to_be_visible()
+        out["prefilled"] = page.locator("#vd-name").input_value()
+        page.locator("#vd-name").fill("Overdue at work")
+        dialog.get_by_role("button", name="Rename").click()
+        toast = page.locator(".toast.show", has_text="Renamed view: Overdue at work")
+        expect(toast).to_be_visible()
+        expect(page.locator("[data-view]", has_text="Overdue at work")).to_be_visible()
+        out["after"] = [(v["name"], v["state"]) for v in _views(page, base)]
+        browser.close()
+    return out
+
+
+async def test_f2_renames_a_view_and_keeps_its_choices(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _rename(seeded))
+    assert out["prefilled"] == "Late work", out
+    assert out["after"] == [("Overdue at work", {"tab": "overdue", "group": "none"})], out

@@ -23,7 +23,7 @@ from notesmcp.security.public_listener import mark_remote
 from notesmcp.web import state as app_state
 from notesmcp.web.app import create_app
 from tests.mcp_server._helpers import list_tool_names, make_server, make_service
-from tests.web.conftest import _build_aggregator
+from tests.web.conftest import _build_aggregator, sign_in
 
 P = "/api/v1/agent-chats"
 UI = "/api/ui/agent-chats"
@@ -48,13 +48,18 @@ class FakeSupervisor:
         self.resumed.append(chat_id)
 
 
+MASTER = "agent-chats-api-key"
+
+
 class Server:
     def __init__(self) -> None:
-        self.agg = asyncio.run(_build_aggregator(master_key="agent-chats-api-key"))
+        self.agg = asyncio.run(_build_aggregator(master_key=MASTER))
         self.app = create_app(service=self.agg)
         self.sup = FakeSupervisor()
         self.app.state.agent_supervisor = self.sup
         self.client = TestClient(self.app)
+        # Managed agents exist in these tests, so this computer alone is not the person.
+        sign_in(self.client, MASTER)
 
     @property
     def cache(self) -> Any:
@@ -101,10 +106,10 @@ class Server:
         assert wake is not None
         return wake
 
-    def held(self, sender: str, to: str) -> str:
+    def held(self, sender: str, to: str, body: str = "ship it?") -> str:
         sent = self.run(
             messaging.send_post(
-                self.cache, self.wake, from_prefix=sender, to_prefixes=[to], body="ship it?"
+                self.cache, self.wake, from_prefix=sender, to_prefixes=[to], body=body
             )
         )
         assert sent.held == "approval"
@@ -112,7 +117,8 @@ class Server:
 
 
 @pytest.fixture
-def server() -> Iterator[Server]:
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", MASTER)
     s = Server()
     yield s
     s.run(s.cache.close())
@@ -149,6 +155,30 @@ def test_a_member_carries_its_folder_so_chats_can_be_told_apart(server: Server) 
     assert server.view("direct:nmcp_far")["chat"]["members"][0]["workdir"] is None
 
 
+def test_a_member_carries_what_it_says_it_does_beside_the_persons_role(server: Server) -> None:
+    server.agent("nmcp_far", "Far")
+    server.run(
+        messaging.register(server.cache, prefix="nmcp_far", display_name="Far", about="Runs tests")
+    )
+    member = server.view("direct:nmcp_far")["chat"]["members"][0]
+    assert (member["role"], member["about"]) == (None, "Runs tests")
+
+
+def test_a_member_at_its_usage_limit_says_until_when(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    at = "2026-12-14T14:30:00+00:00"
+    server.run(server.cache.update_managed_agent(agent_id, state="limited", resume_at=at))
+    member = server.view("direct:nmcp_plan")["chat"]["members"][0]
+    assert (member["state"], member["state_text"], member["resume_at"]) == (
+        "limited",
+        "Usage limit",
+        at,
+    )
+    assert member["state_since"] is not None
+    server.run(server.cache.update_managed_agent(agent_id, state="idle"))
+    assert server.view("direct:nmcp_plan")["chat"]["members"][0]["resume_at"] is None
+
+
 def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     server.post("direct:nmcp_plan", "go")
@@ -162,7 +192,7 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
         {
             "agent_id": agent_id, "turn_id": "t1", "chat_id": "direct:nmcp_plan", "text": "Hel",
             "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running"}],
-            "more_steps": 0, "part": 3,
+            "more_steps": 0, "part": 3, "html": "", "stable_lines": 0,
         }
     ]  # fmt: skip
 
@@ -224,7 +254,7 @@ def test_decline_and_send_edited_routes(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     server.agent("nmcp_zed", "Reviewer")
     one = server.held("nmcp_amy", "nmcp_zed")
-    two = server.held("nmcp_amy", "nmcp_zed")
+    two = server.held("nmcp_amy", "nmcp_zed", "ship it today?")
     assert server.client.post(f"{P}/messages/{one}/decline", headers=H).status_code == 200
     r = server.client.post(f"{P}/messages/{two}/send-edited", json={"body": "ok"}, headers=H)
     assert r.status_code == 200, r.text
@@ -389,6 +419,37 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
     assert r.json() == {"items": steps}
 
 
+def test_an_answer_given_after_a_restart_says_so(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+
+    def answer(body: str, attempt: int) -> None:
+        sent = server.run(
+            messaging.send_post(
+                server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body=body
+            )
+        )
+        turn = server.run(
+            server.cache.add_agent_turn(
+                agent_id, message_id=asked["id"], peer=LOCAL, attempt=attempt
+            )
+        )
+        server.run(
+            server.cache.update_agent_turn(
+                turn.id, outcome="done", reply_message_id=sent.messages[0].id
+            )
+        )
+
+    answer("first try", 1)
+    answer("second try", 2)
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["after_restart"], p["steps"]) for p in posts] == [
+        ("go", False, 0),
+        ("first try", False, 0),
+        ("second try", True, 0),
+    ]
+
+
 def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
     assert r.status_code == 404
@@ -416,3 +477,177 @@ def test_the_android_fixtures_have_only_fields_the_server_still_sends(
     recorded = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
     gone = _missing(recorded, live, fixture)
     assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
+def test_a_named_note_in_a_message_links_to_it(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    note = server.client.post(
+        "/api/v1/items", json={"title": "Release plan", "is_task": False}, headers=H
+    ).json()
+    server.post("direct:nmcp_plan", "Follow [[release plan]], not [[Nope]]")
+    html = server.view("direct:nmcp_plan")["posts"][0]["rendered_body"]
+    assert f'<a class="wikilink" href="/item/{note["id"]}">release plan</a>' in html
+    assert "[[Nope]]" in html
+    assert "data-create-title" not in html
+
+
+def test_a_member_shows_the_role_the_person_gave_it(server: Server) -> None:
+    agent_id = server.agent("nmcp_test", "Tester", managed=True)
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.run(server.cache.update_managed_agent(agent_id, settings={"role": "Writes tests"}))
+    members = server.view("direct:nmcp_test")["chat"]["members"]
+    assert [(m["name"], m["role"]) for m in members] == [("Tester", "Writes tests")]
+    assert server.view("direct:nmcp_plan")["chat"]["members"][0]["role"] is None
+
+
+def _answer(server: Server, sender: str, body: str) -> None:
+    server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix=sender, to_prefixes=[LOCAL], body=body
+        )
+    )
+
+
+def test_search_finds_posts_across_chats_newest_first(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.agent("nmcp_test", "Tester", managed=True)
+    server.post("direct:nmcp_plan", "When is the RELEASE?")
+    _answer(server, "nmcp_plan", "The release is Friday.\n\nTag it first.")
+    _answer(server, "nmcp_test", "All tests pass; nothing about 50%_ here")
+    r = server.client.get(f"{UI}/search", params={"q": "release"}, headers=H)
+    assert r.status_code == 200, r.text
+    found = r.json()["items"]
+    assert [(f["chat_title"], f["author"], f["snippet"]) for f in found] == [
+        ("Planner", "Planner", "The release is Friday. Tag it first."),
+        ("Planner", "You", "When is the RELEASE?"),
+    ]
+    assert found[0]["chat_id"] == "direct:nmcp_plan" and found[0]["post_id"]
+    odd = server.client.get(f"{UI}/search", params={"q": "50%_"}, headers=H).json()["items"]
+    assert [f["chat_title"] for f in odd] == ["Tester"]
+    assert server.client.get(f"{UI}/search", params={"q": "50%x"}, headers=H).json()["items"] == []
+
+
+def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.agent("nmcp_test", "Tester", managed=True)
+    _answer(server, "nmcp_plan", "word " * 40 + "needle " + "tail " * 40)
+    _answer(server, "nmcp_test", "a needle too")
+    r = server.client.get(
+        f"{UI}/search", params={"q": "needle", "chat_id": "direct:nmcp_plan"}, headers=H
+    )
+    (only,) = r.json()["items"]
+    assert only["snippet"].startswith("…") and only["snippet"].endswith("…")
+    assert "needle" in only["snippet"] and len(only["snippet"]) <= 162
+
+
+def test_search_needs_two_characters(server: Server) -> None:
+    r = server.client.get(f"{UI}/search", params={"q": " a "}, headers=H)
+    assert r.status_code == 422
+
+
+def test_a_chat_exports_as_markdown_oldest_first(server: Server) -> None:
+    server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "When is the release?")
+    server.run(
+        messaging.send_post(
+            server.cache,
+            server.wake,
+            from_prefix="nmcp_plan",
+            to_prefixes=[LOCAL],
+            body="Friday.\n\n## Steps\n- tag it",
+            reply_to=asked["id"],
+        )
+    )
+    r = server.client.get(f"{UI}/direct:nmcp_plan/export", headers=H)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/markdown")
+    assert r.headers["content-disposition"].startswith("attachment;")
+    assert "chat-planner-" in r.headers["content-disposition"]
+    text = r.text
+    assert text.startswith("# Planner\n")
+    you, planner = text.index("**You** · "), text.index("**Planner** · ")
+    assert you < planner
+    assert "When is the release?" in text
+    assert "> Replying to You: When is the release?" in text
+    assert "Friday.\n\n## Steps\n- tag it" in text
+
+
+def test_exporting_a_chat_that_does_not_exist_is_not_found(server: Server) -> None:
+    r = server.client.get(f"{UI}/group:01JFNOPE00000000000000000/export", headers=H)
+    assert r.status_code == 404
+
+
+def test_an_answer_says_how_long_its_turn_took(server: Server) -> None:
+    agent_id = server.agent("nmcp_plan", "Planner", managed=True)
+    asked = server.post("direct:nmcp_plan", "go")
+    answer = server.run(
+        messaging.send_post(
+            server.cache, server.wake, from_prefix="nmcp_plan", to_prefixes=[LOCAL], body="done"
+        )
+    )
+    turn = server.run(
+        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+    )
+    server.run(
+        server.cache.update_agent_turn(
+            turn.id, outcome="done", reply_message_id=answer.messages[0].id
+        )
+    )
+
+    async def times() -> None:
+        async with server.cache.transaction():
+            await server.cache._db.execute(
+                "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
+                ("2026-12-14T10:00:00+00:00", "2026-12-14T10:01:02.600000+00:00", turn.id),
+            )
+
+    server.run(times())
+    posts = server.view("direct:nmcp_plan")["posts"]
+    assert [(p["body"], p["took_s"]) for p in posts] == [("go", None), ("done", 63)]
+    exported = server.client.get(f"{UI}/direct:nmcp_plan/export", headers=H).text
+    assert "done\n\n_Took 1:03._" in exported
+
+
+def _long_chat(server: Server, count: int) -> list[str]:
+    """``count`` notes to the planner, oldest first, as post ids."""
+    server.agent("nmcp_plan", "Planner", managed=True)
+    return [server.post("direct:nmcp_plan", f"note {n}")["id"] for n in range(count)]
+
+
+def test_a_view_through_a_post_holds_every_post_from_it_to_the_newest(server: Server) -> None:
+    ids = _long_chat(server, 60)
+    plain = server.view("direct:nmcp_plan")
+    assert ids[0] not in [p["id"] for p in plain["posts"]] and plain["next_cursor"]
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[0]}, headers=H)
+    assert r.status_code == 200, r.text
+    assert [p["id"] for p in r.json()["posts"]] == ids
+    assert r.json()["next_cursor"] is None
+
+
+def test_a_view_through_a_post_keeps_a_few_earlier_ones_and_a_cursor(server: Server) -> None:
+    ids = _long_chat(server, 60)
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[20]}, headers=H)
+    shown = [p["id"] for p in r.json()["posts"]]
+    assert shown == ids[10:] and r.json()["next_cursor"] == ids[10]
+
+
+@pytest.mark.parametrize("chat_id", ["direct:nmcp_plan", "direct:nmcp_code"])
+def test_a_view_through_a_post_not_in_the_chat_is_not_found(server: Server, chat_id: str) -> None:
+    _long_chat(server, 2)
+    server.agent("nmcp_code", "Coder", managed=True)
+    other = server.post("direct:nmcp_code", "elsewhere")["id"]
+    target = other if chat_id == "direct:nmcp_plan" else "01JFNOPE00000000000000000"
+    r = server.client.get(f"{UI}/{chat_id}/view", params={"through": target}, headers=H)
+    assert r.status_code == 404, r.text
+
+
+def test_a_post_too_far_back_is_refused_by_name(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    ids = _long_chat(server, 8)
+    monkeypatch.setattr(agent_chat_views, "REVEAL_MAX", 5)
+    r = server.client.get(f"{UI}/direct:nmcp_plan/view", params={"through": ids[0]}, headers=H)
+    assert r.status_code == 422, r.text
+    assert "5" in r.text

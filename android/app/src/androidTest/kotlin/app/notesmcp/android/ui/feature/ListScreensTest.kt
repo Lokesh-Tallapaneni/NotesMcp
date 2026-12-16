@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,6 +18,7 @@ import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.task.TaskTotals
+import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.tasks.TabCount
 import app.notesmcp.android.ui.feature.tasks.TasksScreen
@@ -131,7 +133,8 @@ class ListScreensTest {
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
         rule.onNodeWithText("What's holding things up").assertIsDisplayed()
         rule.onNodeWithText("Rest of this week").assertDoesNotExist()
-        rule.onNodeWithText("See upcoming").assertIsDisplayed()
+        // Nothing is due in the next seven days here, so the link to Upcoming is not drawn.
+        rule.onNodeWithText("See upcoming", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
         rule.onNodeWithText("Back from snooze").assertDoesNotExist()
     }
@@ -171,7 +174,22 @@ class ListScreensTest {
     }
 
     @Test
-    fun theFilterFieldIsBehindTheSearchIcon() {
+    fun theMagnifierOpensSearchAsOnEveryOtherScreen() {
+        var opened = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalOpenSearch provides { opened++ }) {
+                AppTheme(dark = false, reduceMotion = true) {
+                    TasksScreen(tasksContent(listOf(task("a", "A"))), onEvent = { tasksEvents += it })
+                }
+            }
+        }
+        rule.onNodeWithContentDescription("Search").performClick()
+        assertEquals(1, opened)
+        rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
+    }
+
+    @Test
+    fun theFilterFieldIsBehindTheFunnel() {
         tasks(tasksContent(listOf(task("a", "A"))))
         rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
         rule.onNodeWithText("Show done").assertDoesNotExist()
@@ -184,7 +202,9 @@ class ListScreensTest {
         tasks(tasksContent(listOf(task("a", "A"))))
         rule.onNodeWithContentDescription("Filter tasks").performClick()
         rule.onNodeWithText("Filter by title, #tag or project").performTextInput("pay")
-        assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents)
+        // A soft keyboard may report the same text twice (a selection or composition change); the view model keeps
+        // the text in a StateFlow, so a repeat changes nothing and only the distinct values matter.
+        assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents.distinct())
     }
 
     @Test

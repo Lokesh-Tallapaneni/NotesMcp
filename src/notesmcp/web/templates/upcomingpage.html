@@ -21,10 +21,10 @@
 .cal-cell.over{outline:2px solid var(--ink);outline-offset:-2px;background:var(--selected)}
 .cal-side .title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}
 /* Below this the grid and the 300px panel cannot share the row without cutting chips to a letter or two. */
-@media (max-width:1200px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1199.98px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
 /* No dragging on a phone, and the overdue banner keeps to its count: the list comes first. */
-@media (max-width:860px){.drag-hint,.od-chips{display:none}}
-@media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font:var(--type-caption);padding:0 3px}}
+@media (max-width:599.98px){.drag-hint,.od-chips{display:none}}
+@media (max-width:599.98px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font:var(--type-caption);padding:0 3px}}
 </style>{% endblock %}
 {% block content %}
 {% call page_head("Upcoming") %}

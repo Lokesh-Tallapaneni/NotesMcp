@@ -68,7 +68,7 @@ async def test_connect_groups_services_apart_from_imported_files(
 ) -> None:
     groups = await asyncio.to_thread(_in_browser_thread, lambda: _groups(services_and_a_file))
     assert groups == [
-        {"kind": "service", "heading": "Connected services", "rows": ["GitHub", "Notion"]},
+        {"kind": "service", "heading": "Services", "rows": ["GitHub", "Notion"]},
         {"kind": "file_feed", "heading": "Imported files", "rows": ["Dropbox"]},
     ]
 

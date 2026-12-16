@@ -31,12 +31,13 @@ def _archived_views(seeded: Seeded, project_id: str) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/projects/{project_id}")
         notice = page.locator("#project-missing")
         expect(notice).to_contain_text(HIDDEN)
-        out["tiles_hidden"] = page.locator("#tiles").is_hidden()
+        out["tiles_hidden"] = page.locator("#sub").inner_text() == "Archived"
         out["body_hidden"] = page.locator("#project-body").is_hidden()
         notice.get_by_role("button", name="Restore").click()
         expect(page.locator(".toast", has_text="Restored: Shelved")).to_be_visible()
-        expect(page.locator("#tiles")).to_be_visible()
-        out["tiles"] = page.locator("#tiles").inner_text()
+        # C27: the figures are one line under the title.
+        expect(page.locator("#sub")).to_contain_text("done")
+        out["tiles"] = page.locator("#sub").inner_text()
         browser.close()
     return out
 
@@ -55,4 +56,4 @@ async def test_an_archived_project_shows_no_figures_and_restores_from_its_page(
     assert "0 items" not in out["row"] and "On track" not in out["row"] and out["bars"] == 0
     assert out["tiles_hidden"] and out["body_hidden"]
     # Restored, its real figures come back.
-    assert "3" in out["tiles"] and "of 4" in out["tiles"]
+    assert "3 of 4 done" in out["tiles"]

@@ -23,6 +23,8 @@ class AgentSessionResponse(WireModel):
     # read-only, edit or full.
     permission_mode: str
     model: str | None
+    # What the person said it does ("Writes and runs tests"); sent with every turn.
+    role: str | None
     # Seconds; null means the server default (120 s without output, 15 minutes a turn).
     idle_s: int | None
     cap_s: int | None
@@ -41,6 +43,10 @@ class AgentSessionResponse(WireModel):
     created_at: str
     # When the message it is answering arrived at the agent; null unless working.
     working_since: str | None
+    # When it entered its state: a slow start counts from here.
+    state_since: str | None = None
+    # When a usage limit lets it answer again (state limited); null when the reset is not known.
+    resume_at: str | None = None
 
 
 class AgentRuntimeResponse(WireModel):
@@ -60,3 +66,5 @@ class AgentSessionsResponse(PageFields):
     can_manage: bool
     # Replies in a row between two agents before their thread pauses.
     pair_limit: int
+    # A working-folder hint in the server's own path style (the form's placeholder).
+    workdir_example: str

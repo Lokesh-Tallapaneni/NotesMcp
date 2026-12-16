@@ -73,4 +73,22 @@ class ProjectTreeTest {
         assertEquals("d", ProjectTree.siblingNamed("LEDGER", null, projects)?.id)
         assertEquals(null, ProjectTree.siblingNamed("Refunds", "a", projects))
     }
+
+    @Test
+    fun `a typed project word matches one project by name or path`() {
+        val projects = listOf(
+            p("h", "Home"),
+            p("w", "Work"),
+            p("wa", "API", "w"),
+            p("d", "Data"),
+            p("da", "API", "d"),
+            p("g", "Garden plans")
+        )
+        assertEquals("h", ProjectTree.match("home", projects)?.id)
+        assertEquals("wa", ProjectTree.match("Work/API", projects)?.id)
+        assertEquals("g", ProjectTree.match("garden-plans", projects)?.id)
+        // Two projects are called API: neither is guessed.
+        assertNull(ProjectTree.match("api", projects))
+        assertNull(ProjectTree.match("Nowhere", projects))
+    }
 }

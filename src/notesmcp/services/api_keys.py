@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.credentials.trial import trial_health_check
 from notesmcp.providers.contract import HealthCheck
 from notesmcp.security import api_keys as ak
@@ -58,6 +59,93 @@ async def mint(
         actions=_actions_of(action_groups),
         known_actions=known_actions,
     )
+
+
+# What to do when a tool or phone already has a key: keep the one in use (the default), replace the
+# one named (it works until the new key is first used), or add another (a second phone); a
+# never-used key is always replaced.
+ExistingKey = Literal["keep", "replace", "another"]
+
+
+@dataclass(frozen=True, slots=True)
+class LabelledKey:
+    """The new key (with its one-time token), or the key in use that was kept instead."""
+
+    minted: ak.MintedKey | None
+    kept: ak.APIKey | None
+
+
+async def key_for_label(
+    agg: AggregatorService,
+    *,
+    label: str,
+    existing: ExistingKey,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+    replaces: str | None = None,
+) -> LabelledKey:
+    """One key per tool or phone: pressing its button again does not pile up keys."""
+    if existing == "replace":
+        if replaces is None:
+            raise ValidationError(field="replaces", reason="name the key to replace")
+        return LabelledKey(minted=await _replace_key(agg, label, replaces, make), kept=None)
+    if existing == "keep":
+        in_use = [k for k in await _live_keys(agg, label) if k.last_used_at]
+        if in_use:
+            return LabelledKey(minted=None, kept=in_use[0])
+    return LabelledKey(minted=await new_key_for_label(agg, label=label, make=make), kept=None)
+
+
+async def new_key_for_label(
+    agg: AggregatorService,
+    *,
+    label: str,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+) -> ak.MintedKey:
+    """Make a key for ``label``, then revoke its never-used keys.
+
+    The new key comes first, so a failure leaves the old keys working.
+    """
+    old = await _live_keys(agg, label)
+    made = await make()
+    for key in old:
+        if key.last_used_at is None:
+            await _revoke_unused(agg, key)
+    return made
+
+
+async def _revoke_unused(agg: AggregatorService, key: ak.APIKey) -> None:
+    """Revoke ``key`` unless it was used since it was listed (a client connecting just now)."""
+    if key.kind == "person":
+        require_person("revoke a person's key")
+    await ak.revoke_if_unused(agg.cache, prefix=key.prefix)
+
+
+async def _replace_key(
+    agg: AggregatorService,
+    label: str,
+    replaces: str,
+    make: Callable[[], Awaitable[ak.MintedKey]],
+) -> ak.MintedKey:
+    """A new key for ``label`` that takes over key ``replaces`` (the one the person confirmed)
+    when it is first used; until then the old key keeps its client working."""
+    if not any(k.prefix == replaces for k in await _live_keys(agg, label)):
+        raise ConflictError(
+            "that key is no longer in use here; reload to see the current key",
+            details={"replaces": replaces},
+        )
+    earlier = await agg.cache.list_api_key_handovers_to(replaces)
+    async with agg.cache.transaction():
+        made = await make()
+        await agg.cache.add_api_key_handover(made.prefix, replaces)
+    for prefix in earlier:  # an earlier Replace whose new key was never used
+        await ak.revoke_if_unused(agg.cache, prefix=prefix)
+    return made
+
+
+async def _live_keys(agg: AggregatorService, label: str) -> list[ak.APIKey]:
+    """The keys with this label that still work, newest first."""
+    keys = await ak.list_keys(agg.cache)
+    return [k for k in keys if k.label == label and not k.revoked_at and not k.is_expired]
 
 
 async def set_limits(

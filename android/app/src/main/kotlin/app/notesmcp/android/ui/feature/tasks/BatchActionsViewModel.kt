@@ -31,7 +31,9 @@ sealed interface BatchNotice {
         /** The items that changed, so Undo reverses exactly those. */
         val changed: List<String> = emptyList(),
         /** The item's title when one named item changed, so the toast can say which. */
-        val title: String? = null
+        val title: String? = null,
+        /** Where the items went, named for people ("Data / API"), when the change has a destination. */
+        val target: String? = null
     ) : BatchNotice
 
     /** Some changed and some did not; [firstError] explains the first that did not. */
@@ -57,8 +59,11 @@ sealed interface BatchEvent {
 
     data object ClearSelection : BatchEvent
 
-    /** Runs [action] on the selection. */
-    data class RunOnSelection(val action: ItemAction) : BatchEvent
+    /** Runs [action] on the selection; [target] names its destination in the toast (a project's path). */
+    data class RunOnSelection(val action: ItemAction, val target: String? = null) : BatchEvent
+
+    /** Selects every row in [ids], the tasks the screen shows. */
+    data class SelectAll(val ids: List<String>) : BatchEvent
 
     /** Runs [action] on one item that is not part of a selection (a swipe); [title] names it in the toast. */
     data class RunOn(val id: String, val action: ItemAction, val title: String? = null) : BatchEvent
@@ -85,7 +90,9 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         when (event) {
             is BatchEvent.Toggle -> local.update { it.copy(selected = it.selected.toggled(event.id)) }
             BatchEvent.ClearSelection -> local.update { it.copy(selected = emptySet()) }
-            is BatchEvent.RunOnSelection -> run(Run(state.value.selected.toList(), event.action, clear = true))
+            is BatchEvent.SelectAll -> local.update { it.copy(selected = event.ids.toSet()) }
+            is BatchEvent.RunOnSelection ->
+                run(Run(state.value.selected.toList(), event.action, clear = true, target = event.target))
             is BatchEvent.RunOn -> run(Run(listOf(event.id), event.action, clear = false, title = event.title))
             is BatchEvent.Undo -> undo(event.noticeId)
             BatchEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
@@ -141,14 +148,19 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         val action: ItemAction,
         val clear: Boolean,
         val queued: Boolean = false,
-        val title: String? = null
+        val title: String? = null,
+        val target: String? = null
     )
 
     private fun after(state: BatchUiState, result: BatchResult, run: Run): BatchUiState {
         // Items that failed stay selected so the user can retry just those.
         val remaining = if (run.clear) state.selected.filter { it in result.failures }.toSet() else state.selected
         val notice = noticeFor(result, run.action, run.queued, ids = run.ids)
-        val named = if (notice is BatchNotice.Done && run.ids.size == 1) notice.copy(title = run.title) else notice
+        val named = if (notice is BatchNotice.Done) {
+            notice.copy(title = run.title.takeIf { run.ids.size == 1 }, target = run.target)
+        } else {
+            notice
+        }
         return state.copy(busy = false, selected = remaining, notice = named)
     }
 

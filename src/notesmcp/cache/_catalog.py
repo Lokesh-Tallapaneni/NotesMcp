@@ -7,13 +7,25 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks, fenced_items_sql, in_fence, utc_iso
+from notesmcp.cache._types import (
+    chunks,
+    contains_pattern,
+    fenced_items_sql,
+    fold_function,
+    in_fence,
+    utc_iso,
+)
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.wikilinks import normalize_title, plain_title
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
     CacheHost = object
+
+
+# Rows read to find a title that reads the same as a link; enough for any real name clash.
+_PLAIN_TITLE_SCAN = 200
 
 
 class CatalogMixin(CacheHost):
@@ -108,6 +120,19 @@ class CatalogMixin(CacheHost):
                 tree[root] = frozenset([str(r[0]) async for r in cur])
         return tree
 
+    async def list_project_ids_by_activity(self) -> list[str]:
+        """Active projects, the one whose items changed last first.
+
+        A project with no items counts from its own last change.
+        """
+        async with self._db.query(
+            "SELECT p.id FROM projects p LEFT JOIN items i ON i.project_id = p.id "
+            "WHERE p.archived = 0 GROUP BY p.id, p.updated_at "
+            "ORDER BY MAX(COALESCE(i.updated_at, p.updated_at)) DESC, p.id",
+            (),
+        ) as cur:
+            return [str(r["id"]) async for r in cur if in_fence(self._fence, r["id"])]
+
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         db = self._db
         sql = "SELECT * FROM projects"
@@ -173,9 +198,14 @@ class CatalogMixin(CacheHost):
             await db.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
             await db.search.reindex_tag_items(tag_id)
 
-    async def merge_tag(self, source_id: str, target_id: str) -> None:
-        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
+    async def merge_tag(self, source_id: str, target_id: str) -> tuple[list[str], list[str]]:
+        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``.
+
+        Answers the items that carried ``source_id`` and those of them that gained ``target_id``.
+        """
         async with self.transaction() as db:
+            carried = await self._tag_item_ids(source_id)
+            had_target = set(await self._tag_item_ids(target_id))
             await db.execute(
                 "UPDATE item_tags SET tag_id = ? WHERE tag_id = ? AND item_id NOT IN "
                 "(SELECT item_id FROM item_tags WHERE tag_id = ?)",
@@ -184,11 +214,54 @@ class CatalogMixin(CacheHost):
             await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
             await db.execute("DELETE FROM tags WHERE id = ?", (source_id,))
             await db.search.reindex_tag_items(target_id)
+        return carried, [i for i in carried if i not in had_target]
 
-    async def delete_tag(self, tag_id: str) -> None:
+    async def delete_tag(self, tag_id: str) -> list[str]:
+        """Remove the tag from every item; answers the items that carried it."""
         async with self.transaction() as db:
+            carried = await self._tag_item_ids(tag_id)
             await db.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
             await db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+        return carried
+
+    async def restore_tag(
+        self,
+        tag_id: str,
+        name: str,
+        item_ids: list[str],
+        *,
+        taken_from: tuple[str, list[str]] | None = None,
+    ) -> None:
+        """Put a deleted or merged tag back with its id, on the items it was on that still exist.
+
+        ``taken_from`` is ``(tag_id, item_ids)``: the merge target, taken off the items that only
+        carried it because of the merge.
+        """
+        async with self.transaction() as db:
+            await db.execute("INSERT INTO tags (id, name) VALUES (?, ?)", (tag_id, name))
+            for start in range(0, len(item_ids), 500):
+                chunk = item_ids[start : start + 500]
+                await db.execute(
+                    "INSERT INTO item_tags (item_id, tag_id) SELECT id, ? FROM items "
+                    f"WHERE id IN ({','.join('?' * len(chunk))})",
+                    (tag_id, *chunk),
+                )
+            if taken_from is not None:
+                into_id, gained = taken_from
+                for start in range(0, len(gained), 500):
+                    chunk = gained[start : start + 500]
+                    await db.execute(
+                        "DELETE FROM item_tags WHERE tag_id = ? "
+                        f"AND item_id IN ({','.join('?' * len(chunk))})",
+                        (into_id, *chunk),
+                    )
+            await db.search.reindex_tag_items(tag_id)
+
+    async def _tag_item_ids(self, tag_id: str) -> list[str]:
+        async with self._db.query(
+            "SELECT item_id FROM item_tags WHERE tag_id = ? ORDER BY item_id", (tag_id,)
+        ) as cur:
+            return [str(row["item_id"]) async for row in cur]
 
     def _fenced_tags_sql(self) -> tuple[str, list[Any]]:
         """`` AND ...`` keeping to tags that an item inside the fence carries."""
@@ -248,7 +321,9 @@ class CatalogMixin(CacheHost):
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
 
-        Matching is case-insensitive; keys are the lower-cased stored titles.
+        Matching is case-insensitive; keys are the lower-cased stored titles. A title no stored
+        title matches is also looked up as titles read (``plain_title``), keyed by the asked
+        title: pickers insert ``[[Roadmap]]`` for an item stored as ``**Roadmap**``.
         """
         if not titles:
             return {}
@@ -265,7 +340,33 @@ class CatalogMixin(CacheHost):
             ) as cur:
                 async for row in cur:
                     found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
+        for title in titles:
+            if title.casefold() in found:
+                continue
+            if ids := await self._ids_by_plain_title(title, fence, fence_params):
+                found[title.casefold()] = ids
         return found
+
+    async def _ids_by_plain_title(
+        self, title: str, fence: str, fence_params: Sequence[Any]
+    ) -> list[str]:
+        """Items whose title reads as ``title`` without markup; its words narrow the scan."""
+        wanted = normalize_title(title)
+        words = wanted.split()
+        if not words:
+            return []
+        fold = fold_function(wanted)
+        likes = " AND ".join(f"{fold}(title) LIKE ? ESCAPE '!'" for _ in words)
+        ids: list[str] = []
+        async with self._db.query(
+            f"SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 AND {likes}"
+            f"{fence} ORDER BY created_at LIMIT {_PLAIN_TITLE_SCAN}",
+            (*(contains_pattern(w) for w in words), *fence_params),
+        ) as cur:
+            async for row in cur:
+                if normalize_title(plain_title(str(row["title"]))) == wanted:
+                    ids.append(str(row["id"]))
+        return ids
 
     @writes
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:

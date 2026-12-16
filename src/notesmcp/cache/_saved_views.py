@@ -56,6 +56,40 @@ class SavedViewsMixin(CacheHost):
             ]
 
     @writes
+    async def rename_saved_view(self, view_id: str, name: str) -> dict[str, Any] | None:
+        """Rename a view; ``None`` when another view on its page has that name (any case).
+
+        Raises nothing for an unknown id: the caller checks ``get_saved_view`` first.
+        """
+        db = self._db
+        changed = await db.execute(
+            "UPDATE saved_views SET name = ? WHERE id = ? AND NOT EXISTS ("
+            "SELECT 1 FROM saved_views other WHERE other.scope = saved_views.scope "
+            "AND lower(other.name) = lower(?) AND other.id <> ?)",
+            (name, view_id, name, view_id),
+        )
+        if changed == 0:
+            return None
+        return await self.get_saved_view(view_id)
+
+    async def get_saved_view(self, view_id: str) -> dict[str, Any] | None:
+        """One view by id, or ``None``; a fenced key sees none, as with the list."""
+        if self._fence is not None:
+            return None
+        async with self._db.query(
+            "SELECT id, scope, name, state FROM saved_views WHERE id = ?", (view_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "id": str(row["id"]),
+            "scope": str(row["scope"]),
+            "name": str(row["name"]),
+            "state": json.loads(str(row["state"])),
+        }
+
+    @writes
     async def delete_saved_view(self, view_id: str) -> bool:
         db = self._db
         changed = await db.execute("DELETE FROM saved_views WHERE id = ?", (view_id,))

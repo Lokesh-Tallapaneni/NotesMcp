@@ -204,6 +204,18 @@ async def _dashboard_session_actor(request: Request) -> Actor | None:
     return Actor(prefix="local", label="local", scope="admin", kind="person")
 
 
+_AGENTS_NEED_SIGN_IN: Final = (
+    "Agents run on this server and can run commands on this computer, so a call from here is not "
+    "enough: sign in at /settings/login (master key or password), or send an API key."
+)
+
+
+async def _agents_present(request: Request) -> bool:
+    from notesmcp.security.middleware import agents_present
+
+    return await agents_present(request)
+
+
 def _csrf_blocked() -> Response:
     return error_response(
         "csrf_blocked",
@@ -220,7 +232,8 @@ _WARNED_PEERS_MAX: Final = 1024
 
 def keyless_mcp_actor(session_id: str | None) -> Actor:
     """A keyless MCP caller: a reviewed write-scope agent, one identity per MCP session."""
-    tail = hashlib.sha256(session_id.encode()).hexdigest()[:8] if session_id else "anonymous"
+    # 128 bits: the prefix is shown to other agents, so it must not be matchable offline.
+    tail = hashlib.sha256(session_id.encode()).hexdigest()[:32] if session_id else "anonymous"
     return Actor(prefix=f"mcp-{tail}", label="MCP session", scope="write", kind="agent")
 
 
@@ -275,6 +288,8 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     reason = cross_site_refusal(request.headers)
                 if reason is not None:
                     return error_response("browser_request_refused", reason, 403)
+                if path.startswith(_API_PREFIX) and await _agents_present(request):
+                    return error_response("session_required", _AGENTS_NEED_SIGN_IN, 401)
             actor = (
                 Actor(prefix="local", label="local", scope="admin", kind="person")
                 if path.startswith(_API_PREFIX)

@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.connect
 
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,8 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -37,6 +41,7 @@ import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.domain.address.AddressResult
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppCheckbox
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
@@ -44,6 +49,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -69,6 +75,21 @@ fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     })
 }
 
+/**
+ * The reason it failed, right under Connect, then the checklist. A new error scrolls into view in case the screen is
+ * short; Connect also closes the keyboard, so the reason is not hidden under it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Outcome(state: ConnectUiState) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.failure) { if (state.failure != null) requester.bringIntoView() }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        state.failure?.let { Banner(it.message(), Modifier.bringIntoViewRequester(requester), tone = BannerTone.ERROR) }
+        if (state.showSteps) Steps(state)
+    }
+}
+
 @Composable
 fun ConnectScreen(
     state: ConnectUiState,
@@ -90,13 +111,23 @@ fun ConnectScreen(
         ) {
             AppText(stringResource(R.string.connect_title), style = AppTheme.type.pageTitleCompact)
             AppText(stringResource(R.string.connect_intro), color = AppTheme.colors.ink2)
+            // Scanning is the easy way in, so it is the main button until both fields are typed; then Connect is.
+            val typed = state.address.isNotBlank() && state.key.isNotBlank()
             AppButton(
                 label = stringResource(R.string.connect_scan),
                 onClick = onScan,
                 modifier = Modifier.fillMaxWidth(),
+                style = if (typed) ButtonStyle.DEFAULT else ButtonStyle.PRIMARY,
                 fillWidth = true
             )
-            Fields(state, onEvent)
+            val keyboard = LocalSoftwareKeyboardController.current
+            val focusManager = LocalFocusManager.current
+            val submit = {
+                keyboard?.hide()
+                focusManager.clearFocus()
+                onEvent(ConnectUiEvent.Submit)
+            }
+            Fields(state, onEvent, submit)
             if (state.offerInsecureOverride) {
                 InsecureOverride(state.allowInsecure) {
                     onEvent(ConnectUiEvent.AllowInsecureChanged(it))
@@ -106,15 +137,14 @@ fun ConnectScreen(
             // button does not move under the finger.
             AppButton(
                 label = stringResource(if (state.working) R.string.connect_button_working else R.string.connect_button),
-                onClick = { onEvent(ConnectUiEvent.Submit) },
+                onClick = submit,
                 modifier = Modifier.fillMaxWidth(),
-                style = ButtonStyle.PRIMARY,
+                style = if (typed) ButtonStyle.PRIMARY else ButtonStyle.DEFAULT,
                 enabled = !state.working,
                 fillWidth = true,
                 loading = state.working
             )
-            if (state.showSteps) Steps(state)
-            state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
+            if (state.showSteps || state.failure != null) Outcome(state)
         }
     }
     state.confirmDiscard?.let { unsent ->
@@ -131,10 +161,8 @@ fun ConnectScreen(
 }
 
 @Composable
-private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
-    val focus = remember { FocusRequester() }
-    // The address is the first thing to type, so it has the cursor on arrival.
-    LaunchedEffect(Unit) { focus.requestFocus() }
+private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, submit: () -> Unit) {
+    // No field takes the cursor on arrival: the keyboard would cover Scan QR code, the easy way in.
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         AppTextField(
             value = state.address,
@@ -143,8 +171,7 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
             placeholder = stringResource(R.string.connect_url_placeholder),
             error = if (state.addressMissing) stringResource(R.string.connect_error_empty) else null,
             enabled = !state.working,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            focusRequester = focus
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
         )
         AppTextField(
             value = state.key,
@@ -155,19 +182,27 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
             enabled = !state.working,
             mono = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onEvent(ConnectUiEvent.Submit) }),
-            visualTransformation = if (state.keyVisible) VisualTransformation.None else PasswordVisualTransformation()
-        )
-        AppButton(
-            label = stringResource(if (state.keyVisible) R.string.connect_hide_key else R.string.connect_show_key),
-            onClick = { onEvent(ConnectUiEvent.ToggleKeyVisible) },
-            style = ButtonStyle.QUIET
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            visualTransformation = if (state.keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailing = { ShowKeyButton(state.keyVisible) { onEvent(ConnectUiEvent.ToggleKeyVisible) } }
         )
         AppText(
             stringResource(R.string.connect_key_help),
             style = AppTheme.type.secondary,
             color = AppTheme.colors.ink3
         )
+    }
+}
+
+/** The eye in the key field: shows the key, or hides it again; TalkBack reads which. */
+@Composable
+private fun ShowKeyButton(visible: Boolean, onToggle: () -> Unit) {
+    TouchTarget(
+        onToggle,
+        description = stringResource(if (visible) R.string.connect_hide_key else R.string.connect_show_key)
+    ) {
+        val eye = if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye
+        AppIcon(eye, tint = AppTheme.colors.ink2, size = Spacing.lg)
     }
 }
 

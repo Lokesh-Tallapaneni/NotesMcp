@@ -3,6 +3,7 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
@@ -12,17 +13,30 @@ import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.HeldReason
 import app.notesmcp.android.domain.model.MessageStatus
 import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.model.UnreadAnswer
 import java.time.Instant
 import java.time.OffsetDateTime
 
-fun AgentChatListDto.toChatList() = ChatList(recent.map { it.toChat() }, older.map { it.toChat() }, allowed)
+fun AgentChatListDto.toChatList() = ChatList(
+    recent.map { it.toChat() },
+    older.map { it.toChat() },
+    allowed,
+    archived.map { it.toChat() },
+    held.map { HeldMessage(it.messageId, it.chatId, it.chatTitle, it.author, it.to, it.body, it.hopLimit) }
+)
+
+fun AgentChatSearchDto.toHits() = items.map {
+    ChatSearchHit(it.chatId, it.chatTitle, it.archived, it.postId, it.author, instantOf(it.createdAt), it.snippet)
+}
 
 fun AgentChatDto.toChat() = Chat(
     id = id,
@@ -38,12 +52,26 @@ fun AgentChatDto.toChat() = Chat(
     paused = paused,
     archived = archived,
     members = members.map {
-        ChatMember(it.prefix, it.name, it.agentId, it.state?.let(::stateOf), it.stateText, it.workdir)
+        ChatMember(
+            it.prefix,
+            it.name,
+            it.agentId,
+            it.state?.let(::stateOf),
+            it.stateText,
+            it.workdir,
+            it.waitingFor,
+            it.stateSince?.let(::instantOf),
+            it.resumeAt?.let(::instantOf),
+            it.role,
+            it.about
+        )
     },
     lastActivityAt = lastActivityAt?.let(::instantOf),
     preview = preview,
     previewAuthor = previewAuthor,
-    waiting = waiting
+    waiting = waiting,
+    unread = unread,
+    unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) }
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(
@@ -65,7 +93,10 @@ fun AgentChatPostDto.toPost() = ChatPost(
     editedBy = editedBy,
     notice = notice,
     recipients = recipients.map { Recipient(it.messageId, it.prefix, it.name, messageStatusOf(it.status), it.reason) },
-    steps = steps
+    steps = steps,
+    afterRestart = afterRestart,
+    tookS = tookS,
+    hopLimit = hopLimit
 )
 
 fun AgentChatStepDto.toStep() = TurnStep(
@@ -93,7 +124,8 @@ fun AgentChatViewDto.toChatView() = ChatView(
             p.thinking,
             p.steps.map { it.toStep() },
             p.moreSteps,
-            p.part
+            p.part,
+            p.stableLines
         )
     },
     nextCursor = nextCursor
@@ -118,6 +150,7 @@ private fun stateOf(value: String) = when (value) {
     "starting" -> AgentState.STARTING
     "idle" -> AgentState.IDLE
     "working" -> AgentState.WORKING
+    "limited" -> AgentState.LIMITED
     "stopped" -> AgentState.STOPPED
     "failed" -> AgentState.FAILED
     "removed" -> AgentState.REMOVED

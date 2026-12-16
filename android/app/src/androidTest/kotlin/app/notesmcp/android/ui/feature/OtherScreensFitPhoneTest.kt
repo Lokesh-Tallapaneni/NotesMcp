@@ -83,7 +83,7 @@ class OtherScreensFitPhoneTest {
 
     private val archive: LazyListScope.() -> Unit = {
         val note = NoteSummary("n1", LONG, "preview", "2026-11-20T09:00:00Z", "local", false, false, true)
-        archiveRows(listOf(note, note.copy(id = "n2", isTask = true)), admin, {}, {}, {})
+        archiveRows(listOf(note, note.copy(id = "n2", isTask = true)), {}, {})
     }
 
     private val map: LazyListScope.() -> Unit = {

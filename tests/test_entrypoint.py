@@ -1,10 +1,12 @@
 import contextlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from notesmcp import bootstrap, entrypoint
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from tests.databases import SQLITE_DEFAULT, assert_connections_closed, make_cache
 
 
@@ -105,6 +107,8 @@ def test_web_shutdown_closes_both_cache_connections(
             return None
 
     class _App:
+        state = SimpleNamespace(mcp_sessions=LiveMcpSessions())
+
         def mount_mcp(self, **_: Any) -> None:
             return None
 

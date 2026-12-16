@@ -22,15 +22,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.settings.PhoneTabs
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.ConnectionChip
 import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.common.currentWindowSize
+import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
@@ -44,6 +49,8 @@ import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.settings.PhoneTabsPicker
+import app.notesmcp.android.ui.feature.settings.TabsChoice
 
 /** What the shell needs to draw; the stateful wrapper fills it from the app's state. */
 data class ShellState(
@@ -51,7 +58,8 @@ data class ShellState(
     val counts: NavCounts?,
     val connection: ConnectionState,
     val keyRejected: Boolean,
-    val canAdmin: Boolean = true
+    val canAdmin: Boolean = true,
+    val phoneTabs: List<String> = PhoneTabs.DEFAULT
 )
 
 /**
@@ -67,13 +75,18 @@ fun AppShell(
     windowSize: WindowSize = currentWindowSize(),
     onQuickAdd: (() -> Unit)? = null,
     sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+    chooseTabs: (suspend (List<String>) -> AppResult<Unit>)? = null,
+    onOpenProject: (String) -> Unit = {},
+    addLabel: String? = null,
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
-    val all = navEntries(Destination.reachable(state.canAdmin), state.counts)
-    val barDestinations = Destination.phoneBar()
-    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts)
+    val pagesInUse = state.counts?.pagesInUse
+    val all = navEntries(Destination.reachable(state.canAdmin, pagesInUse, state.destination), state.counts)
+    val barDestinations = Destination.phoneBar(state.phoneTabs, state.canAdmin)
+    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts, barDestinations)
     val onKey: (String) -> Unit = { key ->
         if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
     }
@@ -88,20 +101,27 @@ fun AppShell(
                     LocalAddButtonShown provides addShown,
                     LocalStatusChipShown provides chipShown
                 ) { content() }
+                // The chip keeps clear of the + button, which is wider when it names what it adds.
+                val density = LocalDensity.current
+                var fabWidth by remember { mutableStateOf(Sizes.fab) }
                 ConnectionChip(
                     state.connection,
                     Modifier.align(Alignment.BottomStart).padding(
                         start = Spacing.lg,
-                        end = Spacing.lg + Sizes.fab + Spacing.lg,
+                        end = Spacing.lg + fabWidth + Spacing.lg,
                         bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
                     )
                 )
                 if (onQuickAdd != null && addShown) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
-                        description = stringResource(R.string.quick_add_title),
+                        description = addLabel ?: stringResource(R.string.quick_add_title),
                         onClick = onQuickAdd,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.lg)
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(Spacing.lg)
+                            .onSizeChanged { fabWidth = with(density) { it.width.toDp() } - Spacing.lg * 2 },
+                        label = addLabel
                     )
                 }
             }
@@ -119,23 +139,55 @@ fun AppShell(
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f)) { body() }
-                    if (windowSize == WindowSize.COMPACT) BottomNavBar(phoneEntries, phoneSelected, onKey)
+                    if (windowSize == WindowSize.COMPACT) {
+                        BottomNavBar(
+                            phoneEntries,
+                            phoneSelected,
+                            onKey,
+                            onLongPress = { tabsOpen = true }.takeIf { chooseTabs != null },
+                            longPressLabel = stringResource(R.string.nav_choose_tabs)
+                        )
+                    }
                 }
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    groups = Destination.menuGroups(state.canAdmin).map {
-                        MenuSection(it.title, navEntries(it.destinations, state.counts))
-                    },
+                    groups = menuSections(state, pagesInUse, barDestinations),
                     pinned = navEntries(listOf(Destination.MENU_PINNED), state.counts).single(),
                     selectedKey = state.destination.name,
-                    onSelect = {
+                    onSelect = { key ->
                         menuOpen = false
-                        onSelect(Destination.fromKey(it))
+                        MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onSelect(Destination.fromKey(key))
                     }
                 )
             }
+            BottomSheet(visible = tabsOpen, onDismiss = { tabsOpen = false }) {
+                AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
+                PhoneTabsPicker(tabsChoice(state.phoneTabs, state.canAdmin, chooseTabs))
+            }
         }
+    }
+}
+
+/** The Menu's groups, with the sidebar's projects under Projects (leading Workspace when Projects is on the bar). */
+@Composable
+private fun menuSections(
+    state: ShellState,
+    pagesInUse: Set<String>?,
+    bar: List<Destination>
+): List<MenuSection> {
+    val projects = state.counts?.projects.orEmpty().map {
+        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects)
+    }
+    return Destination.menuGroups(state.canAdmin, pagesInUse, state.destination, bar).map { group ->
+        val entries = navEntries(group.destinations, state.counts)
+        val workspace = group.title == R.string.nav_group_workspace
+        MenuSection(
+            group.title,
+            MenuProjects.under(entries, projects.takeIf { workspace }.orEmpty(), first = workspace) {
+                it.key == Destination.PROJECTS.name
+            }
+        )
     }
 }
 
@@ -174,10 +226,10 @@ private fun countMeaning(destination: Destination): Int? = when (destination) {
  * to Review and Agents is not hidden; TalkBack names which when only one kind is waiting.
  */
 @Composable
-private fun menuEntry(counts: NavCounts?): NavEntry {
-    val review = counts?.review ?: 0
-    val agents = counts?.agents ?: 0
-    val total = menuBadge(counts)
+private fun menuEntry(counts: NavCounts?, bar: List<Destination>): NavEntry {
+    val review = if (Destination.REVIEW in bar) 0 else counts?.review ?: 0
+    val agents = if (Destination.AGENTS in bar) 0 else counts?.agents ?: 0
+    val total = menuBadge(counts, bar)
     val meaning = when {
         agents == 0 -> R.plurals.nav_count_review
         review == 0 -> R.plurals.nav_count_agents
@@ -192,4 +244,22 @@ private fun menuEntry(counts: NavCounts?): NavEntry {
     )
 }
 
-internal fun menuBadge(counts: NavCounts?): Int = (counts?.review ?: 0) + (counts?.agents ?: 0)
+/** Review and Agents badge Menu only while they are behind it; a tab of their own carries its own count. */
+internal fun menuBadge(counts: NavCounts?, bar: List<Destination> = Destination.phoneBar()): Int =
+    (if (Destination.REVIEW in bar) 0 else counts?.review ?: 0) +
+        (if (Destination.AGENTS in bar) 0 else counts?.agents ?: 0)
+
+/** The bar's tab choice for the hold-the-bar sheet and Settings: tabs this key may open, labelled as in the Menu. */
+@Composable
+internal fun tabsChoice(
+    chosen: List<String>,
+    canAdmin: Boolean,
+    choose: (suspend (List<String>) -> AppResult<Unit>)?,
+    unavailable: Int? = null
+): TabsChoice = TabsChoice(
+    options = Destination.BAR_CHOICES.filter { canAdmin || it !in Destination.ADMIN_ONLY }
+        .map { it.wire to stringResource(it.label) },
+    chosen = Destination.phoneBar(chosen, canAdmin).map { it.wire },
+    choose = choose,
+    unavailable = unavailable
+)

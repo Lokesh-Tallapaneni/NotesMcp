@@ -36,9 +36,46 @@ class AppSettingsMixin(CacheHost):
             row = await cur.fetchone()
         return str(row[0]) if row is not None and row[0] is not None else None
 
+    async def get_app_setting_row(self, key: str) -> tuple[str, str] | None:
+        """The value under ``key`` and when it was last written, or None when there is none."""
+        async with self._db.query(
+            "SELECT value, updated_at FROM app_settings WHERE key = ?", (key,)
+        ) as cur:
+            row = await cur.fetchone()
+        return (str(row[0]), str(row[1])) if row is not None else None
+
     @writes
     async def set_app_setting(self, key: str, value: str) -> None:
         await self._db.execute(_UPSERT, (key, value, _now()))
+
+    @writes
+    async def set_app_setting_if_unchanged(
+        self, key: str, value: str, *, expected: tuple[str, str] | None
+    ) -> bool:
+        """Store ``value`` only if the row is still ``expected`` (value, updated_at) as read, or
+        absent when ``expected`` is None; whether it was stored."""
+        if expected is None:
+            changed = await self._db.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
+                (key, value, _now()),
+            )
+        else:
+            changed = await self._db.execute(
+                "UPDATE app_settings SET value = ?, updated_at = ? "
+                "WHERE key = ? AND value = ? AND updated_at = ?",
+                (value, _now(), key, *expected),
+            )
+        return changed == 1
+
+    @writes
+    async def stamp_app_setting(self, key: str, value: str) -> bool:
+        """Mark ``key`` written now if it still holds ``value``; whether it did."""
+        changed = await self._db.execute(
+            "UPDATE app_settings SET updated_at = ? WHERE key = ? AND value = ?",
+            (_now(), key, value),
+        )
+        return changed == 1
 
     @writes
     async def delete_app_setting(self, key: str) -> None:

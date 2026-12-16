@@ -13,7 +13,7 @@ NOW = "2026-12-13T10:00:00+00:00"
 ROW = StoredChatMessage(
     id="m1", chat_id="direct:amy", post_id="m1", from_prefix="__local__", to_prefix="amy",
     reply_to=None, body="hi", created_at=NOW, acked_at=None, mentions=None, held=None,
-    edited_by=None, notice=False,
+    edited_by=None, notice=False, seq=1, delivered_at=None,
 )  # fmt: skip
 TURN = StoredTurn(
     id="t1", agent_id="ag1", message_id="m1", peer="__local__", attempt=1, outcome="working",
@@ -51,6 +51,10 @@ def test_status_queued() -> None:
 )
 def test_status_waiting_names_the_agent_state(state: str, reason: str) -> None:
     assert _status(agent_state=state) == StatusView("waiting", reason)
+
+
+def test_status_waiting_out_a_usage_limit() -> None:
+    assert _status(agent_state="limited") == StatusView("waiting", "Usage limit")
 
 
 def test_status_waiting_on_a_paused_chat() -> None:

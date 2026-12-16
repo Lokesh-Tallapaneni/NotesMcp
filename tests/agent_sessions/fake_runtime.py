@@ -20,7 +20,8 @@ Behaviour = Callable[[str, int], TurnResult | str]
 class Script:
     """What every fake runtime of one agent does; ``turn`` counts turns across restarts.
 
-    ``progress`` is reported to the turn's sink before each answer.
+    ``progress`` is reported to the turn's sink before each answer; ``on_stop`` runs inside
+    ``stop`` (on the stopping thread), so a test can hold a session's shutdown open.
     """
 
     behaviour: Behaviour = field(default=lambda text, n: f"re:{text}")
@@ -30,6 +31,7 @@ class Script:
     progress: list[Progress] = field(default_factory=list)
     stopped: int = 0
     turn: int = 0
+    on_stop: Callable[[], object] | None = None
 
 
 class FakeRuntime:
@@ -66,5 +68,7 @@ class FakeRuntime:
         return TurnResult(text=out, session_ref=self._ref)
 
     def stop(self) -> None:
+        if self._script.on_stop is not None:
+            self._script.on_stop()
         self._alive = False
         self._script.stopped += 1

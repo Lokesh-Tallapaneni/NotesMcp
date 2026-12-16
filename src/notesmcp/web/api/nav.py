@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from veloce import APIRouter
+from veloce import APIRouter, Request
 
+from notesmcp.security.scope import current_actor
 from notesmcp.services import nav as nav_service
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import NavAboutResponse, NavCountsResponse
 
@@ -12,9 +14,14 @@ router = APIRouter(prefix="/nav", tags=["nav"])
 
 
 @router.get("/counts")
-async def api_nav_counts(agg: Agg) -> NavCountsResponse:
+async def api_nav_counts(agg: Agg, request: Request) -> NavCountsResponse:
     """Sidebar badges and the per-source status list."""
-    return NavCountsResponse.model_validate(await nav_service.nav_counts(agg))
+    counts = await nav_service.nav_counts(agg)
+    actor = current_actor()
+    # The shell is drawn from the last unfenced answer; a fenced key sees part of the workspace.
+    if actor is None or actor.fence is None:
+        app_state.set_pages_in_use(request.app, counts["pages_in_use"])
+    return NavCountsResponse.model_validate(counts)
 
 
 @router.get("/about")

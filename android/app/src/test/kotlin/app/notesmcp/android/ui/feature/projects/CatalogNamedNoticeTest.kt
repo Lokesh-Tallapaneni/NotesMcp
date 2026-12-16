@@ -22,6 +22,24 @@ class CatalogNamedNoticeTest {
     }
 
     @Test
+    fun `starring and unstarring name the project, as the web toast does`() {
+        val on = named(CatalogAction.StarProject("p1", "Ops", starred = true))
+        assertEquals(R.string.notice_starred_named to listOf("Ops"), on)
+        val off = named(CatalogAction.StarProject("p1", "Ops", starred = false))
+        assertEquals(R.string.notice_unstarred_named to listOf("Ops"), off)
+    }
+
+    @Test
+    fun `held messages are named as the chat names them, and several are counted`() {
+        val one = named(CatalogAction.SendHeld(listOf("m1"), "Reviewer", "please review"))
+        assertEquals(R.string.agents_toast_sent to listOf("Reviewer", "please review"), one)
+        val all = named(CatalogAction.SendHeld(listOf("m1", "m2", "m3"), "Reviewer", "please review"))
+        assertEquals(R.string.agents_toast_sent_all to listOf("3"), all)
+        val declined = named(CatalogAction.DeclineHeld("m1", "Builder", "Reviewer", "not now"))
+        assertEquals(R.string.agents_toast_not_sent to listOf("Builder", "Reviewer"), declined)
+    }
+
+    @Test
     fun `tag changes name the tags`() {
         assertEquals(R.string.notice_created_tag to listOf("ops"), named(CatalogAction.CreateTag("ops")))
         assertEquals(R.string.notice_renamed_tag to listOf("a", "b"), named(CatalogAction.RenameTag("a", "b")))

@@ -86,6 +86,7 @@ class TaskRow(TypedDict):
     project_name: str | None
     source: str
     ref: str | None
+    external_url: str | None
     waiting_on: int
     holds_up: int
     tag_names: list[str]
@@ -118,6 +119,7 @@ def task_row(
         "project_name": projects.get(str(row["project_id"])) if row["project_id"] else None,
         "source": row["source"],
         "ref": row["external_id"],
+        "external_url": row["external_url"] or None,
         "waiting_on": waiting,
         "holds_up": holds_up,
         "tag_names": tags.get(item_id, []),

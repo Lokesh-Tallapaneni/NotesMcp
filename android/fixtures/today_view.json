@@ -310,6 +310,7 @@
   "by_project": [
     {
       "project": "Home renovation",
+      "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
       "open": 5,
       "overdue": 0,
       "waiting": 3,
@@ -317,6 +318,7 @@
     },
     {
       "project": "Mobile app launch",
+      "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
       "open": 7,
       "overdue": 1,
       "waiting": 2,
@@ -324,6 +326,7 @@
     },
     {
       "project": "No project",
+      "project_id": null,
       "open": 2,
       "overdue": 0,
       "waiting": 0,
@@ -331,6 +334,7 @@
     },
     {
       "project": "Payments revamp",
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
       "open": 9,
       "overdue": 2,
       "waiting": 1,

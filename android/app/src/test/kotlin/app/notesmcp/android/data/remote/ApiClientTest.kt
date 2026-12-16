@@ -256,7 +256,7 @@ class ApiClientTest {
     @Test
     fun `a delete answered 204 with no body is a success`() = runTest {
         server.enqueue(MockResponse().setResponseCode(204))
-        assertEquals(AppResult.Success(Unit), api.deleteSavedView("v1"))
+        assertEquals(AppResult.Success(Unit), api.savedViewEdits.delete("v1"))
         assertEquals("DELETE", server.takeRequest().method)
     }
 

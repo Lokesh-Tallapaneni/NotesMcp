@@ -17,9 +17,10 @@ from veloce import TestClient
 from notesmcp.security import api_keys as ak
 from notesmcp.security.public_listener import mark_remote
 from notesmcp.web.app import create_app
-from tests.web.conftest import _build_aggregator
+from tests.web.conftest import _build_aggregator, sign_in
 
 P = "/api/v1/agent-sessions"
+MASTER = "agent-sessions-api-key"
 H = {"X-Requested-With": "NotesMCP"}
 
 
@@ -50,11 +51,13 @@ class FakeSupervisor:
 
 class Server:
     def __init__(self, tmp: Path) -> None:
-        self.agg = asyncio.run(_build_aggregator(master_key="agent-sessions-api-key"))
+        self.agg = asyncio.run(_build_aggregator(master_key=MASTER))
         self.app = create_app(service=self.agg)
         self.sup = FakeSupervisor()
         self.app.state.agent_supervisor = self.sup
         self.local = TestClient(self.app)
+        # Adding an agent needs a sign-in, and once one exists this computer alone is not you.
+        sign_in(self.local, MASTER)
         self.remote = TestClient(mark_remote(self.app, scheme="https"))
         self.folder = tmp / "work"
         self.folder.mkdir()
@@ -71,7 +74,8 @@ class Server:
 
 
 @pytest.fixture
-def server(tmp_path: Path) -> Iterator[Server]:
+def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", MASTER)
     s = Server(tmp_path)
     yield s
     asyncio.run(s.agg.cache.close())

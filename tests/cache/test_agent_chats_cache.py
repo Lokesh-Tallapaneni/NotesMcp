@@ -40,7 +40,6 @@ async def _post(cache: UnifiedCache, chat_id: str, to: list[str], **kw: object) 
         message_ids=ids,
         to_prefixes=to,
         max_unacked=100,
-        prune_acked_before=OLD,
         **fields,  # type: ignore[arg-type]
     )
     assert ok
@@ -86,7 +85,7 @@ async def test_insert_post_over_the_cap_writes_nothing(cache: UnifiedCache) -> N
     ok = await cache.insert_post(
         chat_id=chat.id, post_id="p1", message_ids=["p1", "p2"], to_prefixes=["amy", "zed"],
         from_prefix="__local__", body="x", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=0, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=0,
     )  # fmt: skip
     assert ok is False
     assert await cache.list_chat_posts(chat.id, before=None, limit=10) == []
@@ -97,12 +96,12 @@ async def test_posts_page_newest_last(cache: UnifiedCache) -> None:
     first = await cache.insert_post(
         chat_id=chat.id, post_id="a1", message_ids=["a1"], to_prefixes=["amy"],
         from_prefix="__local__", body="one", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=100,
     )  # fmt: skip
     second = await cache.insert_post(
         chat_id=chat.id, post_id="a2", message_ids=["a2"], to_prefixes=["amy"],
         from_prefix="__local__", body="two", reply_to=None, mentions=None, held=None,
-        notice=False, created_at=NOW, max_unacked=100, prune_acked_before=OLD,
+        notice=False, created_at=NOW, max_unacked=100,
     )  # fmt: skip
     assert first and second
     assert [p.post_id for p in await cache.list_chat_posts(chat.id, before=None, limit=10)] == [
@@ -160,6 +159,16 @@ async def test_unread_chat_rows_skip_held_and_keep_order(cache: UnifiedCache) ->
     ]  # fmt: skip
 
 
+async def test_unread_chat_rows_leave_out_paused_chats(cache: UnifiedCache) -> None:
+    paused = await cache.ensure_pair_chat("amy", "zed", mode="auto", now=NOW)
+    open_chat = await cache.ensure_pair_chat("amy", "bob", mode="auto", now=NOW)
+    await _post(cache, paused.id, ["amy"], from_prefix="zed", body="waits")
+    kept = await _post(cache, open_chat.id, ["amy"], from_prefix="bob", body="now")
+    await cache.update_chat(paused.id, paused_at=NOW)
+    rows = await cache.list_unread_chat_rows("amy", limit=1)
+    assert [r.id for r in rows] == kept
+
+
 async def test_chat_context_reads_others_posts_between_two_rows(cache: UnifiedCache) -> None:
     chat = await cache.create_group_chat("G", ["amy", "zed", "bob"], mode="approve", now=NOW)
     sent = [("zed", "bob", None), ("bob", "zed", None), ("amy", "zed", None),
@@ -173,3 +182,31 @@ async def test_chat_context_reads_others_posts_between_two_rows(cache: UnifiedCa
     assert [(r.from_prefix, r.body) for r in rows] == [("bob", "b1"), ("bob", "b5")]
     newest = await cache.list_chat_context(chat.id, "amy", after=None, before=ids[6], limit=1)
     assert [r.body for r in newest] == ["b5"]
+
+
+async def _prune(cache: UnifiedCache, message_id: str) -> None:
+    """Delete one message row, as retention does (its order and chat rows go with it)."""
+    async with cache.transaction():
+        await cache._db.execute("DELETE FROM agent_messages WHERE id = ?", (message_id,))
+
+
+async def test_a_post_whose_first_row_was_pruned_still_pages_back(cache: UnifiedCache) -> None:
+    # Retention removed the first recipient's read row; the second recipient's row remains.
+    chat = await cache.create_group_chat("Review", ["amy", "zed"], mode="auto", now=NOW)
+    older = await _post(cache, chat.id, ["amy"])
+    post = await _post(cache, chat.id, ["amy", "zed"])
+    await _prune(cache, post[0])
+    page = await cache.list_chat_posts(chat.id, before=post[0], limit=10)
+    assert [p.post_id for p in page] == [older[0]]
+
+
+async def test_a_message_after_a_pruned_one_is_unread_past_the_read_mark(
+    cache: UnifiedCache,
+) -> None:
+    chat = await cache.ensure_direct_chat("amy", now=NOW)
+    [read] = await _post(cache, chat.id, ["__local__"], from_prefix="amy")
+    await cache.mark_chat_seen(chat.id)
+    await _prune(cache, read)
+    await _post(cache, chat.id, ["__local__"], from_prefix="amy", body="a new answer")
+    newest = (await cache.get_newest_unread_by_chat("__local__"))[chat.id]
+    assert newest.body == "a new answer"

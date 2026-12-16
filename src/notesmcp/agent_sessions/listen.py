@@ -34,7 +34,11 @@ T = TypeVar("T")
 
 
 class KeyRefusedError(Exception):
-    """The server does not accept this key (wrong, revoked or expired)."""
+    """The server does not accept this key (wrong, revoked or expired), or wants one."""
+
+    def __init__(self, reason: str, *, keyless: bool = False) -> None:
+        super().__init__(reason)
+        self.keyless = keyless
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +52,22 @@ class Incoming:
 class InboxWatcher:
     """Yields each unread message for the key once, reconnecting until cancelled."""
 
-    def __init__(self, server: str, key: str | None, *, say: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        server: str,
+        key: str | None,
+        *,
+        say: Callable[[str], None],
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._server = server.rstrip("/")
         self._auth = {"Authorization": f"Bearer {key}"} if key else {}
         self._say = say
         self._http = httpx.AsyncClient(
-            base_url=f"{self._server}{API_PREFIX}", headers={**_HEADERS, **self._auth}, timeout=30
+            base_url=f"{self._server}{API_PREFIX}",
+            headers={**_HEADERS, **self._auth},
+            timeout=30,
+            transport=transport,
         )
         self._seen: set[str] = set()
         self._names: dict[str, str] = {}
@@ -68,7 +82,7 @@ class InboxWatcher:
         """One REST call; a refused key raises ``KeyRefusedError``."""
         response = await self._http.request(method, path, json=body)
         if response.status_code in (401, 403):
-            raise KeyRefusedError(_refusal(response))
+            raise KeyRefusedError(refusal_reason(response), keyless=not self._auth)
         response.raise_for_status()
         return response.json() if response.content else None
 
@@ -101,10 +115,12 @@ class InboxWatcher:
                             yield message
             except ConnectionClosed as e:
                 if e.rcvd is not None and e.rcvd.code in _KEY_CLOSE_CODES:
-                    raise KeyRefusedError(e.rcvd.reason or "the key was refused") from e
+                    reason = e.rcvd.reason or "the key was refused"
+                    raise KeyRefusedError(reason, keyless=not self._auth) from e
             except InvalidStatus as e:
                 if e.response.status_code in (401, 403):
-                    raise KeyRefusedError(f"HTTP {e.response.status_code}") from e
+                    status = f"HTTP {e.response.status_code}"
+                    raise KeyRefusedError(status, keyless=not self._auth) from e
             except (
                 OSError,
                 InvalidHandshake,
@@ -143,7 +159,8 @@ class InboxWatcher:
         return self._names[prefix]
 
 
-def _refusal(response: httpx.Response) -> str:
+def refusal_reason(response: httpx.Response) -> str:
+    """The server's sentence for a refused call, else its status."""
     try:
         return str(response.json().get("message") or response.status_code)
     except ValueError:
@@ -151,6 +168,11 @@ def _refusal(response: httpx.Response) -> str:
 
 
 def refused_text(error: KeyRefusedError) -> str:
+    if error.keyless:
+        return (
+            f"The server needs a key ({error}). Pass --key or set NOTESMCP_API_KEY; "
+            "while agents run on that server, a program on its computer needs one too."
+        )
     return (
         f"The server refused this key ({error}). Check --key or NOTESMCP_API_KEY; "
         "a revoked or expired key needs a new one in Settings, API keys."
@@ -218,5 +240,6 @@ __all__ = [
     "listen",
     "print_line",
     "print_note",
+    "refusal_reason",
     "refused_text",
 ]

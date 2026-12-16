@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.repository.AgentChatStore
+import app.notesmcp.android.domain.format.AgentTags
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
@@ -13,6 +14,7 @@ import app.notesmcp.android.domain.model.ChatView
 import app.notesmcp.android.domain.model.LiveEvent
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.quickadd.AddedItem
 import java.time.Instant
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -36,7 +38,9 @@ data class LiveAnswer(
     val moreSteps: Int,
     val since: Instant,
     val part: Int = 0,
-    val waiting: List<LiveEvent.AgentProgress> = emptyList()
+    val waiting: List<LiveEvent.AgentProgress> = emptyList(),
+    /** Lines of [text] in finished blocks: shown as markdown, the open block after them as growing text. */
+    val stableLines: Int = 0
 ) {
     /** This answer with [event] added, or null when events before it are missing. A repeated event changes nothing. */
     fun plus(event: LiveEvent.AgentProgress): LiveAnswer? = when {
@@ -47,7 +51,8 @@ data class LiveAnswer(
             thinking = thinking + event.thinking,
             steps = mergeSteps(steps, event.steps),
             moreSteps = event.moreSteps,
-            part = event.part
+            part = event.part,
+            stableLines = maxOf(stableLines, event.stableLines)
         )
     }
 }
@@ -70,7 +75,6 @@ data class ChatNotice(
         MODE_APPROVE,
         RESUMED,
         RENAMED,
-        ARCHIVED,
         FAILED
     }
 }
@@ -87,6 +91,8 @@ data class AgentChatState(
     /** Answers being written, by agent id. */
     val answers: Map<String, LiveAnswer> = emptyMap(),
     val draft: String = "",
+    /** Agents picked from the @ menu for the draft: prefix to the "@Name" it inserted. */
+    val picked: Map<String, String> = emptyMap(),
     val replyTo: ChatPost? = null,
     /** The steps an answer took, by post id, once its "n steps" was opened. */
     val steps: Map<String, List<TurnStep>> = emptyMap(),
@@ -95,8 +101,12 @@ data class AgentChatState(
     /** Switching to Auto with this many messages waiting asks whether to send them. */
     val askSendWaiting: Int? = null,
     val notice: ChatNotice? = null,
-    /** The chat was archived here, so the screen closes. */
-    val closed: Boolean = false
+    /** The chat was archived, so the screen closes. */
+    val closed: Boolean = false,
+    /** Saved notes and tasks matching the title typed after "[[". */
+    val notes: List<NoteSuggestion> = emptyList(),
+    /** An answer just kept as a note or task; the shell's "Added to Notes" toast takes it, with Undo. */
+    val saved: AddedItem? = null
 ) {
     val chat: Chat? get() = view?.chat
 
@@ -105,6 +115,9 @@ data class AgentChatState(
     val queued: List<ChatPost> get() = view?.queued.orEmpty()
 
     val hasEarlier: Boolean get() = if (earlierRead) earlierCursor != null else view?.nextCursor != null
+
+    /** The picked agents whose "@Name" is still in the draft. */
+    val tagged: List<String> get() = picked.filterValues { AgentTags.has(draft, it) }.keys.toList()
 
     val suggestions: List<MentionSuggestion> get() = chat?.let { mentionSuggestions(it.members, draft) }.orEmpty()
 
@@ -118,17 +131,25 @@ sealed interface ChatEvent {
 
     data class Mention(val name: String) : ChatEvent
 
+    /** A note picked after "[[": its title closes the brackets. */
+    data class LinkNote(val title: String) : ChatEvent
+
     data object Send : ChatEvent
 
     data class ReplyTo(val post: ChatPost) : ChatEvent
 
     data object CancelReply : ChatEvent
 
+    /** Keep an agent's answer as a note, or as a task in the Inbox. */
+    data class Save(val post: ChatPost, val asTask: Boolean) : ChatEvent
+
+    data object SavedShown : ChatEvent
+
     data class Approve(val post: ChatPost) : ChatEvent
 
     data class SendEdited(val post: ChatPost, val body: String) : ChatEvent
 
-    data class Decline(val post: ChatPost) : ChatEvent
+    data class Decline(val post: ChatPost, val reason: String = "") : ChatEvent
 
     data class EditQueued(val post: ChatPost, val body: String) : ChatEvent
 
@@ -146,7 +167,11 @@ sealed interface ChatEvent {
 
     data class Rename(val name: String) : ChatEvent
 
-    data object Archive : ChatEvent
+    /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
+    data object Archived : ChatEvent
+
+    /** The screen came into view ([shown]) or left it; only a chat on show is marked read. */
+    data class Shown(val shown: Boolean) : ChatEvent
 
     data class LoadSteps(val postId: String) : ChatEvent
 
@@ -162,12 +187,17 @@ class AgentChatViewModel(
     private val store: AgentChatStore,
     live: Flow<LiveEvent>,
     private val chatId: String,
-    private val now: () -> Instant = Instant::now
+    private val now: () -> Instant = Instant::now,
+    private val saver: AnswerSaver? = null,
+    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() }
 ) : ViewModel() {
+    private val draftNotes = DraftNotes(viewModelScope, notes, ::showNotes)
     private val resource = store.chatView(chatId)
     private val mutableState = MutableStateFlow(AgentChatState())
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
     private var noticeIds = 0L
+    private var shown = false
+    private val readMarks = ReadMarks(viewModelScope) { store.markRead(chatId) }
 
     /** Asks to read the chat again; asks that arrive while a read is under way become one more read. */
     private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -190,10 +220,19 @@ class AgentChatViewModel(
 
     fun onEvent(event: ChatEvent) {
         when (event) {
-            is ChatEvent.Typed -> mutableState.update { it.copy(draft = event.text) }
-            is ChatEvent.Mention -> mutableState.update { it.copy(draft = completeMention(it.draft, event.name)) }
+            is ChatEvent.Typed -> {
+                mutableState.update { it.copy(draft = event.text) }
+                draftNotes.typed(event.text)
+            }
+            is ChatEvent.LinkNote -> {
+                mutableState.update { it.copy(draft = completeLink(it.draft, event.title)) }
+                draftNotes.typed(mutableState.value.draft)
+            }
+            is ChatEvent.Mention -> mutableState.update { it.withMention(event.name) }
             ChatEvent.Send -> send()
             is ChatEvent.ReplyTo -> mutableState.update { it.copy(replyTo = event.post) }
+            is ChatEvent.Save -> save(event.post, event.asTask)
+            ChatEvent.SavedShown -> mutableState.update { it.copy(saved = null) }
             ChatEvent.CancelReply -> mutableState.update { it.copy(replyTo = null) }
             is ChatEvent.SetMode -> setMode(event.mode)
             is ChatEvent.ConfirmMode -> confirmMode(event.sendWaiting)
@@ -201,9 +240,14 @@ class AgentChatViewModel(
             is ChatEvent.LoadSteps -> loadSteps(event.postId)
             ChatEvent.LoadEarlier -> loadEarlier()
             ChatEvent.Refresh -> refresh()
+            is ChatEvent.Shown -> {
+                shown = event.shown
+                markReadIfSeen()
+            }
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
-            is ChatEvent.Resume, is ChatEvent.Rename, is ChatEvent.Archive -> actOnChat(event)
+            ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
+            is ChatEvent.Resume, is ChatEvent.Rename -> actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -218,7 +262,7 @@ class AgentChatViewModel(
             is ChatEvent.SendEdited -> perform(event.post, { store.sendEdited(heldId(event.post), event.body) }) {
                 notice(ChatNotice.Kind.SENT, recipientsOf(event.post), preview(event.body))
             }
-            is ChatEvent.Decline -> perform(event.post, { store.decline(heldId(event.post)) }) {
+            is ChatEvent.Decline -> perform(event.post, { store.decline(heldId(event.post), event.reason) }) {
                 notice(ChatNotice.Kind.NOT_SENT, event.post.author, recipientsOf(event.post))
             }
             is ChatEvent.EditQueued -> editQueued(event.post, event.body)
@@ -237,10 +281,6 @@ class AgentChatViewModel(
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
             is ChatEvent.Rename -> perform(null, { store.rename(chat.id, event.name) }) {
                 notice(ChatNotice.Kind.RENAMED, event.name)
-            }
-            ChatEvent.Archive -> perform(null, { store.archive(chat.id) }) {
-                notice(ChatNotice.Kind.ARCHIVED, chat.title)
-                mutableState.update { it.copy(closed = true) }
             }
             else -> Unit
         }
@@ -285,12 +325,11 @@ class AgentChatViewModel(
         val chat = current.chat ?: return
         val body = current.draft.trim()
         if (body.isEmpty()) return
-        val reply = current.replyTo
-        mutableState.update { it.copy(draft = "", replyTo = null) }
+        mutableState.update { it.copy(draft = "", replyTo = null, picked = emptyMap()) }
         viewModelScope.launch {
-            store.post(chat, body, reply?.id).errorOrNull()?.let { error ->
+            store.post(chat, body, current.replyTo?.id, current.tagged).errorOrNull()?.let { error ->
                 // Give the text back unless something new was typed meanwhile.
-                mutableState.update { if (it.draft.isEmpty()) it.copy(draft = body, replyTo = reply) else it }
+                mutableState.update { if (it.draft.isEmpty()) it.withDraftOf(current) else it }
                 fail(error)
             }
         }
@@ -387,30 +426,29 @@ class AgentChatViewModel(
 
     private fun showView(view: ChatView) {
         mutableState.update { current ->
-            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId]) }
+            val seeded = view.progress.associate { it.agentId to seed(it, current.answers[it.agentId], now()) }
             // An answer the stream started since the last read stays; one the chat stopped listing is over.
             val listedBefore = current.view?.progress.orEmpty().map { it.agentId }.toSet()
             val streamed = current.answers.filterKeys { it !in seeded && it !in listedBefore }
             current.copy(view = view, loadError = null, answers = streamed + seeded)
         }
+        markReadIfSeen()
     }
 
-    /** The chat's answer so far, then the live events after it; a live answer already further along stays. */
-    private fun seed(progress: TurnProgress, live: LiveAnswer?): LiveAnswer {
-        val same = live?.takeIf { it.turnId == progress.turnId }
-        if (same != null && same.part >= progress.part) return same
-        val read = LiveAnswer(
-            progress.agentId,
-            progress.turnId,
-            progress.text,
-            progress.thinking,
-            progress.steps,
-            progress.moreSteps,
-            same?.since ?: now(),
-            progress.part
-        )
-        return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
-            answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+    /** What is on show is read; a failed mark is left for the next read of the chat to try again. */
+    private fun markReadIfSeen() {
+        if (shown && state.value.chat?.unread == true) readMarks.request()
+    }
+
+    private fun showNotes(found: List<NoteSuggestion>) = mutableState.update { it.copy(notes = found) }
+
+    private fun save(post: ChatPost, asTask: Boolean) {
+        val saver = saver ?: return
+        viewModelScope.launch {
+            when (val result = saver.save(post, asTask)) {
+                is AppResult.Success -> mutableState.update { it.copy(saved = result.value) }
+                is AppResult.Failure -> fail(result.error)
+            }
         }
     }
 
@@ -424,11 +462,42 @@ class AgentChatViewModel(
 }
 
 /** The message a held or queued post stands for (one recipient each). */
+private fun AgentChatState.withMention(name: String): AgentChatState {
+    val member = chat?.members?.firstOrNull { it.name == name }
+    return copy(
+        draft = completeMention(draft, name),
+        picked = if (member == null) picked else picked + (member.prefix to "@$name")
+    )
+}
+
+private fun AgentChatState.withDraftOf(sent: AgentChatState) =
+    copy(draft = sent.draft.trim(), replyTo = sent.replyTo, picked = sent.picked)
+
 private fun heldId(post: ChatPost): String = post.recipients.firstOrNull()?.messageId ?: post.id
 
 private fun recipientsOf(post: ChatPost): String = post.recipients.joinToString(", ") { it.name }
 
 private const val PREVIEW_CHARS = 60
+
+/** The chat's answer so far, then the live events after it; a live answer already further along stays. */
+internal fun seed(progress: TurnProgress, live: LiveAnswer?, now: Instant): LiveAnswer {
+    val same = live?.takeIf { it.turnId == progress.turnId }
+    if (same != null && same.part >= progress.part) return same
+    val read = LiveAnswer(
+        progress.agentId,
+        progress.turnId,
+        progress.text,
+        progress.thinking,
+        progress.steps,
+        progress.moreSteps,
+        same?.since ?: now,
+        progress.part,
+        stableLines = progress.stableLines
+    )
+    return same?.waiting.orEmpty().sortedBy { it.part }.fold(read) { answer, event ->
+        answer.plus(event) ?: answer.copy(waiting = answer.waiting + event)
+    }
+}
 
 internal fun preview(body: String): String =
     body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(PREVIEW_CHARS)

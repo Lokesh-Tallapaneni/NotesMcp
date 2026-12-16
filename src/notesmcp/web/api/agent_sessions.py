@@ -23,6 +23,7 @@ from notesmcp.web.deps import (
     needs_local,
     needs_person,
     needs_scope,
+    needs_sign_in,
 )
 from notesmcp.web.schemas import (
     AgentPausedThreadResponse,
@@ -57,6 +58,7 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
         running=sup is not None,
         can_manage=local,
         pair_limit=sup.pair_limit if sup is not None else service.DEFAULT_PAIR_LIMIT,
+        workdir_example=service.workdir_example(),
     )
 
 
@@ -66,7 +68,15 @@ async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
     return [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
 
 
-@router.post("", dependencies=[needs_scope("admin"), _PERSON, needs_local("create agents")])
+@router.post(
+    "",
+    dependencies=[
+        needs_scope("admin"),
+        _PERSON,
+        needs_local("create agents"),
+        needs_sign_in("add an agent"),
+    ],
+)
 async def agent_sessions_create(
     request: Request,
     agg: Agg,
@@ -76,23 +86,30 @@ async def agent_sessions_create(
     permission_mode: Annotated[str, Body("read-only", embed=True)] = "read-only",
     projects: Annotated[list[str] | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
+    role: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
     """Add an agent with its own key, and start it."""
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")
     optional_text(model, "model")
-    view = await service.create_agent(
-        agg,
-        app_state.agent_supervisor(request.app),
-        name=name,
-        runtime=runtime,
-        workdir=workdir,
-        permission_mode=permission_mode,
-        projects=projects or (),
-        model=model,
-        known_actions=all_action_names(request.app),
-    )
+    optional_text(role, "role")
+    try:
+        view = await service.create_agent(
+            agg,
+            app_state.agent_supervisor(request.app),
+            name=name,
+            runtime=runtime,
+            workdir=workdir,
+            permission_mode=permission_mode,
+            projects=projects or (),
+            model=model,
+            role=role,
+            known_actions=all_action_names(request.app),
+        )
+    finally:
+        # The agent row may be stored even when its start then fails.
+        _agents_changed(request)
     answer_created()
     return _agent(view)
 
@@ -115,17 +132,23 @@ async def agent_sessions_update(
     workdir: Annotated[str | None, Body(None, embed=True)] = None,
     permission_mode: Annotated[str | None, Body(None, embed=True)] = None,
     model: Annotated[str | None, Body(None, embed=True)] = None,
+    role: Annotated[str | None, Body(None, embed=True)] = None,
     idle_s: Annotated[int | None, Body(None, embed=True)] = None,
     cap_s: Annotated[int | None, Body(None, embed=True)] = None,
+    runtime: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
-    """Change the name, folder, mode, model or time limits; a running agent restarts to use them.
+    """Change the name, folder, mode, model, role, time limits or runtime.
 
-    An empty ``model`` goes back to the runtime's own default.
+    A running agent restarts to use them, except for the role, which every turn reads afresh. An
+    empty ``model`` goes back to the runtime's own default; an empty ``role`` removes it. A new
+    ``runtime`` starts a new session, and each chat's first turn on it gets the chat's history.
     """
     for value, field in (
+        (runtime, "runtime"),
         (name, "name"),
         (workdir, "workdir"),
         (permission_mode, "permission_mode"),
+        (role, "role"),
     ):
         optional_text(value, field)
     view = await service.update_agent(
@@ -136,8 +159,10 @@ async def agent_sessions_update(
         workdir=workdir,
         permission_mode=permission_mode,
         model=model,
+        role=role,
         idle_s=idle_s,
         cap_s=cap_s,
+        runtime=runtime,
     )
     return _agent(view)
 
@@ -149,7 +174,17 @@ async def agent_sessions_update(
 )
 async def agent_sessions_delete(request: Request, agg: Agg, agent_id: str) -> None:
     """Stop the agent and revoke its key; messages sent to it stay unread."""
-    await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
+    try:
+        await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
+    finally:
+        _agents_changed(request)
+
+
+def _agents_changed(request: Request) -> None:
+    """Whether agents exist decides who a keyless local call is; read it again."""
+    store = app_state.settings_store(request)
+    if store is not None:
+        store.forget_snapshot()
 
 
 @router.post("/{agent_id}/start", dependencies=[needs_scope("admin"), _PERSON])

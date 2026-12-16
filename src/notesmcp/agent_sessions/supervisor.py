@@ -1,7 +1,11 @@
 """Keeps every enabled managed agent running in the ``--web`` server, one worker task each.
 
-Only one server process may run agents on a database: the supervisor records its process id in
-``app_settings`` and refuses to start agents while another live process holds that row.
+Only one server process may run agents on a database: the supervisor records a claim in
+``app_settings`` (process id and a token; the row's ``updated_at`` is the lease it renews) and
+refuses to start agents while another live process holds an unlapsed claim. Every durable write
+of a turn is fenced: it runs in a write block that first renews the claim, and stops the agents
+instead of writing once another server holds it. A server that cannot renew stops its agents
+before its lease runs out, so a successor never runs beside it.
 """
 
 from __future__ import annotations
@@ -12,8 +16,10 @@ import json
 import logging
 import os
 import shutil
-from collections.abc import Mapping
-from datetime import UTC, datetime
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -24,6 +30,7 @@ from notesmcp.agent_sessions.managed import (
     STOPPED_BY_YOU,
     STOPPED_MID_TURN,
     AgentHost,
+    ClaimLostError,
     ManagedAgent,
     RuntimeFactory,
 )
@@ -31,6 +38,7 @@ from notesmcp.agent_sessions.process import pid_alive
 from notesmcp.agent_sessions.progress import ProgressView
 from notesmcp.agent_sessions.runtimes import RUNTIMES
 from notesmcp.core.errors import ConfigError, NotFoundError
+from notesmcp.core.ulid import new_ulid
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -39,6 +47,43 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CLAIM_KEY: Final = "agent_supervisor"
+# The running server renews its claim this often; one not renewed for CLAIM_LEASE has lapsed.
+CLAIM_RENEW_S: Final = 30.0
+CLAIM_LEASE: Final = timedelta(seconds=90)
+
+
+@dataclass(frozen=True, slots=True)
+class _Claim:
+    pid: int
+    token: str | None
+    # None in a claim written before leases: it lasts while its process lives.
+    until: datetime | None
+
+    def holds(self, now: datetime) -> bool:
+        """Whether another server still runs agents under this claim."""
+        live_lease = self.until is None or self.until > now
+        return self.pid != os.getpid() and live_lease and pid_alive(self.pid)
+
+
+def _read_claim(row: tuple[str, str] | None) -> _Claim | None:
+    """The claim in a (value, updated_at) row; a lease runs from when the row was last written,
+    or to the ``until`` that servers before fencing stored in the value."""
+    if not row:
+        return None
+    stored, written = row
+    try:
+        raw = json.loads(stored)
+        token = raw.get("token")
+        until = raw.get("until")
+        if until:
+            ends: datetime | None = datetime.fromisoformat(until)
+        elif token:
+            ends = datetime.fromisoformat(written) + CLAIM_LEASE
+        else:
+            ends = None
+        return _Claim(pid=int(raw["pid"]), token=token, until=ends)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 class Supervisor:
@@ -65,10 +110,20 @@ class Supervisor:
             state_root=state_root,
             pair_limit=pair_limit,
             local_day=agg.local_day,
+            keep_claim=self.keep_claim,
         )
         self._workers: dict[str, tuple[ManagedAgent, asyncio.Task[None]]] = {}
         self._lock = asyncio.Lock()
         self._claimed = False
+        self._token = new_ulid()
+        # The claim row's value while this server holds it; it never changes, so a write block
+        # rolled back after a fence leaves nothing out of date.
+        self._claim_value: str | None = None
+        # Workers stopped because the claim could not be renewed; they start again on renewal.
+        self._paused = False
+        self._renewer: asyncio.Task[None] | None = None
+        # Ending sessions taken out of the map (a lost or unrenewable claim); stop() awaits them.
+        self._cleanups: set[asyncio.Task[None]] = set()
 
     @property
     def pair_limit(self) -> int:
@@ -79,6 +134,9 @@ class Supervisor:
         """Start every enabled agent, unless another server process already runs them."""
         if not await self._claim():
             return
+        await self._launch_enabled()
+
+    async def _launch_enabled(self) -> None:
         for row in await self._host.cache.list_managed_agents():
             if row.enabled:
                 await self._launch(row.id)
@@ -88,11 +146,23 @@ class Supervisor:
 
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
+        renewer, self._renewer = self._renewer, None
+        if renewer is not None:
+            renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renewer
+        await self._halt_all()
+        while self._cleanups:
+            await asyncio.gather(*self._cleanups, return_exceptions=True)
+        if self._claimed:
+            self._claimed = False
+            stored = _read_claim(await self._host.cache.get_app_setting_row(CLAIM_KEY))
+            if stored is not None and stored.token == self._token:
+                await self._host.cache.delete_app_setting(CLAIM_KEY)
+
+    async def _halt_all(self) -> None:
         for agent_id in list(self._workers):
             await self._halt(agent_id, INTERRUPTED)
-        if self._claimed:
-            await self._host.cache.delete_app_setting(CLAIM_KEY)
-            self._claimed = False
 
     def state_of(self, agent_id: str) -> str:
         worker = self._workers.get(agent_id)
@@ -134,9 +204,15 @@ class Supervisor:
         await self._host.cache.update_managed_agent(agent_id, enabled=False)
         await self._halt(agent_id, STOPPED_MID_TURN)
 
-    async def restart_agent(self, agent_id: str) -> None:
+    async def restart_agent(
+        self, agent_id: str, *, before_start: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
+        """Stop the agent and start it again; ``before_start`` runs while it is stopped, so a
+        change it writes (a new runtime clears the session) is never overwritten by the old run."""
         await self._require(agent_id)
         await self._halt(agent_id, RESTARTED_MID_TURN)
+        if before_start is not None:
+            await before_start()
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
@@ -180,30 +256,115 @@ class Supervisor:
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await worker.shutdown()
-        await worker.close_working_turns(reason, settle=settle)
+        try:
+            await worker.close_working_turns(reason, settle=settle)
+        except ClaimLostError:
+            return  # another server runs the agents now and closes what was left
         await self._host.cache.update_managed_agent(agent_id, state="stopped")
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 
     async def _claim(self) -> bool:
         """Record this process as the one running agents; False if another live one is."""
         cache = self._host.cache
-        stored = await cache.get_app_setting(CLAIM_KEY)
-        if stored:
-            try:
-                pid = int(json.loads(stored)["pid"])
-            except (ValueError, KeyError, TypeError):
-                pid = None
-            if pid is not None and pid != os.getpid() and pid_alive(pid):
-                refusal = ConfigError(
-                    f"agents are already run by another NotesMCP server (process {pid}) on "
-                    "this database; managed agents will not start in this one"
-                )
-                logger.error(str(refusal), extra={"other_pid": pid})
-                return False
-        claim = {"pid": os.getpid(), "since": datetime.now(UTC).isoformat()}
-        await cache.set_app_setting(CLAIM_KEY, json.dumps(claim))
+        value = json.dumps(
+            {"pid": os.getpid(), "token": self._token, "since": datetime.now(UTC).isoformat()}
+        )
+        async with cache.transaction():
+            row = await cache.get_app_setting_row(CLAIM_KEY)
+            other = _read_claim(row)
+            # Taken only if the row is still what was read: a renewal that lands in between wins.
+            taken = not (other is not None and other.holds(datetime.now(UTC))) and (
+                await cache.set_app_setting_if_unchanged(CLAIM_KEY, value, expected=row)
+            )
+        if not taken:
+            pid = other.pid if other is not None else None
+            refusal = ConfigError(
+                f"agents are already run by another NotesMCP server (process {pid}) "
+                "on this database; managed agents will not start in this one"
+            )
+            logger.error(str(refusal), extra={"other_pid": pid})
+            return False
+        self._claim_value = value
         self._claimed = True
+        self._renewer = asyncio.create_task(self._renew(), name="agent-claim")
         return True
+
+    async def keep_claim(self) -> None:
+        """Inside a write block: renew this server's claim, or stop its agents and raise
+        ``ClaimLostError`` when another server holds it, so the block writes nothing."""
+        value = self._claim_value
+        if self._claimed and value is not None:
+            if await self._host.cache.stamp_app_setting(CLAIM_KEY, value):
+                return
+            self._claimed = False
+            self._track(
+                asyncio.get_running_loop().create_task(self._give_up(), name="agent-claim-lost")
+            )
+        raise ClaimLostError("another NotesMCP server runs the managed agents on this database")
+
+    async def _renew(self) -> None:
+        """Keep the lease. Stop the agents here if another server took the claim, or before the
+        lease runs out while it cannot be renewed (they start again once it can)."""
+        cache = self._host.cache
+        renewed = time.monotonic()
+        while True:
+            await asyncio.sleep(CLAIM_RENEW_S)
+            try:
+                async with cache.transaction():
+                    await self.keep_claim()
+            except ClaimLostError:
+                return
+            except Exception:
+                logger.exception("agent_claim_renewal_failed")
+                deadline = max(CLAIM_LEASE.total_seconds() - CLAIM_RENEW_S, CLAIM_RENEW_S)
+                if not self._paused and time.monotonic() - renewed >= deadline:
+                    logger.error("agent_claim_not_renewed_stopping_agents")
+                    self._paused = True
+                    await self._drop_workers()
+                continue
+            renewed = time.monotonic()
+            if self._paused:
+                self._paused = False
+                await self._launch_enabled()
+
+    async def _give_up(self) -> None:
+        """Another server holds the claim: stop the agents here without writing anything."""
+        logger.error(
+            "another NotesMCP server took over the managed agents on this database; "
+            "they stop in this one"
+        )
+        self._claimed = False
+        renewer, self._renewer = self._renewer, None
+        if renewer is not None and renewer is not asyncio.current_task():
+            renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renewer
+        await self._drop_workers()
+
+    async def _drop_workers(self) -> None:
+        """Cancel every worker and end its session, writing nothing (the database is not ours,
+        or not reachable); the next owner closes the turns they left.
+
+        The ending runs as its own tracked task: cancelling the caller (stop() cancels the
+        renewer) cannot cut it short, and stop() waits for it.
+        """
+        async with self._lock:
+            entries, self._workers = list(self._workers.values()), {}
+        if entries:
+            await asyncio.shield(self._track(asyncio.create_task(self._end_workers(entries))))
+
+    def _track(self, task: asyncio.Task[None]) -> asyncio.Task[None]:
+        self._cleanups.add(task)
+        task.add_done_callback(self._cleanups.discard)
+        return task
+
+    @staticmethod
+    async def _end_workers(entries: list[tuple[ManagedAgent, asyncio.Task[None]]]) -> None:
+        for worker, task in entries:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, ClaimLostError):
+                await task
+            await worker.shutdown()
 
 
 __all__ = ["CLAIM_KEY", "Supervisor"]

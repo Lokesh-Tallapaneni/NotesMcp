@@ -47,6 +47,11 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         ),
         "notesmcp.core.errors.ConfigError": lambda: e.ConfigError("notion auth failed"),
         "notesmcp.core.errors.ConflictError": lambda: e.ConflictError("clash"),
+        "notesmcp.core.errors.DuplicateAskError": lambda: e.DuplicateAskError(
+            "duplicate_ask: you sent the same message to Reviewer 2 min ago; it was not sent "
+            "again. Wait for the answer instead of repeating it.",
+            details={"post_id": "01JF1POST00000000000000001"},
+        ),
         "notesmcp.core.errors.ConfirmRequiredError": lambda: e.ConfirmRequiredError(
             "this edit would break 2 record(s); confirm to apply it", details={"affected": 2}
         ),
@@ -61,6 +66,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.core.errors.HeldByRuleError": lambda: e.HeldByRuleError("no-deletes", "held"),
         "notesmcp.core.errors.NotConfiguredError": lambda: e.NotConfiguredError("notion"),
         "notesmcp.core.errors.NotFoundError": lambda: e.NotFoundError("gone"),
+        "notesmcp.core.errors.RateLimitedError": lambda: e.RateLimitedError(
+            "broadcasts", retry_after=7
+        ),
         "notesmcp.core.errors.TooManySubscribersError": lambda: e.TooManySubscribersError(limit=4),
         "notesmcp.core.errors.RateLimitFloorReached": lambda: e.RateLimitFloorReached(
             source="github", remaining=3, floor=10
@@ -84,6 +92,7 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
             "control the desktop app"
         ),
         "notesmcp.core.errors.LocalOnlyError": lambda: e.LocalOnlyError("create agents"),
+        "notesmcp.core.errors.SignInRequiredError": lambda: e.SignInRequiredError("add an agent"),
         "notesmcp.core.errors.StaleWriteError": lambda: e.StaleWriteError(
             resource_id="i1", current_updated_at="2026-01-01T00:00:00+00:00"
         ),

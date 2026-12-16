@@ -18,6 +18,13 @@ class ProjectsApi(private val client: ApiClient) {
     suspend fun rename(projectId: String, name: String): AppResult<Unit> =
         update(projectId, buildJsonObject { put("name", JsonPrimitive(name)) })
 
+    /** A star is the person's mark for the sidebar and the Menu; the project itself is not edited. */
+    suspend fun star(projectId: String, starred: Boolean): AppResult<Unit> = client.put(
+        Endpoints.projectStar(projectId),
+        buildJsonObject { put("starred", JsonPrimitive(starred)) }.toString(),
+        JsonElement.serializer()
+    ).map { }
+
     suspend fun archive(projectId: String): AppResult<Unit> =
         client.post(Endpoints.projectArchive(projectId), strategy = JsonElement.serializer()).map { }
 

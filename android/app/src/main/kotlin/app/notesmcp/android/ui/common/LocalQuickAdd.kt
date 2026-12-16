@@ -3,9 +3,14 @@ package app.notesmcp.android.ui.common
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.time.ZoneId
 
-/** Opens the quick-add sheet as a task (true), a note (false) or either (null), as the screen lists them. */
+/**
+ * Opens the quick-add sheet as a task (true), a note (false) or either (null), as the screen lists them, with
+ * [projectId] already chosen when it is opened from that project's page.
+ */
 fun interface QuickAddLauncher {
-    fun open(asTask: Boolean?)
+    fun open(asTask: Boolean?, projectId: String?)
+
+    fun open(asTask: Boolean?) = open(asTask, null)
 }
 
 /** The quick-add launcher, or null when the key cannot write: empty states offer "Add" only when it works. */

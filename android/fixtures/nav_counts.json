@@ -13,5 +13,10 @@
       "is_remote": false
     }
   ],
-  "sources_attention": 0
+  "sources_attention": 0,
+  "pages_in_use": ["agents", "review"],
+  "projects": [
+    { "id": "p2", "name": "Work", "starred": true },
+    { "id": "p3", "name": "Data › API", "starred": true }
+  ]
 }

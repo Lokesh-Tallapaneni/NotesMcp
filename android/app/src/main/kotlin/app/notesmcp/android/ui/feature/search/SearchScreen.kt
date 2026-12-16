@@ -2,8 +2,10 @@ package app.notesmcp.android.ui.feature.search
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -12,7 +14,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -25,6 +30,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
+import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
@@ -34,10 +40,14 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.openingFrom
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.TabItem
+import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -71,6 +81,17 @@ fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifi
     )
 }
 
+/** What the results are narrowed to, as the web's "Search in" tabs; Records shows only when some match. */
+enum class SearchScope(val label: Int) {
+    ALL(R.string.search_in_everything),
+    TASKS(R.string.search_in_tasks),
+    NOTES(R.string.search_in_notes),
+    RECORDS(R.string.search_in_records)
+}
+
+/** Palette kinds that are places to go; tasks and notes are listed once, under Results. */
+private val PLACE_KINDS = setOf("project", "tag", "scope")
+
 /** Short ways into the screens people look for most, shown while nothing is typed. */
 private val QUICK_JUMPS = listOf(
     Triple(R.string.nav_upcoming, R.drawable.ic_upcoming, "/upcoming"),
@@ -93,6 +114,7 @@ fun SearchScreen(
     onMoreRecords: () -> Unit = {}
 ) {
     val focus = remember { FocusRequester() }
+    var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     // Search opens ready to type, as on the web.
     LaunchedEffect(Unit) { focus.requestFocus() }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -105,7 +127,13 @@ fun SearchScreen(
                 placeholder = stringResource(R.string.search_placeholder),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                focusRequester = focus
+                focusRequester = focus,
+                trailing = {
+                    ClearButton(text.isNotEmpty()) {
+                        onTextChanged("")
+                        focus.requestFocus()
+                    }
+                }
             )
             when (state) {
                 SearchUiState.Idle -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
@@ -113,7 +141,7 @@ fun SearchScreen(
                 }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
-                is SearchUiState.Results -> Results(state, onJump, onMoreRecords)
+                is SearchUiState.Results -> Results(state, onJump, onMoreRecords, scope, { scope = it }, onTextChanged)
             }
         }
     }
@@ -142,22 +170,48 @@ internal fun LazyListScope.idleRows(recent: List<String>, onPick: (String) -> Un
     }
 }
 
+/** Clears the box; its slot stays when empty so the box keeps its height as typing starts. */
 @Composable
-private fun Results(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit, onMoreRecords: () -> Unit) {
+private fun ClearButton(shown: Boolean, onClear: () -> Unit) {
+    if (!shown) {
+        Spacer(Modifier.size(Sizes.touchTarget))
+        return
+    }
+    TouchTarget(onClear, description = stringResource(R.string.search_clear)) {
+        AppIcon(R.drawable.ic_close, tint = AppTheme.colors.ink3, size = Spacing.lg)
+    }
+}
+
+@Composable
+private fun Results(
+    state: SearchUiState.Results,
+    onJump: (JumpTarget) -> Unit,
+    onMoreRecords: () -> Unit,
+    scope: SearchScope,
+    onScope: (SearchScope) -> Unit,
+    onSuggest: (String) -> Unit
+) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-        searchRows(state, onJump, onMoreRecords)
+        searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest)
     }
 }
 
 internal fun LazyListScope.searchRows(
     state: SearchUiState.Results,
     onJump: (JumpTarget) -> Unit,
-    onMoreRecords: () -> Unit = {}
+    onMoreRecords: () -> Unit = {},
+    scope: SearchScope = SearchScope.ALL,
+    onScope: (SearchScope) -> Unit = {},
+    onSuggest: (String) -> Unit = {}
 ) {
     val results = state.results
-    val jump = results.jump.mapNotNull { entry -> JumpTarget.from(entry)?.let { entry to it } }
+    val shownScope = scopeFor(scope, results)
+    val jump = places(results, shownScope)
     if (results.fromSavedData) {
         item(key = "saved") { MutedText(stringResource(R.string.search_from_saved)) }
+    }
+    if (results.items.isNotEmpty() || results.records.isNotEmpty()) {
+        item(key = "scopes", contentType = "scopes") { ScopeTabs(results, shownScope, onScope) }
     }
     if (jump.isNotEmpty()) {
         item(key = "jump-title") { SectionHeader(stringResource(R.string.search_jump)) }
@@ -166,21 +220,71 @@ internal fun LazyListScope.searchRows(
             JumpRow(entry.rowContent(results.items)) { onJump(target) }
         }
     }
-    recordRows(state, onJump, onMoreRecords)
-    // A search that found only records shows no empty Results section.
-    if (results.items.isEmpty() && results.records.isNotEmpty()) return
-    item(key = "results-title") {
-        SectionHeader(stringResource(R.string.search_results), count = results.items.size.toString())
+    if (shownScope == SearchScope.ALL || shownScope == SearchScope.RECORDS) recordRows(state, onJump, onMoreRecords)
+    if (showsItems(shownScope, results)) {
+        itemRows(results, results.items.filter { it.matches(shownScope) }, onJump, onSuggest)
     }
-    if (results.items.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+}
+
+/** Records is offered only while some match; picked before they went, it reads as Everything. */
+private fun scopeFor(scope: SearchScope, results: SearchResults): SearchScope =
+    if (scope == SearchScope.RECORDS && results.records.isEmpty()) SearchScope.ALL else scope
+
+/** Jump to under Everything: places only, since every task and note is listed once under Results. */
+private fun places(results: SearchResults, scope: SearchScope): List<Pair<PaletteEntry, JumpTarget>> {
+    if (scope != SearchScope.ALL) return emptyList()
+    return results.jump
+        .filter { it.kind in PLACE_KINDS }
+        .mapNotNull { entry -> JumpTarget.from(entry)?.let { entry to it } }
+}
+
+/** A search that found only records shows no empty Results section, nor does the Records tab. */
+private fun showsItems(scope: SearchScope, results: SearchResults): Boolean =
+    scope != SearchScope.RECORDS && !(results.items.isEmpty() && results.records.isNotEmpty())
+
+private fun NoteSummary.matches(scope: SearchScope): Boolean = when (scope) {
+    SearchScope.TASKS -> isTask
+    SearchScope.NOTES -> !isTask
+    else -> true
+}
+
+private fun LazyListScope.itemRows(
+    results: SearchResults,
+    shown: List<NoteSummary>,
+    onJump: (JumpTarget) -> Unit,
+    onSuggest: (String) -> Unit
+) {
+    item(key = "results-title") {
+        SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
+    }
+    if (shown.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+    didYouMeanRow(results, onSuggest)
     if (results.items.isEmpty() && results.hiddenMatches > 0) {
         item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }
     }
-    val ids = results.items.map { it.id }
-    items(results.items.size, key = { "result:${results.items[it].id}" }, contentType = { "result" }) { index ->
+    val ids = shown.map { it.id }
+    items(shown.size, key = { "result:${shown[it].id}" }, contentType = { "result" }) { index ->
         val open = openingFrom(ids) { onJump(JumpTarget.Item(it)) }
-        NoteRow(results.items[index], onClick = { open(results.items[index].id) })
+        NoteRow(shown[index], onClick = { open(shown[index].id) })
     }
+}
+
+/** "Everything 12, Tasks 8, Notes 4, Records 3": the web's "Search in" tabs, with the same counts. */
+@Composable
+private fun ScopeTabs(results: SearchResults, scope: SearchScope, onScope: (SearchScope) -> Unit) {
+    val tasks = results.items.count { it.isTask }
+    val counts = listOfNotNull(
+        SearchScope.ALL to results.items.size + results.recordsTotal,
+        SearchScope.TASKS to tasks,
+        SearchScope.NOTES to results.items.size - tasks,
+        (SearchScope.RECORDS to results.recordsTotal).takeIf { results.records.isNotEmpty() }
+    )
+    TabStrip(
+        tabs = counts.map { (key, count) -> TabItem(key.name, stringResource(key.label), count) },
+        selectedKey = scope.name,
+        onSelect = { onScope(SearchScope.valueOf(it)) },
+        modifier = Modifier.padding(horizontal = Spacing.lg)
+    )
 }
 
 private fun LazyListScope.recordRows(
@@ -253,6 +357,28 @@ private fun kindIcon(kind: String): Int = when (kind) {
     "tag" -> R.drawable.ic_tags
     else -> R.drawable.ic_search
 }
+
+/** An empty search offers the server's close spelling; a tap searches it, like a recent search. */
+private fun LazyListScope.didYouMeanRow(results: SearchResults, onSuggest: (String) -> Unit) {
+    val suggestion = results.didYouMean ?: return
+    if (results.items.isNotEmpty()) return
+    item(key = "did-you-mean") {
+        ListRow(
+            RowContent(
+                didYouMeanLine(suggestion, results.didYouMeanCount),
+                ItemStatus.NOTE,
+                iconRes = R.drawable.ic_search
+            ),
+            { onSuggest(suggestion) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
+    }
+}
+
+/** "Did you mean osprey? 2 results.", as the web words it. */
+@Composable
+private fun didYouMeanLine(suggestion: String, count: Int): String =
+    pluralStringResource(R.plurals.search_did_you_mean, count, suggestion, count)
 
 /** The server counts hidden matches up to [HIDDEN_MATCHES_CAP]; at the cap the count reads "100+". */
 @Composable

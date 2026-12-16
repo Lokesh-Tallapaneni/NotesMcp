@@ -254,9 +254,23 @@ def test_identical_toasts_group_and_one_undo_runs_every_action() -> None:
         "(() => { let undone = 0; for (let i = 0; i < 5; i++) NM.toast('Completed', () => undone++);"
         " const stack = document.body.children[0], toast = stack.children[0];"
         " toast.children[1].on_click();"
-        " return [stack.children.length, toast.children[0].textContent, undone]; })()"
+        " return new Promise((done) => setTimeout(() =>"
+        "  done([stack.children.length, toast.children[0].textContent, undone]), 0)); })()"
     )
     assert out == [1, "Completed ×5", 5]
+
+
+def test_a_grouped_undo_runs_newest_first_one_after_another() -> None:
+    # Two undone changes to one field (A to B, B to C) put back in reverse: A to B must land before B to C.
+    out = run_ds(
+        "(() => { const seen = [];"
+        " const later = (name) => () => { seen.push(name + ' start');"
+        "  return new Promise((ok) => setTimeout(() => { seen.push(name + ' end'); ok(); }, 5)); };"
+        " NM.toast('Undone: Plan', later('B to C')); NM.toast('Undone: Plan', later('A to B'));"
+        " document.body.children[0].children[0].children[1].on_click();"
+        " return new Promise((done) => setTimeout(() => done(seen), 50)); })()"
+    )
+    assert out == ["A to B start", "A to B end", "B to C start", "B to C end"]
 
 
 def test_an_undo_that_fails_reports_why() -> None:
@@ -1920,3 +1934,25 @@ def test_linkify_makes_web_addresses_links_and_escapes_the_rest(
     text: str | None, html: str
 ) -> None:
     assert run_ds(f"NM.linkify({json.dumps(text)})") == html
+
+
+@pytest.mark.parametrize(
+    ("body", "kept"),
+    [
+        ("@Ann please look", True),
+        ("thanks @ann.", True),
+        ("(@Ann) and [@Ann]", True),
+        ("@Anna please look", False),  # picked Ann, then typed Anna: Ann is not tagged
+        ("mail ann@Ann.example.com", False),
+        ("@Ann_2 here", False),
+        ("@Anné here", False),
+        ("no tag at all", False),
+    ],
+)
+def test_a_picked_agent_stays_tagged_only_while_its_whole_tag_is_there(
+    body: str, kept: bool
+) -> None:
+    # The same boundaries as the server's parse_mentions, so a picked id never rides along on a
+    # longer name the person typed over it.
+    expression = f"NM.agentChats.hasTag({json.dumps(body)}, '@Ann')"
+    assert run_ds(expression, extra=("agentchats.js",)) is kept

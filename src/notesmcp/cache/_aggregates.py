@@ -271,8 +271,10 @@ class AggregatesMixin(CacheHost):
     ) -> list[dict[str, Any]]:
         """Counts grouped by up to two dimensions, computed with one SQL ``GROUP BY``.
 
-        Each row carries the group labels and ``count`` / ``open`` / ``done`` / ``overdue`` /
-        ``waiting``. Items missing a value land in an explicit bucket (``No project``,
+        Each row carries the group labels, their ``keys`` and ``count`` / ``open`` / ``done`` /
+        ``overdue`` / ``waiting``. A project is grouped by its id (two projects may share a name)
+        and keyed by it, ``''`` for none; a due week is keyed ``YYYY-Www`` or ``none``; every
+        other key is its label. Items missing a value land in an explicit bucket (``No project``,
         ``Unassigned``, ``No due date``, ``No tag``, ``Not done``) instead of disappearing.
         ``day_start`` is the first instant of today: tasks due before it are overdue. Weeks and
         months are calendar weeks and months in IANA ``zone``. Only what the lists show is
@@ -314,12 +316,20 @@ class AggregatesMixin(CacheHost):
             "created_month": "local_strftime(i.created_at, '%Y-%m', :zone)",
             "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', :zone), 'Not done')",
         }
+        # What a label stands for, where the label alone is ambiguous or worded for people.
+        keys = {
+            "project": "COALESCE(p.id, '')",
+            "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', :zone), 'none')",
+        }
         joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
         if "tag" in dimensions:
             joins.append(
                 "LEFT JOIN item_tags it ON it.item_id = i.id LEFT JOIN tags tg ON tg.id = it.tag_id"
             )
-        labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
+        labels = [
+            f"{exprs[dim]} AS g{n}, {keys.get(dim, exprs[dim])} AS k{n}"
+            for n, dim in enumerate(dimensions)
+        ]
         params: dict[str, Any] = {"today": today, "zone": zone}
         # What the lists show: no archived items, nothing in an archived project, nothing snoozed.
         visible, shown_params = visible_items_sql("i.", fence=self._fence)
@@ -333,7 +343,8 @@ class AggregatesMixin(CacheHost):
         if is_task is not None:
             wheres.append("i.is_task = :is_task")
             params["is_task"] = int(is_task)
-        group = ", ".join(f"g{n}" for n in range(len(dimensions)))
+        group = ", ".join(f"k{n}, g{n}" for n in range(len(dimensions)))
+        by_label = ", ".join(f"g{n}, k{n}" for n in range(len(dimensions)))
         sql = (
             f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
@@ -344,7 +355,7 @@ class AggregatesMixin(CacheHost):
             "THEN i.id END) "
             "AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
-            f"GROUP BY {group} ORDER BY count DESC, {group}"
+            f"GROUP BY {group} ORDER BY count DESC, {by_label}"
         )
         db = self._db
         async with db.query(sql, params) as cur:
@@ -352,6 +363,7 @@ class AggregatesMixin(CacheHost):
         return [
             {
                 "group": [str(r[f"g{n}"]) for n in range(len(dimensions))],
+                "keys": [str(r[f"k{n}"]) for n in range(len(dimensions))],
                 "count": int(r["count"]),
                 "open": int(r["open"]),
                 "done": int(r["done"]),

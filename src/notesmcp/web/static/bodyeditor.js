@@ -1,6 +1,6 @@
 /* The body editor shared by the Notes page and the item page: an insert toolbar ([[ link, checkbox, #, @), the
- * [[ picker that suggests items and offers to create a note, and the @ picker for the project's people (when
- * attach() is given opts.people, a function answering the people list). toolsHtml() draws the toolbar for the
+ * [[ picker that suggests items and offers to create a note (unless opts.links.create is false), and the @ picker for the project's people (when
+ * attach() is given opts.people, a function answering the people list; opts.onMention(person) hears each pick). toolsHtml() draws the toolbar for the
  * textarea with the given id. */
 (function () {
   "use strict";
@@ -27,7 +27,7 @@
   NM.mentionNames = function (text) { return String(text == null ? "" : text).replace(/@\[([^\]\n]+)\]\(person:[^)\n]+\)/g, "@$1"); };
 
   /* ---------------- pickers: [[ suggests items (or a new note); @ suggests the project's people ---------------- */
-  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0, area: null };
+  var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0, area: null, links: null };
   var HEADS = { link: "Link to an item or note", mention: "Mention someone" };
   function closePicker() { if (picker.box) { picker.box.remove(); picker.box = null; } picker.opts = []; picker.start = -1; picker.area = null; }
   function openTrigger(area) {
@@ -45,11 +45,12 @@
   }
   function paintPicker(area, kind) {
     if (!picker.box) { picker.box = document.createElement("div"); picker.box.className = "menu"; picker.box.setAttribute("role", "listbox"); document.body.appendChild(picker.box); }
-    picker.box.setAttribute("aria-label", HEADS[kind]);
+    var head = kind === "link" && picker.links && picker.links.head || HEADS[kind];
+    picker.box.setAttribute("aria-label", head);
     picker.area = area;
     var r = area.getBoundingClientRect();
     picker.box.style.left = r.left + 12 + "px"; picker.box.style.top = Math.min(window.innerHeight - 260, r.bottom - 6) + "px";
-    picker.box.innerHTML = '<div class="menu-head">' + HEADS[kind] + "</div>" + picker.opts.map(function (o, i) {
+    picker.box.innerHTML = '<div class="menu-head">' + NM.esc(head) + "</div>" + picker.opts.map(function (o, i) {
       return '<button type="button" role="option" class="menu-item' + (i === picker.at ? " s-120fda6" : "") + '" data-pick-i="' + i + '" aria-selected="' + (i === picker.at) + '"><span>' + NM.esc(o.label) + '</span><span class="meta">' + NM.esc(o.detail || "") + "</span></button>";
     }).join("");
   }
@@ -58,13 +59,18 @@
     if (!opts.length) { closePicker(); return; }
     paintPicker(area, kind);
   }
-  function suggest(area, query) {
+  /* A [[link]] cannot carry | [ ] or a line break: "[[Plan|Q3]]" names "Plan" shown as "Q3", so such titles are not offered. */
+  function linkable(title) { return !/[\[\]|\n]/.test(title); }
+  /* links: { head, create } — a page where a new note makes no sense (a chat) turns Create off. */
+  function suggest(area, query, links) {
     var mine = ++picker.seq;
+    picker.links = links || null;
     var make = function (items) {
       if (mine !== picker.seq) return;
-      var opts = items.slice(0, 6).map(function (i) { return { label: i.title, detail: i.is_task ? "Task" : "Note", insert: "[[" + i.title + "]]" }; });
-      var exact = items.some(function (i) { return i.title.toLowerCase() === query.toLowerCase(); });
-      if (query.trim() && !exact) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
+      // The link carries the title as it reads ("Roadmap" for "**Roadmap**"); the server matches either.
+      var opts = items.filter(function (i) { return linkable(NM.plainTitle(i.title)); }).slice(0, 6).map(function (i) { var shown = NM.plainTitle(i.title); return { label: shown, detail: i.is_task ? "Task" : "Note", insert: "[[" + shown + "]]" }; });
+      var exact = items.some(function (i) { return NM.plainTitle(i.title).toLowerCase() === query.trim().toLowerCase(); });
+      if (query.trim() && linkable(query) && !exact && !(links && links.create === false)) opts.push({ label: "Create note “" + query.trim() + "”", detail: "New", insert: "[[" + query.trim() + "]]", create: query.trim() });
       show(area, "link", opts);
     };
     if (!query.trim()) { make([]); return; }
@@ -76,7 +82,7 @@
       if (mine !== picker.seq) return;
       var opts = r.items.filter(function (p) {
         return NM.canMention(p) && (!q || p.name.toLowerCase().indexOf(q) !== -1 || (p.detail || "").toLowerCase().indexOf(q) !== -1);
-      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, insert: mentionText ? mentionText(p) : NM.mentionToken(p) + " " }; });
+      }).slice(0, 8).map(function (p) { return { label: p.name, detail: p.detail, person: p, insert: mentionText ? mentionText(p) : NM.mentionToken(p) + " " }; });
       show(area, "mention", opts);
     }).catch(function () { closePicker(); });
   }
@@ -87,6 +93,7 @@
     var done = function () {
       area.value = area.value.slice(0, trig.start) + o.insert + after;
       area.selectionStart = area.selectionEnd = trig.start + o.insert.length;
+      if (o.person && opts && opts.onMention) opts.onMention(o.person);
       closePicker(); area.focus();
       area.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -99,7 +106,7 @@
       var t = openTrigger(area);
       if (!t || (t.kind === "mention" && !people)) { if (picker.area === area || !picker.area) closePicker(); return; }
       clearTimeout(picker.timer);
-      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query); else suggestPeople(area, t.query, people, opts.mentionText); }, 120);
+      picker.timer = setTimeout(function () { if (t.kind === "link") suggest(area, t.query, opts && opts.links); else suggestPeople(area, t.query, people, opts.mentionText); }, 120);
     });
     area.addEventListener("keydown", function (e) {
       if (!picker.box || picker.area !== area) return;
@@ -124,5 +131,19 @@
         '<button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div>';
     },
     attach: function (area, opts) { attachPicker(area, opts); },
+    /* An edit-in-place session (the item page's body, a note on the Notes page): Esc finishes it, Ctrl or Cmd+S
+       saves at once, and a pointer or focus anywhere outside ``root()`` finishes it too. The editor's own menus
+       (the [[ and @ pickers), dialogs and toasts are not "outside". An Esc a picker already took is left to it.
+       opts: {root: () => Element, open: () => bool, finish: (refocus) => void, saveNow: () => void}. */
+    session: function (opts) {
+      function outside(el) { var root = opts.root(); return !(root && root.contains(el)) && !el.closest(".menu, [role=listbox], dialog, .toast"); }
+      document.addEventListener("keydown", function (e) {
+        if (!opts.open() || !opts.root().contains(e.target)) return;
+        if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); opts.finish(true); }
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); opts.saveNow(); }
+      });
+      document.addEventListener("pointerdown", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
+      document.addEventListener("focusin", function (e) { if (opts.open() && outside(e.target)) opts.finish(false); });
+    },
   };
 })();

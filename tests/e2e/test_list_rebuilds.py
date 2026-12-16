@@ -353,7 +353,7 @@ def _one_source_pages(seeded: Seeded) -> dict[str, Any]:
             "data_sources": page.evaluate("document.body.dataset.sources"),
             "src_tags": page.locator("#main .src-tag:visible").count(),
         }
-        page.locator("#open-sheet").click()
+        page.locator("#open-filter").click()
         page.locator("#sheet-body").wait_for()
         out["sheet_heads"] = page.locator("#sheet-body h3").all_inner_texts()
         page.goto(f"{seeded.base_url}/projects")

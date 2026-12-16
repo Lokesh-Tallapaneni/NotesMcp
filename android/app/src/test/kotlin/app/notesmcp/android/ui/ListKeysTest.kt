@@ -49,9 +49,9 @@ import app.notesmcp.android.ui.feature.projects.projectRows
 import app.notesmcp.android.ui.feature.search.SearchUiState
 import app.notesmcp.android.ui.feature.search.searchRows
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
+import app.notesmcp.android.ui.feature.tasks.RowSelection
 import app.notesmcp.android.ui.feature.tasks.taskSections
 import app.notesmcp.android.ui.feature.today.LoadCount
-import app.notesmcp.android.ui.feature.today.RowSelection
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import app.notesmcp.android.ui.feature.today.contentItems
 import app.notesmcp.android.ui.feature.today.loadCounts
@@ -136,7 +136,7 @@ class ListKeysTest {
 
     @Test
     fun `projects with ids like the fixed rows get keys of their own`() {
-        val keys = framed { projectRows(TRICKY.map { ProjectSummary(it, it, false) }, true, {}, NOTHING, ANY) }
+        val keys = framed { projectRows(TRICKY.map { ProjectSummary(it, it, false) }, true, {}, NOTHING, onOpen = ANY) }
         assertUnique(keys, TRICKY.size + 3)
     }
 
@@ -147,7 +147,7 @@ class ListKeysTest {
 
     @Test
     fun `archived items with ids like the fixed rows get keys of their own`() {
-        assertUnique(framed { archiveRows(TRICKY.map(::note), CatalogUiState(), {}, ANY, ANY) }, TRICKY.size + 3)
+        assertUnique(framed { archiveRows(TRICKY.map(::note), ANY, ANY) }, TRICKY.size + 2)
     }
 
     @Test
@@ -186,10 +186,11 @@ class ListKeysTest {
     fun `search results and jump entries with tricky ids get keys of their own`() {
         val results = SearchResults(
             items = TRICKY.map(::note),
-            jump = TRICKY.map { PaletteEntry("item", it, it, "", "") },
+            jump = TRICKY.map { PaletteEntry("project", it, it, "", "") },
             fromSavedData = true
         )
-        assertUnique(listed { searchRows(SearchUiState.Results(results), {}) }, TRICKY.size * 2 + 3)
+        // Items, places, then the saved-data line, the scope tabs and the two headings.
+        assertUnique(listed { searchRows(SearchUiState.Results(results), {}) }, TRICKY.size * 2 + 4)
     }
 
     @Test
@@ -213,38 +214,35 @@ class ListKeysTest {
         )
         val selection = RowSelection(BatchUiState(), {}, {})
         val keys = listed { contentItems(state, {}, ANY, selection, null) }
-        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
-        val withExtras = listed { contentItems(state, {}, ANY, selection, extras) }
+        // Nothing due later this week: no See upcoming row.
+        assertUnique(keys, 2 + 3 + TRICKY.size * 3)
+        val withExtras = listed { contentItems(state, {}, ANY, selection, extras, onOpenProject = ANY) }
         assertEquals(withExtras.size, withExtras.toSet().size)
     }
 
     @Test
-    fun `the extras alone have unique keys even when a change repeats`() {
+    fun `Today keeps to its lists - pinned notes and recent changes stay on Notes and Activity`() {
         val extras = TodayExtras(
             byProject = emptyList(),
             days = emptyList(),
             week = WeekNumbers(0, 0, 0, 0),
             recent = List(3) { RecentChange("edited", "same", "same", "2026-11-23T10:00:00+00:00") },
-            pinned = emptyList()
+            pinned = listOf(PinnedNote("n", "Pinned"))
         )
-        val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
-        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(emptyList<Any>(), listed { todayExtraSections(extras, ANY, NOTHING) })
     }
 
     @Test
-    fun `Today shows at most three projects, then a way on to Insights`() {
+    fun `Today shows at most three projects under a heading that leads to Insights`() {
         val extras = TodayExtras(
-            byProject = List(5) { ProjectLoad("P$it", 1, 0, 0, 0) },
+            byProject = List(5) { ProjectLoad("P$it", 1, 0, 0, 0, projectId = "p$it") },
             days = emptyList(),
             week = WeekNumbers(0, 0, 0, 0),
             recent = emptyList(),
             pinned = emptyList()
         )
         val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
-        assertEquals(
-            listOf("extras-load-title", "extras-load:0", "extras-load:1", "extras-load:2", "extras-load-more"),
-            keys
-        )
+        assertEquals(listOf("extras-load-title", "extras-load:0", "extras-load:1", "extras-load:2"), keys)
     }
 
     @Test

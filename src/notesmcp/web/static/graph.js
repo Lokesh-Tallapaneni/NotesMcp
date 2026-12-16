@@ -15,8 +15,18 @@
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
   }
 
-  var filter = "all";
-  var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, mapZoom = 1;
+  /* The project, Map's Graph or List and Tree's Needs attention live in the address, so a reload or a
+     shared link (the project page opens /tree?project=…) shows the same thing. */
+  var address = new URLSearchParams(location.search);
+  var filter = address.get("show") === "attention" ? "attention" : "all";
+  var treeQ = (address.get("q") || "").trim();
+  var MAP_ZOOM_MIN = 0.4, MAP_ZOOM_MAX = 2.5, MAP_ZOOM_STEP = 1.25, MAP_ZOOM_KEY = "nm.mapZoom";
+  // The zoom you pick is there on your next visit.
+  var mapZoom = (function () {
+    var kept = 1;
+    try { kept = Number(localStorage.getItem(MAP_ZOOM_KEY)) || 1; } catch (e) { kept = 1; }
+    return Math.max(MAP_ZOOM_MIN, Math.min(MAP_ZOOM_MAX, kept));
+  })();
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
   function links(d) {
@@ -37,37 +47,49 @@
   var TREE_PAGE = 200;
   // A small tree opens fully on first load, as before paging; a large one starts collapsed.
   var TREE_OPEN_ALL = 20;
-  var tree = { top: null, loose: null, kids: {}, loading: {}, autoOpen: 0 };
+  // A project, filter or refresh starts a new tree object; a child or "No parent" answer for an older one is dropped.
+  function newTree(autoOpen) { return { top: null, loose: null, kids: {}, loading: {}, autoOpen: autoOpen || 0 }; }
+  var tree = newTree();
   function openSmall(nodes) {
     nodes.forEach(function (n) {
       if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
     });
   }
   function treeQuery(extra, cursor) {
-    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, cursor: cursor }, extra);
+    return Object.assign({ limit: TREE_PAGE, attention: filter === "attention" ? "true" : null, project_id: project || null, q: treeQ || null, cursor: cursor }, extra);
+  }
+  // Under a search the rows on the way to a match open by themselves.
+  function openMatches(nodes) {
+    if (!treeQ) return;
+    nodes.forEach(function (n) { if (n.match_below && !open[n.id]) { open[n.id] = true; fetchKids(n.id, false); } });
   }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.items, next: d.next_cursor, total: d.total, loose_total: d.loose_total };
     slot.nodes = slot.nodes.concat(d.items); slot.next = d.next_cursor; slot.total = d.total;
     return slot;
   }
+  // One page of rows under ``key`` (a parent id, or "__loose"), written only into the tree that asked.
+  function fetchPart(key, query, put) {
+    var t = tree;
+    if (t.loading[key]) return Promise.resolve();
+    t.loading[key] = true;
+    return NM.server.graph.tree(query).then(function (d) { if (t === tree) put(d); })
+      .catch(function (e) { if (t === tree) document.getElementById("err").textContent = "Could not load: " + e.message; })
+      .then(function () { if (t !== tree) return; t.loading[key] = false; render(); });
+  }
   function fetchKids(id, more) {
-    if (tree.loading[id]) return Promise.resolve();
-    tree.loading[id] = true;
-    var have = tree.kids[id], cursor = more && have ? have.next : null;
-    return NM.server.graph.tree(treeQuery({ parent_id: id }, cursor)).then(function (d) {
+    var have = tree.kids[id];
+    return fetchPart(id, treeQuery({ parent_id: id }, more && have ? have.next : null), function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
-    }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { tree.loading[id] = false; render(); });
+      openMatches(d.items);
+    });
   }
   function fetchLoose(more) {
-    if (tree.loading.__loose) return Promise.resolve();
-    tree.loading.__loose = true;
-    var cursor = more && tree.loose ? tree.loose.next : null;
-    return NM.server.graph.tree(treeQuery({ loose: "true" }, cursor)).then(function (d) { tree.loose = more ? addPage(tree.loose, d) : addPage(null, d); })
-      .catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { tree.loading.__loose = false; render(); });
+    var have = tree.loose;
+    return fetchPart("__loose", treeQuery({ loose: "true" }, more && have ? have.next : null), function (d) {
+      tree.loose = more ? addPage(have, d) : addPage(null, d);
+    });
   }
   function fetchTree(more) {
     var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
@@ -75,15 +97,19 @@
   }
   function paintTree(r) {
     var d = r.d, more = r.more, first = r.first;
-    tree.top = more ? addPage(tree.top, d) : addPage(null, d);
-    if (!more) {
+    if (more) tree.top = addPage(tree.top, d);
+    else {
+      // A new answer starts a new tree, so parts still on their way for the old one are dropped.
+      tree = newTree(tree.autoOpen);
+      tree.top = addPage(null, d);
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
         if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
         d.items.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
       }
+      if (treeQ && d.loose_total) open.__loose = true;
+      openMatches(d.items);
       // A refresh re-reads what was open, so the rows a person opened stay open.
-      tree.kids = {}; tree.loose = null;
       Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
       if (open.__loose) fetchLoose(false);
     }
@@ -105,7 +131,7 @@
       var toggle = n.children ? '<button class="btn quiet s-54fd089" data-toggle="' + NM.esc(n.id) + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span class="s-8526a24"></span>';
       var prog = n.total_below ? '<div class="hstack center"><div class="bar s-db4cf10" aria-hidden="true"><i class="pos" style="width:' + Math.round(n.done_below / n.total_below * 100) + '%"></i></div><span class="nums meta s-86abdab">' + n.done_below + " / " + n.total_below + "</span></div>" : "";
       var rel = relText(n.waits_on, n.waits_on_count, "Waits on") + relText(n.holds_up, n.holds_up_count, "Holds up");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div class="s-b88d181">' + toggle + icon(n) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '</div></td><td class="t-prog">' + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta t-rel">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       var out = row(n, depth);
@@ -131,17 +157,45 @@
         }
       }
     }
-    var legend = '<div class="s-96dce40">' + LEGEND.map(function (l) { return '<span class="meta s-4676fd4">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + '<span class="meta s-4676fd4">' + NM.noteIcon() + "Note</span></div>";
-    host.innerHTML = body ? legend + '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta s-412dcce">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
+    var empty = treeQ ? "Nothing in the tree matches “" + NM.esc(treeQ) + "”." + ' <a class="btn quiet" href="/search?q=' + encodeURIComponent(treeQ) + '">Search everything</a>' : filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.";
+    host.innerHTML = body ? '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + "</tbody></table></section>" : '<div class="panel"><div class="empty">' + empty + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
   }
 
   /* ---------------- map ---------------- */
   var MAX_CARDS = 120;
-  var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
+  // One column per step of a chain, so the map reads left to right to the last thing waiting.
+  function columnHead(step) { return step === 0 ? "Can start now or in progress" : step === 1 ? "Waiting" : "Waiting · step " + (step + 1); }
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
-  var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
+  var RAIL = NM.below("rail"), narrow = RAIL.matches, project = address.get("project") || "";
+  /* A phone hides the Graph / List switch, so it always shows List; a wider screen follows the link's choice. */
+  function pickedView() {
+    if (narrow) return "list";
+    return ["graph", "list"].indexOf(address.get("view")) >= 0 ? address.get("view") : "graph";
+  }
+  var view = pickedView();
+  function paintViewSwitch() {
+    document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
+  }
+  function keepAddress() {
+    var q = new URLSearchParams();
+    if (project) q.set("project", project);
+    if (kind === "map" && address.get("view") !== null) q.set("view", view);
+    if (kind === "tree" && filter === "attention") q.set("show", "attention");
+    if (kind === "tree" && treeQ) q.set("q", treeQ);
+    var s = q.toString();
+    history.replaceState(null, "", location.pathname + (s ? "?" + s : ""));
+  }
+  function pickProject(id) {
+    project = id;
+    var sel = document.getElementById("graph-project");
+    if (sel) sel.value = id;
+    keepAddress();
+    if (kind === "tree") { tree = newTree(); open = {}; }
+    else data = null;
+    load();
+  }
   /* A large map starts as one card per project (from /api/ui/map/clusters); Expand loads that project. */
   var clusters = null;
   function clusterCards() {
@@ -170,6 +224,8 @@
 
   function renderMap() {
     if (clusters && !data) { host.innerHTML = clusterCards(); return; }
+    // A picked project's map is still on its way; its answer draws it.
+    if (!data) return;
     var D = scoped(), L = links(D), blockers = {}, hasEdge = {};
     D.blocks.forEach(function (e) {
       if (!L.map[e[0]] || !L.map[e[1]]) return;
@@ -219,11 +275,11 @@
       drawn = related.slice().sort(function (a, b) { return weight(b) - weight(a); }).slice(0, MAX_CARDS);
     }
     var cols = [];
-    drawn.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
+    drawn.forEach(function (n) { var c = depth[n.id]; (cols[c] = cols[c] || []).push(n); });
     var W = 240, H = 102, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
     for (var ci = 0; ci < cols.length; ci++) {
       if (!cols[ci]) continue;
-      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + COLS[ci] + "</text>";
+      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" class="map-head" fill="var(--ink-2)">' + columnHead(ci) + "</text>";
       cols[ci].forEach(function (n, ri) {
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
@@ -253,7 +309,7 @@
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
     var key = '<div class="meta s-483a008"><span class="s-9f45477"><span>→ Must finish first</span><span class="s-dd8612f">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
+    var zoomBar = '<div class="map-zoom s-dd0036b"><span class="meta" id="zoom-pct" aria-live="polite">' + Math.round(mapZoom * 100) + '%</span><button type="button" class="btn" data-zoom="out">Zoom out</button><button type="button" class="btn" data-zoom="in">Zoom in</button><button type="button" class="btn quiet" data-zoom="fit">Fit</button><button type="button" class="btn quiet" data-zoom="reset">Reset</button></div>';
     host.innerHTML = back + banner + zoomBar + '<div class="panel s-c5e0e08" id="map-panel" tabindex="0" aria-label="Dependency map. Drag or scroll to move around; plus and minus zoom, 0 resets."><svg viewBox="0 0 ' + width + " " + height + '" data-w="' + width + '" data-h="' + height + '" width="' + Math.round(width * mapZoom) + '" height="' + Math.round(height * mapZoom) + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
     fitTitles(W - 34 - 12);
   }
@@ -311,12 +367,12 @@
     var mk = e.target.closest("[data-more-kids]");
     if (mk) { fetchKids(mk.getAttribute("data-more-kids"), true); return; }
     var f = e.target.closest("[data-filter]");
-    if (f) { filter = f.getAttribute("data-filter"); loadTree(false); return; }
+    if (f) { filter = f.getAttribute("data-filter"); keepAddress(); loadTree(false); return; }
     var x = e.target.closest("[data-expand]");
-    if (x) { project = x.getAttribute("data-expand"); var sel = document.getElementById("map-project"); if (sel) sel.value = project === "none" ? "" : project; load(); return; }
-    if (e.target.closest("[data-clusters]")) { project = ""; data = null; var s2 = document.getElementById("map-project"); if (s2) s2.value = ""; load(); return; }
+    if (x) { pickProject(x.getAttribute("data-expand")); return; }
+    if (e.target.closest("[data-clusters]")) { pickProject(""); return; }
     var v = e.target.closest("[data-view]");
-    if (v) { view = v.getAttribute("data-view"); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
+    if (v) { view = v.getAttribute("data-view"); address.set("view", view); keepAddress(); paintViewSwitch(); render(); return; }
     // Expand all opens every row now on screen that has children; theirs open on demand in turn.
     var more = e.target.closest("[data-row-more]");
     if (more) { NM.rowMenu(more, "Tree actions", [["expand-all", "Expand all"], ["collapse-all", "Collapse all"]]); return; }
@@ -328,16 +384,59 @@
     }
     if (e.target.id === "collapse") { open = {}; tree.autoOpen = 0; render(); }
   });
-  document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
-  if (kind === "map") {
-    document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.server.projects.all({ include_archived: false }).then(function (r) {
-      var sel = document.getElementById("map-project");
-      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.items);
-    }).catch(function () {});
+  document.addEventListener("change", function (e) { if (e.target.id === "graph-project") pickProject(e.target.value); });
+  /* Find in tree: the server keeps each match with its parents and children, so a search reads
+     the matches, not the whole tree. */
+  var treeSearch = document.getElementById("tree-q"), searchTimer = null;
+  if (treeSearch) {
+    treeSearch.value = treeQ;
+    treeSearch.addEventListener("input", function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        var next = treeSearch.value.trim();
+        if (next === treeQ) return;
+        treeQ = next; tree = newTree(); open = {};
+        keepAddress(); loadTree(false);
+      }, 250);
+    });
   }
+  /* The key is shown on demand: what each icon means, and how progress counts. */
+  var keyButton = document.getElementById("tree-key"), keyClosedAt = 0;
+  if (keyButton) keyButton.addEventListener("click", function () {
+    // A second press closes it: the popover's outside-click handler has just done so.
+    if (Date.now() - keyClosedAt < 400) return;
+    var panel = document.createElement("div");
+    panel.className = "menu tree-key-pop"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Key");
+    panel.innerHTML = '<ul class="tree-key-list">' + LEGEND.map(function (l) { return "<li>" + NM.status(l[0]) + l[1] + "</li>"; }).join("") + "<li>" + NM.noteIcon() + "Note</li></ul>" +
+      '<p class="meta">Progress counts the tasks underneath, checklist tasks inside a story included.</p>';
+    keyButton.setAttribute("aria-expanded", "true");
+    NM.popover(panel, {
+      anchor: keyButton, arrows: false,
+      at: function (m) { var r = keyButton.getBoundingClientRect(); return { left: r.right - m.offsetWidth, top: r.bottom + 6 }; },
+      onClose: function () { keyClosedAt = Date.now(); keyButton.setAttribute("aria-expanded", "false"); },
+    });
+  });
+  if (kind === "map") {
+    paintViewSwitch();
+    RAIL.addEventListener("change", function (e) { narrow = e.matches; view = pickedView(); paintViewSwitch(); render(); });
+  }
+  document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-filter") === filter)); });
+  NM.server.projects.all({ include_archived: false }).then(function (r) {
+    var sel = document.getElementById("graph-project");
+    sel.innerHTML = '<option value="">All projects</option><option value="none">No project</option>' + NM.projectOptions(r.items, project);
+    sel.value = project;
+  }).catch(function () {});
   /* Map zoom and pan: buttons, Ctrl+wheel, + - 0 keys on the focused map, and dragging to move around.
      The drawing itself is untouched; only its displayed size changes, so links and focus keep working. */
+  // The whole map inside the panel's width and the window below the panel's top.
+  function fitZoom() {
+    var panel = document.getElementById("map-panel"), svg = panel && panel.querySelector("svg");
+    if (!svg) return mapZoom;
+    var pad = 16, room = window.innerHeight - panel.getBoundingClientRect().top - pad;
+    var byWidth = (panel.clientWidth - pad) / Number(svg.getAttribute("data-w"));
+    var byHeight = room / Number(svg.getAttribute("data-h"));
+    return Math.min(byWidth, Math.max(byHeight, MAP_ZOOM_MIN));
+  }
   function setMapZoom(next, cx, cy) {
     var panel = document.getElementById("map-panel"), svg = panel && panel.querySelector("svg");
     if (!svg) return;
@@ -346,6 +445,7 @@
     var ratio = z / mapZoom, ax = cx == null ? panel.clientWidth / 2 : cx, ay = cy == null ? panel.clientHeight / 2 : cy;
     var left = (panel.scrollLeft + ax) * ratio - ax, top = (panel.scrollTop + ay) * ratio - ay;
     mapZoom = z;
+    try { localStorage.setItem(MAP_ZOOM_KEY, String(z)); } catch (e) { /* private mode: the zoom lasts this visit */ }
     svg.setAttribute("width", String(Math.round(Number(svg.getAttribute("data-w")) * z)));
     svg.setAttribute("height", String(Math.round(Number(svg.getAttribute("data-h")) * z)));
     panel.scrollLeft = left; panel.scrollTop = top;
@@ -356,7 +456,7 @@
     var z = e.target.closest("[data-zoom]");
     if (!z) return;
     var how = z.getAttribute("data-zoom");
-    setMapZoom(how === "in" ? mapZoom * MAP_ZOOM_STEP : how === "out" ? mapZoom / MAP_ZOOM_STEP : 1);
+    setMapZoom(how === "in" ? mapZoom * MAP_ZOOM_STEP : how === "out" ? mapZoom / MAP_ZOOM_STEP : how === "fit" ? fitZoom() : 1);
   });
   document.addEventListener("keydown", function (e) {
     if (e.target.id !== "map-panel" || e.metaKey || e.ctrlKey || e.altKey) return;

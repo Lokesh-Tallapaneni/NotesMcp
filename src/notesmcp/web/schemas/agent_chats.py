@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pydantic import Field
+
 from notesmcp.web.schemas._base import WireModel
 from notesmcp.web.schemas.common import PageFields
 
@@ -14,6 +16,14 @@ class AgentChatMemberResponse(WireModel):
     state: str | None
     state_text: str | None
     workdir: str | None
+    # What an idle managed agent waits for ("Waiting for Coder"), else null.
+    waiting_for: str | None = None
+    # When it entered its state; when a usage limit lets it answer again (state limited).
+    state_since: str | None = None
+    resume_at: str | None = None
+    # What the person said a managed agent does ("Writes and runs tests"), else null.
+    role: str | None = None
+    about: str | None = None
 
 
 class AgentChatRecipientResponse(WireModel):
@@ -45,6 +55,19 @@ class AgentChatPostResponse(WireModel):
     recipients: list[AgentChatRecipientResponse]
     # Steps the turn behind an agent's answer took; 0 for anything else.
     steps: int
+    # Written on the agent's second try, after its session was restarted.
+    after_restart: bool = False
+    # Whole seconds the turn behind an agent's answer took; null for anything else.
+    took_s: int | None = None
+    # Held because agents kept answering each other, not by the chat's mode.
+    hop_limit: bool = False
+
+
+class AgentUnreadAnswerResponse(WireModel):
+    id: str
+    at: str
+    author: str
+    preview: str
 
 
 class AgentChatResponse(WireModel):
@@ -63,16 +86,37 @@ class AgentChatResponse(WireModel):
     preview_author: str | None
     # Agents' messages waiting for your approval.
     waiting: int
+    # A message for you that you have not opened yet.
+    unread: bool = False
+    # That message, which the latest post (the preview) may not be; null when nothing is unread.
+    unread_answer: AgentUnreadAnswerResponse | None = None
 
 
 class AgentChatsResponse(PageFields):
     items: list[AgentChatResponse]
 
 
+class AgentHeldMessageResponse(WireModel):
+    message_id: str
+    chat_id: str
+    chat_title: str
+    author: str
+    # The agent it is for.
+    to: str
+    body: str
+    created_at: str
+    # Held because agents kept answering each other, not by the chat's mode.
+    hop_limit: bool = False
+
+
 class AgentChatListResponse(WireModel):
     recent: list[AgentChatResponse]
     # Chats whose agents are neither running nor seen in the last 7 days.
     older: list[AgentChatResponse]
+    # Archived chats, newest activity first: shown apart, restored by hand.
+    archived: list[AgentChatResponse] = Field(default_factory=list)
+    # Agents' messages waiting for the person, oldest first, across chats.
+    held: list[AgentHeldMessageResponse] = Field(default_factory=list)
 
 
 class AgentChatStepResponse(WireModel):
@@ -87,6 +131,23 @@ class AgentChatStepsResponse(WireModel):
     items: list[AgentChatStepResponse]
 
 
+class AgentChatSearchHitResponse(WireModel):
+    chat_id: str
+    chat_title: str
+    archived: bool
+    post_id: str
+    # "You", the agent's name, or NotesMCP.
+    author: str
+    created_at: str
+    # The post on one line, cut around the first match with an ellipsis.
+    snippet: str
+
+
+class AgentChatSearchResponse(WireModel):
+    # Newest first, at most 30.
+    items: list[AgentChatSearchHitResponse]
+
+
 class AgentChatProgressResponse(WireModel):
     agent_id: str
     turn_id: str
@@ -97,6 +158,9 @@ class AgentChatProgressResponse(WireModel):
     more_steps: int
     # The last live event this holds; a client applies only the events after it.
     part: int
+    # The finished blocks of text as markdown; the lines after stable_lines are still open.
+    html: str = ""
+    stable_lines: int = 0
 
 
 class AgentChatViewResponse(WireModel):

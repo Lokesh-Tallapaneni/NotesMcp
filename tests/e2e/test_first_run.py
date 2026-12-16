@@ -44,7 +44,8 @@ def _flow(base: str, token: str) -> dict[str, Any]:
         page.fill("input[name=confirm]", MINE)
         page.get_by_role("button", name="Set password and continue").click()
         page.wait_for_url("**/settings/setup")
-        page.locator("[data-reach-first]").get_by_role("button", name="Done").click()
+        page.locator("[data-reach-first]").get_by_role("button", name="Continue").click()
+        page.locator("[data-reach-first]").get_by_role("button", name="Finish").click()
         page.wait_for_url("**/welcome")
         out["account_row"] = page.locator("#account").is_visible()
         # an empty workspace is one Get started card, not nine empty blocks

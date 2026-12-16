@@ -13,7 +13,26 @@
     ["today", "Due today", function (t) { return !t.done && t.due_at && NM.day(t.due_at) === "Today"; }],
     ["waiting", "Waiting", function (t) { return t.status === "waiting"; }],
     ["nodue", "No due date", function (t) { return !t.done && !t.due_at; }],
+    // Shown only while chosen: the Ready column of Insights (neither overdue nor waiting) opens it.
+    ["open", "Ready", function (t) { return t.status === "open"; }, true],
   ];
+  /* One Insights cell (/tasks?project_id=…&tab=…&label=…): the server narrows every page to it, as
+     Insights counted it, and a chip names it until it is cleared. */
+  var CELL_KEYS = ["project_id", "tag", "due_week", "assignee", "include_snoozed"];
+  state.cell = (function () {
+    var url = new URLSearchParams(location.search), cell = {}, any = false;
+    CELL_KEYS.forEach(function (k) { if (url.get(k)) { cell[k] = url.get(k); any = true; } });
+    if (url.get("source")) state.source = url.get("source");
+    if (TABS.some(function (t) { return t[0] === url.get("tab"); })) state.tab = url.get("tab");
+    if (!any) return null;
+    cell.label = url.get("label") || "the cell you opened";
+    return cell;
+  })();
+  function paintCell() {
+    var host = document.getElementById("cell-chip");
+    host.hidden = !state.cell;
+    host.innerHTML = state.cell ? '<span class="pill">' + (state.cell.include_snoozed === "false" ? "As counted in Insights: " : "Only ") + "<b>" + NM.esc(state.cell.label) + '</b><button type="button" data-cell-clear aria-label="Show every task">×</button></span>' : "";
+  }
 
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
@@ -47,7 +66,12 @@
 
   var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
   var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
-  var GROUPS = [["project", "Project"], ["status", "Status"], ["due", "Due"], ["none", "None"]];
+  var GROUPS = [["project", "Project"], ["status", "Status"], ["source", "Source"], ["due", "Due"], ["none", "None"]];
+  /* With one source every row would share one group, so Source is offered only with two or more. */
+  function groups() {
+    var many = NM.sourceNames && NM.sourceNames.length > 1;
+    return GROUPS.filter(function (g) { return g[0] !== "source" || many || state.group === "source"; });
+  }
   function opts(attr, list, cur) {
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
   }
@@ -59,7 +83,7 @@
   function renderSheet() {
     var sources = sourceOptions();
     document.getElementById("sheet-body").innerHTML =
-      '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
+      '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", groups(), state.group) + "</div>" +
       (state.group === "status" ? '<div class="sheet-sec"><h3>Show as</h3>' + opts("data-sheet-layout", [["list", "List"], ["board", "Board"]], state.layout) + "</div>" : "") +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
       // One source is nothing to choose between ("All" plus that one).
@@ -68,20 +92,45 @@
       '<div class="sheet-sec"><label class="s-13313b1"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
       '<div class="sheet-sec"><button type="button" class="btn s-0466783" id="sheet-save-view">Save as view</button></div>';
   }
-  function renderDisplay() {
+  /* Desktop: Filter and Display each open a menu under their button; their switches and segments are
+     static markup, so only the chips are drawn here. */
+  var POPS = { "open-filter": "filter-pop", "open-display": "display-pop" };
+  function renderPops() {
     var sources = sourceOptions();
-    document.getElementById("display-pop").innerHTML =
-      '<div class="sheet-sec s-772c600"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
-      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
+    document.getElementById("filter-src").innerHTML = sources.length > 2 ? '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" : "";
+    document.getElementById("order-opts").innerHTML = opts("data-sheet-o", ORDERS, state.order);
   }
-  function closeDisplay() {
-    var pop = document.getElementById("display-pop"), btn = document.getElementById("open-display");
-    if (pop.hidden) return false;
-    pop.hidden = true; btn.setAttribute("aria-expanded", "false");
-    return true;
+  function openPop(btnId) {
+    closePops();
+    renderPops();
+    syncGroupSeg();
+    document.getElementById(POPS[btnId]).hidden = false;
+    document.getElementById(btnId).setAttribute("aria-expanded", "true");
+  }
+  function openPopButton() {
+    var open = Object.keys(POPS).filter(function (btnId) { return !document.getElementById(POPS[btnId]).hidden; })[0];
+    return open ? document.getElementById(open) : null;
+  }
+  /* Closes the open menu and returns its button, or null when none was open. */
+  function closePops() {
+    var opener = openPopButton();
+    if (!opener) return null;
+    document.getElementById(POPS[opener.id]).hidden = true;
+    opener.setAttribute("aria-expanded", "false");
+    return opener;
+  }
+  /* The Filter button counts the filters that narrow the list, so a hidden one is never forgotten. */
+  function syncFilterCount() {
+    var n = (state.mine ? 1 : 0) + (state.showDone ? 1 : 0) + (state.source !== "all" ? 1 : 0);
+    document.getElementById("filter-n").textContent = n ? String(n) : "";
+    document.getElementById("open-filter").setAttribute("aria-label", n ? "Filter, " + n + " on" : "Filter");
   }
   function syncGroupSeg() {
-    document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false"); });
+    var offered = groups().map(function (g) { return g[0]; });
+    document.querySelectorAll("#group button").forEach(function (b) {
+      b.hidden = offered.indexOf(b.getAttribute("data-g")) === -1;
+      b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false");
+    });
   }
 
   // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
@@ -101,8 +150,15 @@
   }
 
   document.addEventListener("keydown", function (e) {
-    var tab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view]") : null;
-    if (tab) { e.preventDefault(); deleteView(tab.getAttribute("data-view")); }
+    var tab = (e.key === "Delete" || e.key === "F2") && e.target.closest ? e.target.closest("[data-view]") : null;
+    if (!tab) return;
+    e.preventDefault();
+    if (e.key === "F2") openViewDialog(tab.getAttribute("data-view"));
+    else deleteView(tab.getAttribute("data-view"));
+  });
+  document.addEventListener("dblclick", function (e) {
+    var tab = e.target.closest ? e.target.closest("[data-view]") : null;
+    if (tab) openViewDialog(tab.getAttribute("data-view"));
   });
 
   function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.items.filter(function (t) { return !t.done; }).length; }
@@ -110,13 +166,14 @@
   var STALE_MS = 30000;
   function renderTabs() {
     var host = document.getElementById("tabs");
-    host.innerHTML = TABS.map(function (t) {
+    host.innerHTML = TABS.filter(function (t) { return !t[3] || state.tab === t[0]; }).map(function (t) {
       // Tabs count open tasks, also with Show done on; a paged or server-narrowed list uses the server's counts.
       var n = (state.data.next_cursor || state.data.tab !== "all") && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.items.filter(function (r) { return !r.done && t[2](r); }).length;
+      if (n === undefined) n = state.data.total;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
+      return '<span class="tab-wrap s-f1fab47"><button type="button" role="tab" class="tab" data-view="' + NM.esc(v.id) + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="F2 Delete" title="Saved view (double-click or F2 to rename, Delete to remove)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet s-ca0e247" data-view-del="' + NM.esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
     }).join("");
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -128,6 +185,7 @@
   function groupKey(t) {
     if (state.group === "project") return t.project_name || "No project";
     if (state.group === "status") return { overdue: "Overdue", waiting: "Waiting", open: "Open", done: "Done" }[t.status];
+    if (state.group === "source") return NM.srcName(t.source);
     if (state.group === "due") {
       if (!t.due_at) return "No due date";
       var d = NM.day(t.due_at);
@@ -164,10 +222,11 @@
       '<div class="task" tabindex="0" data-id="' + NM.esc(t.id) + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       (t.status === "done" ? NM.status(t.status) : '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>") +
-      '<div class="s-3922d32"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
+      // The row is the tab stop (Enter opens it), so its title link is not a second one.
+      '<div class="s-3922d32"><a class="t-title" href="/item/' + encodeURIComponent(t.id) + '" tabindex="-1" draggable="false">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
-      '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
+      '<div class="t-src">' + NM.srcTag(t.source, t.ref, t.external_url) + "</div></div>"
     );
   }
 
@@ -176,7 +235,7 @@
   function onBoard() { return state.group === "status" && state.layout === "board"; }
   function syncLayout() {
     var seg = document.getElementById("layout");
-    seg.hidden = state.group !== "status";
+    document.getElementById("layout-sec").hidden = state.group !== "status";
     seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-layout") === state.layout)); });
   }
   function showBoard(on) {
@@ -223,9 +282,10 @@
       if (state.q) filters.push("“" + state.q + "”");
       if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
       if (state.mine) filters.push("Assigned to me");
+      if (state.cell) filters.push(state.cell.label);
       if (state.source !== "all") filters.push(state.source);
-      // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
-      host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine)
+      // A server-side search or an Insights cell that finds nothing is "Nothing matches", not an empty workspace.
+      host.innerHTML = (!total && !state.data.next_cursor && !searched && state.data.tab === "all" && !state.mine && !state.cell)
         ? '<div class="empty"><b class="empty-title">No tasks yet</b><p class="u-my-8-12">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item="task">New task</button></div>'
         : '<div class="empty"><b class="empty-title">Nothing matches</b><p class="meta u-my-8-12">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(localFilters());
       return;
@@ -278,7 +338,9 @@
   }
   // The cursor is bound to the filters, so every page of one list sends the same ones.
   function pageQuery(cursor, tab) {
-    return { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
+    var query = { cursor: cursor, include_done: state.showDone ? "true" : null, q: state.q.trim(), assignee: state.mine ? "me" : null, tab: tab && tab !== "all" ? tab : null, source: state.source !== "all" ? state.source : null };
+    if (state.cell) CELL_KEYS.forEach(function (k) { if (state.cell[k] && !(k === "assignee" && state.mine)) query[k] = state.cell[k]; });
+    return query;
   }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
@@ -304,19 +366,37 @@
     document.getElementById("bulk-n").textContent = state.sel.size + " selected" + (hidden ? ", " + hidden + " not shown" : "");
   }
 
+  /* Below 1200 px the list takes the full width, so the peek opens as a sheet over it instead of under it. */
+  var NARROW = NM.below("wide");
+  function peekSheet() { return document.getElementById("peek-sheet"); }
+  function openPeekSheet() { var s = peekSheet(); if (s && !s.open && state.focus) s.showModal(); }
+  function closePeekSheet() { var s = peekSheet(); if (s && s.open) s.close(); }
+  // From 1200 px the sheet is hidden and the peek is the side panel: close the sheet (a hidden modal leaves
+  // the page inert) and show the same task beside the list, with focus on its row.
+  NARROW.addEventListener("change", function (e) {
+    var s = peekSheet();
+    if (e.matches || !s || !s.open) return;
+    s.close();
+    peek(state.focus); renderList();
+    var row = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    if (row) row.focus();
+  });
   function peek(id) {
     state.focus = id;
-    document.getElementById("task-cols").classList.toggle("no-peek", !id);
+    var narrow = NARROW.matches;
+    document.getElementById("task-cols").classList.toggle("no-peek", !id || narrow);
     var t = state.data.items.filter(function (x) { return x.id === id; })[0];
-    var host = document.getElementById("peek");
-    if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
+    var host = document.getElementById(narrow ? "peek-sheet-body" : "peek");
+    document.getElementById(narrow ? "peek" : "peek-sheet-body").innerHTML = "";
+    if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; if (narrow) closePeekSheet(); return; }
     host.innerHTML =
-      '<div class="s-a3d12b9"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
+      '<div class="s-a3d12b9">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
+      (narrow ? '<button type="button" class="btn quiet" data-close-peek>Close</button>' : "") + "</div>" +
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
-      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);
@@ -340,7 +420,7 @@
     });
   }
 
-  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); }
+  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); syncFilterCount(); }
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#show-more")) return;
     state.shown += 100;
@@ -439,8 +519,9 @@
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
       var hadSearch = !!state.q;
-      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all";
+      var wasNarrowed = state.mine || state.source !== "all" || state.data.tab !== "all" || !!state.cell;
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
+      clearCell();
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
       if (hadSearch || wasNarrowed) { searched = ""; load(true); } else paint();
       return;
@@ -461,13 +542,14 @@
       return;
     }
     var dlg = document.getElementById("sheet");
-    if (e.target.closest("#open-display")) {
-      var pop = document.getElementById("display-pop");
-      if (pop.hidden) { renderDisplay(); pop.hidden = false; e.target.closest("#open-display").setAttribute("aria-expanded", "true"); } else closeDisplay();
+    var popBtn = e.target.closest("#open-filter, #open-display");
+    if (popBtn) {
+      // A phone has no room for two menus: Filter opens one sheet holding both.
+      if (NM.below("rail").matches) { renderSheet(); dlg.showModal(); return; }
+      if (popBtn.getAttribute("aria-expanded") === "true") closePops(); else openPop(popBtn.id);
       return;
     }
-    if (!e.target.closest("#display-pop")) closeDisplay();
-    if (e.target.closest("#open-sheet")) { renderSheet(); dlg.showModal(); return; }
+    if (!e.target.closest(".pop-panel")) closePops();
     if (e.target.closest("#sheet-done") || e.target === dlg) { dlg.close(); return; }
     if (e.target.id === "sheet-save-view") { dlg.close(); document.getElementById("save-view").click(); return; }
     var sg = e.target.closest("[data-sheet-g]"), so = e.target.closest("[data-sheet-o]"), ss = e.target.closest("[data-sheet-s]");
@@ -476,7 +558,7 @@
       if (so) state.order = so.getAttribute("data-sheet-o");
       var sourceWas = state.source;
       if (ss) state.source = ss.getAttribute("data-sheet-s");
-      syncGroupSeg(); renderSheet(); if (!document.getElementById("display-pop").hidden) renderDisplay();
+      syncGroupSeg(); renderSheet(); if (openPopButton()) renderPops(); syncFilterCount();
       // The source is filtered on the server, so a paged list never hides a match past the loaded rows.
       if (state.source !== sourceWas) narrow(); else paint();
       return;
@@ -498,21 +580,45 @@
       if (k === "clear") { state.sel.clear(); renderList(); renderBulk(); } else if (k === "snooze") { var ids = Array.from(state.sel); NM.pickSnooze(b).then(function (ch) { if (ch) act("snooze", ids, ch.until); }); } else act(k, Array.from(state.sel));
       return;
     }
+    if (e.target.closest("[data-close-peek]") || e.target === peekSheet()) { closePeekSheet(); return; }
     var a = e.target.closest("[data-act]");
-    if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one, undefined, a); return; }
+    if (a) {
+      var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")], fromSheet = !!a.closest("#peek-sheet");
+      if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (!ch) return; if (fromSheet) closePeekSheet(); act("snooze", one, ch.until); }); }
+      else { if (fromSheet) closePeekSheet(); act(kind2, one, undefined, a); }
+      return;
+    }
     var r = e.target.closest(".task[data-id]");
+    var link = r && e.target.closest("a[href]");
+    // A link in a row (the source chip) opens its page, never the peek.
+    if (link && !link.classList.contains("t-title")) return;
     if (r) {
       var id = r.getAttribute("data-id");
-      if (isLiftClick(e)) return;
+      if (isLiftClick(e)) { if (link) e.preventDefault(); return; }
+      // The title opens the task's page where the peek has no room, and on a modified click anywhere; a plain
+      // click on a wide screen peeks as the rest of the row does, and while picking rows on a phone it picks.
+      if (link) {
+        var picking = state.sel.size && PHONE.matches;
+        if (!picking && (NARROW.matches || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+        e.preventDefault();
+      }
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); if (NARROW.matches) openPeekSheet(); }
     }
   });
 
   /* On a phone, as in the Android app: a long press selects a row, then a tap adds or removes rows. */
-  var PHONE = window.matchMedia("(max-width: 860px)"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  var PHONE = NM.below("rail"), PRESS_MS = 500, PRESS_SLOP_PX = 10, LIFT_CLICK_MS = 1000;
+  // From 600 px the Filter sheet is hidden (Filter and Display are menus there): close it, focus Filter.
+  PHONE.addEventListener("change", function (e) {
+    var sheet = document.getElementById("sheet");
+    if (e.matches || !sheet || !sheet.open) return;
+    sheet.close();
+    var filter = document.getElementById("open-filter");
+    if (filter) filter.focus();
+  });
   // held: a press that selected and is still down; lifted: where it was let go, until its own click arrives.
   var press = null, held = null, lifted = null;
   function near(e, at) { return Math.abs(e.clientX - at.x) + Math.abs(e.clientY - at.y) <= PRESS_SLOP_PX; }
@@ -541,7 +647,8 @@
   }
   document.addEventListener("pointerdown", function (e) {
     var r = e.pointerType === "touch" && e.target.closest(".task[data-id]");
-    if (!r || e.target.closest("a, button, input")) return;
+    // The title link is the row itself under a finger: holding it selects, like the rest of the row.
+    if (!r || e.target.closest("a:not(.t-title), button, input")) return;
     endPress();
     press = { x: e.clientX, y: e.clientY, id: r.getAttribute("data-id"), timer: setTimeout(holdPress, PRESS_MS) };
   });
@@ -568,8 +675,23 @@
       searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
     }
   });
+  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them. */
+  var KEYS_USED = "nm-task-keys-used";
+  function keysUsed() { try { return localStorage.getItem(KEYS_USED) === "1"; } catch (_) { return false; } }
+  function rememberKeysUsed() { try { localStorage.setItem(KEYS_USED, "1"); } catch (_) { /* nothing to keep it in */ } }
+  if (keysUsed()) {
+    document.getElementById("task-keys").hidden = true;
+    document.querySelector("[data-open-keymap]").hidden = false;
+  }
+  // Space and Enter also press buttons, so they count only on a task row.
+  function isRowKey(e) {
+    if (NM.isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === "j" || e.key === "k" || e.key === "x" || e.key === "X" || e.key === "e") return true;
+    return (e.key === " " || e.key === "Enter") && !!(e.target.closest && e.target.closest(".task[data-id]"));
+  }
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }
+    if (state.data && isRowKey(e) && !keysUsed()) rememberKeysUsed();
+    if (e.key === "Escape") { var opener = closePops(); if (opener) { opener.focus(); return; } }
     // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
     if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;
@@ -581,11 +703,16 @@
     if (e.key === "j" || e.key === "k") {
       var n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)))];
       if (n) { peek(n.getAttribute("data-id")); renderList(); var f = document.querySelector('.task[data-id="' + state.focus + '"]'); if (f) f.scrollIntoView({ block: "nearest" }); }
-    } else if (e.key === "x" && state.focus) {
+    } else if ((e.key === "x" || e.key === "X") && state.focus && e.shiftKey) {
+      // Shift X picks the row for bulk actions; plain X completes it, as on Today, Inbox and a project.
       if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
       renderList(); renderBulk();
+    } else if ((e.key === "x" || e.key === "X") && state.focus) {
+      // A task that is already done has no Complete control, so X leaves it alone, as the other lists do.
+      var tick = document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"] [data-act="done"]');
+      if (tick) act("done", [state.focus], null, tick);
     } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
-      e.preventDefault(); peek(t.getAttribute("data-id")); renderList();
+      e.preventDefault(); peek(t.getAttribute("data-id")); renderList(); if (NARROW.matches) openPeekSheet();
     } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }
     else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
   });
@@ -639,8 +766,24 @@
   });
 
   var vdlg = document.getElementById("view-dialog");
+  // One dialog saves the current choices as a new view, or (given a view id) renames that view.
+  var renaming = null;
+  function openViewDialog(id) {
+    var view = id ? state.views.filter(function (v) { return v.id === id; })[0] : null;
+    if (id && !view) return;
+    renaming = view ? view.id : null;
+    document.getElementById("vd-h").textContent = view ? "Rename view" : "Save this view";
+    document.getElementById("vd-save").textContent = view ? "Rename" : "Save view";
+    document.getElementById("vd-hint").hidden = !!view;
+    document.getElementById("vd-err").textContent = "";
+    var field = document.getElementById("vd-name");
+    field.value = view ? view.name : "";
+    vdlg.showModal();
+    field.focus();
+    if (view) field.select();
+  }
   document.addEventListener("click", function (e) {
-    if (e.target.id === "save-view") { document.getElementById("vd-err").textContent = ""; document.getElementById("vd-name").value = ""; vdlg.showModal(); document.getElementById("vd-name").focus(); return; }
+    if (e.target.id === "save-view") { openViewDialog(null); return; }
     if (e.target.id === "vd-cancel") { vdlg.close(); return; }
     var pick = e.target.closest("[data-view]");
     if (pick) {
@@ -660,8 +803,25 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    var done = renaming
+      ? NM.server.savedViews.rename(renaming, name).then(function (v) { vdlg.close(); NM.toast("Renamed view: " + v.name); return loadViews(); })
+      : NM.server.savedViews.save("tasks", name, currentState()).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view: " + v.name); return loadViews(); });
+    done.catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
+  function clearCell() {
+    if (!state.cell) return;
+    state.cell = null;
+    history.replaceState(null, "", location.pathname);
+    paintCell();
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("[data-cell-clear]")) return;
+    if (state.tab === "open") state.tab = "all";
+    clearCell();
+    document.getElementById("filter").focus();
+    narrow();
+  });
+  paintCell();
   loadViews();
   load();
   /* Ctrl+K acts on the selected rows, or the row you are on. */

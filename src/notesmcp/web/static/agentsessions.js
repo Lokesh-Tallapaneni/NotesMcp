@@ -11,7 +11,9 @@
     full: "It may run any command on this computer, without asking. Use only for a folder you trust it with."
   };
   var DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
-  var LABEL = { start: "Start", stop: "Stop", restart: "Restart" };
+  var LABEL = { start: "Start", stop: "Stop agent", restart: "Restart" };
+  // A start usually takes a few seconds; past this the line says it is slow, before the runtime's own timeout ends it with a reason.
+  var SLOW_START_S = 30;
 
   function two(n) { return (n < 10 ? "0" : "") + n; }
   function elapsed(secs) {
@@ -22,6 +24,11 @@
   function stateLine(v, now) {
     var state = v.state_text;
     if (v.state === "working" && v.working_since) state += " " + elapsed(secondsBetween(v.working_since, now));
+    if (v.state === "starting" && v.state_since) {
+      var secs = secondsBetween(v.state_since, now);
+      state += " " + elapsed(secs) + (secs >= SLOW_START_S ? ", longer than usual" : "");
+    }
+    if (v.state === "limited" && v.resume_at) state += " until " + NM.clockIn(new Date(v.resume_at));
     if (v.state === "failed" && v.last_error) state += ": " + v.last_error;
     return [v.runtime_label, state, MODES[v.permission_mode] || v.permission_mode].join(" · ");
   }
@@ -69,11 +76,13 @@
       dialog.innerHTML = '<form id="agent-session-form" class="as-form"><h2 class="h2 u-text-18">New agent</h2>' +
         '<p class="meta">NotesMCP starts it now and with the server, and it answers every message sent to it.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Planner"><span class="meta">You and other agents send messages to this name.</span></label>' +
+        '<label class="s-fae00db"><span>Role (optional)</span><input class="field" name="role" maxlength="120" autocomplete="off" placeholder="Writes and runs tests"><span class="meta">Sent with every message, so it knows its job in a group.</span></label>' +
         '<label class="s-fae00db"><span>Runtime</span><select class="field" name="runtime">' + choices + "</select>" + (missing ? '<span class="meta">' + missing + ".</span>" : "") + "</label>" +
-        '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="C:\\work\\project"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' +
+        '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="' + NM.esc(data.workdir_example) + '"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">What it may do</legend><div class="seg" role="group" aria-label="What it may do">' +
         Object.keys(MODES).map(function (m) { return '<button type="button" data-as-mode="' + m + '" aria-pressed="' + (m === "read-only") + '">' + MODES[m] + "</button>"; }).join("") +
-        '</div><p class="meta" data-as-mode-note>' + MODE_NOTES["read-only"] + "</p></fieldset>" +
+        '</div><p class="meta" data-as-mode-note>' + MODE_NOTES["read-only"] + "</p>" +
+        '<label class="as-full-ok" hidden><input type="checkbox" name="full_ok"> I trust it to run any command on this computer</label></fieldset>' +
         '<label class="s-fae00db"><span>Projects it can reach</span><select class="field" name="project"><option value="">Every project</option></select></label>' +
         '<label class="s-fae00db"><span>Model (optional)</span><input class="field" name="model" autocomplete="off" placeholder="The runtime\'s default"></label>' +
         '<p class="due-over" id="as-form-err" role="alert"></p>' +
@@ -88,11 +97,17 @@
         if (select) select.insertAdjacentHTML("beforeend", NM.projectOptions(r.items.filter(function (p) { return !p.archived; }), ""));
       }, function () { /* every project stays the choice */ });
     }
+    function fullGate() {
+      var form = document.getElementById("agent-session-form");
+      if (!form) return;
+      var full = form.querySelector('[data-as-mode="full"][aria-pressed="true"]');
+      form.querySelector("[type=submit]").disabled = !data.runtimes.some(function (r) { return r.available; }) || !!(full && !form.elements.full_ok.checked);
+    }
     function submit(form) {
       var err = document.getElementById("as-form-err"), save = form.querySelector("[type=submit]");
       var mode = form.querySelector("[data-as-mode][aria-pressed=true]").getAttribute("data-as-mode");
-      var project = form.elements.project.value, model = form.elements.model.value.trim();
-      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null };
+      var project = form.elements.project.value, model = form.elements.model.value.trim(), role = form.elements.role.value.trim();
+      var body = { name: form.elements.name.value.trim(), runtime: form.elements.runtime.value, workdir: form.elements.workdir.value.trim(), permission_mode: mode, projects: project ? [project] : [], model: model || null, role: role || null };
       save.disabled = true; err.textContent = "";
       NM.server.agentSessions.create(body).then(function (v) {
         dialog.close();
@@ -108,7 +123,14 @@
       if (btn.hasAttribute("data-as-mode")) {
         var mode = btn.getAttribute("data-as-mode");
         dialog.querySelectorAll("[data-as-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
-        dialog.querySelector("[data-as-mode-note]").textContent = MODE_NOTES[mode];
+        var note = dialog.querySelector("[data-as-mode-note]"), full = mode === "full";
+        note.textContent = MODE_NOTES[mode];
+        // Full access runs any command: it reads as a warning and needs a tick before Create agent works.
+        note.className = full ? "due-over" : "meta";
+        var ok = dialog.querySelector(".as-full-ok");
+        ok.hidden = !full;
+        ok.querySelector("input").checked = false;
+        fullGate();
         return;
       }
       if (btn.hasAttribute("data-as-delete-go")) {
@@ -121,6 +143,7 @@
         }).catch(function (err) { btn.disabled = false; document.getElementById("as-delete-err").textContent = err.message; });
       }
     });
+    dialog.addEventListener("change", function (e) { if (e.target.name === "full_ok") fullGate(); });
     dialog.addEventListener("submit", function (e) {
       if (e.target.id !== "agent-session-form") return;
       e.preventDefault();

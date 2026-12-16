@@ -37,16 +37,16 @@ import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogToast
-import app.notesmcp.android.ui.feature.projects.CatalogUiState
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
-import app.notesmcp.android.ui.feature.tasks.BatchNotice
 import app.notesmcp.android.ui.feature.tasks.BatchToast
+import app.notesmcp.android.ui.feature.tasks.changedTheList
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,18 +67,19 @@ fun ArchiveRoute(
     val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var headerMenu by rememberSaveable { mutableStateOf(false) }
     // A restore (or its Undo) changes what is archived, so the list is read again.
-    LaunchedEffect(batchState.notice?.id) { if (batchState.notice is BatchNotice.Done) viewModel.refreshNow() }
+    LaunchedEffect(batchState.notice?.id) { if (batchState.notice?.changedTheList() == true) viewModel.refreshNow() }
     Box(modifier) {
-        ResourceRoute(viewModel, stringResource(R.string.archive_title)) { archived ->
-            archiveRows(
-                archived.notes,
-                state,
-                catalog::onEvent,
-                onOpen,
-                askDelete = { confirming = it },
-                openMenu = { menuFor = it }
-            )
+        // The most dangerous action waits in the header menu, so the list starts with the archived items.
+        ResourceRoute(
+            viewModel,
+            stringResource(R.string.archive_title),
+            headerEnd = {
+                if (items.isNotEmpty()) ArchiveMenuButton { headerMenu = true }
+            }
+        ) { archived ->
+            archiveRows(archived.notes, onOpen, openMenu = { menuFor = it })
             if (archived.left > 0) {
                 item(key = "load-more", contentType = "load-more") {
                     LoadMoreRow(archived.left, loading) {
@@ -96,6 +97,12 @@ fun ArchiveRoute(
         }
         CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
         BatchToast(batchState.notice, batch::onEvent, Modifier.align(Alignment.BottomCenter))
+        ArchiveMenu(
+            visible = headerMenu,
+            adminAvailable = state.adminAvailable,
+            onAdminOnly = { catalog.onEvent(CatalogEvent.TappedAdminOnly) },
+            close = { headerMenu = false }
+        ) { confirming = ALL_ARCHIVED }
         ArchiveRowMenu(
             items.firstOrNull { it.id == menuFor },
             state.adminAvailable,
@@ -190,29 +197,35 @@ internal fun ArchiveRowMenu(
 
 private const val ALL_ARCHIVED = "*"
 
+/** The header's ⋯; its sheet, [ArchiveMenu], is drawn outside the list, since a list row has no height to fill. */
+@Composable
+internal fun ArchiveMenuButton(onOpen: () -> Unit) {
+    HeaderIconButton(R.drawable.ic_more, stringResource(R.string.archive_actions), onOpen)
+}
+
+/** Empty the archive, which asks first and names how many go; a key without admin is told why not. */
+@Composable
+internal fun ArchiveMenu(
+    visible: Boolean,
+    adminAvailable: Boolean,
+    onAdminOnly: () -> Unit,
+    close: () -> Unit,
+    onEmpty: () -> Unit
+) {
+    BottomSheet(visible = visible, onDismiss = close) {
+        MenuItem(stringResource(R.string.archive_empty_title), null, {
+            close()
+            if (adminAvailable) onEmpty() else onAdminOnly()
+        })
+    }
+}
+
 internal fun LazyListScope.archiveRows(
     items: List<NoteSummary>,
-    state: CatalogUiState,
-    onCatalog: (CatalogEvent) -> Unit,
     onOpen: (String) -> Unit,
-    askDelete: (String) -> Unit,
     openMenu: (String) -> Unit = {}
 ) {
-    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
     if (items.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.archive_empty)) }
-    if (items.isNotEmpty()) {
-        item(key = "empty-all", contentType = "actions") {
-            Guarded(state.adminAvailable, explain) {
-                AppButton(
-                    stringResource(R.string.archive_empty_title),
-                    { askDelete(ALL_ARCHIVED) },
-                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                    style = ButtonStyle.DANGER,
-                    enabled = state.adminAvailable
-                )
-            }
-        }
-    }
     items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))

@@ -1,62 +1,46 @@
 {% extends "shell.html" %}
 {% from "_macros.html" import page_head with context %}
-{% block head %}<style>
-.filter-btn{display:none}
-dialog.sheet{border:0;padding:8px 16px 24px;background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
-dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
-.grab{width:40px;height:4px;border-radius:999px;background:var(--line-strong);margin:4px auto 12px}
-.sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.sheet-sec{padding:12px 0;border-top:1px solid var(--line)}
-.sheet-sec h3{margin:0 0 8px;font:var(--type-caption-strong);color:var(--ink-2)}
-.sheet-opts{display:flex;gap:8px;flex-wrap:wrap}
-/* The label wraps with its control, never alone at the end of a line. */
-.group-by{display:flex;align-items:center;gap:8px}
-@media (max-width:860px){
-  .filter-btn{display:inline-flex;flex:none}
-  /* The filter button sits beside the search field, so the header needs no row of actions. */
-  .desk-actions{display:none!important}
-  .filter-bar{flex-wrap:nowrap!important}
-  .filter-bar #filter{flex:1 1 0;min-width:0;width:auto!important}
-  .group-ctl{display:none}
-  label.filter-row{display:none!important}
-  .t-chk{display:none}
-  #save-view{display:none}
-  body.v3 .task input[type="checkbox"]{display:none}
-  body.v3 .task-list.selecting .task input[type="checkbox"]{display:inline-grid}
-  body.v3 .task-list.selecting .task{grid-template-columns:auto 22px minmax(0,1fr) auto}
-  .task{-webkit-touch-callout:none}
-  dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
-}
-@media (min-width:861px){dialog.sheet{display:none!important}}
-@keyframes sheet-in{from{transform:translateY(100%)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
-</style>{% endblock %}
+{% block page %}tasks{% endblock %}
 {% block content %}
 {% call page_head("Tasks") %}
   <div class="hstack desk-actions"><button type="button" class="btn" id="save-view">Save view</button></div>
 {% endcall %}
 
+<div id="cell-chip" class="hstack wrap u-mb-8" hidden></div>
 <div class="tabs ink s-99fb937" role="tablist" aria-label="Task views" id="tabs"></div>
 
+{#- Search, then Filter (what is listed) and Display (how it is shown); a phone opens both in one sheet. #}
 <div class="s-aed5bfb filter-bar">
   <input class="field s-3d7a598" id="filter" type="search" placeholder="Search title, #tag, project or assignee" aria-label="Search tasks">
-  <button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog" aria-label="Filter and display">Filter</button>
-  <label class="muted filter-row s-25b5288"><input type="checkbox" id="assigned-me"> Assigned to me</label>
-  <label class="muted filter-row s-25b5288"><input type="checkbox" id="show-done"> Show done</label>
-  <div class="group-ctl group-by s-6d00061">
-    <span class="muted" aria-hidden="true">Group by</span>
-    <div class="seg" id="group" role="group" aria-label="Group by">
-      <button type="button" data-g="project" aria-pressed="true">Project</button>
-      <button type="button" data-g="status" aria-pressed="false">Status</button>
-      <button type="button" data-g="due" aria-pressed="false">Due</button>
-      <button type="button" data-g="none" aria-pressed="false">None</button>
+  <div class="pop-anchor">
+    <button type="button" class="btn" id="open-filter" aria-haspopup="true" aria-expanded="false" aria-controls="filter-pop">Filter<span class="btn-n" id="filter-n"></span></button>
+    <div id="filter-pop" class="menu pop-panel" role="dialog" aria-label="Filter" hidden>
+      <label class="sheet-sec s-772c600 s-13313b1"><span>Assigned to me</span><input type="checkbox" role="switch" id="assigned-me"></label>
+      <label class="sheet-sec s-13313b1"><span>Show done</span><input type="checkbox" role="switch" id="show-done"></label>
+      <div id="filter-src"></div>
     </div>
   </div>
-  <div class="seg group-ctl" id="layout" role="group" aria-label="Show as" hidden>
-    <button type="button" data-layout="list" aria-pressed="true">List</button>
-    <button type="button" data-layout="board" aria-pressed="false">Board</button>
+  <div class="pop-anchor phone-hide">
+    <button type="button" class="btn" id="open-display" aria-haspopup="true" aria-expanded="false" aria-controls="display-pop">Display</button>
+    <div id="display-pop" class="menu pop-panel" role="dialog" aria-label="Display" hidden>
+      <div class="sheet-sec s-772c600"><h3 id="group-h">Group by</h3>
+        <div class="seg" id="group" role="group" aria-labelledby="group-h">
+          <button type="button" data-g="project" aria-pressed="true">Project</button>
+          <button type="button" data-g="status" aria-pressed="false">Status</button>
+          <button type="button" data-g="source" aria-pressed="false" hidden>Source</button>
+          <button type="button" data-g="due" aria-pressed="false">Due</button>
+          <button type="button" data-g="none" aria-pressed="false">None</button>
+        </div>
+      </div>
+      <div class="sheet-sec" id="layout-sec" hidden><h3 id="layout-h">Show as</h3>
+        <div class="seg" id="layout" role="group" aria-labelledby="layout-h">
+          <button type="button" data-layout="list" aria-pressed="true">List</button>
+          <button type="button" data-layout="board" aria-pressed="false">Board</button>
+        </div>
+      </div>
+      <div class="sheet-sec"><h3>Order</h3><div id="order-opts"></div></div>
+    </div>
   </div>
-  <div class="group-ctl s-d461c96"><button type="button" class="btn" id="open-display" aria-haspopup="true" aria-expanded="false" aria-controls="display-pop">Display</button><div id="display-pop" class="menu" role="dialog" aria-label="Display" hidden style="position:absolute;right:0;left:auto;top:calc(100% + 6px);min-width:260px;padding:14px"></div></div>
 </div>
 
 <div class="bulkbar" id="bulk" hidden>
@@ -85,7 +69,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 <dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
   <form id="view-form" method="dialog">
     <h2 class="h2 u-text-18" id="vd-h">Save this view</h2>
-    <p class="meta s-c8ccf97">Keeps the current tab, filters, grouping and order under a name.</p>
+    <p class="meta s-c8ccf97" id="vd-hint">Keeps the current tab, filters, grouping and order under a name.</p>
     <label class="meta s-95eb79a" for="vd-name">Name</label>
     <input class="field s-0466783" id="vd-name" maxlength="60" autocomplete="off" placeholder="Checkout this sprint">
     <p id="vd-err" class="due-over" role="alert"></p>
@@ -98,8 +82,16 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <div id="sheet-body"></div>
 </dialog>
 
-<div class="hints" aria-label="Keyboard shortcuts">
-  <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> select</span><span><kbd>E</kbd> archive</span>
+{#- Below 1200 px the peek has no column beside the list, so a tapped task opens here, over it. #}
+<dialog id="peek-sheet" class="sheet peek-sheet" aria-label="Task">
+  <div class="grab" aria-hidden="true"></div>
+  <div id="peek-sheet-body"></div>
+</dialog>
+
+{#- Shown until a row key has been used once; after that one button leads to the full list (?). #}
+<button type="button" class="btn quiet keys-btn" data-open-keymap hidden><kbd>?</kbd> Keyboard shortcuts</button>
+<div class="hints" id="task-keys" aria-label="Keyboard shortcuts">
+  <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> done</span><span><kbd>Shift</kbd> <kbd>X</kbd> select</span><span><kbd>E</kbd> archive</span>
   <span><kbd>H</kbd> snooze</span><span><kbd>Space</kbd> peek</span><span><kbd>↵</kbd> open</span><span><kbd>C</kbd> new item</span><span><kbd data-mod="K">Ctrl K</kbd> search</span>
 </div>
 {% endblock %}

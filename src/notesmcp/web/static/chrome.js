@@ -60,14 +60,6 @@
     });
   };
 
-  /* Polls liveness every half second while the server restarts (Restart now, Install update). */
-  NM.waitForServer = function (tries) {
-    return NM.server.settings.alive().catch(function () {
-      if (tries <= 0) throw new Error("NotesMCP did not come back. Start it again from the Start menu or the tray.");
-      return new Promise(function (ok) { setTimeout(ok, 500); }).then(function () { return NM.waitForServer(tries - 1); });
-    });
-  };
-
   /* --- update chip: a verified download waits; installing closes NotesMCP and starts the new one */
   function wireUpdate() {
     var chip = document.getElementById("update-chip");
@@ -113,11 +105,25 @@
   }
 
   /* --- theme + mobile menu ---------------------------------------------------------------- */
+  // The theme is kept in this browser; with none saved it follows the computer, as the page head does on load.
+  NM.themeChoice = function () {
+    var saved = null;
+    try { saved = localStorage.getItem("nm-theme"); } catch (e) {}
+    return saved === "light" || saved === "dark" ? saved : "system";
+  };
+  NM.setTheme = function (choice) {
+    try {
+      if (choice === "system") localStorage.removeItem("nm-theme");
+      else localStorage.setItem("nm-theme", choice);
+    } catch (e) {}
+    var theme = choice === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : choice;
+    document.documentElement.setAttribute("data-theme", theme);
+  };
   function wireChrome() {
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
     var menu = document.getElementById("tab-menu");
-    var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
+    var narrow = NM.below("rail");
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
     // An open phone menu is a modal sheet: everything else on the page is out of reach until it closes.
     function syncInert() {
@@ -141,6 +147,9 @@
       menu.setAttribute("aria-expanded", open ? "true" : "false");
       syncInert();
       if (open) {
+        // The phone Menu lists every page at once: More is a desktop fold, not another tap here.
+        var more = side.querySelector(".nav-more");
+        if (more) more.open = true;
         var first = side.querySelector("a, button");
         if (first) first.focus();
       } else if (wasOpen && (!document.activeElement || document.activeElement === document.body || side.contains(document.activeElement))) {
@@ -161,17 +170,41 @@
         if (e.key === "Escape") toggle(false);
       });
     }
-    var t = document.getElementById("theme-toggle");
-    if (t) {
-      t.addEventListener("click", function () {
-        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem("nm-theme", next);
-        } catch (e) {}
-      });
-    }
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-auto-key-hide]")) return;
+      try { localStorage.setItem("nm-auto-key-hidden-until", String(Date.now() + 7 * 86400000)); } catch (x) {}
+      document.documentElement.setAttribute("data-auto-key-hidden", "");
+      var main = document.getElementById("main");
+      if (main) main.focus();
+    });
+    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+    if (dark && dark.addEventListener) dark.addEventListener("change", function () { if (NM.themeChoice() === "system") NM.setTheme("system"); });
+    wireRailTips(side);
     NM.wirePalette();
+  }
+  /* On the rail (600 to 1199 px) a link's hidden label shows as a tip beside it, on hover or keyboard focus. */
+  function wireRailTips(side) {
+    if (!side) return;
+    var rail = NM.atLeast("rail"), wide = NM.atLeast("wide");
+    var tip = document.createElement("div");
+    tip.id = "rail-tip"; tip.className = "rail-tip"; tip.setAttribute("aria-hidden", "true"); tip.hidden = true;
+    document.body.appendChild(tip);
+    function hide() { tip.hidden = true; }
+    function show(e) {
+      var control = e.target.closest ? e.target.closest("a, button, summary") : null;
+      var label = control && side.contains(control) ? control.querySelector(".side-label") : null;
+      if (!label || !rail.matches || wide.matches) { hide(); return; }
+      var box = control.getBoundingClientRect();
+      tip.textContent = label.textContent;
+      tip.style.top = box.top + box.height / 2 + "px";
+      tip.style.left = side.getBoundingClientRect().right + 6 + "px";
+      tip.hidden = false;
+    }
+    side.addEventListener("pointerover", show);
+    side.addEventListener("focusin", show);
+    side.addEventListener("pointerleave", hide);
+    side.addEventListener("focusout", hide);
+    side.addEventListener("scroll", hide, { passive: true });
   }
 
   /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; this file only decides when ---------- */
@@ -344,8 +377,67 @@
     if (e.persisted && NM.live && NM.live.refreshAll) NM.live.refreshAll();
   });
 
+  /* --- phone bar: up to four tabs, chosen by holding the bar or in Settings › Appearance ---- */
+  var MAX_TABS = 4, HOLD_MS = 500;
+  function barTabs() { return Array.prototype.slice.call(document.querySelectorAll(".tabbar [data-tab-key]")); }
+  function chosenTabs() { return barTabs().filter(function (a) { return !a.hidden; }).map(function (a) { return a.getAttribute("data-tab-key"); }); }
+  function showTabs(tabs) {
+    barTabs().forEach(function (a) { a.hidden = tabs.indexOf(a.getAttribute("data-tab-key")) < 0; });
+    // Review's badge rides on Menu only while Review is not a tab of its own.
+    document.querySelectorAll("#tab-menu [data-count='review'], #tab-menu [data-count-label='review']").forEach(function (el) { el.hidden = tabs.indexOf("review") >= 0; });
+    var here = document.querySelector('.tabbar a[aria-current="page"]'), menu = document.getElementById("tab-menu");
+    if (here && menu) { if (here.hidden) menu.setAttribute("aria-current", "true"); else menu.removeAttribute("aria-current"); }
+  }
+  function paintTabPicker(host, note) {
+    var on = chosenTabs();
+    host.innerHTML = '<fieldset class="tab-pick"><legend class="meta">Pick up to four. Menu holds the rest.</legend>' + barTabs().map(function (a) {
+      var key = a.getAttribute("data-tab-key"), checked = on.indexOf(key) >= 0;
+      var locked = checked ? on.length === 1 : on.length >= MAX_TABS;
+      return '<label class="ac-pick"><input type="checkbox" value="' + key + '"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + "> " + NM.esc(a.querySelector("span").textContent) + "</label>";
+    }).join("") + '</fieldset><p class="meta" role="status" data-tabs-note>' + NM.esc(note || "") + "</p>";
+  }
+  /* Saves go out one at a time; a failure shows the tabs the server last took, and only the newest
+     change repaints, so the bar always ends up showing what is stored. */
+  var tabSaves = Promise.resolve(), savedTabs = null, tabSeq = 0;
+  function wireTabPicker(host) {
+    paintTabPicker(host);
+    host.addEventListener("change", function (e) {
+      if (!e.target.matches("input[type=checkbox]")) return;
+      if (savedTabs === null) savedTabs = chosenTabs();
+      var next = Array.prototype.map.call(host.querySelectorAll("input:checked"), function (i) { return i.value; });
+      var mine = ++tabSeq;
+      showTabs(next);
+      paintTabPicker(host, "Saved for every device you sign in from.");
+      tabSaves = tabSaves.then(function () { return NM.server.settings.setPhoneTabs(next); }).then(function () {
+        savedTabs = next;
+        if (mine === tabSeq) showTabs(next);
+      }, function (err) {
+        if (mine !== tabSeq) return;
+        showTabs(savedTabs);
+        paintTabPicker(host, "Not saved: " + err.message);
+      });
+    });
+  }
+  function wireTabHold() {
+    var bar = document.querySelector(".tabbar"), dlg = document.getElementById("tabs-dialog");
+    if (!bar || !dlg || typeof dlg.showModal !== "function") return;
+    var timer = 0, held = false, start = null;
+    function open() { if (dlg.open) return; held = true; paintTabPicker(dlg.querySelector("[data-tab-picker]")); dlg.showModal(); }
+    function cancel() { clearTimeout(timer); timer = 0; }
+    bar.addEventListener("pointerdown", function (e) { held = false; start = [e.clientX, e.clientY]; cancel(); timer = setTimeout(open, HOLD_MS); });
+    bar.addEventListener("pointermove", function (e) { if (timer && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 10) cancel(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { bar.addEventListener(t, cancel); });
+    // A touch hold also raises the browser's own menu; the bar's choice replaces it.
+    bar.addEventListener("contextmenu", function (e) { e.preventDefault(); cancel(); open(); });
+    bar.addEventListener("click", function (e) { if (held) { e.preventDefault(); e.stopPropagation(); held = false; } }, true);
+    wireTabPicker(dlg.querySelector("[data-tab-picker]"));
+    dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-tabs]")) dlg.close(); });
+  }
+  NM.wireTabPicker = wireTabPicker;
+
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
+    wireTabHold();
     wireOffline();
     wireUpdate();
     NM.wireChanges();

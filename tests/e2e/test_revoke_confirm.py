@@ -22,8 +22,8 @@ def _flow(server: Server) -> dict[str, object]:
         page.goto(f"{server.base_url}/settings/login?next=/settings?tab=keys")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.locator("#mint-form").wait_for()
         for label in ("ci-agent", "other"):
+            page.get_by_role("button", name="New key").click()
             page.fill("#mint-form input[name=label]", label)
             page.get_by_role("button", name="Create key").click()
             page.locator("tr", has_text=label).wait_for()
@@ -46,6 +46,9 @@ def _flow(server: Server) -> dict[str, object]:
         out["enabled_when_typed"] = go.is_enabled()
         go.click()
         page.locator(".toast", has_text="Revoked: ci-agent").wait_for()
+        # A revoked key waits behind Show revoked (C17), so the table shows the keys that work.
+        out["hidden_after"] = page.locator("tr", has_text="ci-agent").count()
+        page.get_by_role("button", name="Show revoked (1)").click()
         out["row_state"] = page.locator("tr", has_text="ci-agent").inner_text()
         out["other_untouched"] = (
             page.locator("tr", has_text="other").get_by_role("button", name="Revoke").count()
@@ -60,4 +63,5 @@ async def test_revoking_a_key_needs_its_name_typed(locked: Server) -> None:  # n
     assert out["disabled_at_first"] is True and out["disabled_when_partial"] is True
     assert out["still_active"] == 1
     assert out["enabled_when_typed"] is True
+    assert out["hidden_after"] == 0
     assert "Revoked" in str(out["row_state"]) and out["other_untouched"] == 1

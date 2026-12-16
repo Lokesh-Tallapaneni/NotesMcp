@@ -48,7 +48,7 @@ def _synced_hidden(seeded: Seeded, pid: str) -> bool:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/projects/{pid}")
-        expect(page.locator("#tiles")).not_to_be_empty()
+        expect(page.locator("#sub")).not_to_be_empty()
         page.wait_for_load_state("networkidle")
         hidden = page.locator("#people-sec").is_hidden()
         browser.close()

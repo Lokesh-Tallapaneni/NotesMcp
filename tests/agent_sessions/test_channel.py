@@ -8,6 +8,7 @@ import queue
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 import pytest
 from veloce import LiveServer
 
@@ -145,3 +146,135 @@ async def test_bad_key_exits_2(live: LiveServer) -> None:
     )
     assert code == KEY_REFUSED_EXIT
     assert "refused this key" in notes[-1]
+
+
+class LosesAnswers(httpx.AsyncBaseTransport):
+    """The network: a ``lose`` path reaches the server and its answer is lost; ``refuse`` never
+    connects."""
+
+    def __init__(self) -> None:
+        self._real = httpx.AsyncHTTPTransport()
+        self.lose: list[str] = []
+        self.refuse: list[str] = []
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path in self.refuse:
+            self.refuse.remove(path)
+            raise httpx.ConnectError("connection refused", request=request)
+        response = await self._real.handle_async_request(request)
+        if path in self.lose:
+            self.lose.remove(path)
+            await response.aclose()
+            raise httpx.ReadTimeout("timed out", request=request)
+        return response
+
+    async def aclose(self) -> None:
+        await self._real.aclose()
+
+
+@pytest.fixture
+async def flaky(
+    live: LiveServer, svc: AggregatorService
+) -> AsyncIterator[tuple[Session, Any, LosesAnswers]]:
+    me = await agent_key(svc, "Channel")
+    s, net = Session(), LosesAnswers()
+    async with InboxWatcher(live.base_url, me.token, say=lambda _: None, transport=net) as watcher:
+        server = ChannelServer(watcher, read_line=s.stdin.get, write=s.write)
+        task = asyncio.create_task(server.run())
+        try:
+            yield s, me, net
+        finally:
+            s.stdin.put("")
+            assert await asyncio.wait_for(task, 10) == 0
+
+
+def _reply(s: Session, request_id: int, message_id: str, text: str) -> None:
+    args = {"message_id": message_id, "text": text}
+    s.request(request_id, "tools/call", {"name": "reply", "arguments": args})
+
+
+async def _answers_to_local(svc: AggregatorService) -> list[str]:
+    back = await messaging.recv(svc.cache, WakeRegistry(), recipient_prefix="__local__")
+    return [m.body for m in back]
+
+
+async def test_a_reply_whose_answer_is_lost_is_unknown_and_calling_again_sends_it_once(
+    flaky: tuple[Session, Any, LosesAnswers], live: LiveServer, svc: AggregatorService
+) -> None:
+    s, me, net = flaky
+    await _initialized(s)
+    sent = await send_as_local(live.base_url, me.prefix, "status?")
+    await until(s.channel_events)
+    net.lose.append("/api/v1/agents/send")
+    _reply(s, 3, sent, "all good")
+    unknown = (await until(lambda: s.answer(3)))["result"]
+    assert unknown["isError"] is True
+    assert unknown["content"][0]["text"] == (
+        "It is not known whether this reached __local__: the server did not answer. Call reply "
+        "again with the same message_id and text to find out; it is never sent twice."
+    )
+    _reply(s, 4, sent, "all good")
+    assert (await until(lambda: s.answer(4)))["result"]["content"][0]["text"] == (
+        "Sent to __local__."
+    )
+    assert await _answers_to_local(svc) == ["all good"]
+
+
+async def test_a_reply_that_never_reached_the_server_is_not_sent(
+    flaky: tuple[Session, Any, LosesAnswers], live: LiveServer, svc: AggregatorService
+) -> None:
+    s, me, net = flaky
+    await _initialized(s)
+    sent = await send_as_local(live.base_url, me.prefix, "status?")
+    await until(s.channel_events)
+    net.refuse.append("/api/v1/agents/send")
+    _reply(s, 3, sent, "all good")
+    result = (await until(lambda: s.answer(3)))["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == (
+        "Not sent: cannot reach the server. Call reply again with the same message_id and text."
+    )
+    assert await _answers_to_local(svc) == []
+
+
+async def test_a_reply_the_server_refuses_is_not_sent_and_says_why(
+    session: tuple[Session, Any], live: LiveServer
+) -> None:
+    s, me = session
+    await _initialized(s)
+    sent = await send_as_local(live.base_url, me.prefix, "status?")
+    await until(s.channel_events)
+    _reply(s, 3, sent, "x" * 70_000)
+    result = (await until(lambda: s.answer(3)))["result"]
+    assert result["isError"] is True
+    text = result["content"][0]["text"]
+    assert text.startswith("Not sent: ") and "too large" in text, text
+
+
+async def test_a_sent_reply_whose_ack_is_lost_is_still_sent_and_acked_later(
+    flaky: tuple[Session, Any, LosesAnswers], live: LiveServer, svc: AggregatorService
+) -> None:
+    s, me, net = flaky
+    await _initialized(s)
+    first = await send_as_local(live.base_url, me.prefix, "status?")
+    await until(s.channel_events)
+    net.refuse.append("/api/v1/agents/ack")
+    _reply(s, 3, first, "all good")
+    assert (await until(lambda: s.answer(3)))["result"]["content"][0]["text"] == (
+        "Sent to __local__."
+    )
+    second = await send_as_local(live.base_url, me.prefix, "and now?")
+    await until(lambda: len(s.channel_events()) == 2 or None)
+    _reply(s, 4, second, "still good")
+    await until(lambda: s.answer(4))
+    assert await messaging.recv(svc.cache, WakeRegistry(), recipient_prefix=me.prefix) == []
+
+
+def test_every_send_status_has_its_own_words() -> None:
+    from typing import get_args
+
+    from notesmcp.agent_sessions import channel
+    from notesmcp.agents.chat_routing import DeliveryStatus
+
+    assert set(channel._SENT) == set(get_args(DeliveryStatus))

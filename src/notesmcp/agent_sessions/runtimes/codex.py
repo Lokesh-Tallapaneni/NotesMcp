@@ -13,6 +13,7 @@ import os
 import secrets
 import shutil
 import socket
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildProcess
@@ -24,6 +25,7 @@ from notesmcp.agent_sessions.runtime import (
     StepOutcome,
     TurnError,
     TurnResult,
+    limited_error,
     step_label,
 )
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
@@ -73,6 +75,8 @@ class CodexRuntime:
         self._last_text = ""
         self._sent_to: set[str] = set()
         self._progress: ProgressSink | None = None
+        # The account's rate-limit windows ("primary", "secondary"), merged from sparse updates.
+        self._windows: dict[str, dict[str, Any]] = {}
 
     @property
     def session_ref(self) -> str | None:
@@ -163,7 +167,12 @@ class CodexRuntime:
     def _on_notification(self, method: str, params: dict[str, Any]) -> None:
         if params.get("threadId") not in (None, self._session_ref):
             return
-        if method == "thread/status/changed":
+        if method == "account/rateLimits/updated":
+            snapshot = params.get("rateLimits") or {}
+            for name in ("primary", "secondary"):
+                if isinstance(snapshot.get(name), dict):
+                    self._windows[name] = {**self._windows.get(name, {}), **snapshot[name]}
+        elif method == "thread/status/changed":
             self._busy = (params.get("status") or {}).get("type") == "active"
         elif method == "turn/completed":
             self._turn_done = params.get("turn") or {}
@@ -225,11 +234,24 @@ class CodexRuntime:
         finally:
             self._progress = None
         if done.get("status") == "failed":
-            error = done.get("error") or {}
-            raise TurnError("refused", str(error.get("message") or "the turn failed"))
+            raise self._failed(done.get("error") or {})
         return TurnResult(
             text=self._last_text, session_ref=self._session_ref, sent_to=frozenset(self._sent_to)
         )
+
+    def _failed(self, error: dict[str, Any]) -> TurnError:
+        message = str(error.get("message") or "the turn failed")
+        if error.get("codexErrorInfo") == "usageLimitExceeded":
+            return TurnError("limited", message, resume_at=self._limit_resets())
+        return limited_error(message) or TurnError("refused", message)
+
+    def _limit_resets(self) -> datetime | None:
+        """When every full window has reset: the latest reset among them, if Codex said."""
+        resets = [
+            w["resetsAt"] for w in self._windows.values()
+            if w.get("usedPercent", 0) >= 100 and isinstance(w.get("resetsAt"), int)
+        ]  # fmt: skip
+        return datetime.fromtimestamp(max(resets), UTC) if resets else None
 
     def stop(self) -> None:
         if self._transport is not None:

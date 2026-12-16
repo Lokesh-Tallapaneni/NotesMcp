@@ -1,6 +1,5 @@
 package app.notesmcp.android.ui.feature.inbox
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,34 +18,38 @@ import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.openingFrom
-import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.EmptyState
-import app.notesmcp.android.ui.designsystem.components.ListRow
-import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.tasks.RowSelection
+import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
+import app.notesmcp.android.ui.feature.tasks.TaskSelecting
+import app.notesmcp.android.ui.feature.tasks.WithTaskSelection
+import app.notesmcp.android.ui.feature.tasks.headerFrame
 import kotlinx.coroutines.launch
 
-/** The Inbox: open tasks with no project and no date, newest first, the same list the web's Inbox shows. */
+/**
+ * The Inbox: open tasks with no project and no date, newest first, the same list the web's Inbox shows. Rows select
+ * and swipe as on Tasks, so a pile can be given a project or a date at once.
+ */
 @Composable
 fun InboxTasksRoute(
     viewModel: ResourceViewModel<InboxTasks>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> Unit = {}
+    onLoadMore: suspend () -> Unit = {},
+    selecting: TaskSelecting? = null
 ) {
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    ResourceRoute(viewModel, stringResource(R.string.inbox_title), modifier) { inbox ->
-        inboxTaskRows(inbox, onOpen)
-        if (inbox.left > 0) {
-            item(key = "load-more", contentType = "load-more") {
-                LoadMoreRow(inbox.left, loading) {
-                    scope.launch {
-                        loading = true
-                        try {
-                            onLoadMore()
-                        } finally {
-                            loading = false
-                        }
+    WithTaskSelection(selecting, viewModel, InboxTasks::tasks, modifier) { selection ->
+        ResourceRoute(viewModel, stringResource(R.string.inbox_title), headerFrame = selection.headerFrame()) { inbox ->
+            inboxTaskRows(inbox, onOpen, selection)
+            loadMore(inbox, loading) {
+                scope.launch {
+                    loading = true
+                    try {
+                        onLoadMore()
+                    } finally {
+                        loading = false
                     }
                 }
             }
@@ -54,7 +57,13 @@ fun InboxTasksRoute(
     }
 }
 
-internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> Unit) {
+private fun LazyListScope.loadMore(inbox: InboxTasks, loading: Boolean, onLoadMore: () -> Unit) {
+    if (inbox.left > 0) {
+        item(key = "load-more", contentType = "load-more") { LoadMoreRow(inbox.left, loading, onLoadMore) }
+    }
+}
+
+internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> Unit, selection: RowSelection? = null) {
     if (inbox.tasks.isEmpty()) {
         item(key = "empty", contentType = "empty") {
             EmptyState(
@@ -72,7 +81,6 @@ internal fun LazyListScope.inboxTaskRows(inbox: InboxTasks, onOpen: (String) -> 
     val ids = inbox.tasks.map { it.id }
     items(inbox.tasks.size, key = { inbox.tasks[it].id }, contentType = { "task" }) { index ->
         val task = inbox.tasks[index]
-        val open = openingFrom(ids, onOpen)
-        ListRow(task.toRowContent(), { open(task.id) }, Modifier.padding(horizontal = Spacing.md))
+        SelectableTaskRow(task, selection, openingFrom(ids, onOpen))
     }
 }

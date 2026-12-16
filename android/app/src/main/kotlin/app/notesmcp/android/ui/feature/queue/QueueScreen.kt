@@ -31,6 +31,8 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.PendingBadge
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -64,7 +66,24 @@ fun QueueScreen(state: QueueUiState, onEvent: (QueueEvent) -> Unit, onBack: () -
                 }
             }
         }
+        DiscardedToast(state.discarded, onEvent, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** "Discarded: Buy milk" with Undo; the change is dropped only when the Undo window ends. */
+@Composable
+internal fun DiscardedToast(discarded: Discarded?, onEvent: (QueueEvent) -> Unit, modifier: Modifier = Modifier) {
+    ToastHost(
+        message = discarded?.let {
+            ToastMessage(
+                it.id,
+                stringResource(R.string.queue_discarded, it.title),
+                undo = { onEvent(QueueEvent.UndoDiscard(it.id)) }
+            )
+        },
+        onDismiss = { onEvent(QueueEvent.DismissDiscarded) },
+        modifier = modifier
+    )
 }
 
 @Composable

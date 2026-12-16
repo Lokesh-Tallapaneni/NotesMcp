@@ -120,14 +120,51 @@ def test_retention_removes_only_archived_items_older_than_the_window(
     ]
 
     async def run() -> int:
-        await svc.cache._require_conn().execute(
-            "UPDATE items SET updated_at = ? WHERE id = ?",
-            ((datetime.now(UTC) - timedelta(days=120)).isoformat(), old),
-        )
+        await _backdate_archiving(svc, old, days=120)
         return await purge_expired(svc)
 
     assert asyncio.run(run()) == 1
     assert _gone(client, old) and not _gone(client, fresh) and not _gone(client, live)
+
+
+async def _backdate_archiving(svc: object, item: str, *, days: int) -> None:
+    await svc.cache._require_conn().execute(  # type: ignore[attr-defined]
+        "UPDATE item_archived_at SET at = ? WHERE item_id = ?",
+        ((datetime.now(UTC) - timedelta(days=days)).isoformat(), item),
+    )
+
+
+def test_editing_an_archived_item_does_not_restart_its_countdown(
+    client: TestClient,  # noqa: F811
+) -> None:
+    svc = client.app.state.service
+    item = _archived(client, "Edited while archived")
+    asyncio.run(_backdate_archiving(svc, item, days=120))
+    r = client.patch(f"/api/v1/items/{item}", json={"title": "Renamed in the archive"}, headers=H)
+    assert r.status_code == 200
+    assert asyncio.run(purge_expired(svc)) == 1 and _gone(client, item)
+
+
+def test_archived_at_is_set_on_archiving_kept_while_archived_and_cleared_on_restore(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = _archived(client, "Dated")
+
+    def archived_at() -> str | None:
+        rows = client.get(
+            "/api/v1/queries/find-items?compact=true&remote=off&q=is:archived%20Dated", headers=H
+        ).json()["items"]
+        return rows[0]["archived_at"] if rows else None
+
+    first = archived_at()
+    assert first is not None
+    client.patch(f"/api/v1/items/{item}", json={"title": "Dated again"}, headers=H)
+    assert archived_at() == first  # an edit keeps the archiving date
+    got = client.get(f"/api/v1/items/{item}", headers=H).json()["item"]
+    assert got["archived_at"] == first
+    client.patch(f"/api/v1/items/{item}", json={"archived": False}, headers=H)
+    restored = client.get(f"/api/v1/items/{item}", headers=H).json()["item"]
+    assert restored.get("archived_at") is None
 
 
 def test_retention_of_zero_days_keeps_everything(client: TestClient) -> None:  # noqa: F811
@@ -171,3 +208,19 @@ def test_one_file_that_cannot_be_removed_does_not_stop_the_others(
     assert r.status_code == 200 and r.json()["deleted"] == [item]
     assert sorted(files.iterdir()) == [locked]
     assert "attachment_unlink_failed" in caplog.text
+
+
+def test_the_count_the_empty_confirm_asks_for_is_what_empty_deletes(
+    client: TestClient,  # noqa: F811
+) -> None:
+    for n in range(3):
+        _archived(client, f"Counted {n}")
+    answer = client.get(
+        "/api/v1/queries/find-items?archived_only=true&source=local"
+        "&compact=true&with_total=true&limit=1",
+        headers=H,
+    )
+    assert answer.status_code == 200, answer.text
+    total = answer.json()["total"]
+    emptied = client.delete("/api/v1/archive?confirm=EMPTY%20ARCHIVE", headers=H).json()
+    assert total == len(emptied["deleted"]) == 3

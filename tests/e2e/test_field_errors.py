@@ -30,6 +30,7 @@ def _settings(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "keys")
+        page.get_by_role("button", name="New key").click()
         form = page.locator("#mint-form")
         form.locator("input[name=label]").fill("   ")
         form.get_by_role("button", name="Create key").click()

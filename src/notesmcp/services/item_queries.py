@@ -15,10 +15,12 @@ from notesmcp.core.ids import TagId, as_item_ids, as_project_id
 from notesmcp.core.models import (
     ORDER_BY_COLUMN,
     ORDER_DIRECTION,
+    SEARCH_SORTS,
     Item,
     ItemQuery,
     Order,
     OrderBy,
+    SearchSort,
     normalize_tag_name,
 )
 from notesmcp.providers.contract import RemoteHit
@@ -127,13 +129,14 @@ _LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
     "list": frozenset(),
     "ids": frozenset({"ids", "compact"}),
     "external": frozenset({"source", "external_id", "compact"}),
-    "text": frozenset({"q", "source", "limit", "cursor", "compact", "remote"}),
+    "text": frozenset({"q", "source", "limit", "cursor", "compact", "remote", "sort"}),
 }
 _DEFAULTS: dict[str, object] = {
     "limit": 100,
     "order_by": "updated",
     "order": "desc",
     "remote": "auto",
+    "sort": "best",
 }
 
 
@@ -169,8 +172,9 @@ def lookup_mode(params: dict[str, Any]) -> LookupMode:
         raise ValidationError(field="source", reason="is required with external_id")
     given = {name for name, value in params.items() if _is_set(name, value)}
     if mode == "list":
-        if "remote" in given:
-            raise ValidationError(field="remote", reason="only applies together with q")
+        for name in ("remote", "sort"):
+            if name in given:
+                raise ValidationError(field=name, reason="only applies together with q")
         return mode
     anchor = chosen[0][1]
     extra = sorted(given - _LOOKUP_ALLOWS[mode])
@@ -353,7 +357,9 @@ async def find_items_page(
 MAX_BATCH_IDS = 100
 
 # find_items arguments that pick a way of reading or shape rows, not list filters.
-_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "ids", "external_id", "q", "remote"})
+_NOT_LIST_FILTERS = frozenset(
+    {"compact", "with_status", "ids", "external_id", "q", "remote", "sort"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +386,10 @@ async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows
     ``params`` holds every find_items argument by name.
     """
     validate_remote(params["remote"])
+    if params["sort"] not in SEARCH_SORTS:
+        raise ValidationError(
+            field="sort", reason=f"must be one of {list(SEARCH_SORTS)}; got {params['sort']!r}"
+        )
     mode = lookup_mode(params)
     if mode == "ids":
         return await _read_by_ids(svc, params["ids"])
@@ -394,6 +404,7 @@ async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows
             cursor=params["cursor"],
             source=params["source"],
             remote=params["remote"],
+            sort=params["sort"],
         )
     filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
     page = await find_items_page(svc, **filters)
@@ -433,15 +444,19 @@ async def _search(
     cursor: str | None,
     source: str | None,
     remote: str,
+    sort: SearchSort = "best",
 ) -> ItemRows:
     """Full-text search across item title and body, with highlighted snippets.
 
-    Results are ranked, so the cursor is an offset bound to the words and source searched."""
+    Hits come in ``sort`` order (rank by default), so the cursor is an offset bound to the
+    words, source and sort searched."""
     limit = clip_limit(limit)
-    query = query_fingerprint("search", text, source)
+    query = query_fingerprint("search", text, source, sort)
     offset = read_offset_cursor(cursor, query)
     # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
-    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
+    hits = await svc.search_with_snippets(
+        text, limit=limit + 1, offset=offset, source=source, sort=sort
+    )
     window = hits[:limit]
     next_cursor = offset_cursor(offset + len(window), query) if len(hits) > limit else None
     remote_hits: list[RemoteHit] = []

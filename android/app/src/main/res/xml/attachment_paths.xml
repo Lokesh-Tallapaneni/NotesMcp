@@ -2,4 +2,5 @@
 <!-- Only downloaded attachments can be handed to another app, read-only, through the FileProvider. -->
 <paths>
     <cache-path name="attachments" path="attachments/" />
+    <cache-path name="exports" path="exports/" />
 </paths>

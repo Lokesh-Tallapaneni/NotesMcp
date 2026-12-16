@@ -83,7 +83,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
             }
         )
 
-    # Scope shortcuts always available first
+    # Pages come up as you type; with an empty box the sidebar already lists them all.
     scopes = [
         ("today", "Today", "/today"),
         ("inbox", "Inbox", "/inbox"),
@@ -105,7 +105,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
     ]
     ql = q.lower()
     for _, label, href in scopes:
-        if not q or ql in label.lower():
+        if q and ql in label.lower():
             items.append({"kind": "scope", "label": label, "sub": "", "href": href})
 
     # Tag lookup — `#foo` or bare match

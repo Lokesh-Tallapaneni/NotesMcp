@@ -68,7 +68,11 @@ def _tag(seeded: Seeded) -> list[str]:
         page.goto(f"{seeded.base_url}/tags")
         row = page.locator("aside .row", has_text="#lonely is not used")
         expect(row).to_be_visible()
-        _double_click(page, row.get_by_role("button", name="Delete"))
+        _double_click(page, row.get_by_role("button", name="Delete #lonely"))
+        toast = page.locator(".toast.show", has_text="Deleted tag: #lonely")
+        expect(toast).to_have_count(1)
+        toast.get_by_role("button", name="Undo").click()
+        expect(row).to_be_visible()
         names = page.request.get(f"{seeded.base_url}/api/v1/tags?q=lonely", headers=HDR).json()
         browser.close()
     return [t["name"] for t in names["items"]]
@@ -81,5 +85,7 @@ async def test_a_double_click_on_remove_keeps_the_attachment(seeded: Seeded) -> 
     assert out["focused"] is True, out
 
 
-async def test_a_double_click_on_delete_keeps_the_tag(seeded: Seeded) -> None:
+async def test_a_double_click_on_delete_deletes_a_tag_once_and_undo_restores_it(
+    seeded: Seeded,
+) -> None:
     assert await asyncio.to_thread(_in_browser_thread, lambda: _tag(seeded)) == ["lonely"]

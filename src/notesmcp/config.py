@@ -293,7 +293,7 @@ class Settings(BaseSettings):
     _database: DatabaseUrl = PrivateAttr()
     web_host: str = "127.0.0.1"
     web_port: int = 8765
-    # Who can reach this server, as chosen in Setup or Settings, Access: "local" (this computer),
+    # Who can reach this server, as chosen in Setup or Settings, Network: "local" (this computer),
     # "home" (the local network) or "internet" (through public_url, via a tunnel or own domain).
     access_mode: Literal["local", "home", "internet"] = "local"
     public_url: str | None = None

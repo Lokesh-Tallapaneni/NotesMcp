@@ -16,6 +16,14 @@ class NavSourceResponse(WireModel):
     hide_ref: bool
 
 
+class NavProjectResponse(WireModel):
+    id: str
+    # Named by path, parent then child.
+    name: str
+    # Starred by the person (the list is the starred ones); false for the busiest-projects list.
+    starred: bool
+
+
 class NavCountsResponse(WireModel):
     """Sidebar badges and the per-source status list."""
 
@@ -30,6 +38,10 @@ class NavCountsResponse(WireModel):
     sources_attention: int
     timezone: str
     timezone_source: str
+    # Active projects whose items changed last, at most eight, for the sidebar.
+    projects: list[NavProjectResponse]
+    # Of review, agents and records: the pages with something in them.
+    pages_in_use: list[str]
 
 
 class NavAboutResponse(WireModel):

@@ -10,6 +10,7 @@ import app.notesmcp.android.NotesApp
 import app.notesmcp.android.domain.reminder.ReminderPlanner
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 private const val WORK_NAME = "reminders"
 private const val EVERY_MINUTES = 15L
@@ -20,12 +21,16 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val container = (applicationContext as NotesApp).container
         container.awaitReady()
         if (!container.settings.remindersEnabled.value) return Result.success()
-        // A fresher list is nice to have, not required: with no connection the saved one is used.
-        container.sync.tasks.refresh()
-        val tasks = container.sync.tasks.observe().first()
-        val due = ReminderPlanner.plan(tasks, container.clock.now(), container.settings.notified())
-        if (due.isNotEmpty() && container.reminderNotifier.show(due)) {
-            container.settings.markNotified(due.map { it.key })
+        // Held from the account check to the last write, so a sign-out never lands in the middle.
+        container.accountWork.withLock {
+            if (container.sessionRepository.account.value == null) return Result.success()
+            // A fresher list is nice to have, not required: with no connection the saved one is used.
+            container.sync.tasks.refresh()
+            val tasks = container.sync.tasks.observe().first()
+            val due = ReminderPlanner.plan(tasks, container.clock.now(), container.settings.notified())
+            if (due.isNotEmpty() && container.reminderNotifier.show(due)) {
+                container.settings.markNotified(due.map { it.key })
+            }
         }
         return Result.success()
     }

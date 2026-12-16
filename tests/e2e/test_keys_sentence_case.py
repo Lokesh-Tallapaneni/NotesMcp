@@ -22,10 +22,12 @@ def _flow(server: Server) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server, "keys")
-        scope = page.locator("#mint-form select[name=scope] option")
+        page.get_by_role("button", name="New key").click()
+        scope = page.locator("#mint-form input[name=scope]")
         out: dict[str, Any] = {
-            "scopes": scope.all_inner_texts(),
+            "scopes": page.locator("#mint-scope label b").all_inner_texts(),
             "values": [o.get_attribute("value") for o in scope.all()],
+            "default": page.locator("#mint-form input[name=scope]:checked").get_attribute("value"),
         }
         page.fill("#mint-form input[name=label]", "laptop")
         page.get_by_role("button", name="Create key").click()
@@ -38,8 +40,8 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_key_values_are_in_sentence_case(unlocked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    assert out["scopes"] == ["Read", "Write", "Admin"]
-    assert out["values"] == ["read", "write", "admin"]
-    # Scope, Kind, Last used, Expires (the last two carry a label for the stacked phone layout).
-    assert out["cells"][0] == "Write" and out["cells"][1] == "AI tool", out
+    assert out["scopes"] == ["Read only", "Read and change", "Everything"]
+    assert out["values"] == ["read", "write", "admin"] and out["default"] == "write"
+    # May do, Kind, Last used, Expires (the last two carry a label for the stacked phone layout).
+    assert out["cells"][0] == "Read and change" and out["cells"][1] == "AI tool", out
     assert out["cells"][2].endswith("Never") and out["cells"][3].endswith("Never"), out

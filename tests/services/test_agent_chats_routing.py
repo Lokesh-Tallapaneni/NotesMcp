@@ -177,6 +177,23 @@ async def test_send_status_reports_waiting_for_approval(
     assert await chat_routing.delivery_status(cache, direct) == "delivered"
 
 
+async def test_send_status_says_the_agent_waits_out_a_usage_limit(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await cache.add_managed_agent(
+        agent_id="ag-amy", name="Builder", runtime="claude", workdir=".",
+        permission_mode="read-only", key_prefix="amy", settings={},
+    )  # fmt: skip
+    await cache.update_managed_agent("ag-amy", state="limited")
+    sent = await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="hi")
+    assert await chat_routing.delivery_status(cache, sent) == "waiting_for_usage_limit"
+    await cache.update_managed_agent("ag-amy", state="idle")
+    again = await messaging.send_post(
+        cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="yo"
+    )
+    assert await chat_routing.delivery_status(cache, again) == "delivered"
+
+
 async def test_broadcast_is_held_per_pair_chat_in_approve(
     cache: UnifiedCache, wake: WakeRegistry
 ) -> None:
@@ -185,7 +202,7 @@ async def test_broadcast_is_held_per_pair_chat_in_approve(
     sent = await agents_service.broadcast(
         cache, wake, from_prefix="zed", body="anyone?", publish_event=None
     )
-    assert sorted(sent.sent_to) == ["amy", "bob"]
+    assert (sent.sent_to, sorted(sent.held)) == ([], ["amy", "bob"])
     assert await cache.count_held() == 2
     assert await messaging.recv(cache, wake, recipient_prefix="amy") == []
 
@@ -212,3 +229,69 @@ async def test_messages_between_two_people_have_no_chat(
         cache, wake, from_prefix=LOCAL, to_prefixes=["phone1"], body="note to self"
     )
     assert sent.chat_id is None
+
+
+async def _reads_for_member_names(cache: UnifiedCache, members: list[str]) -> int:
+    chat = await cache.create_group_chat(f"G{len(members)}", members, mode="auto", now=NOW)
+    reads = 0
+    query = cache._db.query
+
+    def counted(*args: object, **kwargs: object) -> object:
+        nonlocal reads
+        reads += 1
+        return query(*args, **kwargs)  # type: ignore[arg-type]
+
+    cache._db.query = counted  # type: ignore[method-assign]
+    try:
+        names = await agent_chats.member_names(cache, chat.id)
+    finally:
+        cache._db.query = query  # type: ignore[method-assign]
+    assert set(names) == set(members)
+    return reads
+
+
+async def test_member_names_reads_the_same_whatever_the_chat_size(cache: UnifiedCache) -> None:
+    for n in range(6):
+        await messaging.register(cache, prefix=f"m{n}", display_name=f"Member {n}")
+    two = await _reads_for_member_names(cache, ["m0", "m1"])
+    six = await _reads_for_member_names(cache, [f"m{n}" for n in range(6)])
+    assert six == two
+
+
+async def _post_picked(
+    cache: UnifiedCache, wake: WakeRegistry, chat_id: str, body: str, picked: list[str]
+) -> list[str]:
+    post = await agent_chats.post_from_owner(
+        cache, wake, owner_prefix=LOCAL, chat_id=chat_id, body=body, reply_to=None,
+        mentions=picked,
+    )  # fmt: skip
+    return await _recipients(cache, post.post_id)
+
+
+async def test_an_agent_picked_from_the_menu_is_tagged_after_a_rename(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    chat_id = await _group(cache)
+    await messaging.register(cache, prefix="bob", display_name="Strategist")
+    assert await _post_picked(cache, wake, chat_id, "@Planner plan it", ["bob"]) == ["bob"]
+
+
+async def test_picked_and_typed_tags_add_up(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    # Planner (bob) only picked, Builder (amy) only typed: losing either source changes the answer.
+    body = "@Builder, sync up"
+    assert await _post_picked(cache, wake, chat_id, body, ["bob"]) == ["amy", "bob"]
+
+
+async def test_a_typed_all_still_reaches_everyone(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    assert await _post_picked(cache, wake, chat_id, "@all and @Planner", ["bob"]) == [
+        "amy", "bob", "zed",
+    ]  # fmt: skip
+
+
+async def test_a_pick_outside_the_chat_is_refused(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    chat_id = await _group(cache)
+    await messaging.register(cache, prefix="eve", display_name="Outsider")
+    with pytest.raises(ValidationError, match="Outsider is not in this chat"):
+        await _post_picked(cache, wake, chat_id, "@Outsider hi", ["eve"])

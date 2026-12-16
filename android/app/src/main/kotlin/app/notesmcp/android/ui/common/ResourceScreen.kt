@@ -100,6 +100,8 @@ fun <D> ResourceScreen(
     subtitle: ((D) -> String?)? = null,
     above: (@Composable () -> Unit)? = null,
     headerEnd: (@Composable () -> Unit)? = null,
+    /** Wraps the loaded screen's header, as a selection bar drawn over it does. */
+    headerFrame: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -117,9 +119,10 @@ fun <D> ResourceScreen(
                 }
                 is ResourceState.Content -> FadeIn {
                     val heading = subtitle?.invoke(state.value)
-                    val header: @Composable () -> Unit = {
+                    val plain: @Composable () -> Unit = {
                         PageHeader(title, onBack = onBack, subtitle = heading, end = headerEnd)
                     }
+                    val header: @Composable () -> Unit = { headerFrame?.invoke(plain) ?: plain() }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
                         LazyColumn(
                             Modifier.fillMaxSize(),
@@ -169,11 +172,23 @@ fun <D> ResourceRoute(
     subtitle: ((D) -> String?)? = null,
     above: (@Composable () -> Unit)? = null,
     headerEnd: (@Composable () -> Unit)? = null,
+    headerFrame: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     content: LazyListScope.(D) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, above, headerEnd, content)
+    ResourceScreen(
+        state,
+        title,
+        viewModel::refreshNow,
+        modifier,
+        onBack,
+        subtitle,
+        above,
+        headerEnd,
+        headerFrame,
+        content
+    )
 }
 
 /** Content eases in when it replaces the loading rows (opacity only, so it stays with animations removed). */

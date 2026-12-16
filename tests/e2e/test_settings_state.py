@@ -31,6 +31,7 @@ def _flow(server: Server) -> dict[str, Any]:
         page.locator("#tab-webhooks").click()
         out["url"] = page.url.split("?", 1)[1]
         page.locator("#tab-keys").click()
+        page.get_by_role("button", name="New key").click()
         form = page.locator("#mint-form")
         form.locator("input[name=label]").fill("laptop")
         form.get_by_role("button", name="Create key").click()
@@ -50,6 +51,7 @@ def _flow(server: Server) -> dict[str, Any]:
             "(t) => { const s = t.closest('#tabs').getBoundingClientRect(), b = t.getBoundingClientRect(); return b.left >= s.left - 1 && b.right <= s.right + 1; }"
         )
         phone.goto(f"{server.base_url}/settings?tab=keys")
+        phone.get_by_role("button", name="New key").click()
         phone.locator("#mint-form input[name=label]").fill("phone")
         phone.get_by_role("button", name="Create key").click()
         box = phone.get_by_label("New API key")

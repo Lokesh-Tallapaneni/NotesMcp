@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import ConflictError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.services import agent_chats
 from tests.databases import make_cache
 
@@ -35,10 +36,10 @@ def wake() -> WakeRegistry:
     return WakeRegistry()
 
 
-async def _held(cache: UnifiedCache, wake: WakeRegistry) -> messaging.Message:
-    sent = await messaging.send_post(
-        cache, wake, from_prefix="amy", to_prefixes=["zed"], body="please review"
-    )
+async def _held(
+    cache: UnifiedCache, wake: WakeRegistry, body: str = "please review"
+) -> messaging.Message:
+    sent = await messaging.send_post(cache, wake, from_prefix="amy", to_prefixes=["zed"], body=body)
     assert sent.held == "approval"
     return sent.messages[0]
 
@@ -228,3 +229,185 @@ async def test_chat_writes_announce_a_chat_event(cache: UnifiedCache, wake: Wake
         (chat_id, "held"), (chat_id, "held"), (chat_id, "mode"),
         ("direct:amy", "post"), ("direct:amy", "post"),
     ]  # fmt: skip
+
+
+async def test_a_declined_message_frees_its_place_under_the_pair_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A declined row is never delivered or acked, so counting it closed the pair for good.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
+    for i in range(2):
+        await agent_chats.decline(cache, (await _held(cache, wake, f"please look at {i}")).id)
+    again = await _held(cache, wake)
+    assert again.body == "please review"
+
+
+async def test_a_decline_whose_notice_cannot_be_stored_keeps_the_message_waiting(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The agent has as many unread lines from the person as the cap allows.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 1)
+    await messaging.send_post(cache, wake, from_prefix=LOCAL, to_prefixes=["amy"], body="hi")
+    held = await _held(cache, wake)
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await agent_chats.decline(cache, held.id, reason="not now")
+    row = await cache.get_chat_message(held.id)
+    assert row is not None and row.held == "approval"
+    assert await _inbox(cache, wake, "amy") == ["hi"]
+
+
+async def test_a_message_waiting_for_approval_still_counts_under_the_cap(
+    cache: UnifiedCache, wake: WakeRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # It may still be sent, and the cap keeps one agent from filling the person's queue.
+    monkeypatch.setattr(messaging, "MAX_UNACKED_PER_PAIR", 2)
+    for i in range(2):
+        await _held(cache, wake, f"please look at {i}")
+    with pytest.raises(ValidationError, match="pending_limit_exceeded"):
+        await _held(cache, wake)
+
+
+async def test_old_declined_messages_are_pruned_like_read_ones(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    declined = await _held(cache, wake)
+    await agent_chats.decline(cache, declined.id)
+    later = datetime.now(UTC) + messaging.ACKED_MESSAGE_RETENTION + timedelta(days=1)
+    assert await messaging.prune_messages(cache, now=later) == 1
+    assert await cache.get_chat_message(declined.id) is None
+
+
+async def test_once_an_agent_received_a_message_it_cannot_be_edited_or_taken_back(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    assert await _inbox(cache, wake, "amy") == ["first"]
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+    with pytest.raises(ConflictError):
+        await agent_chats.remove_queued(cache, queued.id)
+    assert await _inbox(cache, wake, "amy") == ["first"]
+
+
+async def test_a_drained_message_cannot_be_edited(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    assert [m.id for m in await messaging.drain_inbox(cache, prefix="amy")] == [queued.id]
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+
+
+async def test_reading_the_thread_delivers_only_what_was_sent_to_the_reader(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    queued = await _queued(cache, wake)
+    # The sender reading its own thread is not the agent reading the message.
+    await messaging.list_messages(cache, prefix=LOCAL, with_prefix="amy")
+    await agent_chats.edit_queued(cache, queued.id, "still mine to change")
+    await messaging.list_messages(cache, prefix="amy", with_prefix=LOCAL)
+    with pytest.raises(ConflictError):
+        await agent_chats.edit_queued(cache, queued.id, "too late")
+
+
+async def test_a_received_message_reads_as_read(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    queued = await _queued(cache, wake)
+    await _inbox(cache, wake, "amy")
+    row = await cache.get_chat_message(queued.id)
+    assert row is not None and row.delivered_at is not None
+    status = agent_chats.message_status(
+        row, turn=None, agent_state=None, chat_paused=False, replied=False
+    )
+    assert status.kind == "read"
+
+
+async def test_a_decline_reason_reaches_the_sending_agent(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.decline(cache, held.id, reason="  don't touch billing  ")
+    [notice] = await messaging.recv(cache, wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer: don't touch billing"
+
+
+async def test_a_blank_reason_is_no_reason(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    held = await _held(cache, wake)
+    await agent_chats.decline(cache, held.id, reason="   ")
+    [notice] = await messaging.recv(cache, wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer."
+
+
+async def test_a_too_long_reason_is_refused_and_nothing_changes(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    held = await _held(cache, wake)
+    with pytest.raises(ValidationError) as caught:
+        await agent_chats.decline(cache, held.id, reason="x" * 501)
+    assert caught.value.details()["field"] == "reason"
+    assert await cache.count_held() == 1
+
+
+async def test_the_chat_list_carries_every_waiting_message_oldest_first(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    await messaging.register(cache, prefix="bob", display_name="Planner")
+    first = await _held(cache, wake)
+    later = await messaging.send_post(
+        cache, wake, from_prefix="bob", to_prefixes=["zed"], body="a second one"
+    )
+    found = await agent_chat_views.list_chats(cache)
+    assert [(h.message_id, h.author, h.to, h.chat_title, h.body) for h in found.held] == [
+        (first.id, "Builder", "Reviewer", "Builder and Reviewer", "please review"),
+        (later.messages[0].id, "Planner", "Reviewer", "Planner and Reviewer", "a second one"),
+    ]
+
+
+async def _chat_events(
+    cache: UnifiedCache, wake: WakeRegistry, from_prefix: str, to: list[str], body: str
+) -> list[dict[str, object]]:
+    seen: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        seen.append(event)
+
+    await messaging.send_post(
+        cache, wake, from_prefix=from_prefix, to_prefixes=to, body=body, publish_event=publish
+    )
+    return [e for e in seen if e["type"] == "agent_chat"]
+
+
+async def test_an_agents_answer_to_the_person_carries_a_notice(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    long = "Done: the build passes.\n\n" + "x" * 400
+    [event] = await _chat_events(cache, wake, "amy", [LOCAL], long)
+    notice = event["notify"]
+    assert isinstance(notice, dict)
+    assert notice["kind"] == "answer"
+    assert notice["author"] == "Builder"
+    assert notice["text"] == long[:200]
+    assert isinstance(notice["post"], str)
+
+
+async def test_a_message_held_for_approval_carries_a_notice_naming_who_it_is_for(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    [event] = await _chat_events(cache, wake, "amy", ["zed"], "please review")
+    assert event["notify"] == {
+        "post": event["notify"]["post"],  # type: ignore[index]
+        "kind": "approval",
+        "author": "Builder",
+        "to": ["Reviewer"],
+        "text": "please review",
+    }
+
+
+async def test_the_persons_own_message_and_auto_messages_between_agents_carry_none(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await cache.ensure_direct_chat("amy", now=NOW)
+    mine = await _chat_events(cache, wake, LOCAL, ["amy"], "hello")
+    [held] = await _chat_events(cache, wake, "amy", ["zed"], "ship?")
+    await agent_chats.set_mode(cache, wake, held["chat"], "auto", send_waiting=True)  # type: ignore[arg-type]
+    between = await _chat_events(cache, wake, "zed", ["amy"], "looks good")
+    assert [e.get("notify") for e in mine + between] == [None, None]

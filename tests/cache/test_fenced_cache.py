@@ -23,6 +23,7 @@ SYNC_ONLY_SITES = {
     "_catalog.count_synced_items_with_tag",
     "_catalog.reconcile_provider_tags",
     "_changes.record_refusal",
+    "_catalog.restore_tag",  # an undone tag change, on the items its log entry names
     "_purge.delete_archived_items",
     "_purge._remove_item",
     "_purge.list_archived_local_ids",

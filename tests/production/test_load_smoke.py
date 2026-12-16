@@ -95,7 +95,7 @@ def test_deep_search_pages_cost_the_same_as_the_first(loaded: TestClient) -> Non
     first = time.monotonic()
     loaded.get("/api/v1/queries/find-items?q=needle&limit=10", headers=headers)
     first = time.monotonic() - first
-    cursor = offset_cursor(100, query_fingerprint("search", "needle", None))
+    cursor = offset_cursor(100, query_fingerprint("search", "needle", None, "best"))
     deep = time.monotonic()
     body = loaded.get(
         f"/api/v1/queries/find-items?q=needle&limit=10&cursor={cursor}", headers=headers

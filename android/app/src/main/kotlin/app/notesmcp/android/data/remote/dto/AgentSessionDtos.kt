@@ -10,7 +10,12 @@ data class AgentChatMemberDto(
     @SerialName("agent_id") val agentId: String? = null,
     val state: String? = null,
     @SerialName("state_text") val stateText: String? = null,
-    val workdir: String? = null
+    val workdir: String? = null,
+    @SerialName("waiting_for") val waitingFor: String? = null,
+    @SerialName("state_since") val stateSince: String? = null,
+    @SerialName("resume_at") val resumeAt: String? = null,
+    val role: String? = null,
+    val about: String? = null
 )
 
 @Serializable
@@ -25,15 +30,37 @@ data class AgentChatDto(
     @SerialName("last_activity_at") val lastActivityAt: String? = null,
     val preview: String? = null,
     @SerialName("preview_author") val previewAuthor: String? = null,
-    val waiting: Int
+    val waiting: Int,
+    /** A message for you that you have not opened yet. */
+    val unread: Boolean = false,
+    @SerialName("unread_answer") val unreadAnswer: AgentUnreadAnswerDto? = null
 )
+
+@Serializable
+data class AgentUnreadAnswerDto(val id: String, val at: String, val author: String, val preview: String)
 
 @Serializable
 data class AgentChatListDto(
     val recent: List<AgentChatDto>,
     val older: List<AgentChatDto>,
+    /** Archived chats, shown apart and restored by hand. */
+    val archived: List<AgentChatDto> = emptyList(),
+    /** Agents' messages waiting for you, oldest first, across chats. */
+    val held: List<AgentHeldMessageDto> = emptyList(),
     /** False only on this phone, for a key that may not read chats: the Agents screen then has no chats section. */
     val allowed: Boolean = true
+)
+
+@Serializable
+data class AgentHeldMessageDto(
+    @SerialName("message_id") val messageId: String,
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("chat_title") val chatTitle: String,
+    val author: String,
+    val to: String,
+    val body: String,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("hop_limit") val hopLimit: Boolean = false
 )
 
 @Serializable
@@ -61,7 +88,10 @@ data class AgentChatPostDto(
     @SerialName("edited_by") val editedBy: String? = null,
     val notice: Boolean,
     val recipients: List<AgentChatRecipientDto>,
-    val steps: Int
+    val steps: Int,
+    @SerialName("after_restart") val afterRestart: Boolean = false,
+    @SerialName("took_s") val tookS: Long? = null,
+    @SerialName("hop_limit") val hopLimit: Boolean = false
 )
 
 @Serializable
@@ -69,6 +99,20 @@ data class AgentChatStepDto(val id: String, val label: String, val outcome: Stri
 
 @Serializable
 data class AgentChatStepsDto(val items: List<AgentChatStepDto>)
+
+@Serializable
+data class AgentChatSearchHitDto(
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("chat_title") val chatTitle: String,
+    val archived: Boolean = false,
+    @SerialName("post_id") val postId: String,
+    val author: String,
+    @SerialName("created_at") val createdAt: String,
+    val snippet: String
+)
+
+@Serializable
+data class AgentChatSearchDto(val items: List<AgentChatSearchHitDto>)
 
 @Serializable
 data class AgentChatProgressDto(
@@ -79,7 +123,8 @@ data class AgentChatProgressDto(
     val thinking: String,
     val steps: List<AgentChatStepDto>,
     @SerialName("more_steps") val moreSteps: Int,
-    val part: Int
+    val part: Int,
+    @SerialName("stable_lines") val stableLines: Int = 0
 )
 
 @Serializable
@@ -96,11 +141,15 @@ data class AgentChatViewDto(
 data class AgentChatPostRequestDto(
     val body: String,
     @SerialName("reply_to") val replyTo: String? = null,
-    @SerialName("idempotency_key") val idempotencyKey: String
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    val mentions: List<String>? = null
 )
 
 @Serializable
 data class AgentChatBodyRequestDto(val body: String)
+
+@Serializable
+data class AgentChatDeclineRequestDto(val reason: String? = null)
 
 @Serializable
 data class AgentChatIdsRequestDto(val ids: List<String>)

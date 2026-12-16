@@ -7,6 +7,7 @@ runs and the WAL-mode read-after-write semantics are exercised.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 
@@ -423,10 +424,8 @@ async def test_send_without_publisher_is_silent(cache: UnifiedCache, wake: WakeR
 
 
 @pytest.mark.asyncio
-async def test_drain_inbox_returns_and_acks_atomically(
-    cache: UnifiedCache, wake: WakeRegistry
-) -> None:
-    """drain returns every unacked message AND acks them; second call = []."""
+async def test_drain_inbox_leases_what_it_returns(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    """drain returns every unread message and holds it; a second call does not repeat it."""
     await register(cache, prefix="a", display_name="A")
     await register(cache, prefix="b", display_name="B")
     m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="one")
@@ -434,10 +433,10 @@ async def test_drain_inbox_returns_and_acks_atomically(
 
     drained = await drain_inbox(cache, prefix="b")
     assert [m.id for m in drained] == [m1.id, m2.id]
-    # Second drain immediately after is empty — proves ack side-effect fired.
+    # Second drain immediately after is empty: the first one's messages are still leased.
     assert await drain_inbox(cache, prefix="b") == []
-    # Every drained message has acked_at populated (drain acks atomically).
-    assert all(m.acked_at is not None for m in drained)
+    # Returned under lease, not yet acked: only naming the lease (ack=) acks them.
+    assert all(m.acked_at is None for m in drained)
 
 
 @pytest.mark.asyncio
@@ -648,3 +647,121 @@ async def test_a_send_rolled_back_never_wakes_the_recipient(
         await send(cache, wake, from_prefix="claude", to_prefix="codex", body="hi")
     assert woken == []
     assert await recv(cache, wake, recipient_prefix="codex", wait_secs=0) == []
+
+
+# reply_to ---------------------------------------------------------------------
+
+
+async def test_reply_to_a_message_that_does_not_exist_is_not_found(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    with pytest.raises(NotFoundError):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="hi", reply_to="nope")
+
+
+async def test_reply_to_a_message_in_another_chat_is_refused(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    # c's private exchange with d must not be quotable by a, who never saw it.
+    for prefix in ("a", "b", "c", "d"):
+        await register(cache, prefix=prefix, display_name=prefix.upper())
+    theirs = await send(cache, wake, from_prefix="c", to_prefix="d", body="private")
+    with pytest.raises(NotFoundError):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="hi", reply_to=theirs.id)
+
+
+async def test_reply_to_a_message_in_the_same_chat_threads_it(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    question = await send(cache, wake, from_prefix="a", to_prefix="b", body="question")
+    answer = await send(
+        cache, wake, from_prefix="b", to_prefix="a", body="answer", reply_to=question.id
+    )
+    assert answer.reply_to == question.id
+
+
+# display names ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["The person", "the  PERSON", "The person using NotesMCP on this computer", "NotesMCP"]
+)
+async def test_an_agent_cannot_take_a_name_that_speaks_for_the_person_or_the_server(
+    cache: UnifiedCache, name: str
+) -> None:
+    with pytest.raises(ValidationError, match="display_name"):
+        await register(cache, prefix="a", display_name=name)
+
+
+async def _agent_key(cache: UnifiedCache, prefix: str) -> None:
+    await cache.insert_api_key(
+        prefix=prefix,
+        secret_sha256=b"x" * 32,
+        label=prefix,
+        created_at="2026-12-01T00:00:00+00:00",
+        scope="write",
+        expires_at=None,
+        kind="agent",
+    )
+
+
+async def test_an_agent_cannot_take_another_live_agents_name(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    with pytest.raises(ValidationError, match="already"):
+        await register(cache, prefix="b", display_name="reviewer")
+
+
+async def test_two_agents_registering_one_name_at_once_get_it_once(
+    cache: UnifiedCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _agent_key(cache, "a")
+    await _agent_key(cache, "b")
+    read = cache.list_keyed_agent_names
+    readers: list[None] = []
+    both_read = asyncio.Event()
+
+    async def read_then_wait_for_the_other(now: str) -> dict[str, str]:
+        # Each waits until both have read the names (or briefly, when they cannot overlap).
+        names = await read(now)
+        readers.append(None)
+        if len(readers) == 2:
+            both_read.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both_read.wait(), 0.3)
+        return names
+
+    monkeypatch.setattr(cache, "list_keyed_agent_names", read_then_wait_for_the_other)
+    results = await asyncio.gather(
+        register(cache, prefix="a", display_name="Reviewer"),
+        register(cache, prefix="b", display_name="Reviewer"),
+        return_exceptions=True,
+    )
+    assert sorted(type(r).__name__ for r in results) == ["Agent", "ValidationError"]
+    names = await read("2026-12-02T00:00:00+00:00")
+    assert sorted(names.values()) == ["Reviewer"]
+
+
+async def test_an_agent_keeps_its_own_name_and_may_change_its_case(cache: UnifiedCache) -> None:
+    await register(cache, prefix="a", display_name="Reviewer")
+    again = await register(cache, prefix="a", display_name="REVIEWER")
+    assert again.display_name == "REVIEWER"
+
+
+async def test_a_revoked_agents_name_is_free_again(cache: UnifiedCache) -> None:
+    await _agent_key(cache, "a")
+    await register(cache, prefix="a", display_name="Reviewer")
+    await cache.mark_api_key_revoked("a", "2026-12-02T00:00:00+00:00")
+    taken = await register(cache, prefix="b", display_name="Reviewer")
+    assert taken.display_name == "Reviewer"
+
+
+async def test_keyless_sessions_may_share_a_name_after_a_restart(cache: UnifiedCache) -> None:
+    # A restarted MCP client is a new keyless session; its old one still holds the row.
+    await register(cache, prefix="mcp-old", display_name="Claude Code")
+    again = await register(cache, prefix="mcp-new", display_name="Claude Code")
+    assert again.display_name == "Claude Code"

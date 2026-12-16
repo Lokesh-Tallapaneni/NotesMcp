@@ -73,11 +73,21 @@ private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
 private val TITLE_EMPHASIS = Regex("\\*\\*|__|~~|`")
 private val TITLE_SPACE = Regex("\\s+")
 private const val INDENT_WIDTH = 2
-private const val FENCE = "```"
-private const val TILDE_FENCE = "~~~"
 private const val CODE_INDENT = 4
 
-private fun String.opensFence() = trimStart().let { it.startsWith(FENCE) || it.startsWith(TILDE_FENCE) }
+private val FENCE_LINE = Regex("^ {0,3}(`{3,}|~{3,})(.*)$")
+
+/** The fence a line opens (its run of backticks or tildes), or null. */
+private fun String.fence(): String? = FENCE_LINE.matchEntire(this)?.groupValues?.get(1)
+
+private fun String.opensFence() = fence() != null
+
+/** CommonMark: the same character, at least as long, and nothing after it. */
+private fun String.closesFence(opener: String): Boolean {
+    val match = FENCE_LINE.matchEntire(this) ?: return false
+    val run = match.groupValues[1]
+    return run[0] == opener[0] && run.length >= opener.length && match.groupValues[2].isBlank()
+}
 
 private const val BOLD_GROUP = 2
 private const val CODE_GROUP = 4
@@ -183,13 +193,14 @@ private class BlockParser {
     private val table = mutableListOf<String>()
     private val footnotes = mutableListOf<Footnote>()
     private var code: MutableList<String>? = null
+    private var opener = ""
     private var lineNumber = -1
 
     fun feed(raw: String) {
         lineNumber++
         val open = code
         if (open != null) {
-            if (raw.opensFence()) closeCode(open) else open += raw
+            if (raw.closesFence(opener)) closeCode(open) else open += raw
         } else {
             feedText(raw.trimEnd())
         }
@@ -209,6 +220,7 @@ private class BlockParser {
         when {
             line.opensFence() -> {
                 flushParagraph()
+                opener = line.fence().orEmpty()
                 code = mutableListOf()
             }
             line.isBlank() -> flushParagraph()

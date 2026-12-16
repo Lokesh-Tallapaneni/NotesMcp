@@ -9,6 +9,20 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 private const val DATABASE_NAME = "notesmcp.db"
 
+/** Version 9 keeps the sidebar's projects (starred, else the busiest), which the Menu lists under Projects. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `nav_counts` ADD COLUMN `projects` TEXT")
+    }
+}
+
+/** Version 8 keeps which of Review, Agents and Records hold something, so a new workspace's Menu leaves them out. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `nav_counts` ADD COLUMN `pagesInUse` TEXT")
+    }
+}
+
 /** Version 7 keeps the number of agents' messages waiting for approval, which the Agents entry badges like the web. */
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -71,7 +85,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         SnapshotEntity::class,
         OutboxEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -88,7 +102,16 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
+                )
                 .build()
     }
 }

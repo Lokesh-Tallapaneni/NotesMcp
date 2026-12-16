@@ -21,6 +21,11 @@ class CatalogUndoTest {
     }
 
     @Test
+    fun `undoing an archived chat restores it`() {
+        assertEquals(CatalogAction.RestoreChat("c1", "Planner"), CatalogAction.ArchiveChat("c1", "Planner").undo())
+    }
+
+    @Test
     fun `a removed view without its settings and other actions offer no undo`() {
         assertNull(CatalogAction.DeleteView("v1").undo())
         assertNull(CatalogAction.DeleteTag("old").undo())

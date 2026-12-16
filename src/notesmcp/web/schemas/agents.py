@@ -53,12 +53,14 @@ class AgentWhoamiResponse(WireModel):
 
 class AgentBroadcastResponse(WireModel):
     sent_to: list[str]
+    held: list[str]
     skipped: dict[str, str]
 
 
 class AgentPeerResponse(WireModel):
     prefix: str
     display_name: str
+    about: str | None = None
 
 
 class AgentResponse(WireModel):
@@ -66,6 +68,7 @@ class AgentResponse(WireModel):
     display_name: str
     registered_at: str
     last_seen_at: str
+    about: str | None = None
 
 
 class AgentMessageResponse(WireModel):
@@ -97,9 +100,15 @@ class AgentRecvResponse(WireModel):
     next_cursor: str | None
 
 
+class AgentAckResponse(WireModel):
+    acked: list[str]
+
+
 class AgentDrainResponse(WireModel):
     messages: list[AgentMessageResponse]
     truncated: bool
+    # Pass as ``ack`` on the next drain to ack these messages; None when none were returned.
+    lease: str | None
 
 
 class AgentListResponse(PageFields):

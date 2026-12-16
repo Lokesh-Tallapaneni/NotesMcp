@@ -316,7 +316,11 @@ async def today_view(agg: AggregatorService) -> TodayView:
         },
         "by_project": sorted(
             (
-                {"project": project_path(pid, project_rows) if pid else "No project", **tally}
+                {
+                    "project": project_path(pid, project_rows) if pid else "No project",
+                    "project_id": pid,
+                    **tally,
+                }
                 for pid, tally in by_project.items()
             ),
             key=lambda row: str(row["project"]),

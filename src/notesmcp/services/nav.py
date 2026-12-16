@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, TypedDict
+from typing import Any, Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.services._shared import project_path
 from notesmcp.services.agent_chat_views import count_waiting
 from notesmcp.services.catalog import source_display
+
+# How many projects the sidebar lists under the five views; Projects opens the rest.
+NAV_PROJECTS: Final = 8
+
+
+class NavProject(TypedDict):
+    id: str
+    # Named by path, parent then child, since sibling names repeat.
+    name: str
+    # Starred by the person; with none starred the list is the busiest projects, unstarred.
+    starred: bool
 
 
 class NavCounts(TypedDict):
@@ -21,6 +33,9 @@ class NavCounts(TypedDict):
     sources_attention: int
     timezone: str
     timezone_source: str
+    projects: list[NavProject]
+    # Of review, agents and records, those with something in them; a new workspace hides the rest.
+    pages_in_use: list[str]
 
 
 async def nav_counts(agg: AggregatorService) -> NavCounts:
@@ -59,4 +74,32 @@ async def nav_counts(agg: AggregatorService) -> NavCounts:
         "sources_attention": attention,
         "timezone": day.zone_name,
         "timezone_source": agg.settings.timezone_source,
+        "projects": await _busiest_projects(agg),
+        "pages_in_use": await pages_in_use(agg),
     }
+
+
+async def pages_in_use(agg: AggregatorService) -> list[str]:
+    """Agents once an AI tool is connected or one runs here; Review also once an agent changed
+    something; Records once a record type exists."""
+    cache = agg.cache
+    agents = await cache.has_active_agent_key() or await cache.has_managed_agents()
+    in_use = {
+        "agents": agents,
+        "records": bool(await cache.list_record_type_projects()),
+        "review": agents or await cache.has_agent_changes(),
+    }
+    return sorted(key for key, used in in_use.items() if used)
+
+
+async def _busiest_projects(agg: AggregatorService) -> list[NavProject]:
+    """The starred projects, in the order starred; with none starred, the busiest ones."""
+    rows = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
+    # An archived project's items are hidden everywhere, so it leaves the list until restored.
+    starred = [
+        pid
+        for pid in await agg.cache.list_starred_project_ids()
+        if pid in rows and not rows[pid]["archived"]
+    ]
+    ids = starred or (await agg.cache.list_project_ids_by_activity())[:NAV_PROJECTS]
+    return [{"id": pid, "name": project_path(pid, rows), "starred": bool(starred)} for pid in ids]

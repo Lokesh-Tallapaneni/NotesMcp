@@ -46,8 +46,6 @@ def _pages(base: str) -> dict[str, Any]:
         out["today_empty"] = page.locator("#act .empty").inner_text()
         out["today_act_heading"] = _visible(page, "#h-act")
         out["today_act_count"] = page.locator("#act-n").inner_text()
-        out["today_week"] = _visible(page, "#h-this")
-        out["today_fold"] = _visible(page, "#more-today")
         out["today_close_day"] = _visible(page, "#close-day")
         page.goto(f"{base}/upcoming")
         expect(page.locator("#cal .cal-grid, #cal .empty").first).to_be_visible()
@@ -66,7 +64,6 @@ async def test_pages_with_no_tasks_draw_no_empty_sections(notes_only: str) -> No
     assert out["today_act_heading"] == 0 and out["today_act_count"] == "", out
     assert "fresh workspace" not in out["today_empty"].lower(), out
     # The note counts as created in the 14-day chart, so that disclosure has something to show.
-    assert out["today_week"] == 0 and out["today_fold"] == 1, out
     assert out["today_close_day"] == 1, out
     assert out["upcoming_next"] == 0 and "0 more have none" not in out["upcoming_sub"], out
     assert out["review_sentences"] == 1 and out["review_sub"] == "", out

@@ -32,6 +32,15 @@ async def _service(names: list[str], **settings_values: object) -> AggregatorSer
     )
 
 
+def _render_shell(nav: str, *, pages_in_use: list[str] | None) -> str:
+    """The shell alone, drawn with a chosen set of pages in use."""
+    from jinja2 import Environment, FileSystemLoader
+
+    templates = Path(__file__).resolve().parents[2] / "src/notesmcp/web/templates"
+    env = Environment(loader=FileSystemLoader(templates), autoescape=True)
+    return env.get_template("shell.html").render(nav=nav, pages_in_use=pages_in_use)
+
+
 def _body_tag(html: str) -> str:
     match = re.search(r"<body[^>]*>", html)
     assert match, "no <body> tag"
@@ -39,9 +48,11 @@ def _body_tag(html: str) -> str:
 
 
 def _tabbar(html: str) -> str:
-    return html[
+    """The bar as a phone shows it: tabs that are not chosen are drawn hidden, so drop them."""
+    bar = html[
         html.index('<nav class="tabbar"') : html.index("</nav>", html.index('<nav class="tabbar"'))
     ]
+    return re.sub(r"<a [^>]*\bhidden\b[^>]*>.*?</a>", "", bar, flags=re.S)
 
 
 def test_the_shell_names_the_enabled_sources_so_chips_are_decided_on_first_paint(client) -> None:  # noqa: F811
@@ -133,7 +144,8 @@ def test_the_item_page_has_no_add_button(client) -> None:  # noqa: F811
 def test_today_has_no_rest_of_the_week_section_but_links_to_upcoming(client) -> None:  # noqa: F811
     html = client.get("/today").text
     assert "Rest of this week" not in html and 'id="week"' not in html
-    assert '<a class="link" href="/upcoming" id="see-upcoming">See upcoming</a>' in html
+    # Drawn hidden: today.js shows it, with a count, only when something is due later this week.
+    assert '<a class="link" href="/upcoming" id="see-upcoming" hidden></a>' in html
 
 
 @pytest.mark.parametrize("section", ["hold-sec", "recent-sec", "snz-sec", "pin-sec"])
@@ -207,3 +219,69 @@ def test_on_a_tab_page_or_search_the_menu_tab_is_not_current(client, path: str) 
 def test_the_current_menu_tab_is_drawn_like_a_current_tab() -> None:
     css = (Path(__file__).parents[2] / "src/notesmcp/web/static/ds.css").read_text(encoding="utf-8")
     assert '.tabbar .tab-menu[aria-current="true"]' in css
+
+
+def _side(html: str) -> str:
+    return html[html.index('<aside class="side"') : html.index("</aside>")]
+
+
+def test_the_sidebar_opens_with_five_views_then_projects_then_more(client) -> None:  # noqa: F811
+    side = _side(client.get("/today").text)
+    top = side[side.index('<nav aria-label="Primary">') : side.index('class="side-projects"')]
+    assert re.findall(r'href="(/[a-z]+)"', top) == [
+        "/today",
+        "/inbox",
+        "/upcoming",
+        "/tasks",
+        "/notes",
+    ]
+    assert side.index('class="side-projects"') < side.index('class="nav-more"')
+    assert 'href="/projects"' in side[side.index('class="side-projects"') :]
+
+
+def test_every_other_page_folds_under_more_which_still_counts_review(client) -> None:  # noqa: F811
+    side = _side(client.get("/today").text)
+    more = side[side.index('<details class="nav-more"') : side.index("</details>")]
+    pages = re.findall(r'href="(/[a-z]+)"', more)
+    assert pages == [
+        "/review",
+        "/records",
+        "/tree",
+        "/map",
+        "/insights",
+        "/tags",
+        "/activity",
+        "/agents",
+        "/sources",
+        "/archive",
+        "/settings",
+    ]
+    summary = more[more.index("<summary") : more.index("</summary>")]
+    assert 'data-count="review"' in summary and 'data-count-label="review"' in summary
+    assert '<details class="nav-more" open' not in side
+
+
+@pytest.mark.parametrize("path", ["/map", "/activity", "/review"])
+def test_more_starts_open_on_a_page_it_holds(client, path: str) -> None:  # noqa: F811
+    assert '<details class="nav-more" open' in _side(client.get(path).text)
+
+
+@pytest.mark.parametrize("key", ["review", "records", "agents"])
+def test_a_page_not_yet_in_use_starts_hidden_in_the_sidebar(key: str) -> None:
+    html = _render_shell("today", pages_in_use=[])
+    link = re.search(rf'<a class="nav-link" href="/{key}"[^>]*>', html)
+    assert link and f'data-in-use="{key}"' in link.group(0) and " hidden" in link.group(0)
+
+
+def test_pages_in_use_and_the_open_page_are_shown() -> None:
+    html = _render_shell("records", pages_in_use=["agents"])
+    for key in ("agents", "records"):
+        link = re.search(rf'<a class="nav-link" href="/{key}"[^>]*>', html)
+        assert link and " hidden" not in link.group(0)
+    review = re.search(r'<a class="nav-link" href="/review"[^>]*>', html)
+    assert review and " hidden" in review.group(0)
+
+
+def test_before_the_server_knows_every_page_is_shown() -> None:
+    html = _render_shell("today", pages_in_use=None)
+    assert not re.search(r'<a class="nav-link"[^>]* hidden', html)

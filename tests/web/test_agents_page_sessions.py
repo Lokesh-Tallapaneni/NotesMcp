@@ -88,6 +88,11 @@ def test_toasts_name_the_action_and_the_agent() -> None:
     assert got == ["Started: Planner", "Stopped: Planner", "Restarted: Planner"]
 
 
+def test_the_stop_button_says_it_stops_the_agent_not_one_answer() -> None:
+    got = sessions("['start','stop','restart'].map(NM.agentSessions.label)")
+    assert got == ["Start", "Stop agent", "Restart"]
+
+
 def status(recipients: list[dict[str, Any]]) -> str:
     return str(sessions(f"NM.agentChats.statusLine({json.dumps(recipients)})"))
 
@@ -110,12 +115,22 @@ def test_several_recipients_are_named_per_status_worst_first() -> None:
 
 def test_list_preview_names_who_spoke_in_a_group_and_you_in_a_direct_chat() -> None:
     chats = [
-        {"kind": "group", "preview": "ship it", "preview_author": "Planner"},
-        {"kind": "direct", "preview": "status?", "preview_author": "You"},
-        {"kind": "direct", "preview": None, "preview_author": None},
+        {"kind": "group", "preview": "ship it", "preview_author": "Planner", "members": []},
+        {"kind": "direct", "preview": "status?", "preview_author": "You", "members": []},
+        {"kind": "direct", "preview": None, "preview_author": None, "members": []},
     ]
     got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
     assert got == ["Planner: ship it", "You: status?", "No messages yet"]
+
+
+def test_list_preview_shows_what_an_agent_waits_for_while_it_waits() -> None:
+    planner = {"name": "Planner", "waiting_for": "Waiting for Coder"}
+    chats = [
+        {"kind": "direct", "preview": "on it", "preview_author": None, "members": [planner]},
+        {"kind": "group", "preview": "ship it", "preview_author": "You", "members": [planner]},
+    ]
+    got = sessions(f"{json.dumps(chats)}.map(NM.agentChats.previewText)")
+    assert got == ["Waiting for Coder", "Planner: Waiting for Coder"]
 
 
 def test_waiting_badge_counts_what_needs_you() -> None:
@@ -124,3 +139,74 @@ def test_waiting_badge_counts_what_needs_you() -> None:
         "1 to approve",
         "3 to approve",
     ]
+
+
+def test_starting_line_counts_the_time() -> None:
+    starting = view(state="starting", state_text="Starting", state_since="2026-12-12T10:00:30Z")
+    assert line(starting) == "Claude Code · Starting 0:12 · Read only"
+
+
+def test_a_slow_start_says_so() -> None:
+    slow = view(state="starting", state_text="Starting", state_since="2026-12-12T09:59:50Z")
+    assert line(slow) == "Claude Code · Starting 0:52, longer than usual · Read only"
+
+
+def test_a_usage_limit_says_when_it_ends() -> None:
+    limited = view(state="limited", state_text="Usage limit", resume_at="2026-12-14T14:30:00Z")
+    at = sessions("NM.clockIn(new Date('2026-12-14T14:30:00Z'))")
+    assert line(limited) == f"Claude Code · Usage limit until {at} · Read only"
+
+
+def test_a_usage_limit_without_a_reset_time_says_only_that() -> None:
+    limited = view(state="limited", state_text="Usage limit", resume_at=None)
+    assert line(limited) == "Claude Code · Usage limit · Read only"
+
+
+def no_answer(statuses: list[str], minutes: float) -> str:
+    post = {
+        "created_at": "2026-12-15T10:00:00Z",
+        "recipients": [to(f"a{i}", s) for i, s in enumerate(statuses)],
+    }
+    now = f"Date.parse('2026-12-15T10:00:00Z') + {minutes * 60_000}"
+    return str(sessions(f"NM.agentChats.noAnswer({json.dumps(post)}, {now})"))
+
+
+def test_a_message_says_how_long_it_has_gone_unanswered() -> None:
+    assert no_answer(["queued"], 12) == " · no answer for 12 min"
+    assert no_answer(["sent"], 5) == " · no answer for 5 min"
+    assert no_answer(["waiting"], 135) == " · no answer for 2 h 15 min"
+
+
+def test_a_short_wait_or_an_answered_message_says_nothing_more() -> None:
+    assert no_answer(["queued"], 4.9) == ""
+    assert no_answer(["read"], 30) == ""
+    assert no_answer(["answered", "queued"], 30) == " · no answer for 30 min"
+    assert no_answer(["answered"], 30) == ""
+    assert no_answer(["failed"], 30) == ""
+
+
+def notice(n: dict[str, Any]) -> str:
+    return str(run_ds(f"NM.agentNotices.text({json.dumps(n)})", extra=("agentnotices.js",)))
+
+
+def test_an_answer_notice_names_the_agent_and_starts_the_answer() -> None:
+    got = notice(
+        {"kind": "answer", "author": "Builder", "text": "## Done\n\nThe **build** passes."}
+    )
+    assert got == "Builder answered: Done"
+
+
+def test_an_approval_notice_says_who_the_message_is_for() -> None:
+    n = {
+        "kind": "approval",
+        "author": "Builder",
+        "to": ["Reviewer", "Critic"],
+        "text": "\n\nplease review",
+    }
+    assert notice(n) == "Builder wants to send to Reviewer, Critic: please review"
+
+
+def test_a_long_first_line_is_cut_to_fit_a_toast() -> None:
+    got = notice({"kind": "answer", "author": "Builder", "text": "word " * 40})
+    assert got.startswith("Builder answered: word word") and got.endswith("…")
+    assert len(got) <= len("Builder answered: ") + 81

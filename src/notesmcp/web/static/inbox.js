@@ -24,7 +24,10 @@
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row s-c8a0128" tabindex="-1"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn primary" data-accept="' + NM.esc(c.id) + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + NM.esc(c.id) + '">' + NM.REVIEW.undo + '</button></div></div>';
+    var undoLabel = NM.REVIEW.undo + ": " + NM.plainTitle(c.item_title || "");
+    // Review by exception: a change stays unless you undo it, so each row has one quiet Undo and
+    // Keep all is the only primary button. A keeps the focused row (data-change) from the keyboard.
+    return '<div class="row s-c8a0128" tabindex="-1" data-change="' + NM.esc(c.id) + '"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn quiet" data-revert="' + NM.esc(c.id) + '" aria-label="' + NM.esc(undoLabel) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -58,6 +61,24 @@
     }
   }
 
+  /* Undo of an Undo: the changes are applied again and wait in Review once more. A change whose
+     item was edited since is refused by the server and named in the error, never overwritten. */
+  function putBack(ids) {
+    // One at a time, oldest first (the list is newest first), so stacked changes to one item reapply in order.
+    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.inbox.restore(id); }, 1).then(function (res) {
+      if (res.failed.length) fail(res.failed[0].error);
+      return loadReview();
+    }).then(NM.refreshNav).catch(fail);
+  }
+  /* Keep one change from the keyboard (A): the row has no Keep button, a change stays unless undone. */
+  function keepRow(row) {
+    var cid = row.getAttribute("data-change"), changed = rowTitle(row.querySelector("[data-revert]"));
+    NM.server.inbox.accept(cid).then(function () {
+      NM.toast(NM.REVIEW.named(NM.REVIEW.kept, changed));
+      return loadReview();
+    }).then(NM.refreshNav).catch(fail);
+  }
+
   /* The title shown in the row a control sits in, for a toast that names the item. */
   function rowTitle(el) {
     var row = el.closest(".row"), link = row && row.querySelector("a.title, a.link[href^='/item/']");
@@ -65,18 +86,44 @@
   }
 
   /* Inbox: tasks with no project and no date, until each one is given a place. */
-  /* The circle completes; Move and Schedule show on hover or focus (always on touch), as on Today. */
+  /* The circle completes; Move, Date, Today and Someday show on hover or focus (always on touch), as on Today. */
   var inboxFocus = null;
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
     return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
-      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-schedule="' + id + '">Schedule</button></div>' +
+      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-date="' + id + '">Date</button><button type="button" class="btn quiet" data-due-today="' + id + '">Today</button><button type="button" class="btn quiet" data-someday="' + id + '">Someday</button></div>' +
       '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }
-  /* Phones get one "…" button per row; it opens the same three actions the desktop row shows on hover. */
+  /* A due date takes a task out of the Inbox. A plain date is that day in the server's zone, as on the task page. */
+  function setDue(control, date) {
+    var id = control.getAttribute("data-date") || control.getAttribute("data-due-today"), title = rowTitle(control);
+    control.disabled = true;
+    NM.server.items.edit(id, { due: date }).then(function () {
+      var when = date === NM.todayKey() ? "today" : NM.day(NM.atInZone(date, 12, 0).toISOString());
+      NM.toast("Due " + when + (title ? ": " + NM.plainTitle(title) : ""), function () {
+        NM.server.items.edit(id, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }, fail);
+      });
+      loadInbox(); NM.refreshNav();
+    }).catch(function (err) { control.disabled = false; NM.reportError(err, function () { setDue(control, date); }); });
+  }
+  /* Someday: not now and no date. The task sleeps for about three months, then is back in the Inbox for a look. */
+  var SOMEDAY_DAYS = 91;
+  function someday(control) {
+    var id = control.getAttribute("data-someday"), title = rowTitle(control);
+    var until = NM.atInZone(NM.addDays(NM.todayKey(), SOMEDAY_DAYS), 8, 30);
+    control.disabled = true;
+    NM.itemActions.snooze([id], until).then(function (res) {
+      if (!res.ok.length) { control.disabled = false; NM.reportError(res.failed[0].error, function () { someday(control); }); return; }
+      NM.toast("Someday: " + NM.plainTitle(title) + ". Back in the Inbox " + NM.day(until.toISOString()), function () {
+        res.undo().then(function () { loadInbox(); NM.refreshNav(); }, fail);
+      });
+      loadInbox(); NM.refreshNav();
+    }).catch(function (err) { control.disabled = false; fail(err); });
+  }
+  /* Phones get one "…" button per row; it opens the same actions the desktop row shows on hover. */
   function rowMore(anchor) {
-    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["schedule", "Schedule…"], ["done", "Mark done"]]);
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["someday", "Someday"], ["done", "Mark done"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
@@ -112,18 +159,21 @@
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
       grp.disabled = true;
       NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.inbox.accept : NM.server.inbox.revert)(id); }).then(function (res) {
-        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""));
+        var undone = keepIt ? [] : res.ok.slice();
+        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), undone.length ? function () { putBack(undone); } : null);
         return loadReview();
       }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
       return;
     }
-    var rv = e.target.closest("[data-accept],[data-revert]");
+    var rv = e.target.closest("[data-revert]");
     if (rv) {
-      var accept = rv.hasAttribute("data-accept");
-      var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
+      var cid = rv.getAttribute("data-revert");
       rv.disabled = true;
       var changed = rowTitle(rv);
-      (accept ? NM.server.inbox.accept : NM.server.inbox.revert)(cid).then(function () { NM.toast(NM.REVIEW.named(accept ? NM.REVIEW.kept : NM.REVIEW.undone, changed)); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      NM.server.inbox.revert(cid).then(function () {
+        NM.toast(NM.REVIEW.named(NM.REVIEW.undone, changed), function () { putBack([cid]); });
+        return loadReview();
+      }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var more = e.target.closest("[data-row-more]");
@@ -134,19 +184,18 @@
       NM.runPaletteAction("move");
       return;
     }
-    var sch = e.target.closest("[data-schedule]");
-    if (sch) {
-      var sid = sch.getAttribute("data-schedule"), schTitle = rowTitle(sch);
-      var anchor = sch.offsetParent ? sch : sch.closest(".row").querySelector(".row-more") || sch;
-      NM.pickSnooze(anchor).then(function (c) {
-        if (!c) return;
-        NM.server.items.edit(sid, { due: c.until.toISOString() }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.server.items.edit(sid, { due: null }).then(function () { loadInbox(); NM.refreshNav(); }); });
-          loadInbox(); NM.refreshNav();
-        }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
+    var dateBtn = e.target.closest("[data-date]");
+    if (dateBtn) {
+      var anchor = dateBtn.offsetParent ? dateBtn : dateBtn.closest(".row").querySelector(".row-more") || dateBtn;
+      NM.pickDate(anchor, { value: "" }).then(function (c) {
+        if (c && c.date) setDue(dateBtn, c.date);
       });
       return;
     }
+    var todayBtn = e.target.closest("[data-due-today]");
+    if (todayBtn) { setDue(todayBtn, NM.todayKey()); return; }
+    var somedayBtn = e.target.closest("[data-someday]");
+    if (somedayBtn) { someday(somedayBtn); return; }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
@@ -157,6 +206,7 @@
       loadInbox(); NM.refreshNav();
     });
   });
+  var INBOX_KEYS = { m: "[data-move-open]", d: "[data-date]", t: "[data-due-today]", s: "[data-someday]", x: "[data-done]" };
   document.addEventListener("keydown", function (e) {
     if ((kind !== "review" && kind !== "inbox") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (NM.isTyping(e)) return;
@@ -169,11 +219,14 @@
       var next = rows[Math.max(0, Math.min(rows.length - 1, at === -1 ? 0 : at + (k === "j" ? 1 : -1)))];
       next.focus();
       next.scrollIntoView({ block: "nearest" });
-    } else if (kind === "inbox" && at !== -1 && (k === "m" || k === "h" || k === "x")) {
-      var control = rows[at].querySelector(k === "m" ? "[data-move-open]" : k === "h" ? "[data-schedule]" : "[data-done]");
+    } else if (kind === "inbox" && at !== -1 && INBOX_KEYS[k]) {
+      var control = rows[at].querySelector(INBOX_KEYS[k]);
       if (control && !control.disabled) { e.preventDefault(); control.click(); }
-    } else if (kind === "review" && (k === "a" || k === "r") && at !== -1) {
-      var btn = rows[at].querySelector(k === "a" ? "[data-accept]" : "[data-revert]");
+    } else if (kind === "review" && k === "a" && at !== -1 && rows[at].hasAttribute("data-change")) {
+      e.preventDefault();
+      keepRow(rows[at]);
+    } else if (kind === "review" && k === "r" && at !== -1) {
+      var btn = rows[at].querySelector("[data-revert]");
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     } else if (k === "enter" && at !== -1 && e.target === rows[at]) {
       var link = rows[at].querySelector("a[href]");

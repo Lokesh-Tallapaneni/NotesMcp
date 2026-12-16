@@ -62,11 +62,11 @@ class ActivityFeedResponse(PageFields):
 
 
 class ReviewedChangeResponse(WireModel):
-    """A change after you accepted or reverted it."""
+    """A change after you accepted, reverted or put it back (``review_state`` is then null)."""
 
     id: int
     item_id: str
-    review_state: str
+    review_state: str | None
 
 
 class AcceptedResponse(WireModel):

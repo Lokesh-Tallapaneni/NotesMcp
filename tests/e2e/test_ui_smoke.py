@@ -25,6 +25,8 @@ from veloce import LiveServer  # noqa: E402
 
 from notesmcp.services.catalog import item_can  # noqa: E402
 from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e._item_props import show_property  # noqa: E402
+from tests.e2e._tasks_menus import open_filter  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -159,9 +161,10 @@ def _edit_note(seeded: Seeded) -> dict[str, object]:
         page.locator("#title").press("Tab")
         expect(page.locator("#saved")).to_have_text("Title saved")
         out["toast"] = page.locator("#saved").inner_text()
-        page.locator("#edit-body").click()
+        page.locator("#body-view.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#body-text").fill("Edited body with [[Write spec]].")
-        page.locator("#save-body").click()
+        page.locator("#body-text").press("Escape")
         page.locator("#body-view").filter(has_text="Edited body").wait_for()
         page.reload()
         page.wait_for_selector("#title:not([disabled])")
@@ -198,9 +201,11 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
         out["headers"] = page.locator("#view th").all_inner_texts()
         out["expanded_rows"] = page.locator("#view tbody tr").count()
         out["progress"] = page.locator("#view tbody tr").first.locator("span.nums").inner_text()
-        page.locator("#collapse").click()
+        page.get_by_role("button", name="More tree actions").click()
+        page.get_by_role("menuitem", name="Collapse all").click()
         out["collapsed_rows"] = page.locator("#view tbody tr").count()
-        page.locator("#expand").click()
+        page.get_by_role("button", name="More tree actions").click()
+        page.get_by_role("menuitem", name="Expand all").click()
         # The Tree reads each open level again from the server with the filter.
         with page.expect_response(lambda r: "attention=true&parent_id" in r.url):
             page.get_by_role("button", name="Needs attention").click()
@@ -406,8 +411,8 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{seeded.note_id}")
-        page.locator("#att-list .muted").wait_for()
-        out["empty"] = page.locator("#att-list .muted").inner_text()
+        page.get_by_role("button", name="Add property").wait_for()
+        out["empty_hidden"] = page.locator("#attachments").is_hidden()
         files = [
             {"name": "shot.png", "mimeType": "image/png", "buffer": _PIXEL},
             {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
@@ -442,7 +447,7 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
 
 async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _attachment_flow(seeded))
-    assert "No files attached" in str(out["empty"])
+    assert out["empty_hidden"] is True
     assert out["names"] == ["shot.png", "notes.txt"] and out["thumb_is_image"] == 1
     assert out["viewer_title"] == "shot.png" and out["counter"] == "1 of 2"
     assert out["zoom"] == "125%"
@@ -514,7 +519,9 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         phone.goto(f"{seeded.base_url}/tasks")
         phone.locator(".tabbar").wait_for()
-        out["tabs"] = phone.locator(".tabbar a span:not(.count):not(.sr-only)").all_inner_texts()
+        out["tabs"] = phone.locator(
+            ".tabbar a:not([hidden]) span:not(.count):not(.sr-only)"
+        ).all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
         out["fab"] = phone.locator(".fab").is_visible()
         phone.locator(".fab").click()
@@ -558,12 +565,12 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         phone.goto(f"{seeded.base_url}/tasks")
         phone.wait_for_selector(".task[data-id]")
-        out["button"] = phone.locator("#open-sheet").is_visible()
+        out["button"] = phone.locator("#open-filter").is_visible()
         out["inline_group"] = phone.locator("#group").is_visible()
         out["sheet_closed"] = phone.locator("#sheet").is_visible()
-        phone.locator("#open-sheet").click()
+        phone.locator("#open-filter").click()
         phone.locator("#sheet[open]").wait_for()
-        out["sections"] = phone.locator(".sheet-sec h3").all_inner_texts()
+        out["sections"] = phone.locator("#sheet .sheet-sec h3").all_inner_texts()
         out["heads_before"] = phone.locator(".group-head").all_inner_texts()
         phone.locator("[data-sheet-g=status]").click()
         out["pressed"] = phone.locator("[data-sheet-g=status]").get_attribute("aria-pressed")
@@ -578,7 +585,7 @@ def _filter_sheet(seeded: Seeded) -> dict[str, object]:
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{seeded.base_url}/tasks")
         desktop.wait_for_selector(".task[data-id]")
-        out["desktop_button"] = desktop.locator("#open-sheet").is_visible()
+        out["desktop_display"] = desktop.locator("#open-display").is_visible()
         out["desktop_group"] = desktop.locator("#group").is_visible()
         browser.close()
     return out
@@ -591,7 +598,8 @@ async def test_phones_filter_and_group_tasks_from_a_bottom_sheet(seeded: Seeded)
     assert out["sections"] == ["Group by", "Order"]
     assert out["pressed"] == "true" and out["heads_before"] != out["heads_after"]
     assert out["closed"] is True
-    assert out["desktop_button"] is False and out["desktop_group"] is True
+    # Desktop keeps Group by in the Display menu, closed until asked for.
+    assert out["desktop_display"] is True and out["desktop_group"] is False
 
 
 def _reschedule(seeded: Seeded) -> dict[str, object]:
@@ -681,23 +689,26 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Draft", "body": "first"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-title").fill("")
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
+        expect(page.locator("#note-err")).not_to_be_empty()
         out["empty_title"] = page.locator("#note-err").inner_text()
         page.locator("#note-title").fill("Final")
         page.locator("#note-body").fill("## Plan\n\nship it")
-        page.get_by_role("button", name="Save").click()
+        page.locator("#note-body").press("Escape")
         page.locator(".note-title", has_text="Final").wait_for()
         out["heading"] = page.locator("#note-pane .body h3").inner_text()
         stored = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"]
         out["stored"] = (stored["title"], stored["body"])
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-body").fill("my unsaved change")
         page.request.patch(
             f"{base}/api/v1/items/{made}", data={"body": "someone else"}, headers=hdr
         )
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
         page.get_by_role("button", name="Keep both").wait_for()
         out["conflict"] = True
         page.get_by_role("button", name="Keep theirs").click()
@@ -795,7 +806,7 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 15 and out["has_search"] == 1
+    assert out["rows"] == 17 and out["has_search"] == 1
     assert out["has_steps"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
@@ -813,34 +824,26 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
                 f"{base}/api/v1/items", data={"title": title, "tags": [tag]}, headers=hdr
             )
         page.goto(f"{base}/tags")
-        page.get_by_role("button", name="Merge", exact=True).wait_for()
-        page.get_by_role("button", name="Merge", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Merge tags")
-        out["heading"] = dialog.locator("h2").inner_text()
-        out["consequence"] = dialog.locator("p").inner_text()
-        dialog.get_by_role("button", name="Cancel").click()
-        dialog.wait_for(state="hidden")
-        out["after_cancel"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
-        )
-        page.get_by_role("button", name="Merge", exact=True).click()
-        dialog.get_by_role("button", name="Merge", exact=True).click()
-        page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
-        out["after_merge"] = sorted(
-            t["name"] for t in page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
-        )
+
+        def names() -> list[str]:
+            tags = page.request.get(f"{base}/api/v1/tags", headers=hdr).json()["items"]
+            return sorted(t["name"] for t in tags)
+
+        page.get_by_role("button", name="Merge #payment into #payments").click()
+        toast = page.locator(".toast.show", has_text="Merged #payment into #payments")
+        expect(toast).to_be_visible()
+        out["after_merge"] = names()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.get_by_role("button", name="Merge #payment into #payments")).to_be_visible()
+        out["after_undo"] = names()
         browser.close()
     return out
 
 
-async def test_merging_similar_tags_says_what_moves_and_waits_for_confirmation(
-    seeded: Seeded,
-) -> None:
+async def test_merging_similar_tags_names_both_and_can_be_undone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _merge_tags(seeded))
-    assert out["heading"] == "Merge #payment into #payments?"
-    assert "1 item moves" in str(out["consequence"])
-    assert out["after_cancel"] == ["payment", "payments"]
     assert out["after_merge"] == ["payments"]
+    assert out["after_undo"] == ["payment", "payments"]
 
 
 def _snooze(seeded: Seeded) -> dict[str, object]:
@@ -1041,10 +1044,11 @@ def _resolve_conflict(seeded: Seeded, choice: str) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Spec", "body": "original"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         page.locator("#note-body").fill("MINE")
         page.request.patch(f"{base}/api/v1/items/{made}", data={"body": "THEIRS"}, headers=hdr)
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Control+s")
         page.get_by_role("button", name="Keep both").wait_for()
         out["panels"] = page.locator(".conf-text").all_inner_texts()
         page.get_by_role("button", name=choice).click()
@@ -1093,7 +1097,8 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Kickoff", "body": ""}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         area = page.locator("#note-body")
         area.press_sequentially("See [[Wall")
         menu = page.get_by_role("listbox", name="Link to an item or note")
@@ -1329,7 +1334,7 @@ def _date_picker(seeded: Seeded) -> dict[str, object]:
             return None if item["due_at"] is None else str(item["due_at"])[:10]
 
         page.goto(f"{base}/item/{made}")
-        page.get_by_role("button", name="Set date").click()
+        show_property(page, "Due date")
         dialog = page.get_by_role("dialog", name="Due date")
         dialog.wait_for()
         dialog.get_by_label("Type a date").fill("zzzzzz qqq")
@@ -1406,7 +1411,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         out["open_link"] = page.get_by_role(
             "link", name="Open in Azure DevOps"
         ).first.get_attribute("href")
-        out["edit_hidden"] = not page.locator("#edit-body").is_visible()
+        out["edit_hidden"] = not page.locator("#body-view.editable").is_visible()
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
@@ -1415,7 +1420,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         page.locator("#title").wait_for()
         page.wait_for_timeout(400)
         out["normal_panel"] = page.locator("#no-access").is_visible()
-        out["normal_edit"] = page.locator("#edit-body").is_visible()
+        out["normal_edit"] = page.locator("#body-view.editable").is_visible()
         browser.close()
     return out
 
@@ -1444,10 +1449,10 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
-        page.get_by_label("Show done").check()
+        open_filter(page).get_by_label("Show done").check()
         page.locator(".task", has_text="Wrapped up").wait_for()
         out["shown"] = True
-        page.get_by_label("Show done").uncheck()
+        open_filter(page).get_by_label("Show done").uncheck()
         page.locator(".task", has_text="Wrapped up").wait_for(state="detached")
         out["hidden_again"] = True
         browser.close()
@@ -1477,13 +1482,14 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
-        expect(page.get_by_label("Assigned to me")).to_be_enabled()
+        menu = open_filter(page)
+        expect(menu.get_by_label("Assigned to me")).to_be_enabled()
         rows = page.locator(".task[data-id]")
         # The server answers "assigned to me" (assignee=me), so the rows change once it has.
-        page.get_by_label("Assigned to me").check()
+        menu.get_by_label("Assigned to me").check()
         expect(rows).not_to_have_count(int(out["all"]))
         out["mine"] = rows.count()
-        page.get_by_label("Assigned to me").uncheck()
+        open_filter(page).get_by_label("Assigned to me").uncheck()
         expect(rows).to_have_count(int(out["all"]))
         out["back"] = rows.count()
         browser.close()
@@ -1601,11 +1607,11 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             headers=hdr,
         )
         page.goto(f"{base}/projects")
-        page.get_by_role("link", name="Revamp").click()
+        page.locator("#list").get_by_role("link", name="Revamp").click()
         page.locator("#title", has_text="Revamp").wait_for()
         out["url"] = page.url.endswith(f"/projects/{proj}")
         page.locator("#blocking a", has_text="Contract").wait_for()
-        out["tiles"] = page.locator("#tiles").inner_text()
+        out["tiles"] = page.locator("#sub").inner_text()
         out["tasks"] = page.locator("#tasks .row").count()
         page.goto(f"{base}/projects/01NOSUCHPROJECT0000000000")
         # An unknown project is one empty state, without the project's controls (R4W-B3).
@@ -1619,7 +1625,7 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
 async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _project_page(seeded))
     assert out["url"] is True and out["tasks"] == 2
-    assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
+    assert "of 2 done" in str(out["tiles"])  # C27: the figures are one line under the title
     assert "does not exist" in str(out["error"])
 
 
@@ -1710,14 +1716,18 @@ def _tree_kinds(seeded: Seeded) -> dict[str, str]:
         for title in ("Kind task", "Kind note"):
             row = page.locator("tbody tr", has_text=title)
             row.wait_for()
-            out[title] = row.locator("td").first.locator(".meta").inner_text()
+            cell = row.locator("td").first
+            out[title] = cell.locator("svg.st").first.get_attribute("aria-label") or ""
+            out[title + " words"] = cell.inner_text().strip()
         browser.close()
     return out
 
 
-async def test_tree_rows_label_tasks_and_notes(seeded: Seeded) -> None:
+async def test_tree_rows_mark_tasks_and_notes_by_icon_alone(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
-    assert out == {"Kind task": "Task", "Kind note": "Note"}
+    # The icon names the kind for a screen reader; the row no longer repeats it in words.
+    assert out["Kind task"] == "Open" and out["Kind note"] == "Note"
+    assert out["Kind task words"] == "Kind task" and out["Kind note words"] == "Kind note"
 
 
 def _map_controls(seeded: Seeded) -> dict[str, object]:
@@ -1759,11 +1769,11 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/map")
         page.locator("svg[aria-label='Dependency map']").wait_for()
-        page.get_by_label("Project", exact=True).select_option(label="Alpha")
+        page.locator("#main").get_by_label("Project", exact=True).select_option(label="Alpha")
         page.wait_for_timeout(200)
         svg = page.locator("svg[aria-label='Dependency map']").text_content() or ""
         out["alpha_only"] = "Alpha one" in svg and "Beta one" not in svg
-        page.get_by_label("Project", exact=True).select_option(value="")
+        page.locator("#main").get_by_label("Project", exact=True).select_option(value="")
         page.get_by_role("button", name="List").click()
         page.locator("#view table.grid").wait_for()
         rows = page.locator("#view table.grid tbody tr").all_inner_texts()
@@ -1911,6 +1921,7 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
         page.locator("#title", has_text="Targeted").wait_for()
+        page.get_by_role("tab", name="Overview").click()
         out["no_updates"] = page.locator("#updates-section").is_visible()
         out["burn"] = page.locator("#burn svg").get_attribute("aria-label")
         page.get_by_role("button", name="Post update").first.click()
@@ -1931,7 +1942,6 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Enter")
         page.locator("#sub", has_text="target").wait_for()
         out["sub"] = page.locator("#sub").inner_text()
-        out["tiles"] = page.locator("#tiles").inner_text()
         browser.close()
     return out
 
@@ -1942,7 +1952,7 @@ async def test_a_project_takes_updates_and_a_target(seeded: Seeded) -> None:
     assert out["no_updates"] is False and "Burn-up" in str(out["burn"])
     assert "Write what changed first" in str(out["blank_error"])
     assert out["badge"] == "Off track"
-    assert "target" in str(out["sub"]) and "Days to target" in str(out["tiles"])
+    assert "target" in str(out["sub"]) and "days left" in str(out["sub"])
 
 
 def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
@@ -1968,6 +1978,12 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         out["removed_in"] = (
             page.locator("tbody tr", has_text="Purge me").locator("td").nth(5).inner_text()
         )
+        # Select all ticks every shown row; unticking one leaves the header box half-ticked.
+        page.get_by_label("Select all shown").check()
+        out["all_picked"] = page.locator("#bulk b").inner_text()
+        page.get_by_label("Select Keep me").uncheck()
+        out["half"] = page.get_by_label("Select all shown").evaluate("e => e.indeterminate")
+        page.locator("#bulk").get_by_role("button", name="Clear").click()
         page.get_by_label("Select Purge me").check()
         page.get_by_role("button", name="Delete for good…").click()
         dialog = page.get_by_role("dialog", name="Delete 1 item for good?")
@@ -1978,17 +1994,17 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_role("button", name="Cancel").click()
         out["cancel_kept"] = exists("Purge me")
         page.get_by_role("button", name="Delete for good…").click()
-        dialog.get_by_label("Type DELETE to confirm").fill("DELETE")
+        dialog.get_by_label("Type 1 to confirm").fill("1")
         dialog.get_by_role("button", name="Delete for good").click()
         page.locator("tbody tr", has_text="Purge me").wait_for(state="detached")
         out["purged"] = not exists("Purge me") and exists("Keep me")
         page.get_by_role("button", name="Empty archive…").click()
-        empty = page.get_by_role("dialog", name="Empty the archive")
+        empty = page.get_by_role("dialog", name="Empty the archive: delete 2 items for good?")
         empty.wait_for()
-        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("empty archive")
+        empty.get_by_label("Type 2 to confirm").fill("3")
         empty.get_by_role("button", name="Delete for good").click()
-        out["case_sensitive"] = empty.locator("#pg-err").inner_text()
-        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("EMPTY ARCHIVE")
+        out["wrong_count"] = empty.locator("#pg-err").inner_text()
+        empty.get_by_label("Type 2 to confirm").fill("2")
         empty.get_by_role("button", name="Delete for good").click()
         page.locator("#list .empty").wait_for()
         out["emptied"] = not exists("Keep me") and not exists("Empty me")
@@ -1999,9 +2015,11 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
 async def test_archive_deletes_for_good_only_after_the_typed_confirmation(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_delete_ui(seeded))
     assert "days" in str(out["removed_in"])
-    assert "Type DELETE exactly" in str(out["wrong_phrase"]) and out["still_there"] is True
+    assert out["all_picked"] == "3 selected" and out["half"] is True, out
+    # Every permanent delete asks for the same thing: the number of items it removes.
+    assert "Type 1 to delete" in str(out["wrong_phrase"]) and out["still_there"] is True
     assert out["cancel_kept"] is True and out["purged"] is True
-    assert "Type EMPTY ARCHIVE exactly" in str(out["case_sensitive"]) and out["emptied"] is True
+    assert "Type 2 to delete" in str(out["wrong_count"]) and out["emptied"] is True
 
 
 def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
@@ -2039,7 +2057,9 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
                 else route.continue_()
             ),
         )
-        page.get_by_label("Hold deletes and archives by agents").uncheck()
+        # A plain click: the page undoes the switch as soon as the server refuses, which
+        # uncheck() would report as a click that changed nothing.
+        page.get_by_label("Hold deletes and archives by agents").click()
         page.locator("#rules-err", has_text="It needs admin access").wait_for()
         out["rolled_back"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         browser.close()
@@ -2163,8 +2183,8 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
         out["text"] = page.locator("#remote-att").inner_text()
         page.unroute(f"**/api/ui/items/{made}/view")
         page.reload()
-        page.locator("#att-list").wait_for()
-        out["local_hidden"] = page.locator("#remote-att").is_hidden()
+        page.get_by_role("button", name="Add property").wait_for()
+        out["local_hidden"] = page.locator("#attachments").is_hidden()
         browser.close()
     return out
 
@@ -2280,7 +2300,8 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
               const colour = getComputedStyle(probe).backgroundColor;
               probe.remove(); return colour; }"""
         )
-        out["scope"] = page.locator("#palette-scope").inner_text()
+        out["scope_pill"] = page.locator("#palette-scope").count()
+        out["hint"] = page.locator("#palette-hint").inner_text()
         box = page.locator("#palette").bounding_box()
         assert box is not None
         out["centred"] = abs((box["x"] + box["width"] / 2) - 640) < 4
@@ -2295,7 +2316,8 @@ async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: See
     red, green, blue, alpha = (float(v) for v in str(out["backdrop"])[5:-1].split(","))
     assert out["backdrop"] == out["scrim"], out
     assert max(red, green, blue) < 40 and alpha >= 0.4, out  # dark and dimming, in every palette
-    assert out["scope"] == "Everything"
+    assert out["scope_pill"] == 0, out
+    assert out["hint"] == "Type a page name, > for commands, # for tags, @ for people.", out
     assert out["centred"] is True
 
 
@@ -2422,7 +2444,8 @@ def _checkbox_style(seeded: Seeded) -> dict[str, object]:
             f"{base}/api/v1/items", data={"title": "Box me", "is_task": True}, headers=hdr
         )
         page.goto(f"{base}/tasks")
-        box = page.get_by_label("Show done")
+        page.wait_for_selector(".task[data-id]")
+        box = open_filter(page).get_by_label("Show done")
         box.wait_for()
         out["appearance"] = box.evaluate("e => getComputedStyle(e).appearance")
         out["unchecked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
@@ -2552,7 +2575,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.wait_for()
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
         found = page.request.get(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
@@ -2726,12 +2749,12 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         # The search runs on the server.
         with page.expect_response(lambda r: "/api/ui/tasks/view" in r.url):
             page.get_by_label("Search tasks").fill("display")
-        page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()
         page.get_by_role("button", name="Display", exact=True).click()
         pop.wait_for()
-        out["sections"] = pop.locator("h3").all_inner_texts()
+        pop.get_by_role("button", name="None", exact=True).click()
+        out["sections"] = [h.inner_text() for h in pop.locator("h3").all() if h.is_visible()]
         pop.get_by_role("button", name="Title").click()
         page.wait_for_timeout(200)
         out["by_title"] = [t.strip() for t in page.locator(".task .t-title").all_inner_texts()]
@@ -2750,7 +2773,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_display_popover_orders_tasks_and_closes_like_a_popover(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _display_popover(seeded))
-    assert out["closed_first"] is True and out["sections"] == ["Order", "Source"]
+    assert out["closed_first"] is True and out["sections"] == ["Group by", "Order"]
     assert out["by_title"] == ["Alpha display", "Mid display", "Zeta display"]
     assert out["by_due"] == ["Mid display", "Zeta display", "Alpha display"]
     assert (
@@ -2776,7 +2799,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
             and phone.get_by_label("Assigned to me").is_hidden()
         )
         out["row_checkbox_hidden"] = phone.locator(".task input[type=checkbox]").first.is_hidden()
-        phone.get_by_role("button", name="Filter and display").click()
+        phone.get_by_role("button", name="Filter", exact=True).click()
         sheet = phone.get_by_role("dialog", name="Filter and display")
         sheet.wait_for()
         out["has_done"] = sheet.locator("[data-sheet-done]").count() == 1
@@ -2790,7 +2813,7 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{base}/tasks")
         desktop.wait_for_selector(".task[data-id]")
-        out["desktop_inline"] = desktop.get_by_label("Show done").is_visible()
+        out["desktop_inline"] = open_filter(desktop).get_by_label("Show done").is_visible()
         out["desktop_checkbox"] = desktop.locator(".task input[type=checkbox]").first.is_visible()
         browser.close()
     return out

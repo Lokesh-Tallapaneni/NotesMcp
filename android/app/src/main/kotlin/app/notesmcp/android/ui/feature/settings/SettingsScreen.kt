@@ -37,11 +37,14 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.settings.Palette
+import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -49,6 +52,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
@@ -70,7 +74,8 @@ fun SettingsRoute(
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     myName: MyName? = null,
-    palette: PaletteChoice? = null
+    palette: PaletteChoice? = null,
+    tabs: TabsChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -99,7 +104,8 @@ fun SettingsRoute(
         onLocal,
         remindersDenied,
         myName,
-        palette
+        palette,
+        tabs
     )
 }
 
@@ -128,8 +134,10 @@ fun SettingsScreen(
     onLocal: (LocalSettingsEvent) -> Unit = {},
     remindersDenied: Boolean = false,
     myName: MyName? = null,
-    palette: PaletteChoice? = null
+    palette: PaletteChoice? = null,
+    tabs: TabsChoice? = null
 ) {
+    var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -141,27 +149,23 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
             AppText(stringResource(R.string.settings_title), style = AppTheme.type.pageTitleCompact)
-            state.account?.let { AccountPanel(it) }
-            if (state.account?.treatedAsAgent == true) {
-                Banner(stringResource(R.string.settings_agent_notice), tone = BannerTone.WARNING)
-            }
-            state.account?.serverTimezone?.let { zone -> ServerZone(zone, state.account.timezoneSource) }
-            state.timezoneMismatch?.let {
-                Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
-            }
-            ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
-            myName?.let { YourNameRow(it) }
+            // What people change comes first, one topic per section; the server details people rarely touch are last.
+            if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
             if (palette != null) AppearancePanel(palette, local, onLocal)
-            if (local != null) PhonePanel(local, onLocal, remindersDenied)
-            if (state.account?.canWrite == false) {
-                Banner(stringResource(R.string.quick_add_view_only))
+            tabs?.let { BottomBarPanel(it) }
+            if (local != null) {
+                SettingsSection(stringResource(R.string.settings_home_screen)) {
+                    ValueRow(stringResource(R.string.settings_add_widget), { onLocal(LocalSettingsEvent.AddWidget) })
+                }
             }
+            ConnectionSection(state, onOpenQueue, myName)
             AppButton(
                 label = stringResource(R.string.settings_sign_out),
                 onClick = { onEvent(SettingsUiEvent.AskSignOut) },
                 style = ButtonStyle.DANGER
             )
         }
+        if (local != null) SwipeSheet(swipeSheet, local, onLocal) { swipeSheet = null }
     }
     if (state.confirmingSignOut) {
         ConfirmDialog(
@@ -183,22 +187,50 @@ fun SettingsScreen(
     }
 }
 
+/** A titled box holding one topic, with an optional muted line under the title. */
 @Composable
-private fun AccountPanel(account: Account) {
+private fun SettingsSection(title: String, hint: String? = null, content: @Composable () -> Unit) {
     Panel {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            AppText(stringResource(R.string.settings_connected_to, account.serverUrl), style = AppTheme.type.bodyStrong)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), modifier = Modifier.fillMaxWidth()) {
-                AppText(
-                    stringResource(R.string.settings_key_prefix, account.prefix),
-                    style = AppTheme.type.mono,
-                    color = AppTheme.colors.ink2
-                )
-                AppText(
-                    stringResource(R.string.settings_scope, stringResource(account.scope.label())),
-                    color = AppTheme.colors.ink2
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            AppText(title, style = AppTheme.type.bodyStrong)
+            hint?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.ink3) }
+            content()
+        }
+    }
+}
+
+/** Where this phone is connected, its key, the server's zone, the send queue and your name: read more than changed. */
+@Composable
+private fun ConnectionSection(state: SettingsUiState, onOpenQueue: () -> Unit, myName: MyName?) {
+    SettingsSection(stringResource(R.string.settings_connection)) {
+        state.account?.let { AccountLines(it) }
+        if (state.account?.treatedAsAgent == true) {
+            Banner(stringResource(R.string.settings_agent_notice), tone = BannerTone.WARNING)
+        }
+        state.account?.serverTimezone?.let { zone -> ServerZone(zone, state.account.timezoneSource) }
+        state.timezoneMismatch?.let {
+            Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
+        }
+        ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
+        myName?.let { YourNameRow(it) }
+        if (state.account?.canWrite == false) Banner(stringResource(R.string.quick_add_view_only))
+    }
+}
+
+@Composable
+private fun AccountLines(account: Account) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        AppText(stringResource(R.string.settings_connected_to, account.serverUrl), style = AppTheme.type.bodyStrong)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), modifier = Modifier.fillMaxWidth()) {
+            AppText(
+                stringResource(R.string.settings_key_prefix, account.prefix),
+                style = AppTheme.type.mono,
+                color = AppTheme.colors.ink2
+            )
+            AppText(
+                stringResource(R.string.settings_scope, stringResource(account.scope.label())),
+                color = AppTheme.colors.ink2
+            )
         }
     }
 }
@@ -210,46 +242,75 @@ private fun KeyScope?.label(): Int = when (this) {
     null -> R.string.settings_scope_unknown
 }
 
+/** Notifications, Security and Swipe actions: the choices kept on this phone. */
 @Composable
-private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent) -> Unit, remindersDenied: Boolean) {
-    Panel {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            AppText(stringResource(R.string.settings_privacy), style = AppTheme.type.bodyStrong)
-            SwitchRow(
-                label = stringResource(R.string.settings_lock),
-                hint = stringResource(
-                    if (state.lockAvailable) R.string.settings_lock_hint else R.string.settings_lock_unavailable
-                ),
-                checked = state.lockEnabled,
-                enabled = state.lockAvailable || state.lockEnabled,
-                onCheckedChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
-            )
-            SwitchRow(
-                label = stringResource(R.string.settings_reminders),
-                hint = stringResource(
-                    if (remindersDenied) R.string.settings_reminders_denied else R.string.settings_reminders_hint
-                ),
-                checked = state.remindersEnabled,
-                enabled = true,
-                onCheckedChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
-            )
-            ValueRow(stringResource(R.string.settings_add_widget), { onEvent(LocalSettingsEvent.AddWidget) })
-            AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
-            AppText(
-                stringResource(R.string.settings_swipe_hint),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
+private fun PhoneSections(
+    state: LocalSettingsUiState,
+    onEvent: (LocalSettingsEvent) -> Unit,
+    remindersDenied: Boolean,
+    openSwipe: (SwipeSide) -> Unit
+) {
+    SettingsSection(stringResource(R.string.settings_notifications)) {
+        SwitchRow(
+            label = stringResource(R.string.settings_reminders),
+            hint = stringResource(
+                if (remindersDenied) R.string.settings_reminders_denied else R.string.settings_reminders_hint
+            ),
+            checked = state.remindersEnabled,
+            enabled = true,
+            onCheckedChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
+        )
+    }
+    SettingsSection(stringResource(R.string.settings_security)) {
+        SwitchRow(
+            label = stringResource(R.string.settings_lock),
+            hint = stringResource(
+                if (state.lockAvailable) R.string.settings_lock_hint else R.string.settings_lock_unavailable
+            ),
+            checked = state.lockEnabled,
+            enabled = state.lockAvailable || state.lockEnabled,
+            onCheckedChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
+        )
+    }
+    SettingsSection(stringResource(R.string.settings_swipe), stringResource(R.string.settings_swipe_hint)) {
+        SwipeSide.entries.forEach { side ->
             ValueRow(
-                stringResource(R.string.settings_swipe_right_label),
-                { onEvent(LocalSettingsEvent.CycleSwipeStart) },
-                value = state.swipeStart.label()
+                stringResource(side.label),
+                { openSwipe(side) },
+                value = side.current(state).label(),
+                opensMenu = true
             )
-            ValueRow(
-                stringResource(R.string.settings_swipe_left_label),
-                { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
-                value = state.swipeEnd.label()
-            )
+        }
+    }
+}
+
+/** The two swipe directions on a row, each with its own setting. */
+private enum class SwipeSide(val label: Int) {
+    START(R.string.settings_swipe_right_label),
+    END(R.string.settings_swipe_left_label);
+
+    fun current(state: LocalSettingsUiState): SwipeAction = if (this == START) state.swipeStart else state.swipeEnd
+
+    fun set(action: SwipeAction): LocalSettingsEvent =
+        if (this == START) LocalSettingsEvent.SetSwipeStart(action) else LocalSettingsEvent.SetSwipeEnd(action)
+}
+
+/** One direction's four choices, the current one checked; drawn by the screen, outside the scrolling column. */
+@Composable
+private fun SwipeSheet(
+    side: SwipeSide?,
+    state: LocalSettingsUiState,
+    onEvent: (LocalSettingsEvent) -> Unit,
+    close: () -> Unit
+) {
+    BottomSheet(visible = side != null, onDismiss = close) {
+        if (side == null) return@BottomSheet
+        SheetTitle(stringResource(side.label))
+        SwipeAction.entries.forEach { action ->
+            ChoiceButton(action.label(), selected = action == side.current(state)) {
+                close()
+                onEvent(side.set(action))
+            }
         }
     }
 }
@@ -323,6 +384,22 @@ private fun AppearancePanel(
                     onCheckedChange = { onLocal(LocalSettingsEvent.SetBlackWhenDark(it)) }
                 )
             }
+        }
+    }
+}
+
+/** The phone bar's tabs, saved on the server so the web's phone bar follows. */
+@Composable
+private fun BottomBarPanel(tabs: TabsChoice) {
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
+            AppText(
+                stringResource(R.string.phone_tabs_about),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+            PhoneTabsPicker(tabs)
         }
     }
 }

@@ -1,17 +1,22 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectStep
@@ -23,11 +28,14 @@ import app.notesmcp.android.ui.feature.connect.ConnectUiState
 import app.notesmcp.android.ui.feature.connect.StepState
 import app.notesmcp.android.ui.feature.connect.StepStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val DIALOG_EXIT_WAIT_MS = 3000L
+private val SHORT_SCREEN = 360.dp
+private val TINY_SCREEN = 140.dp
 
 @RunWith(AndroidJUnit4::class)
 class ConnectScreenTest {
@@ -64,9 +72,27 @@ class ConnectScreenTest {
     }
 
     @Test
-    fun theAddressFieldHasTheCursorOnArrival() {
+    fun noFieldTakesTheKeyboardOnArrivalSoScanIsSeenFirst() {
         show(ConnectUiState())
-        rule.onNode(hasSetTextAction() and hasContentDescription("Server address")).assertIsFocused()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Server address")).assertIsNotFocused()
+        rule.onNode(hasSetTextAction() and hasContentDescription("API key")).assertIsNotFocused()
+        rule.onNodeWithText("Scan QR code", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theReasonItFailedSitsRightUnderConnectAboveTheChecklist() {
+        show(
+            ConnectUiState(
+                address = "a",
+                key = "b",
+                steps = steps(StepStatus.DONE, StepStatus.FAILED),
+                failure = ConnectFailure.KeyRejected
+            )
+        )
+        val connect = rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top
+        val error = rule.onNodeWithText("That key was not accepted.", substring = true).getUnclippedBoundsInRoot().top
+        val checklist = rule.onNodeWithText("Server answers").getUnclippedBoundsInRoot().top
+        assertTrue("$connect < $error < $checklist", connect < error && error < checklist)
     }
 
     @Test
@@ -80,6 +106,33 @@ class ConnectScreenTest {
         rule.waitForIdle()
         rule.onNodeWithText("Key accepted").assertIsDisplayed()
         assertEquals(before, rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun anErrorScrollsIntoViewWhenTheScreenIsShort() {
+        // As with the soft keyboard up: the error under Connect starts below the visible part of the screen.
+        var state by mutableStateOf(ConnectUiState(address = "a", key = "b"))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.height(SHORT_SCREEN)) { ConnectScreen(state, onEvent = { events += it }) }
+            }
+        }
+        state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.Unreachable)
+        rule.onNodeWithText("Can't reach the server", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theErrorIsShownEvenWhenTheChecklistAndErrorAreTallerThanTheScreen() {
+        // A keyboard leaves less room than the checklist plus the error: the error is what must come into view.
+        var state by mutableStateOf(ConnectUiState(address = "a", key = "b"))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Box(Modifier.height(TINY_SCREEN)) { ConnectScreen(state, onEvent = { events += it }) }
+            }
+        }
+        state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.Unreachable)
+        rule.waitForIdle()
+        rule.onNodeWithText("Can't reach the server", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -152,7 +205,7 @@ class ConnectScreenTest {
     @Test
     fun theKeyCanBeRevealed() {
         show(ConnectUiState(key = "nmcp_abc.def"))
-        rule.onNodeWithText("Show key").performClick()
+        rule.onNodeWithContentDescription("Show key").performClick()
         assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.ToggleKeyVisible), events)
     }
 

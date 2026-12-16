@@ -78,6 +78,19 @@ async def update_project(
     return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
 
 
+class ProjectStar(TypedDict):
+    id: str
+    starred: bool
+
+
+async def star_project(agg: AggregatorService, project_id: str, starred: bool) -> ProjectStar:
+    """Star or unstar a project. A star is the person's mark, not an edit: updated_at stays."""
+    # An unknown (or fenced-off) project is a 404 before a star is stored for it.
+    project = await agg.get_project(ProjectId(project_id))
+    await agg.cache.set_project_star(str(project.id), starred)
+    return {"id": str(project.id), "starred": starred}
+
+
 class ProjectView(TypedDict):
     project: dict[str, Any]
     counts: dict[str, int]

@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import pytest
 
@@ -72,6 +73,12 @@ async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Server]:
         yield Server(base_url=f"http://{live.authority}", saved=[])
 
 
+def _pick(page: Any, choice: str) -> None:
+    """Choose ``choice`` from the webhook card's ⋯ menu."""
+    page.locator("[data-wh] [data-wh-more]").click()
+    page.get_by_role("menuitem", name=choice).click()
+
+
 def _flow(server: Server, url: str) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
@@ -98,10 +105,11 @@ def _flow(server: Server, url: str) -> dict[str, object]:
         out["note"] = note.inner_text()
         card.get_by_role("button", name="Call log").click()
         out["log"] = page.locator(".wh-log").inner_text()
-        page.locator("[data-wh] [data-wh-toggle]").click()
+        _pick(page, "Turn off")
         page.locator(".toast-stack", has_text="Turned off: 127.0.0.1").wait_for()
-        out["toggle"] = page.locator("[data-wh] [data-wh-toggle]").inner_text()
-        page.locator("[data-wh] [data-wh-delete]").click()
+        page.locator("[data-wh] [data-wh-more]").click()
+        out["toggle"] = page.locator("#row-menu [role=menuitem]").nth(1).inner_text()
+        page.get_by_role("menuitem", name="Delete…").click()
         out["confirm"] = dialog.locator("h2").inner_text()
         dialog.get_by_role("button", name="Delete webhook").click()
         page.locator(".empty", has_text="No webhooks yet.").wait_for()
@@ -173,7 +181,7 @@ def _deliveries(
         card = page.locator("[data-wh]")
         card.get_by_role("button", name="Call log").click()
         out["log"] = page.locator(".wh-log").inner_text()
-        card.get_by_role("button", name="Edit").click()
+        _pick(page, "Edit")
         for box in dialog.locator("[name=events]").all():
             box.uncheck()
         dialog.get_by_label("Task completed").check()
@@ -189,7 +197,7 @@ def _deliveries(
         out["chip"] = page.locator("#webhooks-off").inner_text()
         out["off"] = page.locator("[data-wh]").inner_text()
         answer["status"] = 200
-        page.locator("[data-wh] [data-wh-toggle]").click()
+        _pick(page, "Turn on")
         page.locator(".toast-stack", has_text="Turned on: 127.0.0.1").wait_for()
         _wait_for(got, 22)
         out["resent"] = len({b for _, b in got[12:]})
@@ -217,3 +225,91 @@ async def test_changes_reach_the_receiver_and_a_failing_one_is_turned_off_then_c
     assert out["resent"] == 10, "turning it on sends the ten it could not deliver"
     assert out["chip_after"] == 0
     assert "On · last delivered" in str(out["on"])
+
+
+def _menu(server: Server, url: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=webhooks")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Add a webhook").click()
+        dialog = page.locator("#webhook-dialog")
+        dialog.locator("[name=url]").fill(url)
+        dialog.get_by_role("button", name="Add webhook").click()
+        first = page.get_by_label("Signing secret").input_value()
+        card = page.locator("[data-wh]")
+        out["buttons"] = card.locator(".wh-actions button:visible").all_inner_texts()
+        card.get_by_role("button", name="Actions for 127.0.0.1").click()
+        out["choices"] = page.locator("#row-menu [role=menuitem]").all_inner_texts()
+        page.get_by_role("menuitem", name="New secret…").click()
+        out["question"] = dialog.locator("h2").inner_text()
+        dialog.get_by_role("button", name="Cancel").click()
+        out["kept"] = page.get_by_label("Signing secret").input_value() == first
+        card.get_by_role("button", name="Actions for 127.0.0.1").click()
+        page.get_by_role("menuitem", name="New secret…").click()
+        dialog.get_by_role("button", name="Make a new secret").click()
+        page.locator(".toast-stack", has_text="New secret for: 127.0.0.1").wait_for()
+        sync_api.expect(page.get_by_label("Signing secret")).not_to_have_value(first)
+        out["changed"] = page.get_by_label("Signing secret").input_value() != first
+        browser.close()
+    return out
+
+
+async def test_webhook_actions_sit_in_a_menu_and_a_new_secret_asks_first(
+    server: Server, receiver: tuple[str, list[tuple[dict[str, str], bytes]]]
+) -> None:
+    url, _got = receiver
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _menu(server, url))
+    assert out["buttons"] == ["Send test", "Call log", ""]
+    assert out["choices"] == ["Edit", "Turn off", "New secret…", "Delete…"]
+    assert out["question"] == "Make a new signing secret for 127.0.0.1?"
+    assert out["kept"] is True
+    assert out["changed"] is True
+
+
+def _slow_rotation(server: Server, url: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=webhooks")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Add a webhook").click()
+        dialog = page.locator("#webhook-dialog")
+        dialog.locator("[name=url]").fill(url)
+        dialog.get_by_role("button", name="Add webhook").click()
+        page.get_by_label("Signing secret").wait_for()
+        held: list[Any] = []
+        page.route("**/secret**", lambda route: held.append(route))
+        _pick(page, "New secret…")
+        dialog.get_by_role("button", name="Make a new secret").click()
+        page.wait_for_function("() => document.querySelector('[data-wh-secret-go]').disabled")
+        dialog.get_by_role("button", name="Cancel").click()
+        # Asking again while the first request runs cannot start a second one.
+        _pick(page, "New secret…")
+        out["again_enabled"] = dialog.locator("[data-wh-secret-go]").is_enabled()
+        dialog.get_by_role("button", name="Cancel").click()
+        _pick(page, "Edit")
+        dialog.locator("#webhook-form").wait_for()
+        held[0].continue_()
+        page.locator(".toast-stack", has_text="New secret for: 127.0.0.1").wait_for()
+        # A dialog leaves with a short exit animation; wait past it.
+        page.wait_for_timeout(400)
+        out["edit_open"] = (
+            dialog.evaluate("d => d.open") and dialog.locator("#webhook-form").count()
+        )
+        out["requests"] = len(held)
+        browser.close()
+    return out
+
+
+async def test_a_slow_new_secret_neither_repeats_nor_closes_another_dialog(
+    server: Server, receiver: tuple[str, list[tuple[dict[str, str], bytes]]]
+) -> None:
+    url, _got = receiver
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _slow_rotation(server, url))
+    assert out == {"again_enabled": False, "edit_open": 1, "requests": 1}, out

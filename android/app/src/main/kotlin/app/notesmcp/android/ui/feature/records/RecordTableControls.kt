@@ -36,13 +36,12 @@ import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
-import app.notesmcp.android.ui.designsystem.components.TabItem
-import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.ZoneOffset
 
-enum class RecordTableSheet { SORT, FILTER }
+enum class RecordTableSheet { DISPLAY, SORT, FILTER }
 
 /** "Due on" for "due_on", as the web names a field. */
 internal fun fieldLabel(name: String): String = Names.human(name)
@@ -53,82 +52,151 @@ internal fun filterFields(definition: RecordTypeDefinition): List<Pair<RecordFie
         definition.field(name)?.takeIf { !it.picksRecords && ops.isNotEmpty() }?.let { it to ops }
     }
 
-/** No tab is selected when the list matches neither All nor a view (a sort or filter chosen on the phone). */
+/** The layout a record list shows: the table, or the board grouped by [field]; the web's ?layout=board&by=. */
+data class RecordLayout(
+    val onBoard: Boolean,
+    val field: String?,
+    val setBoard: (Boolean) -> Unit,
+    val setField: (String) -> Unit
+)
+
+/** The saved view the list matches: "" for All, [NO_VIEW] when a sort or filter chosen here matches none. */
+private fun matchedView(views: List<RecordView>, definition: RecordTypeDefinition, query: RecordTableQuery): String =
+    views.firstOrNull { it.query.keepOffered(definition) == query }?.id ?: if (query.isDefault) "" else NO_VIEW
+
 private const val NO_VIEW = "custom"
 
 /**
- * "All", then the views saved on the web, as tabs; choosing one lists the records its way. The tab whose settings
- * match the list is the selected one, so a view and the chips never disagree.
+ * One button under the title that says how the list is shown ("Display: All · Table") and opens the Display sheet,
+ * the web's Display menu, so the records start right under the title.
  */
 @Composable
-fun RecordViewTabs(
+fun RecordDisplayButton(
     views: List<RecordView>,
     definition: RecordTypeDefinition,
     query: RecordTableQuery,
-    onChange: (RecordTableQuery) -> Unit
+    onBoard: Boolean,
+    onOpen: () -> Unit
 ) {
-    if (views.isEmpty()) return
-    val current = views.firstOrNull { it.query.keepOffered(definition) == query }
-    val selected = current?.id ?: if (query.isDefault) "" else NO_VIEW
-    TabStrip(
-        listOf(TabItem("", stringResource(R.string.record_views_all))) + views.map { TabItem(it.id, it.name) },
-        selected,
-        { key -> onChange(views.firstOrNull { it.id == key }?.query?.keepOffered(definition) ?: RecordTableQuery()) },
-        Modifier.padding(horizontal = Spacing.lg)
+    val matched = matchedView(views, definition, query)
+    val view = views.firstOrNull { it.id == matched }
+    val parts = listOfNotNull(
+        when (matched) {
+            "" -> stringResource(R.string.record_views_all)
+            NO_VIEW -> null
+            else -> view?.name
+        },
+        stringResource(if (onBoard) R.string.board_board else R.string.board_table)
+            .takeIf { RecordBoard.groupable(definition).isNotEmpty() },
+        query.sort?.takeIf { !onBoard }?.let { sortLabel(it) },
+        query.filters.size.takeIf { it > 0 && matched == NO_VIEW }?.let {
+            stringResource(R.string.record_filter_count, it)
+        }
     )
-    if (current != null && current.dropped > 0) {
+    if (parts.isEmpty() && definition.sortable.isEmpty() && filterFields(definition).isEmpty()) return
+    Chip(
+        stringResource(R.string.record_display_summary, parts.joinToString(" · ")),
+        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        onClick = onOpen,
+        trailing = "▾"
+    )
+    if (view != null && view.dropped > 0) {
         MutedText(
-            pluralStringResource(R.plurals.record_view_dropped, current.dropped, current.dropped),
+            pluralStringResource(R.plurals.record_view_dropped, view.dropped, view.dropped),
             Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
         )
     }
 }
 
-/** Sort and Filter chips, then one chip per active filter that removes it. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Views, Layout, Sort and Filter in one sheet; Sort and Add filter open their own sheets. */
 @Composable
-fun RecordTableControls(
+fun RecordDisplaySheet(
+    visible: Boolean,
+    views: List<RecordView>,
     definition: RecordTypeDefinition,
     query: RecordTableQuery,
     onChange: (RecordTableQuery) -> Unit,
-    onOpen: (RecordTableSheet) -> Unit
+    layout: RecordLayout,
+    onOpen: (RecordTableSheet) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    val canFilter = filterFields(definition).isNotEmpty()
-    if (definition.sortable.isEmpty() && !canFilter && query.isDefault) return
-    FlowRow(
-        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        if (definition.sortable.isNotEmpty()) {
-            Chip(
-                query.sort?.let { sortLabel(it) } ?: stringResource(R.string.record_sort),
-                selected = query.sort != null,
-                onClick = { onOpen(RecordTableSheet.SORT) }
-            )
+    BottomSheet(visible = visible, onDismiss = onDismiss) {
+        SheetTitle(stringResource(R.string.record_display))
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            if (views.isNotEmpty()) {
+                Labelled(stringResource(R.string.record_views)) {
+                    val all = stringResource(R.string.record_views_all)
+                    val named = { id: String -> views.firstOrNull { it.id == id } }
+                    ChipChoice(
+                        listOf("") + views.map { it.id },
+                        matchedView(views, definition, query),
+                        { id -> named(id)?.name ?: all }
+                    ) { id -> onChange(named(id)?.query?.keepOffered(definition) ?: RecordTableQuery()) }
+                }
+            }
+            LayoutChoice(definition, layout)
+            if (!layout.onBoard && definition.sortable.isNotEmpty()) {
+                ValueRow(
+                    stringResource(R.string.record_sort),
+                    { onOpen(RecordTableSheet.SORT) },
+                    value = query.sort?.let { sortLabel(it) } ?: stringResource(R.string.record_sort_none),
+                    opensMenu = true
+                )
+            }
+            FilterChoice(definition, query, onChange) { onOpen(RecordTableSheet.FILTER) }
         }
-        if (canFilter) {
-            val count = query.filters.size
-            Chip(
-                if (count >
-                    0
-                ) {
-                    stringResource(R.string.record_filter_count, count)
-                } else {
-                    stringResource(R.string.record_filter)
-                },
-                selected = count > 0,
-                onClick = { onOpen(RecordTableSheet.FILTER) }
-            )
+    }
+}
+
+/** Table or Board for a type with an enum field, and on the board which field makes the columns ("By Stage"). */
+@Composable
+private fun LayoutChoice(definition: RecordTypeDefinition, layout: RecordLayout) {
+    val fields = RecordBoard.groupable(definition)
+    if (fields.isEmpty()) return
+    Labelled(stringResource(R.string.record_layout)) {
+        SegmentedControl(
+            listOf(TABLE to stringResource(R.string.board_table), BOARD to stringResource(R.string.board_board)),
+            if (layout.onBoard) BOARD else TABLE,
+            { layout.setBoard(it == BOARD) }
+        )
+        if (layout.onBoard && fields.size > 1) {
+            ChipChoice(
+                fields.map { it.name },
+                layout.field.orEmpty(),
+                { stringResource(R.string.board_by, fieldLabel(it)) }
+            ) { layout.setField(it) }
         }
-        query.filters.forEach { filter ->
-            val sentence = filterSentence(definition, filter)
-            Chip(
-                sentence,
-                trailing = "×",
-                description = stringResource(R.string.record_filter_remove, sentence),
-                onClick = { onChange(query.without(filter)) }
-            )
+    }
+}
+
+/** The filters in force, each with an x that removes it, then Add filter. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterChoice(
+    definition: RecordTypeDefinition,
+    query: RecordTableQuery,
+    onChange: (RecordTableQuery) -> Unit,
+    onAdd: () -> Unit
+) {
+    if (filterFields(definition).isEmpty() && query.filters.isEmpty()) return
+    Labelled(stringResource(R.string.record_filter)) {
+        if (query.filters.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                query.filters.forEach { filter ->
+                    val sentence = filterSentence(definition, filter)
+                    Chip(
+                        sentence,
+                        onRemove = { onChange(query.without(filter)) },
+                        removeDescription = stringResource(R.string.record_filter_remove, sentence)
+                    )
+                }
+            }
+        }
+        if (filterFields(definition).isNotEmpty()) {
+            ValueRow(stringResource(R.string.record_add_filter), onAdd, opensMenu = true)
         }
     }
 }
@@ -167,41 +235,6 @@ private fun opWord(op: String): String = when (op) {
     "gte" -> stringResource(R.string.record_op_gte)
     "contains" -> stringResource(R.string.record_op_contains)
     else -> op
-}
-
-/**
- * Table or Board, for a type with an enum field; on the board, which enum field makes the columns when there are
- * several. The words are the web's ("Table", "Board", "By Stage").
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun RecordLayoutControls(
-    definition: RecordTypeDefinition,
-    onBoard: Boolean,
-    field: String?,
-    onLayout: (Boolean) -> Unit,
-    onField: (String) -> Unit
-) {
-    val fields = RecordBoard.groupable(definition)
-    if (fields.isEmpty()) return
-    FlowRow(
-        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        SegmentedControl(
-            listOf(TABLE to stringResource(R.string.board_table), BOARD to stringResource(R.string.board_board)),
-            if (onBoard) BOARD else TABLE,
-            { onLayout(it == BOARD) }
-        )
-        if (onBoard && fields.size > 1) {
-            fields.forEach {
-                Chip(stringResource(R.string.board_by, fieldLabel(it.name)), selected = it.name == field, onClick = {
-                    onField(it.name)
-                })
-            }
-        }
-    }
 }
 
 private const val TABLE = "table"

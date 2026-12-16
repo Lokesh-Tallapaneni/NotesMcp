@@ -116,6 +116,41 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migratingFromSevenToEightKeepsNavCountsAndLeavesPagesInUseUnknown() {
+        helper.createDatabase(TEST_DB, 7).use { db ->
+            db.execSQL(
+                "INSERT INTO nav_counts (id, inbox, tasks, notes, today, sourcesAttention, review, agents) " +
+                    "VALUES (0, 3, 4, 5, 6, 0, 2, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 8, true, MIGRATION_7_8).use { db ->
+            db.query("SELECT agents, pagesInUse FROM nav_counts WHERE id = 0").use {
+                it.moveToFirst()
+                assertEquals(1, it.getInt(0))
+                assertTrue(it.isNull(1))
+            }
+        }
+    }
+
+    @Test
+    fun migratingFromEightToNineKeepsNavCountsWithNoProjectsYet() {
+        helper.createDatabase(TEST_DB, 8).use { db ->
+            db.execSQL(
+                "INSERT INTO nav_counts " +
+                    "(id, inbox, tasks, notes, today, sourcesAttention, review, agents, pagesInUse) " +
+                    "VALUES (0, 3, 4, 5, 6, 0, 2, 1, 'review')"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 9, true, MIGRATION_8_9).use { db ->
+            db.query("SELECT pagesInUse, projects FROM nav_counts WHERE id = 0").use {
+                it.moveToFirst()
+                assertEquals("review", it.getString(0))
+                assertTrue(it.isNull(1))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
     }

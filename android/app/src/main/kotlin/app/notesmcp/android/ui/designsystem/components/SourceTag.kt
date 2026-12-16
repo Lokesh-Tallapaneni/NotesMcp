@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -44,6 +46,23 @@ fun SourceTag(source: String, modifier: Modifier = Modifier) {
         color = AppTheme.colors.ink2,
         modifier = modifier
             .semantics { contentDescription = sourceName(source, sources) }
+            .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    )
+}
+
+/** The mark is silent for TalkBack (the row reads the source's name); tests find it by this tag. */
+fun sourceMarkTag(code: String): String = "source-mark:$code"
+
+/** A source's code as the leading mark of its own row; the row's title already names it, so TalkBack skips it. */
+@Composable
+fun SourceMark(code: String, modifier: Modifier = Modifier) {
+    AppText(
+        text = code,
+        style = AppTheme.type.mono,
+        color = AppTheme.colors.ink2,
+        modifier = modifier
+            .clearAndSetSemantics { testTag = sourceMarkTag(code) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     )

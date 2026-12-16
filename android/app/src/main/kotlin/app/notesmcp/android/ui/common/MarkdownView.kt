@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -229,13 +228,7 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
                 color = colors.ink2
             )
         }
-        is MarkdownBlock.Code -> Column(
-            Modifier.fillMaxWidth().clip(
-                Radii.control
-            ).background(colors.selected).horizontalScroll(rememberScrollState()).padding(Spacing.md)
-        ) {
-            BasicText(block.text, style = AppTheme.type.codeBlock.copy(color = colors.ink))
-        }
+        is MarkdownBlock.Code -> CodeBlock(block.text)
         MarkdownBlock.Rule -> Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(colors.line))
         is MarkdownBlock.Table -> TableView(block)
         is MarkdownBlock.Image -> NoteImage(block)

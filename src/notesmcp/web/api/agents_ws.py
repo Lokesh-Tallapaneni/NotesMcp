@@ -39,7 +39,7 @@ from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
 from notesmcp.security.api_key_middleware import is_loopback_peer, keyless_mcp_actor
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
-from notesmcp.security.middleware import network_refusal
+from notesmcp.security.middleware import agents_present, network_refusal
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.web import state as app_state
 
@@ -117,6 +117,16 @@ async def agents_ws(ws: WebSocket) -> None:
         # A keyless MCP agent is named per MCP session; with that session's id the push channel
         # reads the same inbox as its drain_messages.
         session = ws.headers.get("mcp-session-id")
+        if session is None and await agents_present(ws):
+            # The person's inbox: with agents running here, this computer alone is not the person.
+            await ws.accept()
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
+            return
+        if session is not None and not await app_state.mcp_sessions(ws.app).is_live(session):
+            # The identity is derived from the id, so only an id /mcp issued names an inbox.
+            await ws.accept()
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="unknown_mcp_session")
+            return
         prefix = keyless_mcp_actor(session).prefix if session else LOOPBACK_PREFIX
     else:
         await ws.accept()

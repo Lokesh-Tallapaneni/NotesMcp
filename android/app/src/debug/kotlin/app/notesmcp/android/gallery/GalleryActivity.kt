@@ -42,6 +42,7 @@ import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.Fab
+import app.notesmcp.android.ui.designsystem.components.FlatListRow
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.Panel
@@ -103,6 +104,7 @@ private fun Gallery() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Chip("backend", trailing = "7")
             Chip("design", selected = true, onClick = {})
+            Chip("#urgent", onClick = {}, onRemove = {}, removeDescription = "Remove tag #urgent")
             PendingBadge()
             Avatar("LT", isAgent = false)
             Avatar("AG", isAgent = true)
@@ -119,6 +121,9 @@ private fun Gallery() {
                 ListRow(RowContent("${s.label} item", s, listOf("Payments revamp", "Due Nov 14"), source = "local"), {})
             }
             ListRow(RowContent("Queued task", ItemStatus.OPEN, listOf("Not sent yet"), pending = true), {})
+            // The tap-to-complete circle, on both row kinds, beside a row without it.
+            ListRow(RowContent("Pay rent", ItemStatus.OVERDUE, due = "2 days overdue"), {}, onComplete = {})
+            FlatListRow(RowContent("Pay rent", ItemStatus.OPEN, listOf("Home")), {}, onComplete = {})
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ItemStatus.entries.forEach { StatusIcon(it) } }
         Banner("You are offline. Showing saved data.", tone = BannerTone.WARNING)

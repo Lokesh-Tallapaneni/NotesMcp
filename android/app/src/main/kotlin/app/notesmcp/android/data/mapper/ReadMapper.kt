@@ -347,7 +347,7 @@ private const val SHORT_ID = 6
 
 /** Days with any activity, oldest first (the chart's own axis fills the quiet days). */
 fun TodayExtrasDto.toExtras(): TodayExtras = TodayExtras(
-    byProject = byProject.map { ProjectLoad(it.project, it.open, it.overdue, it.waiting, it.done) },
+    byProject = byProject.map { ProjectLoad(it.project, it.open, it.overdue, it.waiting, it.done, it.projectId) },
     days = (createdPerDay.keys + donePerDay.keys).toSortedSet().map {
         DayCount(it, createdPerDay[it] ?: 0, donePerDay[it] ?: 0)
     },

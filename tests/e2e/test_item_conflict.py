@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""N7: an edit conflict on the item page never costs the typed text, and Save then works."""
+"""N7: an edit conflict on the item page never costs the typed text, and Keep mine then works."""
 
 from __future__ import annotations
 
@@ -37,28 +37,33 @@ def _two_tabs(seeded: Seeded, item_id: str) -> tuple[Any, Any, Any, Any]:
     a, b = ctx.new_page(), ctx.new_page()
     for page in (a, b):
         page.goto(f"{seeded.base_url}/item/{item_id}")
-        page.locator("#edit-body").wait_for()
+        page.locator("#body-view.editable").wait_for()
     return pw, browser, a, b
+
+
+def _edit(page: Any) -> None:
+    page.locator("#body-view.editable").focus()
+    page.keyboard.press("Enter")
 
 
 def _conflict_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     pw, browser, a, b = _two_tabs(seeded, item_id)
     try:
-        b.locator("#edit-body").click()
+        _edit(b)
         b.locator("#body-text").fill("TAB B TEXT")
-        a.locator("#edit-body").click()
+        _edit(a)
         a.locator("#body-text").fill("tab A text")
-        a.locator("#save-body").click()
+        a.locator("#body-text").press("Escape")
         expect(a.locator("#body-edit")).to_be_hidden(timeout=10000)
-        b.locator("#save-body").click()
+        # B's autosave finds that A saved first.
         expect(b.locator("#conflict")).to_be_visible(timeout=10000)
         out["message"] = b.locator("#err").inner_text()
         out["theirs_shown"] = b.locator("#conflict-theirs").inner_text()
         out["text_kept"] = b.locator("#body-text").input_value()
         b.wait_for_timeout(2500)  # longer than the 1 s autosave
         out["server_after_wait"] = _server_body(b, item_id)
-        b.locator("#save-body").click()
+        b.get_by_role("button", name="Keep mine").click()
         expect(b.locator("#body-edit")).to_be_hidden(timeout=10000)
         out["server_after_save"] = _server_body(b, item_id)
         out["panel_hidden_after"] = b.locator("#conflict").is_hidden()
@@ -68,7 +73,7 @@ def _conflict_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
     return out
 
 
-async def test_n7_a_conflict_keeps_the_text_shows_theirs_and_save_then_replaces(
+async def test_n7_a_conflict_keeps_the_text_shows_theirs_and_keep_mine_then_replaces(
     seeded: Seeded,
 ) -> None:
     item = await seeded.svc.add_item(title="Conflict probe", is_task=True)
@@ -85,18 +90,18 @@ def _reload_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     pw, browser, a, b = _two_tabs(seeded, item_id)
     try:
-        b.locator("#edit-body").click()
+        _edit(b)
         b.locator("#body-text").fill("TAB B DRAFT")
-        a.locator("#edit-body").click()
+        _edit(a)
         a.locator("#body-text").fill("tab A text")
-        a.locator("#save-body").click()
+        a.locator("#body-text").press("Escape")
         expect(a.locator("#body-edit")).to_be_hidden(timeout=10000)
         b.reload()
         expect(b.locator("#body-edit")).to_be_visible(timeout=10000)
         expect(b.locator("#conflict")).to_be_visible(timeout=10000)
         out["draft_kept"] = b.locator("#body-text").input_value()
         out["theirs_shown"] = b.locator("#conflict-theirs").inner_text()
-        b.locator("#save-body").click()
+        b.get_by_role("button", name="Keep mine").click()
         expect(b.locator("#body-edit")).to_be_hidden(timeout=10000)
         out["server_after_save"] = _server_body(b, item_id)
     finally:

@@ -43,10 +43,12 @@ fun SwipeAction.label(): String = stringResource(
     }
 )
 
+/** One swipe direction: the words shown under the row as it moves (and read by TalkBack), and what it runs. */
+data class SwipeChoice(val label: String, val run: () -> Unit)
+
 /**
- * Lets a row be swiped: to the right runs [startAction], to the left [endAction]. A swipe past 40% of the row (or
- * 96 dp) fires [onSwipe] once and the row springs back; the caller's data change removes it, and its Undo brings
- * it back. The same actions are exposed to TalkBack as custom actions, so no gesture is required.
+ * Lets a task row be swiped: to the right runs [startAction], to the left [endAction], as chosen in Settings. Rows
+ * that cannot be edited pass [enabled] false and stay plain.
  */
 @Composable
 fun SwipeRow(
@@ -57,7 +59,33 @@ fun SwipeRow(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    if (!enabled || (startAction == SwipeAction.NONE && endAction == SwipeAction.NONE)) {
+    SwipeRow(startAction.choice(enabled, onSwipe), endAction.choice(enabled, onSwipe), modifier, content)
+}
+
+@Composable
+private fun SwipeAction.choice(enabled: Boolean, onSwipe: (SwipeAction) -> Unit): SwipeChoice? =
+    if (enabled && this != SwipeAction.NONE) SwipeChoice(label()) { onSwipe(this) } else null
+
+/** Whether the row may move to [next]: a side with no choice stays put. */
+private fun canMove(next: Float, start: SwipeChoice?, end: SwipeChoice?): Boolean = when {
+    next > 0f -> start != null
+    next < 0f -> end != null
+    else -> true
+}
+
+/**
+ * Lets a row be swiped: to the right runs [start], to the left [end]; a null side does not move. A swipe past 40%
+ * of the row (or 96 dp) runs the choice once and the row springs back; the caller's data change removes it, and its
+ * Undo brings it back. The same choices are TalkBack custom actions by their words, so no gesture is required.
+ */
+@Composable
+fun SwipeRow(
+    start: SwipeChoice?,
+    end: SwipeChoice?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    if (start == null && end == null) {
         Box(modifier) { content() }
         return
     }
@@ -65,11 +93,11 @@ fun SwipeRow(
     val scope = rememberCoroutineScope()
     val minTrigger = with(LocalDensity.current) { MIN_TRIGGER.toPx() }
     val width = remember { floatArrayOf(0f) }
-    val chosen = if (offset.value >= 0f) startAction else endAction
+    val chosen = if (offset.value >= 0f) start else end
     val reduce = AppTheme.reduceMotion
-    val spoken = listOf(startAction, endAction).filter { it != SwipeAction.NONE }.map { action ->
-        CustomAccessibilityAction(action.name) {
-            onSwipe(action)
+    val spoken = listOfNotNull(start, end).map { choice ->
+        CustomAccessibilityAction(choice.label) {
+            choice.run()
             true
         }
     }
@@ -80,21 +108,23 @@ fun SwipeRow(
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { delta ->
-                    scope.launch { offset.snapTo(offset.value + delta) }
+                    // A side with no choice does not move, so the row never shows a swipe that does nothing.
+                    val next = offset.value + delta
+                    if (canMove(next, start, end)) scope.launch { offset.snapTo(next) }
                 },
                 onDragStopped = {
                     val past = abs(offset.value) >= maxOf(width[0] * TRIGGER_FRACTION, minTrigger)
-                    val action = if (offset.value >= 0f) startAction else endAction
-                    if (past && action != SwipeAction.NONE) onSwipe(action)
+                    val choice = if (offset.value >= 0f) start else end
+                    if (past) choice?.run?.invoke()
                     if (reduce) offset.snapTo(0f) else offset.animateTo(0f)
                 }
             )
     ) {
-        if (offset.value != 0f && chosen != SwipeAction.NONE) {
+        if (offset.value != 0f && chosen != null) {
             Box(
                 Modifier.matchParentSize().background(AppTheme.colors.selected).padding(horizontal = Spacing.lg),
                 contentAlignment = if (offset.value > 0f) Alignment.CenterStart else Alignment.CenterEnd
-            ) { AppText(chosen.label(), style = AppTheme.type.bodyStrong) }
+            ) { AppText(chosen.label, style = AppTheme.type.bodyStrong) }
         }
         Box(
             Modifier

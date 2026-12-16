@@ -159,6 +159,7 @@
     return headers;
   };
 
+  NM.noteOwnWrite = function () {};  // live.js replaces it; a page without the live stream has nothing to quiet
   NM.api = function (path, opts) {
     opts = opts || {};
     var init = { method: opts.method || "GET", headers: NM.requestHeaders() };
@@ -495,6 +496,16 @@
   NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 
   /* True while a key press belongs to a field or an open dialog, so page shortcuts must leave it alone. */
+  /* The three widths shared with Android: phone below rail (600), two panes from 840, the full sidebar from
+     1200. CSS repeats them as numbers, a max-width as n - 0.02px (tests/web/test_breakpoints.py). */
+  NM.BREAKPOINTS = { rail: 600, panes: 840, wide: 1200 };
+  function breakpoint(name) {
+    var px = NM.BREAKPOINTS[name];
+    if (!px) throw new Error("Unknown breakpoint: " + name);
+    return px;
+  }
+  NM.below = function (name) { var query = "(max-width: " + (breakpoint(name) - 0.02) + "px)"; return window.matchMedia(query); };
+  NM.atLeast = function (name) { var query = "(min-width: " + breakpoint(name) + "px)"; return window.matchMedia(query); };
   NM.isTyping = function (e) {
     var t = e && e.target;
     if (document.querySelector("dialog[open]")) return true;
@@ -762,7 +773,8 @@
     var raw = document.body && document.body.getAttribute ? document.body.getAttribute("data-sources") : null;
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
-  NM.srcTag = function (name, ref) {
+  /* A row's source chip; given the item's address in its own app, the chip is a link that opens it there. */
+  NM.srcTag = function (name, ref, url) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
     if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
@@ -770,8 +782,9 @@
     var p = NM.provider(name);
     if (p && p.hide_ref) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    var title = NM.esc(NM.srcName(name));
-    return '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    var title = NM.esc(NM.srcName(name)), href = NM.safeUrl(url);
+    var chip = href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
+    return chip + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
@@ -932,15 +945,13 @@
 
   /* A toast: the message, an optional action (default "Undo"), and a close button. It stays while the pointer,
      keyboard focus or a touch is on it. An identical message that is still showing is grouped ("x ×3"), and the
-     action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
+     action then runs for every one of them, newest first, each after the one before has finished. Esc closes the newest. A screen reader hears it through the live
      region the moment it is added; it cannot be detected, so nothing relies on the timer alone: the close button
      and Esc are always there and the timer pauses on focus. */
   /* An Undo that fails says why; a rejected promise from the click would otherwise vanish. */
   function runUndo(fn) {
-    try {
-      var done = fn();
-      if (done && typeof done.then === "function") done.then(null, function (err) { NM.reportError(err, null); });
-    } catch (err) { NM.reportError(err, null); }
+    try { return Promise.resolve(fn()).then(null, function (err) { NM.reportError(err, null); }); }
+    catch (err) { NM.reportError(err, null); return Promise.resolve(); }
   }
   NM.toast = function (msg, undo, label) {
     // The shell renders the live region empty on load: one added with its first message is often not read out.
@@ -972,7 +983,7 @@
       var b = document.createElement("button");
       b.className = "btn";
       b.textContent = el.nmLabel;
-      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(runUndo); });
+      b.addEventListener("click", function () { var all = el.nmUndos.slice().reverse(); remove(); all.reduce(function (prev, fn) { return prev.then(function () { return runUndo(fn); }); }, Promise.resolve()); });
       el.appendChild(b);
       if (el.nmLabel === "Undo") el.nmUndo = b;
     }
@@ -1123,6 +1134,25 @@
       })
       .join("");
   }
+  /* The busiest projects under the five views, each one click away; the one open is marked. */
+  function renderProjects(list) {
+    var host = document.getElementById("side-projects");
+    if (!host) return;
+    var here = location.pathname;
+    host.innerHTML = list
+      .map(function (p) {
+        var href = "/projects/" + encodeURIComponent(p.id);
+        return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
+          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span class="side-label">' + NM.esc(p.name) + "</span></a>";
+      })
+      .join("");
+  }
+  /* Review, Agents and Records join the sidebar once they hold something; the open page always shows. */
+  function showPagesInUse(inUse) {
+    document.querySelectorAll("[data-in-use]").forEach(function (link) {
+      link.hidden = inUse.indexOf(link.getAttribute("data-in-use")) < 0 && link.getAttribute("aria-current") !== "page";
+    });
+  }
   /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
      (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
      ({ fresh: true }, the sidebar after a change) asks the server again. */
@@ -1148,6 +1178,8 @@
         var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
         NM.sourceNames = connected.map(function (s) { return s.name; });
         renderSources(connected);
+        renderProjects(d.projects || []);
+        showPagesInUse(d.pages_in_use || []);
       })
       .catch(function () {
         var s = document.getElementById("side-sources");

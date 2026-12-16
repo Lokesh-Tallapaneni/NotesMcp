@@ -128,7 +128,9 @@ def test_two_keys_mutual_messaging(
     assert inbox[0]["body"] == "hi codex"
 
     # Codex acks AND sends a threaded reply.
-    r = client.post("/api/v1/agents/ack", json={"message_id": first_id}, headers=_auth(codex_token))
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": [first_id]}, headers=_auth(codex_token)
+    )
     assert r.status_code == 200, r.text
 
     r = client.post(
@@ -190,15 +192,24 @@ def test_truncated_drains_deliver_every_message_exactly_once(
         )
         assert r.status_code == 201, r.text
     received: list[str] = []
+    lease = None
     for _ in range(10):
         r = client.post(
-            "/api/v1/agents/drain", json={"max_messages": 2}, headers=_auth(claude_token)
+            "/api/v1/agents/drain",
+            json={"max_messages": 2, "ack": lease},
+            headers=_auth(claude_token),
         )
         assert r.status_code == 200, r.text
         received += [m["body"] for m in r.json()["messages"]]
+        lease = r.json()["lease"]
         if not r.json()["truncated"]:
             break
     assert received == sent
+    # The last batch is acked by naming its lease; then nothing is left to hand out.
+    r = client.post("/api/v1/agents/drain", json={"ack": lease}, headers=_auth(claude_token))
+    assert r.json() == {"messages": [], "truncated": False, "lease": None}
+    unread = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    assert unread.json()["messages"] == []
 
 
 def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -304,3 +315,144 @@ def test_draining_none_or_fewer_is_refused_and_loses_no_message(
     assert "max_messages" in r.json()["message"]
     r = client.post("/api/v1/agents/drain", json={}, headers=_auth(claude_token))
     assert [m["body"] for m in r.json()["messages"]] == ["keep me"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The service lets a read key empty its own inbox; the routes asked for write, so a read-only
+    # agent's unread count climbed until every sender was refused.
+    svc = asyncio.run(_build_aggregator())
+    reader = asyncio.run(ak.mint(svc.cache, label="reader", scope="read", kind="agent"))
+    sender = asyncio.run(ak.mint(svc.cache, label="sender", scope="write", kind="agent"))
+    monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    for minted, name in ((reader, "Reader"), (sender, "Sender")):
+        asyncio.run(messaging.register(svc.cache, prefix=minted.prefix, display_name=name))
+    client = TestClient(create_app(service=svc))
+    for body in ("one", "two"):
+        sent = client.post(
+            "/api/v1/agents/send",
+            json={"to_prefix": reader.prefix, "body": body},
+            headers=_auth(sender.token),
+        )
+        assert sent.status_code == 201, sent.text
+    first = client.post("/api/v1/agents/recv", json={}, headers=_auth(reader.token)).json()
+    acked = client.post(
+        "/api/v1/agents/ack",
+        json={"message_ids": [first["messages"][0]["id"]]},
+        headers=_auth(reader.token),
+    )
+    assert acked.status_code == 200, acked.text
+    drained = client.post("/api/v1/agents/drain", json={}, headers=_auth(reader.token))
+    assert drained.status_code == 200, drained.text
+    assert [m["body"] for m in drained.json()["messages"]] == ["two"]
+
+
+def _send(client: TestClient, token: str, to: str, body: str, key: str) -> Any:
+    return client.post(
+        "/api/v1/agents/send",
+        json={"to_prefix": to, "body": body, "idempotency_key": key},
+        headers=_auth(token),
+    )
+
+
+def _inbox(client: TestClient, token: str) -> list[str]:
+    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(token))
+    assert r.status_code == 200, r.text
+    return [m["body"] for m in r.json()["messages"]]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_retried_send_with_its_key_delivers_once(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    first = _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    again = _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    assert first.status_code == again.status_code == 201, again.text
+    assert first.json()["id"] == again.json()["id"]
+    assert _inbox(client, claude_token) == ["ship it"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_a_send_key_reused_for_another_message_is_409(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    _send(client, codex_token, claude_prefix, "ship it", "retry-1")
+    r = _send(client, codex_token, claude_prefix, "hold it", "retry-1")
+    assert r.status_code == 409, r.text
+    assert _inbox(client, claude_token) == ["ship it"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_two_agents_may_use_the_same_send_key(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
+    to_claude = _send(client, codex_token, claude_prefix, "same words", "k")
+    to_codex = _send(client, claude_token, codex_prefix, "same words", "k")
+    assert to_claude.status_code == to_codex.status_code == 201, to_codex.text
+    assert to_claude.json()["id"] != to_codex.json()["id"]
+    assert _inbox(client, codex_token) == ["same words"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_ack_takes_several_ids_at_once(two_keys_client: tuple[TestClient, str, str]) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    ids = [
+        _send(client, codex_token, claude_prefix, f"m{n}", f"k{n}").json()["id"] for n in range(3)
+    ]
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": ids[:2]}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {"acked": ids[:2]}
+    assert _inbox(client, claude_token) == ["m2"]
+
+
+@pytest.mark.usefixtures("agents_talk_without_approval")
+def test_ack_with_one_id_that_is_not_yours_acks_nothing(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
+    mine = _send(client, codex_token, claude_prefix, "mine", "k1").json()["id"]
+    theirs = _send(client, claude_token, codex_prefix, "theirs", "k2").json()["id"]
+    r = client.post(
+        "/api/v1/agents/ack", json={"message_ids": [mine, theirs]}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 404, r.text
+    assert theirs in r.json()["message"]
+    assert _inbox(client, claude_token) == ["mine"]
+
+
+def test_ack_needs_at_least_one_id(two_keys_client: tuple[TestClient, str, str]) -> None:
+    client, claude_token, codex_token = two_keys_client
+    _register_pair(client, claude_token, codex_token)
+    r = client.post("/api/v1/agents/ack", json={"message_ids": []}, headers=_auth(claude_token))
+    assert r.status_code == 422, r.text
+
+
+def test_broadcast_is_rate_limited_per_sender(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    from notesmcp.security.agent_rate_limit import BROADCAST_BURST
+
+    client, claude_token, codex_token = two_keys_client
+    claude_prefix, _ = _register_pair(client, claude_token, codex_token)
+    for n in range(BROADCAST_BURST):
+        r = client.post(
+            "/api/v1/agents/broadcast", json={"body": f"b{n}"}, headers=_auth(codex_token)
+        )
+        assert r.status_code == 200, r.text
+        assert (r.json()["sent_to"], r.json()["held"]) == ([claude_prefix], [])
+    r = client.post(
+        "/api/v1/agents/broadcast", json={"body": "one more"}, headers=_auth(codex_token)
+    )
+    assert r.status_code == 429, r.text
+    assert r.json()["code"] == "rate_limited"
+    assert int(r.headers["retry-after"]) >= 1

@@ -17,7 +17,7 @@ from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 OLD = {
-    "/settings/security": ("access", "Allowed"),
+    "/settings/security": ("signin", "Allowed"),
     "/settings/security/api-keys": ("keys", "Mint"),
     "/settings/security/master-key": ("master", "master key"),
 }
@@ -47,4 +47,4 @@ def _flow(server: Server) -> dict[str, Any]:
 
 async def test_old_settings_pages_land_on_their_tab(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
-    assert set(out) == {"access", "keys", "master"}
+    assert set(out) == {"signin", "keys", "master"}

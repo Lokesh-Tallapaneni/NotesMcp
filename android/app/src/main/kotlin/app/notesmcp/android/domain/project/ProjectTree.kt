@@ -42,6 +42,23 @@ object ProjectTree {
         return out
     }
 
+    /**
+     * The one project a typed "project:" word names, by name or by path ("Work/API"); case, spaces, dashes and
+     * underscores do not count. Two projects with that name match neither, so an item is never filed by a guess.
+     */
+    fun match(word: String, projects: List<ProjectSummary>): ProjectSummary? {
+        val want = key(word.replace(PATH_STEP, "/"))
+        val hits = ordered(projects.filterNot { it.archived }).filter { node ->
+            key(node.project.name) == want || key(node.path.replace(SEPARATOR, "/")) == want
+        }
+        return hits.singleOrNull()?.project
+    }
+
+    private val PATH_STEP = Regex("\\s*/\\s*")
+    private val IGNORED = Regex("[\\s_-]+")
+
+    private fun key(text: String) = text.lowercase(Locale.ROOT).replace(IGNORED, "")
+
     /** The full path of [id], or null when it is not in [projects]. */
     fun pathOf(id: String?, projects: List<ProjectSummary>): String? =
         id?.let { wanted -> ordered(projects).firstOrNull { it.project.id == wanted }?.path }

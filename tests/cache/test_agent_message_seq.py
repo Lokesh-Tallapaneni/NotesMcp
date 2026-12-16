@@ -51,7 +51,6 @@ async def test_messages_stored_before_the_upgrade_keep_their_order(tmp_path: Pat
             body="m0",
             created_at="2026-12-11T00:00:01+00:00",
             max_unacked=100,
-            prune_acked_before="2000-01-01T00:00:00+00:00",
         )
         assert stored
         after = await cache.list_inbox_messages(

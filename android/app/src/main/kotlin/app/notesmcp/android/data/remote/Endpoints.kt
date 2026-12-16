@@ -26,6 +26,7 @@ internal object Endpoints {
     const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
+    const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
     const val LINKS = "$API/links"
     const val DEPENDENCIES = "$API/dependencies"
     const val ARCHIVE_ITEMS = "$API/archive/items"
@@ -40,6 +41,7 @@ internal object Endpoints {
     const val AGENT_SESSIONS = "$API/agent-sessions"
     const val AGENT_CHATS = "$API/agent-chats"
     const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
+    const val AGENT_CHAT_SEARCH = "$UI/agent-chats/search"
     const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
 
     const val INBOX_CHANGES = "$API/inbox/changes"
@@ -68,6 +70,8 @@ internal object Endpoints {
 
     fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
 
+    fun agentChatExport(chatId: String) = "$UI/agent-chats/$chatId/export"
+
     fun agentChatPosts(chatId: String) = "$AGENT_CHATS/$chatId/posts"
 
     fun agentChatPostSteps(postId: String) = "$UI/agent-chats/posts/$postId/steps"
@@ -76,6 +80,7 @@ internal object Endpoints {
 
     fun agentChatMessageSendEdited(messageId: String) = "$AGENT_CHATS/messages/$messageId/send-edited"
 
+    fun agentChatRead(chatId: String) = "$AGENT_CHATS/$chatId/read"
     fun agentChatMessageDecline(messageId: String) = "$AGENT_CHATS/messages/$messageId/decline"
 
     fun item(id: String) = "$ITEMS/$id"
@@ -106,6 +111,8 @@ internal object Endpoints {
 
     fun projectRestore(id: String) = "$PROJECTS/$id/restore"
 
+    fun projectStar(id: String) = "$PROJECTS/$id/star"
+
     fun tag(id: String) = "$TAGS/$id"
 
     fun tagMerge(id: String) = "$TAGS/$id/merge"
@@ -123,6 +130,9 @@ internal object Endpoints {
     fun inboxAccept(changeId: Long) = "$INBOX_CHANGES/$changeId/accept"
 
     fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
+
+    /** Puts an undone change back; it waits in Review again. */
+    fun inboxRestore(changeId: Long) = "$INBOX_CHANGES/$changeId/restore"
 
     fun record(id: String) = "$RECORDS/$id"
 

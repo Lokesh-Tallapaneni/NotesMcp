@@ -1,10 +1,9 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,17 +23,24 @@ import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.AssigneeDialog
+import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.CompleteHaptic
+import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.ProjectPicker
+import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.namedDoneText
 import app.notesmcp.android.ui.common.snoozeChoiceText
-import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
-import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -53,8 +59,17 @@ fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
     DisposableEffect(Unit) { onDispose { clear.value() } }
 }
 
+/**
+ * Back clears a selection before it does anything else. Call it from the screen, outside the scrolling list (a header
+ * scrolled away leaves composition), and after the screen's other Back handlers, so this one runs first.
+ */
+@Composable
+fun ClearSelectionOnBack(state: BatchUiState, onEvent: (BatchEvent) -> Unit) {
+    BackHandler(enabled = state.selecting) { onEvent(BatchEvent.ClearSelection) }
+}
+
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
-enum class BatchSheet { NONE, SNOOZE, PRIORITY, ASSIGN }
+enum class BatchSheet { NONE, SNOOZE, PRIORITY, ASSIGN, DUE, MOVE, MORE }
 
 /**
  * The screen header while rows are selected: [header] keeps its place (drawn invisible, so the list does not move)
@@ -84,8 +99,11 @@ fun SelectionHeader(
     }
 }
 
-/** What is selected and what can be done to it, on one line so it fits over the header it replaces. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * What is selected and what can be done to it, on one line so it fits over the shortest header it replaces (a
+ * contextual bar, as Android's own apps draw one): clear, the count, the three most used actions as icons, and More
+ * for the rest, Select all first.
+ */
 @Composable
 fun BatchBar(
     state: BatchUiState,
@@ -93,102 +111,169 @@ fun BatchBar(
     onOpenSheet: (BatchSheet) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val available = state.canWrite && state.online && !state.busy
-    val queueAvailable = state.canWrite && !state.busy
-    val explain = { onEvent(BatchEvent.TappedUnavailable) }
-    val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
     Row(
-        modifier.fillMaxWidth().background(AppTheme.colors.bg).padding(horizontal = Spacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier.fillMaxWidth().background(AppTheme.colors.bg).padding(horizontal = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        HeaderIconButton(R.drawable.ic_close, stringResource(R.string.batch_clear), {
+            onEvent(BatchEvent.ClearSelection)
+        })
         AppText(
             pluralStringResource(R.plurals.batch_selected, state.selected.size, state.selected.size),
+            Modifier.weight(1f),
             style = AppTheme.type.bodyStrong,
             maxLines = 1
         )
-        // Wraps rather than scrolls, so at a large font every action stays on screen.
-        FlowRow(
-            Modifier.weight(1f).padding(vertical = Spacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Guarded(queueAvailable, explain) {
-                AppButton(
-                    stringResource(R.string.action_complete),
-                    { run(ItemAction.Complete()) },
-                    style = ButtonStyle.PRIMARY,
-                    enabled = queueAvailable,
-                    loading = state.busy
-                )
-            }
-            Guarded(queueAvailable, explain) {
-                AppButton(stringResource(R.string.action_snooze), {
-                    onOpenSheet(BatchSheet.SNOOZE)
-                }, enabled = queueAvailable)
-            }
-            Guarded(available, explain) {
-                AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
-            }
-            Guarded(available, explain) {
-                AppButton(stringResource(R.string.batch_priority), {
-                    onOpenSheet(BatchSheet.PRIORITY)
-                }, enabled = available)
-            }
-            Guarded(available, explain) {
-                AppButton(stringResource(R.string.batch_assign), {
-                    onOpenSheet(BatchSheet.ASSIGN)
-                }, enabled = available)
-            }
-            AppButton(
-                stringResource(R.string.action_cancel),
-                { onEvent(BatchEvent.ClearSelection) },
-                style = ButtonStyle.QUIET
-            )
-        }
+        BarActions(state, onEvent, onOpenSheet)
     }
 }
 
-/** The snooze and priority choices for the selection. */
+/** Complete, Set due and Move as icons, then More; dimmed and still while a change is being sent. */
 @Composable
-fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEvent: (BatchEvent) -> Unit) {
+private fun BarActions(state: BatchUiState, onEvent: (BatchEvent) -> Unit, onOpenSheet: (BatchSheet) -> Unit) {
+    val available = state.canWrite && state.online
+    val queueAvailable = state.canWrite
+    val explain = { onEvent(BatchEvent.TappedUnavailable) }
+    val idle = { act: () -> Unit -> { if (!state.busy) act() } }
+    Row(Modifier.alpha(if (state.busy) BUSY_ALPHA else 1f), verticalAlignment = Alignment.CenterVertically) {
+        Guarded(queueAvailable, explain) {
+            HeaderIconButton(
+                R.drawable.ic_check,
+                stringResource(R.string.action_complete),
+                idle {
+                    onEvent(BatchEvent.RunOnSelection(ItemAction.Complete()))
+                }
+            )
+        }
+        Guarded(queueAvailable, explain) {
+            HeaderIconButton(
+                R.drawable.ic_upcoming,
+                stringResource(R.string.batch_due),
+                idle {
+                    onOpenSheet(BatchSheet.DUE)
+                }
+            )
+        }
+        Guarded(available, explain) {
+            HeaderIconButton(
+                R.drawable.ic_projects,
+                stringResource(R.string.batch_move),
+                idle {
+                    onOpenSheet(BatchSheet.MOVE)
+                }
+            )
+        }
+        HeaderIconButton(R.drawable.ic_more, stringResource(R.string.batch_more), idle { onOpenSheet(BatchSheet.MORE) })
+    }
+}
+
+/**
+ * The sheets the bar opens. [allIds] are the selectable rows the screen shows, for Select all; [projects] feed Move,
+ * named by path. [open] switches sheets (More opens the others) and closes them with [BatchSheet.NONE].
+ */
+@Composable
+fun BatchSheets(
+    sheet: BatchSheet,
+    clock: ClockContext,
+    open: (BatchSheet) -> Unit,
+    onEvent: (BatchEvent) -> Unit,
+    state: BatchUiState = BatchUiState(),
+    projects: List<ProjectSummary> = emptyList(),
+    allIds: List<String> = emptyList()
+) {
+    val close = { open(BatchSheet.NONE) }
     val run = { action: ItemAction ->
         close()
         onEvent(BatchEvent.RunOnSelection(action))
     }
+    MoreSheet(sheet == BatchSheet.MORE, state, allIds, open, onEvent)
+    MoveSheet(sheet == BatchSheet.MOVE, projects, close, onEvent)
+    BottomSheet(visible = sheet == BatchSheet.DUE, onDismiss = close) {
+        DueChoices(clock.now, clock.zone, canClear = true, choose = run)
+    }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
-        AppText(stringResource(R.string.snooze_title), style = AppTheme.type.dialogTitle)
+        SheetTitle(stringResource(R.string.snooze_title))
         SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
-            AppButton(
-                snoozeChoiceText(choice, clock.now, clock.zone),
-                { run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone))) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
+            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
+                run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
+            }
         }
     }
     if (sheet == BatchSheet.ASSIGN) {
-        AssigneeDialog(
-            stringResource(R.string.batch_assign_title),
-            null,
-            null,
-            { run(ItemAction.SetAssignee(it)) },
-            close
-        )
+        AssigneeDialog(stringResource(R.string.batch_assign_title), null, null, {
+            run(ItemAction.SetAssignee(it))
+        }, close)
     }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
-        AppText(stringResource(R.string.batch_priority), style = AppTheme.type.dialogTitle)
+        SheetTitle(stringResource(R.string.batch_priority))
         Priority.entries.forEach { level ->
-            AppButton(
-                stringResource(level.labelRes()),
-                { run(ItemAction.SetPriority(level)) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
+            ChoiceButton(stringResource(level.labelRes())) { run(ItemAction.SetPriority(level)) }
         }
     }
+}
+
+/** Everything the bar has no room for: Select all first, then the actions used less often. */
+@Composable
+private fun MoreSheet(
+    visible: Boolean,
+    state: BatchUiState,
+    allIds: List<String>,
+    open: (BatchSheet) -> Unit,
+    onEvent: (BatchEvent) -> Unit
+) {
+    val available = state.canWrite && state.online
+    val explain = { onEvent(BatchEvent.TappedUnavailable) }
+    BottomSheet(visible = visible, onDismiss = { open(BatchSheet.NONE) }) {
+        SheetTitle(stringResource(R.string.batch_more))
+        if (allIds.any { it !in state.selected }) {
+            MenuItem(stringResource(R.string.batch_select_all, allIds.size), R.drawable.ic_check, {
+                open(BatchSheet.NONE)
+                onEvent(BatchEvent.SelectAll(allIds))
+            })
+        }
+        Guarded(state.canWrite, explain) {
+            MenuItem(stringResource(R.string.action_snooze), R.drawable.ic_today, { open(BatchSheet.SNOOZE) })
+        }
+        Guarded(available, explain) {
+            MenuItem(stringResource(R.string.batch_priority), R.drawable.ic_priority, { open(BatchSheet.PRIORITY) })
+        }
+        Guarded(available, explain) {
+            MenuItem(stringResource(R.string.batch_assign), R.drawable.ic_person, { open(BatchSheet.ASSIGN) })
+        }
+        Guarded(available, explain) {
+            MenuItem(stringResource(R.string.action_archive), R.drawable.ic_archive, {
+                open(BatchSheet.NONE)
+                onEvent(BatchEvent.RunOnSelection(ItemAction.Archive))
+            })
+        }
+    }
+}
+
+/** Move to a project by its full path, with recent projects first, or out of any project; the toast names the path. */
+@Composable
+private fun MoveSheet(
+    visible: Boolean,
+    projects: List<ProjectSummary>,
+    close: () -> Unit,
+    onEvent: (BatchEvent) -> Unit
+) {
+    val recent = LocalRecentProjects.current
+    val nodes = ProjectTree.ordered(projects)
+    ProjectPicker(
+        visible = visible,
+        title = stringResource(R.string.batch_move),
+        nodes = nodes,
+        recentIds = recent.ids,
+        onPick = { id ->
+            id?.let(recent.picked)
+            close()
+            val path = nodes.firstOrNull { it.project.id == id }?.path
+            onEvent(BatchEvent.RunOnSelection(ItemAction.MoveToProject(id), target = path))
+        },
+        onDismiss = close,
+        noneLabel = stringResource(R.string.item_no_project)
+    )
 }
 
 /** The message after a batch: all done, some done, or why none were. */
@@ -221,10 +306,41 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
 @Composable
 private fun doneText(notice: BatchNotice.Done): String {
     val title = notice.title
-    if (title == null || notice.count != 1) {
-        val plural = if (notice.queued) R.plurals.batch_queued else R.plurals.batch_done
-        return pluralStringResource(plural, notice.count, notice.count)
-    }
-    val done = namedDoneText(notice.action, title) ?: stringResource(R.string.toast_updated, title)
+    if (title == null || notice.count != 1) return countedText(notice)
+    val done = listText(notice.action, notice.target, title)
+        ?: namedDoneText(notice.action, title)
+        ?: stringResource(R.string.toast_updated, title)
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
+
+/** Several items: the same words as the web ("Moved 3 items to Data / API"), or a plain count. */
+@Composable
+private fun countedText(notice: BatchNotice.Done): String {
+    val n = notice.count
+    val action = notice.action
+    return when {
+        notice.queued -> pluralStringResource(R.plurals.batch_queued, n, n)
+        action is ItemAction.MoveToProject && action.projectId == null ->
+            pluralStringResource(R.plurals.batch_moved_out, n, n)
+        action is ItemAction.MoveToProject && notice.target != null ->
+            pluralStringResource(R.plurals.batch_moved, n, n, notice.target)
+        action is ItemAction.SetDue -> pluralStringResource(R.plurals.batch_due_set, n, n)
+        action is ItemAction.ClearDue -> pluralStringResource(R.plurals.batch_due_cleared, n, n)
+        else -> pluralStringResource(R.plurals.batch_done, n, n)
+    }
+}
+
+/**
+ * Changes made from a list name the item, as the web does ("Due date set: Pay rent"); the item page keeps its short
+ * wording for them, since the item is already on screen there.
+ */
+@Composable
+private fun listText(action: ItemAction, target: String?, title: String): String? = when {
+    action is ItemAction.MoveToProject && action.projectId == null -> stringResource(R.string.toast_moved_out, title)
+    action is ItemAction.MoveToProject && target != null -> stringResource(R.string.toast_moved_to, target, title)
+    action is ItemAction.SetDue -> stringResource(R.string.toast_due_set, title)
+    action is ItemAction.ClearDue -> stringResource(R.string.toast_due_cleared, title)
+    else -> null
+}
+
+private const val BUSY_ALPHA = 0.4f

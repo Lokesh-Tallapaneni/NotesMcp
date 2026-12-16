@@ -63,4 +63,22 @@ class AddButtonTest {
         val chat = DetailRoute.AgentChat("pair:Kp3Lr7Qa:Bd9Xy2Wq")
         assertEquals(chat, DetailRoute.decode(chat.encode()))
     }
+
+    @Test
+    fun `a chat opened at a found post keeps the post`() {
+        val chat = DetailRoute.AgentChat("pair:Kp3Lr7Qa:Bd9Xy2Wq", "01JF1MSG000000000000000005")
+        assertEquals(chat, DetailRoute.decode(chat.encode()))
+    }
+
+    @Test
+    fun `on a project page it adds a task to that project`() {
+        assertEquals("p", Destination.addsToProject(DetailRoute.Project("p")))
+        assertEquals(null, Destination.addsToProject(null))
+        assertEquals(null, Destination.addsToProject(DetailRoute.Item("a")))
+    }
+
+    @Test
+    fun `a record type's list keeps it, since adding a record is its main action`() {
+        assertTrue(Destination.showsAddButton(Destination.RECORDS, DetailRoute.RecordType("p", "job")))
+    }
 }

@@ -9,6 +9,7 @@ import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.settings.AppSettings
@@ -17,7 +18,10 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.outbox.DiscardHold
 import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
+import app.notesmcp.android.data.reminder.AgentChatNotifier
+import app.notesmcp.android.data.reminder.AgentChatScheduler
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
@@ -40,6 +44,7 @@ import app.notesmcp.android.data.repository.DefaultSessionRepository
 import app.notesmcp.android.data.repository.DeviceDataWiper
 import app.notesmcp.android.data.repository.MapRepository
 import app.notesmcp.android.data.repository.PeopleRepository
+import app.notesmcp.android.data.repository.PhoneTabsRepository
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.RecordsRepository
 import app.notesmcp.android.data.repository.SearchRepository
@@ -49,7 +54,9 @@ import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.data.sync.LiveConnection
 import app.notesmcp.android.domain.link.DeepLink
+import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.designsystem.components.ToastTiming
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.widget.TodayWidget
 import java.io.File
@@ -62,6 +69,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /**
@@ -112,7 +120,8 @@ class AppContainer(context: Context) {
     }
     val records: RecordsRepository get() = recordsModule.repository
 
-    val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings) }
+    val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings, appScope) }
+    val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings, appScope) }
 
     val agentSessions: AgentSessionsRepository by lazy {
         AgentSessionsRepository(
@@ -124,6 +133,10 @@ class AppContainer(context: Context) {
             dispatchers.default
         )
     }
+
+    /** The chat as a Markdown file in this app's cache, ready to share. */
+    suspend fun exportChat(chat: Chat): AppResult<File> =
+        agentSessions.exportChat(chat, File(appContext.cacheDir, EXPORT_CACHE))
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
@@ -141,9 +154,13 @@ class AppContainer(context: Context) {
         AttachmentFiles(FileApi(apiClient), connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
     }
 
+    /** Work on the signed-in account's data; sign-out holds it, so no check straddles the wipe. */
+    val accountWork = Mutex()
+
     private val wiper = DeviceDataWiper(
         clearDatabase = { withContext(dispatchers.io) { database.clearAllTables() } },
         clearAttachments = { withContext(dispatchers.io) { attachmentFiles.clear() } },
+        clearExports = { withContext(dispatchers.io) { File(appContext.cacheDir, EXPORT_CACHE).deleteRecursively() } },
         clearRecents = {
             settings.setRecentSearches(emptyList())
             settings.setRecentProjects(emptyList())
@@ -170,7 +187,7 @@ class AppContainer(context: Context) {
         SyncModule(notesApi, database, clock, connectivity, sessionRepository)
     }
 
-    val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
+    val signOut: SignOut by lazy { SignOut(sessionRepository, accountWork, wiper) }
 
     val readRepository: ReadRepository by lazy {
         ReadRepository(
@@ -205,6 +222,9 @@ class AppContainer(context: Context) {
         }
     }
 
+    /** Discards wait out the toast's Undo (the same 8 s) on the app's scope, so leaving the page keeps them. */
+    val discards: DiscardHold by lazy { DiscardHold(outbox.repository, appScope, ToastTiming.ACTION_MS) }
+
     val editing: EditingModule by lazy {
         EditingModule(
             apiClient,
@@ -229,6 +249,12 @@ class AppContainer(context: Context) {
 
     /** An item a link or a reminder asked to open; the shell opens it (after unlock) and clears it. */
     val openItem = MutableStateFlow<String?>(null)
+
+    /** A chat with agents its notification asked to open; the shell opens it (after unlock) and clears it. */
+    val openChat = MutableStateFlow<String?>(null)
+
+    val agentChatNotifier: AgentChatNotifier = AgentChatNotifier(context)
+    private val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
 
     /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
     val openScreen = MutableStateFlow<String?>(null)
@@ -272,6 +298,13 @@ class AppContainer(context: Context) {
         }
         appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outbox.kick) }
         appScope.launch { sessionRepository.refreshIdentity() }
+        appScope.launch {
+            // Only a key that sees agent chats checks them; signing out or a narrower key stops the check.
+            sessionRepository.account
+                .map { it?.canAdmin == true }
+                .distinctUntilChanged()
+                .collect(agentChatScheduler::apply)
+        }
     }
 
     /** For background work that may start before the key store and database are open. */
@@ -282,6 +315,9 @@ class AppContainer(context: Context) {
 
 /** Folder under the cache directory for downloaded attachments (also named in res/xml/attachment_paths.xml). */
 const val ATTACHMENT_CACHE = "attachments"
+
+/** Shared chat exports; matches the "exports" cache-path in attachment_paths.xml. */
+const val EXPORT_CACHE = "exports"
 
 /** Now, and the server's zone, for the snooze and due-date choices and the quick-add line. */
 fun AppContainer.serverClock() =

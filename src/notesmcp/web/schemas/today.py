@@ -30,6 +30,8 @@ class ProjectTallyResponse(WireModel):
     """Open, overdue, waiting and done task counts for one project name."""
 
     project: str
+    # The project to open from the row; null for the "No project" row.
+    project_id: str | None
     open: int
     overdue: int
     waiting: int

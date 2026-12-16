@@ -243,3 +243,23 @@ def test_busy_ui_marks_the_form_without_disabling_the_text_field() -> None:
         "buttons": [True, True],
     }
     assert out["after"] == {"attrs": {}, "readOnly": False, "buttons": [False, False]}
+
+
+@pytest.mark.parametrize(
+    ("date_ok", "title", "due"),
+    [
+        (True, 'Call Sam project:"Garden x"', "2026-11-27T09:00:00+00:00"),
+        (False, 'Call Sam project:"Garden tomorrow x"', None),
+    ],
+)
+def test_a_date_word_freed_by_an_unknown_project_is_resolved_or_kept(
+    date_ok: bool, title: str, due: str | None
+) -> None:
+    # With no such project the project word stays as typed, which brings "tomorrow" back into the text.
+    out = run(
+        "NM.captureProjects = function () { return Promise.resolve([]); };"
+        f" server.dateOk = {json.dumps(date_ok)};"
+        " var p = await NM.quickAdd.prepare('Call Sam project:\"Garden tomorrow x\"');"
+        " return { title: p.request.title, due: p.request.due || null };"
+    )
+    assert out == {"title": title, "due": due}

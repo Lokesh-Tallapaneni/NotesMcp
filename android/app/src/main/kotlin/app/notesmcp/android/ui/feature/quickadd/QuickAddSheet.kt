@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,8 +45,9 @@ private const val TASK = "task"
 private const val NOTE = "note"
 
 /**
- * The capture sheet: one line of text, what was recognised in it, task or note, an optional project. The field
- * has the cursor as soon as the sheet opens; [onSaved] hears what was added and whether it was saved offline.
+ * The capture sheet: one line of text, what was recognised in it, buttons for a date, priority, tag and notes, task
+ * or note, an optional project. The field has the cursor as soon as the sheet opens; [onSaved] hears each item
+ * added, and Add another keeps the sheet open for the next one.
  */
 @Composable
 fun QuickAddSheet(
@@ -55,28 +57,33 @@ fun QuickAddSheet(
     onSaved: (AddedItem) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.saved) {
-        if (state.saved) {
+    // Each item is named once: a rebuilt screen starts from the count already announced.
+    var announced by rememberSaveable { mutableIntStateOf(state.addedCount) }
+    LaunchedEffect(state.addedCount) {
+        if (state.addedCount > announced) {
+            announced = state.addedCount
             state.added?.let(onSaved)
-            onClose()
+            if (state.saved) onClose()
         }
     }
-    var picking by rememberSaveable { mutableStateOf(false) }
+    var picker by rememberSaveable { mutableStateOf<QuickAddPicker?>(null) }
+    val close = { picker = null }
     val recent = LocalRecentProjects.current
     BottomSheet(visible = visible, onDismiss = onClose, modifier = Modifier.imePadding()) {
-        QuickAddContent(state, viewModel::onEvent, focusNow = visible && !picking) { picking = true }
+        QuickAddContent(state, viewModel::onEvent, focusNow = visible && picker == null) { picker = it }
     }
+    QuickAddPickers(if (visible) picker else null, state, viewModel::now, viewModel::onEvent, close)
     ProjectPicker(
-        visible = visible && picking,
+        visible = visible && picker == QuickAddPicker.PROJECT,
         title = stringResource(R.string.project_choose_title),
         nodes = ProjectTree.ordered(state.projects),
         recentIds = recent.ids,
         onPick = { id ->
-            picking = false
+            picker = null
             id?.let(recent.picked)
             viewModel.onEvent(QuickAddEvent.ProjectChosen(id))
         },
-        onDismiss = { picking = false },
+        onDismiss = close,
         noneLabel = stringResource(R.string.quick_add_no_project)
     )
 }
@@ -86,7 +93,7 @@ fun ColumnScope.QuickAddContent(
     state: QuickAddUiState,
     onEvent: (QuickAddEvent) -> Unit,
     focusNow: Boolean = false,
-    onPickProject: () -> Unit = {}
+    onOpen: (QuickAddPicker) -> Unit = {}
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusNow) { if (focusNow) focus.requestFocus() }
@@ -107,6 +114,10 @@ fun ColumnScope.QuickAddContent(
         keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) }),
         focusRequester = focus
     )
+    var detailsOpen by rememberSaveable { mutableStateOf(state.details.isNotEmpty()) }
+    QuickAddTools(state, detailsOpen, onOpen) { detailsOpen = true }
+    // What the line also understands when typed, as on the web's New item dialog.
+    AppText(stringResource(R.string.quick_add_hint), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
     if (!state.online) {
         AppText(
             stringResource(R.string.quick_add_offline_hint),
@@ -127,20 +138,52 @@ fun ColumnScope.QuickAddContent(
     if (state.projects.isNotEmpty()) {
         ValueRow(
             stringResource(R.string.quick_add_project),
-            onPickProject,
-            value = ProjectTree.pathOf(state.projectId, state.projects) ?: stringResource(R.string.quick_add_no_project)
+            { onOpen(QuickAddPicker.PROJECT) },
+            value = ProjectTree.pathOf(state.effectiveProject()?.id, state.projects)
+                ?: stringResource(R.string.quick_add_no_project)
         )
     }
+    if (detailsOpen) DetailsField(state.details) { onEvent(QuickAddEvent.DetailsChanged(it)) }
     state.error?.let { AppText(it.message(), style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
-    AppButton(
-        label = stringResource(R.string.quick_add_save),
-        onClick = { onEvent(QuickAddEvent.Save) },
-        modifier = Modifier.fillMaxWidth(),
-        style = ButtonStyle.PRIMARY,
-        enabled = !state.saving && state.parsed.title.isNotBlank(),
-        fillWidth = true,
-        loading = state.saving
+    SaveButtons(state, onEvent)
+}
+
+/** The notes under Add details; opening them puts the cursor there. */
+@Composable
+private fun DetailsField(text: String, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
+    AppTextField(
+        text,
+        onChange,
+        label = stringResource(R.string.quick_add_notes),
+        singleLine = false,
+        focusRequester = focus
     )
+}
+
+/** Add another saves and keeps the sheet for the next item, as the web's "Create and add another". */
+@Composable
+private fun SaveButtons(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
+    val ready = !state.saving && state.parsed.title.isNotBlank()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        AppButton(
+            label = stringResource(R.string.quick_add_another),
+            onClick = { onEvent(QuickAddEvent.SaveAndAddAnother) },
+            modifier = Modifier.weight(1f),
+            enabled = ready,
+            fillWidth = true
+        )
+        AppButton(
+            label = stringResource(R.string.quick_add_save),
+            onClick = { onEvent(QuickAddEvent.Save) },
+            modifier = Modifier.weight(1f),
+            style = ButtonStyle.PRIMARY,
+            enabled = ready,
+            fillWidth = true,
+            loading = state.saving
+        )
+    }
 }
 
 /** What was understood in the line. Tapping one keeps that word as plain text in the title. */
@@ -153,9 +196,15 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
     ) {
         state.parsed.recognised.forEach { word ->
             val due = state.parsed.due
+            val project = state.effectiveProject()
             Chip(
-                // A date chip shows the day it was read as ("Fri 27 Nov"), not the word typed.
-                label = if (word.kind == Recognised.Kind.DUE && due != null) dayText(due) else word.text,
+                // A date chip shows the day and time it was read as ("Fri 27 Nov, 4:00 PM"), a project chip its path.
+                label = when {
+                    word.kind == Recognised.Kind.DUE && due != null -> dayText(due, state.parsed.dueTime)
+                    word.kind == Recognised.Kind.PROJECT && project != null ->
+                        ProjectTree.pathOf(project.id, state.projects) ?: word.text
+                    else -> word.text
+                },
                 onClick = { onEvent(QuickAddEvent.Unrecognise(word.text)) },
                 trailing = stringResource(
                     when (word.kind) {
@@ -163,6 +212,7 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
                         Recognised.Kind.DUE -> R.string.quick_add_kind_due
                         Recognised.Kind.PRIORITY -> R.string.quick_add_kind_priority
                         Recognised.Kind.REPEAT -> R.string.quick_add_kind_repeat
+                        Recognised.Kind.PROJECT -> R.string.quick_add_kind_project
                     }
                 )
             )

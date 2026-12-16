@@ -14,7 +14,14 @@
       "last_activity_at": "2026-12-13T10:15:00.000000+00:00",
       "preview": "Ready for review?",
       "preview_author": "Builder",
-      "waiting": 1
+      "waiting": 1,
+      "unread": true,
+      "unread_answer": {
+        "id": "01JF0MSGREADYFORREVIEW0000",
+        "at": "2026-12-13T10:15:00.000000+00:00",
+        "author": "Builder",
+        "preview": "Ready for review?"
+      }
     },
     {
       "id": "direct:Kp3Lr7Qa",
@@ -24,12 +31,13 @@
       "paused": false,
       "archived": false,
       "members": [
-        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+        {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "idle", "state_text": "Waiting for Builder", "workdir": "C:/work/launch", "waiting_for": "Waiting for Builder"}
       ],
       "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
       "preview": "Done: the plan is in the Notes project.",
       "preview_author": "Planner",
-      "waiting": 0
+      "waiting": 0,
+      "unread": false
     }
   ],
   "older": [
@@ -46,7 +54,40 @@
       "last_activity_at": null,
       "preview": null,
       "preview_author": null,
-      "waiting": 0
+      "waiting": 0,
+      "unread": false
+    }
+  ],
+  "archived": [
+    {
+      "id": "group:01JF0GROUPLAUNCH0000000000",
+      "kind": "group",
+      "title": "Launch",
+      "mode": "approve",
+      "paused": false,
+      "archived": true,
+      "members": [
+        {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "limited", "state_text": "Usage limit",
+         "state_since": "2026-12-14T09:00:00+00:00", "resume_at": "2026-12-14T14:30:00+00:00",
+         "workdir": "C:/work/launch"}
+      ],
+      "last_activity_at": "2026-12-12T18:00:00.000000+00:00",
+      "preview": "Shipped.",
+      "preview_author": "Builder",
+      "waiting": 0,
+      "unread": false
+    }
+  ],
+  "held": [
+    {
+      "message_id": "01JF0HELDMSG00000000000000",
+      "hop_limit": true,
+      "chat_id": "pair:0W2UFm9F:Kp3Lr7Qa",
+      "chat_title": "Builder and Planner",
+      "author": "Builder",
+      "to": "Planner",
+      "body": "delete the old branch?",
+      "created_at": "2026-12-12T18:05:00.000000+00:00"
     }
   ]
 }

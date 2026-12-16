@@ -67,7 +67,9 @@ fun BottomNavBar(
     entries: List<NavEntry>,
     selectedKey: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
+    longPressLabel: String? = null
 ) {
     val colors = AppTheme.colors
     val slots = remember { mutableStateMapOf<String, Rect>() }
@@ -92,9 +94,12 @@ fun BottomNavBar(
                         Motion.feedback(Motion.FAST),
                         label = "navIconTint"
                     )
+                    // Holding any tab (Menu too) opens the choice of tabs; TalkBack offers it as an action.
                     TouchTarget(
                         onClick = { onSelect(entry.key) },
                         role = Role.Tab,
+                        onLongClick = onLongPress,
+                        onLongClickLabel = longPressLabel,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = Sizes.tabBarHeight)

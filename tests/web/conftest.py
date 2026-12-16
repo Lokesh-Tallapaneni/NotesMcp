@@ -45,6 +45,14 @@ async def _build_aggregator(*, master_key: str | None = None) -> AggregatorServi
     )
 
 
+def sign_in(client: TestClient, passphrase: str) -> None:
+    """Sign ``client`` in to the dashboard; needed on this computer once managed agents exist."""
+    r = client.post(
+        "/settings/login", data={"passphrase": passphrase, "next": "/"}, follow_redirects=False
+    )
+    assert r.status_code == 303, r.text[:300]
+
+
 def _attach_csrf(c: TestClient, master_key: str) -> None:
     """Derive the cookie-bound CSRF token and set it as a default header.
 

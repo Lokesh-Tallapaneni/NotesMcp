@@ -27,7 +27,9 @@ const toastRegion = document.body.appendChild(new El("div"));
 toastRegion.className = "toast-stack";
 Object.assign(toastRegion.attrs, { role: "status", "aria-live": "polite" });
 document.querySelector = (sel) => (sel === ".toast-stack" ? toastRegion : metaFor(sel));
+// A desktop window: no query matches, as in a wide browser with no motion preference.
 const window = { addEventListener: on, assigned: [],
+  matchMedia: (query) => ({ media: query, matches: false, addEventListener: on }),
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
 const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,
   JSON, Math, crypto: globalThis.crypto, listeners, AbortController, URLSearchParams,

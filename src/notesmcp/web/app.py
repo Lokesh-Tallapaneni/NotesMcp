@@ -6,6 +6,7 @@ import mimetypes
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -37,16 +38,20 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
+from notesmcp.security.agent_rate_limit import BroadcastLimiter
 from notesmcp.security.api_key_middleware import (
     build_api_key_gate,
     is_loopback_peer,
     rate_limit_key,
 )
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services import agents as agent_service
 from notesmcp.services import outbound_webhooks as webhook_service
+from notesmcp.services.agents import SendRefusals
 from notesmcp.services.catalog import source_catalog_json
 from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
@@ -216,6 +221,20 @@ async def restore_palette(app: Veloce) -> None:
     app_state.set_palette(app, (await get_palette(app_state.service(app)))["palette"])
 
 
+async def restore_phone_tabs(app: Veloce) -> None:
+    """Draw the saved phone bar from the first request after a restart."""
+    from notesmcp.services.appearance import get_phone_tabs
+
+    app_state.set_phone_tabs(app, (await get_phone_tabs(app_state.service(app)))["tabs"])
+
+
+async def restore_pages_in_use(app: Veloce) -> None:
+    """Hide Review, Agents and Records on the first page drawn when they hold nothing yet."""
+    from notesmcp.services.nav import pages_in_use
+
+    app_state.set_pages_in_use(app, await pages_in_use(app_state.service(app)))
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -251,6 +270,8 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("source_names", _source_names(self._app))
         context.setdefault("server_zone", _server_zone(self._app))
         context.setdefault("palette", app_state.palette(self._app))
+        context.setdefault("phone_tabs", app_state.phone_tabs(self._app))
+        context.setdefault("pages_in_use", app_state.pages_in_use(self._app))
         context.setdefault("source_catalog", source_catalog_json())
         context.setdefault("release", _release())
         # Only the owner (this machine or a session) can install, so only they see the chip.
@@ -421,6 +442,35 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
                 "Repeating tasks completed without their next copy since the server started",
                 registry=registry,
             ),
+            "agent_unread": Gauge(
+                "notesmcp_agent_inbox_unread",
+                "Unread messages waiting in each agent's inbox",
+                ["agent"],
+                registry=registry,
+            ),
+            "agent_held": Gauge(
+                "notesmcp_agent_messages_held",
+                "Agent messages waiting for the person's approval",
+                registry=registry,
+            ),
+            "agent_refusals": Gauge(
+                "notesmcp_agent_send_refusals",
+                "Agent sends and broadcasts refused since the server started, by error code",
+                ["code"],
+                registry=registry,
+            ),
+            "agent_turns": Gauge(
+                "notesmcp_agent_turns_last_hour",
+                "Managed agent turns that ended in the last hour, by outcome",
+                ["outcome"],
+                registry=registry,
+            ),
+            "agent_turn_seconds": Gauge(
+                "notesmcp_agent_turn_seconds_last_hour",
+                "Managed agent turn time in the last hour (nearest-rank quantile)",
+                ["quantile"],
+                registry=registry,
+            ),
         }
         setattr(app.state, _GAUGES_ATTR, gauges)
     return gauges
@@ -439,6 +489,11 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
     gauges["follow_ups"].set(service.follow_up_failures())
     for webhook_id, count in (await webhook_service.failure_counts(service)).items():
         gauges["webhooks"].labels(webhook_id).set(count)
+    _set_agent_gauges(
+        gauges,
+        await agent_service.agent_metrics(service.cache, now=datetime.now(UTC)),
+        app_state.agent_send_refusals(app),
+    )
     for card in await service.list_sources():
         if card.unconfigured:
             continue
@@ -446,6 +501,23 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
         if card.last_sync_age_secs is not None:
             gauges["age"].labels(card.name).set(card.last_sync_age_secs)
         gauges["failing"].labels(card.name).set(1 if card.health == "red" else 0)
+
+
+def _set_agent_gauges(
+    gauges: dict[str, Gauge], metrics: agent_service.AgentMetrics, refusals: SendRefusals
+) -> None:
+    # Cleared first, so an agent whose inbox emptied or a quiet hour shows no stale series.
+    for name in ("agent_unread", "agent_turn_seconds"):
+        gauges[name].clear()
+    for prefix, count in metrics.unread.items():
+        gauges["agent_unread"].labels(prefix).set(count)
+    gauges["agent_held"].set(metrics.held)
+    for code, count in refusals.counts.items():
+        gauges["agent_refusals"].labels(code).set(count)
+    for outcome, count in metrics.turns.items():
+        gauges["agent_turns"].labels(outcome).set(count)
+    for quantile, seconds in metrics.turn_seconds.items():
+        gauges["agent_turn_seconds"].labels(quantile).set(seconds)
 
 
 async def _readiness(app: Veloce) -> Response:
@@ -583,6 +655,8 @@ def create_app(
         if templates is not None:
             await asyncio.to_thread(warm_templates, templates)
         await restore_palette(app)
+        await restore_phone_tabs(app)
+        await restore_pages_in_use(app)
         try:
             yield
         finally:
@@ -621,9 +695,10 @@ def create_app(
         app.config["EVENT_LOOP_WATCHDOG"] = True
     app.state.master_key = master_key
     app.state.setup_token = secrets.token_urlsafe(18)  # printed in the console; guards /setup
-    from notesmcp.services.appearance import DEFAULT_PALETTE
+    from notesmcp.services.appearance import DEFAULT_PALETTE, DEFAULT_PHONE_TABS
 
     app_state.set_palette(app, DEFAULT_PALETTE)  # replaced by the saved one at startup
+    app_state.set_phone_tabs(app, list(DEFAULT_PHONE_TABS))
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     # `safe_url` filter — for any URL derived from upstream provider payloads
     # (external_url on items, comment attachments, etc). Only http/https/mailto
@@ -646,6 +721,9 @@ def create_app(
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
 
     app.state.wake_registry = _WakeRegistry()
+    app.state.mcp_sessions = LiveMcpSessions()
+    app.state.broadcast_limiter = BroadcastLimiter()
+    app.state.agent_send_refusals = SendRefusals()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)

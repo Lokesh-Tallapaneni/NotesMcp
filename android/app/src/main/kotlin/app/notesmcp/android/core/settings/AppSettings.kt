@@ -14,6 +14,7 @@ private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
 private const val KEY_BLACK = "black_when_dark"
 private const val KEY_PALETTE = "palette"
+private const val KEY_PHONE_TABS = "phone_tabs"
 private const val KEY_RECENT_SEARCHES = "recent_searches"
 private const val KEY_RECENT_PROJECTS = "recent_projects"
 private const val RECENT_SEPARATOR = "\n"
@@ -27,11 +28,20 @@ interface PaletteStore {
     fun setPalette(palette: Palette)
 }
 
+/** This phone's copy of the bar tabs chosen for every device, by their wire names, so the bar draws offline. */
+interface PhoneTabsStore {
+    val phoneTabs: StateFlow<List<String>>
+
+    fun setPhoneTabs(tabs: List<String>)
+}
+
 /**
  * The choices kept on this phone: the app lock, reminders, swipes and recents are never sent to the server; the
- * palette is a copy of the server's choice.
+ * palette and the bar's tabs are copies of the server's choice.
  */
-interface AppSettings : PaletteStore {
+interface AppSettings :
+    PaletteStore,
+    PhoneTabsStore {
     val lockEnabled: StateFlow<Boolean>
     val remindersEnabled: StateFlow<Boolean>
 
@@ -67,7 +77,7 @@ interface AppSettings : PaletteStore {
 
     fun setRecentProjects(ids: List<String>)
 
-    /** Reminder keys already shown, so a task is announced once per due date. */
+    /** Notification keys already shown, so a task is announced once per due date and a chat once per activity. */
     fun notified(): Set<String>
 
     fun markNotified(keys: Collection<String>)
@@ -100,6 +110,15 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setPalette(palette: Palette) {
         prefs.edit().putString(KEY_PALETTE, palette.wire).apply()
         chosenPalette.value = palette
+    }
+
+    private val chosenTabs = MutableStateFlow(PhoneTabs.parse(prefs.getString(KEY_PHONE_TABS, null)))
+
+    override val phoneTabs: StateFlow<List<String>> = chosenTabs
+
+    override fun setPhoneTabs(tabs: List<String>) {
+        prefs.edit().putString(KEY_PHONE_TABS, PhoneTabs.format(tabs)).apply()
+        chosenTabs.value = tabs
     }
 
     override val wallpaperColors: StateFlow<Boolean> = wallpaper

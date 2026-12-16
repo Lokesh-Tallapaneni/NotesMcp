@@ -12,19 +12,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.storedTagName
 import app.notesmcp.android.domain.edit.undo
 import app.notesmcp.android.domain.model.AgentMainAction
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** A dialog with one text field and Cancel / Save, used to rename a project or tag and to name a merge target. */
@@ -91,7 +98,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
     }
-    // Undo of a restore archives the project again; Undo of a removed view saves it again.
+    // Undo of a restore archives the project again; of a removed view saves it again; of an archived chat restores it.
     val undo = done?.undo()?.let { back -> { onEvent(CatalogEvent.Run(back)) } }
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo) },
@@ -113,11 +120,26 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
     is CatalogAction.ArchiveProject -> (R.string.notice_archived_named to listOf(name)).takeIf { name.isNotBlank() }
     is CatalogAction.UnarchiveProject -> (R.string.notice_restored_named to listOf(name)).takeIf { name.isNotBlank() }
+    is CatalogAction.StarProject ->
+        (if (starred) R.string.notice_starred_named else R.string.notice_unstarred_named) to listOf(name)
     is CatalogAction.SaveView -> R.string.notice_saved_view_named to listOf(name.trim())
+    is CatalogAction.RenameView -> R.string.notice_renamed_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
+    is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
+    is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
+    is CatalogAction.SendHeld -> sentHeld(messageIds.size, to, preview)
+    is CatalogAction.DeclineHeld -> R.string.agents_toast_not_sent to listOf(author, to)
     else -> null
 }
+
+/** "Sent to Reviewer: please review" for one, as in the chat; "Sent 3 waiting messages" for several. */
+private fun sentHeld(count: Int, to: String, preview: String): Pair<Int, List<String>> =
+    if (count == 1) {
+        R.string.agents_toast_sent to listOf(to, preview)
+    } else {
+        R.string.agents_toast_sent_all to listOf(count.toString())
+    }
 
 /** A rename that only changes capitals keeps the tag, and says so, as on the web. */
 private fun renamedTag(name: String, stored: String): Pair<Int, List<String>> =
@@ -136,9 +158,10 @@ private fun namedText(res: Int, names: List<String>): String = when (names.size)
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
-    is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
+    is CatalogAction.RenameProject, is CatalogAction.RenameTag, is CatalogAction.RenameView ->
+        R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
-    is CatalogAction.UnarchiveProject -> R.string.notice_done_saved
+    is CatalogAction.UnarchiveProject, is CatalogAction.StarProject -> R.string.notice_done_saved
     is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
@@ -147,6 +170,8 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.RunAgent -> action.doneNamed()
+    is CatalogAction.ArchiveChat -> R.string.notice_done_archive
+    is CatalogAction.RestoreChat, is CatalogAction.SendHeld, is CatalogAction.DeclineHeld -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */
@@ -182,4 +207,30 @@ fun rememberPendingCatalog(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Un
         }
     }
     return pending
+}
+
+/** A project's star: filled when starred. Tapping it stars or unstars, and the toast's Undo takes it back. */
+@Composable
+internal fun StarToggle(
+    project: ProjectSummary,
+    starred: Boolean,
+    available: Boolean,
+    onCatalog: (CatalogEvent) -> Unit
+) {
+    val colors = AppTheme.colors
+    val label = stringResource(if (starred) R.string.project_unstar else R.string.project_star, project.name)
+    Guarded(available, { onCatalog(CatalogEvent.TappedUnavailable) }) {
+        TouchTarget(
+            onClick = { onCatalog(CatalogEvent.Run(CatalogAction.StarProject(project.id, project.name, !starred))) },
+            enabled = available,
+            toggleState = ToggleableState(starred),
+            description = label
+        ) {
+            AppIcon(
+                if (starred) R.drawable.ic_star_filled else R.drawable.ic_star,
+                tint = if (starred) colors.wait else colors.ink3,
+                size = 20.dp
+            )
+        }
+    }
 }

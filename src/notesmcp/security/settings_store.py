@@ -25,6 +25,8 @@ class AppSettings:
     session_epoch: int = 0
     # Digests of cookies whose browser signed out, until those cookies would have expired anyway.
     signed_out_sessions: frozenset[str] = frozenset()
+    # Managed agents can run commands here, so a keyless call from this computer is not the person.
+    agents_present: bool = False
 
 
 _ACCESS_KEYS = (
@@ -100,6 +102,10 @@ class AppSettingsStore:
         )
         self._snapshot = None
 
+    def forget_snapshot(self) -> None:
+        """Re-read on the next request (after a change this store does not write itself)."""
+        self._snapshot = None
+
     async def bump_session_epoch(self) -> int:
         """Revoke every session cookie issued so far; returns the new epoch."""
         epoch = await self._cache.update_app_counter(_EPOCH_KEY)
@@ -163,6 +169,7 @@ class AppSettingsStore:
                 for key, (until, _ts) in values.items()
                 if key.startswith(_SIGNED_OUT_PREFIX) and int(until or 0) >= time.time()
             ),
+            agents_present=await self._cache.has_managed_agents(),
         )
 
 

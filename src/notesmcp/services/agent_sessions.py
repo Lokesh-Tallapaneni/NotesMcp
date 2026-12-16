@@ -8,12 +8,19 @@ starts it. Starting and stopping go through the supervisor, which runs only in `
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from notesmcp.agent_sessions.managed import DEFAULT_PAIR_LIMIT, TOKEN_KEY, token_source
+from notesmcp.agent_sessions.managed import (
+    ANSWER_WINDOW,
+    DEFAULT_PAIR_LIMIT,
+    TOKEN_KEY,
+    token_source,
+)
 from notesmcp.agent_sessions.runtime import PERMISSION_MODES
 from notesmcp.agent_sessions.runtimes import (
     RUNTIME_LABELS,
@@ -21,7 +28,7 @@ from notesmcp.agent_sessions.runtimes import (
     find_runtime_program,
     missing_text,
 )
-from notesmcp.agents import messaging
+from notesmcp.agents import chat_routing, messaging
 from notesmcp.cache import pair_chat_id
 from notesmcp.core.errors import ConfigError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ulid import new_ulid
@@ -31,6 +38,7 @@ if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache import StoredManagedAgent
+    from notesmcp.cache.unified import UnifiedCache
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +46,15 @@ logger = logging.getLogger(__name__)
 INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
 MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
+# A role is one line the agent reads on every turn ("Writes and runs tests").
+ROLE_MAX: Final = 120
 STATE_TEXT: Final[dict[str, str]] = {
     "stopped": "Stopped",
     "starting": "Starting",
     "idle": "Running",
     "working": "Answering a message",
     "failed": "Stopped after an error",
+    "limited": "Usage limit",
 }
 _NOT_RUNNING: Final = "managed agents run only in the web server (notesmcp --web)"
 
@@ -64,6 +75,7 @@ class AgentView:
     workdir: str
     permission_mode: str
     model: str | None
+    role: str | None
     idle_s: int | None
     cap_s: int | None
     key_prefix: str
@@ -77,6 +89,10 @@ class AgentView:
     created_at: str
     # When the turn it is answering began; None unless it is working.
     working_since: str | None
+    # When it entered its state (a client counts a slow start from it).
+    state_since: str | None = None
+    # When a usage limit lets it answer again; None unless limited with a known reset.
+    resume_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +101,15 @@ class RuntimeStatus:
     label: str
     available: bool
     reason: str | None
+
+
+def workdir_example() -> str:
+    """A working-folder hint written the way the server's own system writes paths."""
+    if sys.platform == "win32":
+        return r"C:\work\project"
+    if sys.platform == "darwin":
+        return "/Users/you/project"  # personal-scan: allow
+    return "/home/you/project"  # personal-scan: allow
 
 
 def runtimes_status() -> list[RuntimeStatus]:
@@ -140,18 +165,47 @@ async def _view(
         workdir=row.workdir,
         permission_mode=row.permission_mode,
         model=model if isinstance(model, str) else None,
+        role=row.role,
         idle_s=_int_setting(row.settings, "idle_s"),
         cap_s=_int_setting(row.settings, "cap_s"),
         key_prefix=row.key_prefix,
         enabled=row.enabled,
         state=row.state,
-        state_text=STATE_TEXT.get(row.state, row.state),
+        state_text=await _state_text(agg, row),
         last_error=row.last_error,
         paused=tuple(PausedThread(pair, peer, names[peer]) for pair, peer in paused),
         attach_command=sup.attach_command(row.id) if sup is not None and local else None,
         created_at=row.created_at,
         working_since=await _working_since(agg, row),
+        state_since=row.state_since,
+        resume_at=row.resume_at if row.state == "limited" else None,
     )
+
+
+async def waiting_text(
+    cache: UnifiedCache, prefix: str, *, now: datetime | None = None
+) -> str | None:
+    """What an idle agent waits for: the person's approval of its messages, else the agents it
+    asked something in the last ANSWER_WINDOW that have not written back; None for nothing."""
+    held = await cache.count_held_from(prefix)
+    if held:
+        return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
+    since = (now or datetime.now(UTC)) - ANSWER_WINDOW
+    asked = await cache.list_open_question_recipients(prefix, since=since.isoformat())
+    owners = await chat_routing.owners_among(cache, asked)
+    agents = [p for p in asked if p not in owners]
+    if not agents:
+        return None
+    names = await cache.list_agent_names(agents)
+    named = [names.get(p, p) for p in agents]
+    if len(named) > 2:
+        return f"Waiting for {named[0]} and {len(named) - 1} others"
+    return "Waiting for " + " and ".join(named)
+
+
+async def _state_text(agg: AggregatorService, row: StoredManagedAgent) -> str:
+    waiting = await waiting_text(agg.cache, row.key_prefix) if row.state == "idle" else None
+    return waiting or STATE_TEXT.get(row.state, row.state)
 
 
 async def _working_since(agg: AggregatorService, row: StoredManagedAgent) -> str | None:
@@ -178,6 +232,21 @@ async def get_agent(
     agg: AggregatorService, sup: Supervisor | None, agent_id: str, *, local: bool
 ) -> AgentView:
     return await _view(agg, await _row(agg, agent_id), sup, local=local)
+
+
+def _checked_role(role: str) -> str:
+    role = role.strip()
+    if "\n" in role or "\r" in role:
+        raise ValidationError(field="role", reason="Keep the role to one line.")
+    if len(role) > ROLE_MAX:
+        raise ValidationError(field="role", reason=f"Keep the role to {ROLE_MAX} characters.")
+    return role
+
+
+def _checked_runtime(runtime: str) -> str:
+    if runtime not in RUNTIMES:
+        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    return runtime
 
 
 def _checked_name(name: str) -> str:
@@ -235,14 +304,15 @@ async def create_agent(
     permission_mode: str = "read-only",
     projects: Sequence[str] = (),
     model: str | None = None,
+    role: str | None = None,
     known_actions: frozenset[str],
 ) -> AgentView:
     """Add an agent with its own key and start it (when this server runs agents)."""
     name = _checked_name(name)
-    if runtime not in RUNTIMES:
-        raise ValidationError(field="runtime", reason="Use claude, codex or hermes.")
+    runtime = _checked_runtime(runtime)
     folder = _checked_workdir(workdir)
     mode = _checked_mode(permission_mode)
+    role = _checked_role(role) if role is not None else None
     await _require_free_name(agg, name)
     cache = agg.cache
     minted = await ak.mint(
@@ -256,6 +326,8 @@ async def create_agent(
     )
     agent_id = new_ulid()
     settings: dict[str, Any] = {"model": model.strip()} if model and model.strip() else {}
+    if role:
+        settings["role"] = role
     try:
         await messaging.register(cache, prefix=minted.prefix, display_name=name)
         await agg.credential_store.set(token_source(agent_id), TOKEN_KEY, minted.token)
@@ -288,10 +360,17 @@ async def update_agent(
     workdir: str | None = None,
     permission_mode: str | None = None,
     model: str | None = None,
+    role: str | None = None,
     idle_s: int | None = None,
     cap_s: int | None = None,
+    runtime: str | None = None,
 ) -> AgentView:
-    """Change an agent's settings; a running agent restarts (resuming its session) to use them."""
+    """Change an agent's settings; a running agent restarts (resuming its session) to use them.
+
+    The role alone needs no restart: every turn reads it afresh. A new ``runtime`` starts a new
+    session (another provider cannot resume this one) and drops the old provider's model; each
+    chat's first turn after it carries a handoff memo of the chat's recent history.
+    """
     row = await _row(agg, agent_id)
     fields: dict[str, Any] = {}
     if name is not None:
@@ -301,23 +380,65 @@ async def update_agent(
         fields["workdir"] = _checked_workdir(workdir)
     if permission_mode is not None:
         fields["permission_mode"] = _checked_mode(permission_mode)
-    settings = dict(row.settings)
-    if model is not None:
-        settings.pop("model", None)
-        if model.strip():
-            settings["model"] = model.strip()
+    switch = runtime is not None and _checked_runtime(runtime) != row.runtime
+    if switch:
+        fields.update(runtime=runtime, session_ref=None)
+    role = _checked_role(role) if role is not None else None
     for key, value, top in (("idle_s", idle_s, 3600), ("cap_s", cap_s, MAX_CAP_S)):
-        if _checked_seconds(value, key, top) is not None:
-            settings[key] = value
-    if settings != row.settings:
-        fields["settings"] = settings
-    if fields:
-        await agg.cache.update_managed_agent(agent_id, **fields)
+        _checked_seconds(value, key, top)
+
+    def changed(settings: dict[str, Any]) -> dict[str, Any]:
+        """These changes made to ``settings``; the rest is kept as it is when applied."""
+        settings = dict(settings)
+        if switch:
+            settings.pop("model", None)
+            settings["handoff"] = {
+                "from": RUNTIME_LABELS.get(row.runtime, row.runtime),
+                "at": datetime.now(UTC).isoformat(),
+            }
+        if model is not None:
+            settings.pop("model", None)
+            if model.strip():
+                settings["model"] = model.strip()
+        if role is not None:
+            settings.pop("role", None)
+            if role:
+                settings["role"] = role
+        for key, value in (("idle_s", idle_s), ("cap_s", cap_s)):
+            if value is not None:
+                settings[key] = value
+        return settings
+
+    if changed(row.settings) != row.settings:
+        fields["settings"] = changed(row.settings)
+
+    async def apply() -> None:
+        # Read the settings again inside the write: a restart can wait a while, and a change
+        # saved meanwhile (a role, say) must not be replaced by the snapshot taken before it.
+        async with agg.cache.transaction():
+            current = await _row(agg, agent_id)
+            update = {k: v for k, v in fields.items() if k != "settings"}
+            settings = changed(current.settings)
+            if settings != current.settings:
+                update["settings"] = settings
+            if update:
+                await agg.cache.update_managed_agent(agent_id, **update)
+
+    if _needs_restart(row, fields) and sup is not None and row.enabled:
+        await sup.restart_agent(agent_id, before_start=apply)
+    else:
+        await apply()
     if "name" in fields:
         await messaging.register(agg.cache, prefix=row.key_prefix, display_name=fields["name"])
-    if fields and sup is not None and row.enabled:
-        await sup.restart_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=True)
+
+
+def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
+    """A change the running process has to start again for: anything but the role."""
+    if set(fields) - {"settings"}:
+        return True
+    roleless = {k: v for k, v in fields.get("settings", row.settings).items() if k != "role"}
+    return roleless != {k: v for k, v in row.settings.items() if k != "role"}
 
 
 async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:
@@ -398,4 +519,5 @@ __all__ = [
     "stop_agent",
     "stop_answer",
     "update_agent",
+    "waiting_text",
 ]

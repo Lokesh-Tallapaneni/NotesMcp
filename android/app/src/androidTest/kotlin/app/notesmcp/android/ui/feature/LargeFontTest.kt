@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -111,8 +112,10 @@ class LargeFontTest {
                 BatchBar(BatchUiState(canWrite = true, selected = setOf("a", "b")), onEvent = {}, onOpenSheet = {})
             }
         }
-        rule.onNodeWithText("Complete").assertIsDisplayed()
-        rule.onNodeWithText("Assign").assertIsDisplayed()
+        rule.onNodeWithText("2 selected").assertIsDisplayed()
+        listOf("Clear selection", "Complete", "Set due date", "Move to project", "More actions").forEach {
+            rule.onNodeWithContentDescription(it).assertIsDisplayed()
+        }
     }
 
     @Test

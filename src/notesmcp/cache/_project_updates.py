@@ -1,4 +1,4 @@
-"""Project targets and the status updates posted on a project."""
+"""Project targets, stars and the status updates posted on a project."""
 
 from __future__ import annotations
 
@@ -16,7 +16,37 @@ else:
 
 
 class ProjectUpdatesMixin(CacheHost):
-    """Per-project target date and update log."""
+    """Per-project target date, star and update log."""
+
+    @writes
+    async def set_project_star(self, project_id: str, starred: bool) -> None:
+        """Star or unstar a project; starring again keeps its place in the starred order."""
+        db = self._db
+        if not starred:
+            await db.execute("DELETE FROM project_stars WHERE project_id = ?", (project_id,))
+            return
+        await db.execute(
+            "INSERT INTO project_stars (project_id, starred_at) VALUES (?, ?) "
+            "ON CONFLICT(project_id) DO NOTHING",
+            (project_id, datetime.now(UTC).isoformat()),
+        )
+
+    async def list_starred_project_ids(self) -> list[str]:
+        """The starred projects this caller may see, in the order they were starred."""
+        db = self._db
+        async with db.query(
+            "SELECT project_id FROM project_stars ORDER BY starred_at, project_id"
+        ) as cur:
+            ids = [str(r["project_id"]) async for r in cur]
+        return [pid for pid in ids if in_fence(self._fence, pid)]
+
+    async def list_project_stars(self) -> list[dict[str, Any]]:
+        """Every star (for the export)."""
+        db = self._db
+        async with db.query(
+            "SELECT project_id, starred_at FROM project_stars ORDER BY starred_at, project_id"
+        ) as cur:
+            return [dict(r) async for r in cur]
 
     @writes
     async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:

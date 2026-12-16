@@ -55,12 +55,12 @@ def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
         out["moved"] = page.request.get(
             f"{seeded.base_url}/api/ui/items/{ids['plumber']}/view", headers=HDR
         ).json()["project_name"]
-        # Schedule
-        # the keyboard works the list: J lands on the row, H opens the schedule menu
+        # Date
+        # the keyboard works the list: J lands on the row, D opens the task page's date picker
         page.keyboard.press("j")
         expect(page.locator("#list .row", has_text="Electrician")).to_be_focused()
-        page.keyboard.press("h")
-        page.locator("#snooze-menu button.menu-item").nth(1).click()
+        page.keyboard.press("d")
+        page.get_by_role("dialog", name="Due date").locator(".dp-day.today").click()
         expect(page.locator("#list .row", has_text="Electrician")).to_have_count(0)
         out["scheduled"] = (
             page.request.get(
@@ -144,7 +144,7 @@ def _review(seeded: Seeded) -> dict[str, Any]:
         out["inbox_has_agent_rows"] = False
         page.goto(f"{seeded.base_url}/inbox")
         page.wait_for_selector("#list")
-        out["inbox_has_agent_rows"] = page.locator("#list [data-accept]").count() > 0
+        out["inbox_has_agent_rows"] = page.locator("#list [data-change]").count() > 0
         browser.close()
     return out
 

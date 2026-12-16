@@ -31,7 +31,7 @@ from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._host import CacheBase
 from notesmcp.cache._idempotency import IdempotencyMixin
-from notesmcp.cache._item_rows import ASSIGNEES, ItemRowsMixin
+from notesmcp.cache._item_rows import ROW_EXTRAS, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
@@ -47,6 +47,7 @@ from notesmcp.cache._remote_keys import RemoteKeysMixin
 from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._snapshot import SnapshotMixin
+from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
@@ -112,6 +113,7 @@ class UnifiedCache(
     RemoteKeysMixin,
     SearchMixin,
     SnapshotMixin,
+    SyncStateMixin,
     WebhooksMixin,
     CacheBase,
 ):
@@ -362,7 +364,7 @@ class UnifiedCache(
             chunk = ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with db.query(
-                f"SELECT *, {ASSIGNEES} FROM items WHERE id IN ({placeholders})", chunk
+                f"SELECT *, {ROW_EXTRAS} FROM items WHERE id IN ({placeholders})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return [r for r in rows if in_fence(self._fence, r["project_id"])]
@@ -392,7 +394,7 @@ class UnifiedCache(
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         db = self._db
-        async with db.query(f"SELECT *, {ASSIGNEES} FROM items WHERE id = ?", (id,)) as cur:
+        async with db.query(f"SELECT *, {ROW_EXTRAS} FROM items WHERE id = ?", (id,)) as cur:
             async for row in cur:
                 return dict(row) if in_fence(self._fence, row["project_id"]) else None
         return None

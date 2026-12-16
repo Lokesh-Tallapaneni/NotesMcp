@@ -19,6 +19,13 @@ class ProjectResponse(WireModel):
     updated_at: IsoDatetime
 
 
+class ProjectStarResponse(WireModel):
+    """A project's star after you set it."""
+
+    id: str
+    starred: bool
+
+
 class ProjectRestoreResponse(ProjectResponse):
     """A restored project; ``moved_to_root`` is true when its parent was archived or gone."""
 

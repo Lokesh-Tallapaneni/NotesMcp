@@ -29,6 +29,17 @@ class MarkdownViewTest {
     }
 
     @Test
+    fun aCodeBlockCopiesItsTextWithOneTap() {
+        show("Run:\n\n```\nnpm run build\nnpm test\n```")
+        rule.onNodeWithContentDescription("Copy code").performClick()
+        val clip = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(android.content.ClipboardManager::class.java)
+        rule.runOnIdle {
+            assertEquals("npm run build\nnpm test", clip.primaryClip?.getItemAt(0)?.text.toString())
+        }
+    }
+
+    @Test
     fun aTableShowsItsHeaderAndCells() {
         show("| Name | Owner |\n|---|---|\n| Ledger | Asha |")
         rule.onNodeWithText("Name").assertIsDisplayed()

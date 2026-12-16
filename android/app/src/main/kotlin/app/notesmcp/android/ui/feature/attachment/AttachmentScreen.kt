@@ -1,17 +1,15 @@
 package app.notesmcp.android.ui.feature.attachment
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,27 +37,27 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.attachment.AttachmentKind
 import app.notesmcp.android.domain.attachment.AttachmentKinds
 import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.PageHeader
+import app.notesmcp.android.ui.common.handOver
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -91,7 +89,10 @@ fun AttachmentRoute(viewModel: AttachmentViewModel, work: CoroutineDispatcher, o
     )
 }
 
-/** The viewer, stateless: header, Open with and Share once the file is here, then the preview for its kind. */
+/**
+ * The viewer, stateless: Open with and Share in the header once the file is here, then the preview for its kind.
+ * A picture or a PDF uses the whole pane (a tablet's too); text keeps the reading column.
+ */
 @Composable
 fun AttachmentScreen(
     name: String,
@@ -105,18 +106,22 @@ fun AttachmentScreen(
 ) {
     // Held here, composed in every state, so the page read survives a rotation while the file is opened again.
     val pdfList = rememberLazyListState()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
-            PageHeader(name, onBack = onBack)
-            when (state) {
-                is AttachmentUiState.Downloading -> Downloading(state.fraction)
-                is AttachmentUiState.Failed -> ErrorState(state.error, onRetry)
-                is AttachmentUiState.Ready -> {
-                    Actions(state.file, onOpenWith, onShare)
-                    Preview(kind, state, work, pdfList)
-                }
-            }
+    Column(Modifier.fillMaxSize()) {
+        val ready = state as? AttachmentUiState.Ready
+        PageHeader(name, onBack = onBack, end = ready?.let { { HeaderActions(it.file, onOpenWith, onShare) } })
+        when (state) {
+            is AttachmentUiState.Downloading -> ReadingColumn { Downloading(state.fraction) }
+            is AttachmentUiState.Failed -> ReadingColumn { ErrorState(state.error, onRetry) }
+            is AttachmentUiState.Ready -> Preview(kind, state, work, pdfList) { onOpenWith(state.file) }
         }
+    }
+}
+
+/** Text, messages and the no-preview card stay in the reading column; only a picture or PDF takes the whole pane. */
+@Composable
+private fun ReadingColumn(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) { content() }
     }
 }
 
@@ -132,14 +137,12 @@ private fun Downloading(fraction: Float?) {
     }
 }
 
+/** Open with and Share as header icons, so they take no height from the picture. */
 @Composable
-private fun Actions(file: File, onOpenWith: (File) -> Unit, onShare: (File) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        AppButton(stringResource(R.string.attachment_open_with), { onOpenWith(file) })
-        AppButton(stringResource(R.string.attachment_share), { onShare(file) })
+private fun HeaderActions(file: File, onOpenWith: (File) -> Unit, onShare: (File) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        HeaderIconButton(R.drawable.ic_open_with, stringResource(R.string.attachment_open_with), { onOpenWith(file) })
+        HeaderIconButton(R.drawable.ic_share, stringResource(R.string.attachment_share), { onShare(file) })
     }
 }
 
@@ -148,25 +151,26 @@ private fun Preview(
     kind: AttachmentKind,
     state: AttachmentUiState.Ready,
     work: CoroutineDispatcher?,
-    pdfList: LazyListState
+    pdfList: LazyListState,
+    onOpenWith: () -> Unit
 ) {
     when (val preview = state.preview) {
         is AttachmentPreview.Image -> ZoomableImage(preview.bitmap)
-        is AttachmentPreview.Pdf -> if (work !=
-            null
-        ) {
-            PdfPages(preview.file, work, pdfList)
+        is AttachmentPreview.Pdf -> if (work != null) {
+            PdfPages(preview.file, work, pdfList, onOpenWith)
         } else {
-            Card(kind, unreadable = false)
+            ReadingColumn { Card(kind, unreadable = false, onOpenWith) }
         }
-        is AttachmentPreview.Text -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-            textRows(preview)
+        is AttachmentPreview.Text -> ReadingColumn {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) { textRows(preview) }
         }
-        is AttachmentPreview.Markdown -> LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-            if (preview.truncated) item(key = "cut") { MutedText(stringResource(R.string.attachment_text_cut)) }
-            items(preview.blocks.size, key = { "block:$it" }) { MarkdownBlockView(preview.blocks[it], null) }
+        is AttachmentPreview.Markdown -> ReadingColumn {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
+                if (preview.truncated) item(key = "cut") { MutedText(stringResource(R.string.attachment_text_cut)) }
+                items(preview.blocks.size, key = { "block:$it" }) { MarkdownBlockView(preview.blocks[it], null) }
+            }
         }
-        is AttachmentPreview.Card -> Card(kind, preview.unreadable)
+        is AttachmentPreview.Card -> ReadingColumn { Card(kind, preview.unreadable, onOpenWith) }
     }
 }
 
@@ -191,14 +195,16 @@ private fun LazyListScope.textRows(preview: AttachmentPreview.Text) {
     }
 }
 
+/** No preview here, so Open with is this page's one action. */
 @Composable
-private fun Card(kind: AttachmentKind, unreadable: Boolean) {
+private fun Card(kind: AttachmentKind, unreadable: Boolean, onOpenWith: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         AppText(
             stringResource(if (unreadable) R.string.attachment_unreadable_preview else R.string.attachment_no_preview),
             color = AppTheme.colors.ink2
         )
         if (kind == AttachmentKind.OTHER) MutedText(stringResource(R.string.attachment_open_with_hint))
+        AppButton(stringResource(R.string.attachment_open_with), onOpenWith, style = ButtonStyle.PRIMARY)
     }
 }
 
@@ -226,7 +232,7 @@ private fun ZoomableImage(bitmap: Bitmap) {
 
 /** Each page is rendered on [work] at screen width when it scrolls into view, one page at a time. */
 @Composable
-private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState) {
+private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState, onOpenWith: () -> Unit) {
     // Opened on [work]: reading every page's shape must not hold up the first frame.
     var opened by remember { mutableStateOf<PdfOpening>(PdfOpening.Opening) }
     LaunchedEffect(file) {
@@ -236,11 +242,12 @@ private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState)
     val pdf = (opened as? PdfOpening.Ready)?.pdf
     DisposableEffect(pdf) { onDispose { pdf?.close() } }
     if (pdf == null) {
-        if (opened == PdfOpening.Unreadable) Card(AttachmentKind.PDF, unreadable = true) else LoadingRows()
+        if (opened == PdfOpening.Unreadable) Card(AttachmentKind.PDF, unreadable = true, onOpenWith) else LoadingRows()
         return
     }
-    val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp * density }.toInt()
-    Box(Modifier.fillMaxSize()) {
+    // The pane's width, not the screen's: on a tablet beside the list a page is drawn at the width it gets.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val widthPx = constraints.maxWidth
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
@@ -339,27 +346,6 @@ private class OpenPdf private constructor(private val renderer: PdfRenderer) {
         }
     }
 }
-
-/** Hands [file] to another app read-only, through a content:// grant; never a file:// path. */
-private fun handOver(context: Context, file: File, mime: String, action: String) {
-    val uri = FileProvider.getUriForFile(context, context.packageName + PROVIDER_SUFFIX, file)
-    val intent = Intent(action).apply {
-        if (action == Intent.ACTION_SEND) {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-        } else {
-            setDataAndType(uri, mime)
-        }
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    try {
-        context.startActivity(Intent.createChooser(intent, null))
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.attachment_no_app, Toast.LENGTH_LONG).show()
-    }
-}
-
-private const val PROVIDER_SUFFIX = ".files"
 private const val LINES_PER_ROW = 40
 private const val MAX_ZOOM = 5f
 private const val MIN_RATIO = 0.2f

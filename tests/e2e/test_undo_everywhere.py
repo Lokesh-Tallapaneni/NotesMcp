@@ -12,6 +12,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
 
+from tests.e2e._item_props import show_property  # noqa: E402
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
@@ -65,7 +66,7 @@ def _priority_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{item_id}")
-        page.locator("#prio-sel").select_option("high")
+        show_property(page, "Priority").select_option("high")
         toast = page.locator(".toast.show", has_text="Priority high")
         expect(toast).to_be_visible()
         toast.get_by_role("button", name="Undo").click()

@@ -39,6 +39,8 @@ class SearchViewModelTest {
             return result
         }
 
+        override suspend fun savedTitles(text: String, limit: Int): List<NoteSummary> = emptyList()
+
         val pages = mutableListOf<Pair<String, String>>()
         var nextPage: AppResult<RecordMatches> = AppResult.Success(RecordMatches(emptyList(), 0))
 

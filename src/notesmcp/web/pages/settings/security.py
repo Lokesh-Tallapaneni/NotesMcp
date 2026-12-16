@@ -94,7 +94,16 @@ async def login_get(request: Request) -> Any:
             "error": None,
             "signed_out": request.query_params.get("signed_out") == "1",
             "password_set": store is not None and await store.password_hash() is not None,
+            "agents_here": await _agents_here(request),
         },
+    )
+
+
+async def _agents_here(request: Request) -> bool:
+    """On this computer with agents set up: the page says why it asks, since it used not to."""
+    store = app_state.settings_store(request)
+    return (
+        login_is_loopback(request) and store is not None and (await store.snapshot()).agents_present
     )
 
 
@@ -121,6 +130,7 @@ async def login_post(request: Request) -> Any:
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
                     "password_set": password_hash is not None,
+                    "agents_here": await _agents_here(request),
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
@@ -148,6 +158,7 @@ async def login_post(request: Request) -> Any:
                 if password_hash is not None
                 else "Invalid master key.",
                 "password_set": password_hash is not None,
+                "agents_here": await _agents_here(request),
             },
             status_code=401,
         )
@@ -185,8 +196,8 @@ async def logout_post(request: Request) -> Any:
 
 @router.get("/settings/security")
 async def security_get(request: Request) -> Any:
-    """The old Access control page now lives in the Settings shell."""
-    return RedirectResponse(url="/settings?tab=access", status_code=303)
+    """The old Access control page is Settings, Sign-in now."""
+    return RedirectResponse(url="/settings?tab=signin", status_code=303)
 
 
 __all__ = [

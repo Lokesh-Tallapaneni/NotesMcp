@@ -47,6 +47,7 @@ def row_to_item(row: dict[str, Any]) -> Item:
         is_placeholder=bool(row.get("is_placeholder", 0)),
         assignee=row_assignee(row),
         assignee_id=row_assignee_id(row),
+        archived_at=iso_to_dt(row.get("archived_at")),
     )
 
 

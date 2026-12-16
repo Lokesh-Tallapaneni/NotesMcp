@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
-from datetime import UTC, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any, Literal, TypedDict, get_args
 
 from notesmcp.aggregator import AggregatorService
@@ -34,9 +35,12 @@ MAX_QUERY_LEN = 200
 # The most rows one tasks/view page returns (and its default page size).
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
-# A Tasks tab, "upcoming" (due today or later, for the phone's Upcoming) or "inbox" (the Inbox:
-# no project and no date, newest capture first, as the web Inbox); "all" is every task.
-TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox"]
+# A Tasks tab, "upcoming" (due today or later, for the phone's Upcoming), "inbox" (the Inbox:
+# no project and no date, newest capture first, as the web Inbox) or "open" (neither overdue nor
+# waiting, the Open column of Insights); "all" is every task.
+TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox", "open"]
+# A due week as Insights keys it: an ISO week (2026-W51), or "none" for tasks without a date.
+_ISO_WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "nodue")
 
 
@@ -65,19 +69,36 @@ async def tasks_view(
     q: str | None = None,
     tab: TasksTab = "all",
     source: str | None = None,
+    project_id: str | None = None,
+    tag: str | None = None,
+    due_week: str | None = None,
+    include_snoozed: bool = True,
 ) -> TasksView:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
     ``tab`` keeps the tasks of one Tasks tab, chosen in SQL with the filters its count uses, so
     the list and the number on its tab describe the same set. ``total`` counts every matching
     task; ``next_cursor`` continues after the last row shown (null on the last page), so a task
-    edited between pages is neither skipped nor shown twice.
+    edited between pages is neither skipped nor shown twice. ``project_id``, ``tag`` and
+    ``due_week`` narrow the list to one Insights cell; ``include_snoozed=False`` leaves snoozed
+    tasks out, as Insights counts them.
     """
     if tab not in get_args(TasksTab):
         raise ValidationError(field="tab", reason=f"must be one of {', '.join(get_args(TasksTab))}")
     require_source(agg, source)
     limit = clip_limit(limit, TASKS_PAGE_MAX)
-    fingerprint = query_fingerprint("tasks_view", include_done, assignee, q, tab, source)
+    fingerprint = query_fingerprint(
+        "tasks_view",
+        include_done,
+        assignee,
+        q,
+        tab,
+        source,
+        project_id,
+        tag,
+        due_week,
+        include_snoozed,
+    )
     after = read_item_cursor(cursor, fingerprint)
     now = agg.local_day.now()
     filters: dict[str, Any] = {
@@ -97,8 +118,8 @@ async def tasks_view(
         narrowed["mine_name"] = await agg.cache.get_my_name()
     elif wanted:
         narrowed["assignee"] = wanted
-    filters.update(narrowed)
-    filters.update(_tab_filters(agg, tab))
+    narrowed.update(_cell_filters(agg, project_id, tag, due_week, include_snoozed))
+    filters.update(_both(narrowed, _tab_filters(agg, tab)))
     # The Inbox lists the newest capture first, as on the web; every other tab is due first.
     newest_first = tab == "inbox"
     order_by: OrderBy = "created" if newest_first else "due"
@@ -139,7 +160,7 @@ async def tasks_view(
             counts["due_today"] += 1
     # What "Show done" adds: the list's own filters (search, assignee, source), done only.
     done_total = await agg.cache.count_item_rows(
-        is_task=True, done=True, include_snoozed=True, **narrowed
+        **{"is_task": True, "done": True, "include_snoozed": True, **narrowed}
     )
     return {
         "items": items,
@@ -170,8 +191,58 @@ def _tab_filters(agg: AggregatorService, tab: TasksTab) -> dict[str, Any]:
         "nodue": {"no_due": True},
         "upcoming": {"due_from": start},
         "inbox": _inbox_filters(agg),
+        "open": {"not_overdue_before": start, "ready_only": True},
     }
     return by_tab[tab]
+
+
+def _both(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """Filters that must all hold: two due ranges (a due week and the Due today tab) intersect."""
+    out = {**first, **second}
+    for key, pick in (("due_from", max), ("due_until", min)):
+        if key in first and key in second:
+            out[key] = pick(first[key], second[key])
+    return out
+
+
+def _cell_filters(
+    agg: AggregatorService,
+    project_id: str | None,
+    tag: str | None,
+    due_week: str | None,
+    include_snoozed: bool,
+) -> dict[str, Any]:
+    """The filters for one Insights cell: its project, tag or due week, snoozed tasks as counted."""
+    out: dict[str, Any] = {} if include_snoozed else {"include_snoozed": False}
+    if project_id:
+        out["project_id"] = project_id
+    if tag and tag.strip():
+        # A cell names a stored tag exactly; "#ops" and "ops" can be two tags.
+        out["tags"] = (tag.strip(),)
+    if due_week == "none":
+        out["no_due"] = True
+    elif due_week:
+        out.update(_week_range(agg, due_week))
+    return out
+
+
+def _week_range(agg: AggregatorService, due_week: str) -> dict[str, Any]:
+    """``due_from`` and ``due_until`` of an ISO week (``2026-W51``) in the server's zone."""
+    match = _ISO_WEEK.match(due_week)
+    try:
+        if match is None:
+            raise ValueError(due_week)
+        monday = date.fromisocalendar(int(match[1]), int(match[2]), 1)
+        day = agg.local_day
+        return {
+            "due_from": day.start_of(monday),
+            "due_until": day.start_of(monday + timedelta(days=7)),
+        }
+    except (ValueError, OverflowError) as e:
+        # The last weeks of year 9999 end past the last date Python can hold.
+        raise ValidationError(
+            field="due_week", reason="must be a week like 2026-W51, or none"
+        ) from e
 
 
 def _inbox_filters(agg: AggregatorService) -> dict[str, Any]:
@@ -188,7 +259,7 @@ async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[
     """
     base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
     return {
-        tab: await agg.cache.count_item_rows(**base, **_tab_filters(agg, tab))
+        tab: await agg.cache.count_item_rows(**_both(base, _tab_filters(agg, tab)))
         for tab in _COUNTED_TABS
     }
 

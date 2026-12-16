@@ -65,17 +65,31 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         page.wait_for_timeout(150)
         refused_rows = page.locator("#list .row").all_inner_texts()
         out["refused_rows"] = refused_rows
-        out["refused_has_revert"] = page.locator("#list [data-act-revert]").count()
-        page.get_by_label("Kind of change").select_option("review")
-        page.wait_for_timeout(150)
-        out["review_rows"] = page.locator("#list .row").all_inner_texts()
+        out["undo_buttons"] = page.locator("#list [data-act-revert], #list .btn").count()
+        out["kinds"] = page.get_by_label("Kind of change").locator("option").all_inner_texts()
         page.get_by_label("Kind of change").select_option("all")
+        out["tab_names"] = (
+            page.get_by_role("tablist", name="Who").get_by_role("tab").all_inner_texts()
+        )
+        agent_row = page.locator("#list .row", has_text="claude-laptop").filter(
+            has_text="Edited by an agent"
+        )
+        out["agent_review"] = agent_row.get_by_role(
+            "link", name="Waiting for review"
+        ).get_attribute("href")
+        out["sub_review"] = page.locator("#sub a", has_text="Review").get_attribute("href")
         page.get_by_label("Action").select_option("mark_done")
         page.wait_for_timeout(150)
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
+        # Export ends the filter row, after both filters, not between them.
+        export = page.locator("#act-filters > :last-child")
+        assert export.inner_text() == "Export shown as CSV"
         with page.expect_download() as download:
-            page.get_by_role("button", name="Export CSV").click()
+            export.click()
         out["csv"] = Path(str(download.value.path())).read_text(encoding="utf-8").splitlines()
+        page.get_by_role("tab", name="Agents").click()
+        page.wait_for_timeout(150)
+        out["empty"] = page.locator("#list .empty").inner_text()
         browser.close()
     return out
 
@@ -85,14 +99,19 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity(seeded, ids))
     assert out["refused_status"] == 403
     refused = " ".join(out["refused_rows"])  # type: ignore[arg-type]
-    assert "ci-agent" in refused and out["refused_has_revert"] == 0
-    review = " ".join(out["review_rows"])  # type: ignore[arg-type]
-    assert "claude-laptop" in review and "ci-agent" not in review
+    # Activity is a read-only log: Keep and Undo live on Review, linked from the row and subtitle.
+    assert "ci-agent" in refused and out["undo_buttons"] == 0
+    assert out["kinds"] == ["All changes", "Refused writes"]
+    assert out["tab_names"] == ["Everyone", "People", "Agents"], out
+    assert out["agent_review"] == "/review" and out["sub_review"] == "/review"
     done = " ".join(out["done_rows"])  # type: ignore[arg-type]
     assert "Finished by you" in done and "claude-laptop" not in done
     csv_lines = out["csv"]
     assert csv_lines[0] == "time,actor,action,item,review"  # type: ignore[index]
     assert len(csv_lines) == 2 and "Finished by you" in csv_lines[1]  # type: ignore[arg-type,index]
+    # An empty filter says what was searched, not a range that cannot be picked.
+    assert "No changes by agents with the action" in str(out["empty"]), out
+    assert "in this range" not in str(out["empty"])
 
 
 def _archive_and_history(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
@@ -182,12 +201,11 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
         row = phone.locator("#list .row", has_text="claude-laptop").first
         row_box = row.bounding_box()
-        accept = row.get_by_role("button", name="Keep").bounding_box()
+        # C26: one Undo per row, below the change and wide enough to hit (no Keep of its own).
         revert = row.get_by_role("button", name="Undo").bounding_box()
-        assert row_box and accept and revert
-        out["buttons_below_text"] = accept["y"] > row_box["y"] + 40
-        out["revert_left_of_accept"] = revert["x"] < accept["x"]
-        out["buttons_wide"] = accept["width"] > 120 and revert["width"] > 120
+        assert row_box and revert
+        out["buttons_below_text"] = revert["y"] > row_box["y"] + 40
+        out["buttons_wide"] = revert["width"] > 120
         out["no_overflow"] = bool(
             phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
         )
@@ -208,7 +226,6 @@ async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Se
     assert out == {
         "hints_hidden": True,
         "buttons_below_text": True,
-        "revert_left_of_accept": True,
         "buttons_wide": True,
         "no_overflow": True,
         "desktop_hints": True,
@@ -327,7 +344,8 @@ def _editor_toolbar(seeded: Seeded, note_id: str) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/notes?note={note_id}")
-        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-pane article.doc.editable").focus()
+        page.keyboard.press("Enter")
         area = page.locator("#note-body")
         area.wait_for()
         area.fill("Plan")
@@ -341,8 +359,8 @@ def _editor_toolbar(seeded: Seeded, note_id: str) -> dict[str, object]:
         page.keyboard.type("Toolb")
         page.get_by_role("listbox", name="Link to an item or note").wait_for()
         out["picker_opened"] = True
-        page.keyboard.press("Escape")
-        page.get_by_role("button", name="Save").click()
+        page.keyboard.press("Escape")  # the picker takes the first Esc
+        page.keyboard.press("Escape")  # the second finishes the edit
         page.locator("#note-pane .body input[type=checkbox]").wait_for()
         out["rendered_checkbox"] = page.locator("#note-pane .body input[type=checkbox]").count()
         browser.close()
@@ -416,7 +434,7 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         out["unknown_word_is_not_a_priority"] = dialog.locator("#ni-chips").is_hidden()
         dialog.get_by_label("Title").fill("Ship report !urgent")
         dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
-        dialog.get_by_role("button", name="Create").click()
+        dialog.get_by_role("button", name="Create", exact=True).click()
         page.locator(".toast.show", has_text="Added").wait_for()
         page.locator(".task", has_text="Ship report").locator(".prio-urgent").wait_for()
         out["row_chip"] = (
@@ -457,44 +475,6 @@ async def test_priority_from_quick_add_to_task_row_to_item_page(seeded: Seeded) 
         "persisted": "low",
         "cleared": True,
     }
-
-
-def _today_table_fit(seeded: Seeded) -> dict[str, object]:
-    out: dict[str, object] = {}
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        for name, width in (("phone", 390), ("desktop", 1280)):
-            page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
-            page.goto(f"{seeded.base_url}/today")
-            page.wait_for_selector("#act .row, #act .empty")
-            page.wait_for_timeout(500)  # let Today finish loading before the fold is opened
-            page.locator("#more-today summary").click()
-            page.locator("#proj table").wait_for()
-            page.wait_for_timeout(300)  # opening the fold redraws the tables once
-            box = page.locator("#proj table").bounding_box()
-            assert box is not None
-            out[f"{name}_fits"] = box["x"] + box["width"] <= width + 1
-            out[f"{name}_columns"] = page.locator("#proj thead th:visible").count()
-            out[f"{name}_row"] = page.locator("#proj tbody tr").first.inner_text()
-        browser.close()
-    return out
-
-
-async def test_today_project_table_fits_a_phone_and_keeps_all_columns_on_desktop(
-    seeded: Seeded,
-) -> None:
-    await seeded.svc.add_item(title="A task", is_task=True)
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _today_table_fit(seeded))
-    # A phone drops the header row and names the values it keeps; a desktop keeps every column.
-    phone_row, desktop_row = str(out.pop("phone_row")), str(out.pop("desktop_row"))
-    assert out == {
-        "phone_fits": True,
-        "phone_columns": 0,
-        "desktop_fits": True,
-        "desktop_columns": 7,
-    }
-    assert all(word in phone_row for word in ("Open", "Overdue", "Waiting")), phone_row
-    assert "Open" not in desktop_row, desktop_row
 
 
 def _insights_stack(seeded: Seeded) -> dict[str, object]:

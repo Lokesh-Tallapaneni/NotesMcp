@@ -42,7 +42,9 @@
      ``opts.onClose`` hears a dismissal (outside click, Escape). Returns ``stop(restoreFocus)``.
      Every popover (menus, snooze, date picker) goes through here. */
   NM.popover = function (menu, opts) {
-    document.body.appendChild(menu);
+    // Inside an open modal dialog the menu joins the dialog, or it would sit under the dialog's top layer.
+    var layer = opts.anchor && opts.anchor.closest ? opts.anchor.closest("dialog[open]") : null;
+    (layer || document.body).appendChild(menu);
     var at = opts.at(menu);
     NM.placeMenu(menu, at.left, at.top, opts.anchor);
     var items = Array.prototype.slice.call(menu.querySelectorAll("button"));
@@ -71,7 +73,8 @@
   NM.rowMenu = function (anchor, label, actions) {
     var old = document.getElementById("row-menu");
     if (old) old.remove();
-    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head");
+    // A card that is not a row (a webhook) marks itself with data-menu-row.
+    var menu = document.createElement("div"), row = anchor.closest("tr, .row, .page-head, [data-menu-row]");
     menu.id = "row-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
     menu.innerHTML = actions.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-pick-action="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
     var box = anchor.getBoundingClientRect();
@@ -84,6 +87,8 @@
       if (control) control.click();
     });
   };
+  /* A star outline; .star-btn[aria-pressed=true] fills it. */
+  NM.STAR_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.2l-3.9 2.2.9-4.3-3.3-3 4.4-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
   /* The same dots as the more_button template macro. */
   NM.MORE_ICON = '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.5" fill="currentColor"/><circle cx="9" cy="9" r="1.5" fill="currentColor"/><circle cx="14.5" cy="9" r="1.5" fill="currentColor"/></svg>';
 

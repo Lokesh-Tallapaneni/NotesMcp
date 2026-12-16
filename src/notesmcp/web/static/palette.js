@@ -4,6 +4,16 @@
   var NM = (window.NM = window.NM || {});
   var empty = NM.isEmpty;
 
+  /* Welcome's "Jump anywhere" step: done once search has been opened in this browser, from the palette
+     or the Search page (where a phone's header icon leads). */
+  var SEARCH_USED = "nm-search-used";
+  NM.searchUsed = function () { try { return localStorage.getItem(SEARCH_USED) === "1"; } catch (_) { return false; } };
+  NM.noteSearchUsed = function () {
+    if (NM.searchUsed()) return;
+    try { localStorage.setItem(SEARCH_USED, "1"); } catch (_) { /* nothing to keep it in */ }
+    document.dispatchEvent(new CustomEvent("nm:search-used"));
+  };
+
   /* One sentence for a sync's results, the same on the palette and the Sources page.
      With ``name`` it describes that source; otherwise it counts every outcome. */
   NM.syncSummary = function (results, name) {
@@ -31,11 +41,12 @@
     var input = document.getElementById("palette-input");
     var list = document.getElementById("palette-list");
     var preview = document.getElementById("palette-preview");
+    var hint = document.getElementById("palette-hint");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
     var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["action", "choice", "recent", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "more"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -92,6 +103,8 @@
     }
     function query() {
       var mine = ++seq;
+      // The line on what to type helps only before typing.
+      hint.hidden = !!(mode || input.value.trim());
       if (mode) {
         mode.choices(input.value).then(function (choices) {
           if (mine !== seq) return;
@@ -129,10 +142,16 @@
         }).catch(function () { /* the actions still show, without the state-specific wording */ });
       }
       dlg.showModal(); query(); input.focus();
+      NM.noteSearchUsed();
     }
     var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
     /* Opens the palette straight into one action (the item page's "Set" buttons use it). */
     NM.runPaletteAction = function (id) { open(); NM.paletteActions.run(id, ctx, ui); };
+    /* Opens the palette as a chooser: spec is {placeholder, choices(typed) -> Promise, apply(value)}. */
+    NM.paletteChoose = function (spec) {
+      open();
+      ui.mode(Object.assign({}, spec, { apply: function (value) { dlg.close(); spec.apply(value); } }));
+    };
     function runCommand(id) {
       dlg.close();
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
@@ -220,6 +239,7 @@
       }
     });
     dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-keymap]")) dlg.close(); });
+    document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-open-keymap]")) dlg.showModal(); });
   }
   NM.wirePalette = wirePalette;
   NM.wireHoverCard = wireHoverCard;

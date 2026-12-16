@@ -14,6 +14,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from veloce import LiveServer  # noqa: E402
 
 from notesmcp.web.app import create_app  # noqa: E402
+from tests.e2e._item_props import show_property  # noqa: E402
 from tests.e2e.test_ui_smoke import _in_browser_thread, _launch  # noqa: E402
 from tests.web.conftest import _build_aggregator  # noqa: E402
 
@@ -42,7 +43,7 @@ def _pick(base: str) -> str:
             f"{base}/api/v1/items", data={"title": "Dated", "is_task": True}, headers=HEADERS
         ).json()["id"]
         page.goto(f"{base}/item/{made}")
-        page.get_by_role("button", name="Set date").click()
+        show_property(page, "Due date")
         dialog = page.get_by_role("dialog", name="Due date")
         dialog.get_by_label("Type a date").fill("2031-03-14")
         dialog.locator("#dp-preview", has_text="in").wait_for()

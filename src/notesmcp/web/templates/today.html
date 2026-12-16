@@ -4,7 +4,7 @@
 {% set eyebrow %}<div class="eyebrow s-7c4705b" id="eyebrow">&nbsp;</div>{% endset %}
 {% call page_head("Today", sub=none, before=eyebrow) %}
   <form class="s-1c92652" id="capture" aria-label="Quick capture">
-    <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri #payments"' autocomplete="off" aria-label="Quick capture">
+    <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri 4pm p1 #payments"' autocomplete="off" aria-label="Quick capture">
     <div id="capture-chips" class="chips capture-chips" aria-live="polite" hidden></div>
   </form>
 {% endcall %}
@@ -15,7 +15,7 @@
   <ol class="s-7a826f8">
     <li><b>Write your first task</b> in the box at the top: <span class="mono">Call Sam fri #payments</span> sets the date and tag for you.</li>
     <li><b>Let an AI tool in.</b> <a class="link" href="/settings?tab=mcp">Connect Claude or another MCP client</a>; its changes appear here for you to Keep or Undo.</li>
-    <li><b>Bring your other lists.</b> <a class="link" href="/settings?tab=sources">Connect a source</a>, or take the <a class="link" href="/welcome">short tour</a>.</li>
+    <li><b>Bring your other lists.</b> <a class="link" href="/settings/connect">Connect a source</a>, or take the <a class="link" href="/welcome">short tour</a>.</li>
   </ol>
 </section>
 
@@ -40,39 +40,21 @@
       <div id="hold"></div>
     </section>
 
-    <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming">See upcoming</a></p>
-
-    <details class="fold s-49fcd85" id="more-today">
-    <summary class="h2 s-3b6a3a6">Projects and the 14-day chart</summary>
-    <section class="section" aria-labelledby="h-proj" id="proj-sec">
-      <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
-      <div class="s-193f0c0" id="proj"></div>
-      <p class="meta u-mt-8">Progress = done ÷ (done + open) in each project.</p>
-    </section>
-
-    <section class="section" aria-labelledby="h-chart">
-      <div class="section-head"><h2 class="h2" id="h-chart">Created vs done · last 14 days</h2>
-        <div class="legend meta"><span><i class="sw s-b74debe"></i>Created <b id="lg-c"></b></span><span><i class="sw s-0e8de29"></i>Done <b id="lg-d"></b></span></div></div>
-      <div class="s-359b9c8" id="chart"></div>
-    </section>
-    </details>
+    {#- Today is for acting; the week's figures, project progress and the charts are on Insights. #}
+    <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming" hidden></a><a class="link" href="/insights">This week's figures</a></p>
   </div>
 
-  <aside aria-label="Summary">
-    <section aria-labelledby="h-this" id="week-sec">
-      <div class="section-head u-mt-0"><h2 class="h2" id="h-this">This week</h2></div>
-      <div class="stat-grid s-258d5b2" id="stats"></div>
-    </section>
-    <section class="section" aria-labelledby="h-recent" id="recent-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
+  <aside aria-label="Summary" id="today-side" hidden>
+    <section aria-labelledby="h-recent" id="recent-sec" hidden>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
       <div id="recent"></div>
     </section>
-    <section class="section" aria-labelledby="h-snz" id="snz-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-snz">Back from snooze</h2></div>
+    <section aria-labelledby="h-snz" id="snz-sec" hidden>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-snz">Back from snooze</h2></div>
       <div id="snz"></div>
     </section>
-    <section class="section" aria-labelledby="h-pin" id="pin-sec" hidden>
-      <div class="section-head"><h2 class="h2" id="h-pin">Pinned notes</h2><a class="link meta" href="/notes">Notes</a></div>
+    <section aria-labelledby="h-pin" id="pin-sec" hidden>
+      <div class="section-head u-mt-0"><h2 class="h2" id="h-pin">Pinned notes</h2><a class="link meta" href="/notes">Notes</a></div>
       <div id="pin"></div>
     </section>
   </aside>

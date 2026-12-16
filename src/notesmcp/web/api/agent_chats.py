@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import Annotated
+from urllib.parse import quote
 
-from veloce import APIRouter, Body, Query, Request
+from veloce import APIRouter, Body, Query, Request, Response
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
+from notesmcp.services import agent_chat_export as chat_export
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
 from notesmcp.services.agent_chat_views import ChatSummary
@@ -33,9 +35,12 @@ from notesmcp.web.schemas import (
     AgentChatListResponse,
     AgentChatPostResponse,
     AgentChatResponse,
+    AgentChatSearchHitResponse,
+    AgentChatSearchResponse,
     AgentChatsResponse,
     AgentChatStepsResponse,
     AgentChatViewResponse,
+    AgentHeldMessageResponse,
     OkResponse,
 )
 
@@ -99,7 +104,7 @@ async def agent_chats_update(
     cache, wake = get_cache_and_wake(request)
     publish = get_event_publisher(request)
     if name is not None or members is not None or archived is not None:
-        await service.change_group(
+        await service.change_chat(
             cache, chat_id, name=name, members=members, archived=archived, publish_event=publish
         )
     if mode is not None:
@@ -119,8 +124,12 @@ async def agent_chats_post(
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+    mentions: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> AgentChatPostResponse:
-    """Post in a chat: to the agents you tag, the one you reply to, or everyone in it."""
+    """Post in a chat: to the agents you tag, the one you reply to, or everyone in it.
+
+    ``mentions``: agent prefixes picked from the @ menu, added to the names typed in ``body``.
+    """
     require_text(body, "body")
     optional_text(reply_to, "reply_to")
     cache, wake = get_cache_and_wake(request)
@@ -134,6 +143,7 @@ async def agent_chats_post(
             body=body,
             reply_to=reply_to,
             publish_event=get_event_publisher(request),
+            mentions=mentions,
         )
         view = await views.read_post(cache, sent.post_id)
         return AgentChatPostResponse.model_validate(asdict(view))
@@ -143,12 +153,20 @@ async def agent_chats_post(
         AgentChatPostResponse,
         kind="agent_chat_post",
         key=request_idempotency_key(request, idempotency_key),
-        fields={"chat": chat_id, "body": body, "reply_to": reply_to},
+        fields={"chat": chat_id, "body": body, "reply_to": reply_to, "mentions": mentions},
         create=post,
         id_of=lambda p: p.id,
     )
     answer_created()
     return posted
+
+
+@router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_read(request: Request, chat_id: str) -> OkResponse:
+    """You have seen this chat so far: its row stops showing as unread on every device."""
+    cache, _wake = get_cache_and_wake(request)
+    await service.mark_read(cache, chat_id, publish_event=get_event_publisher(request))
+    return OkResponse()
 
 
 @router.post("/messages/approve", dependencies=[needs_scope("admin"), _PERSON])
@@ -177,10 +195,17 @@ async def agent_chats_send_edited(
 
 
 @router.post("/messages/{message_id}/decline", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_chats_decline(request: Request, message_id: str) -> OkResponse:
-    """Don't send a waiting message; its agent gets a one-line notice."""
+async def agent_chats_decline(
+    request: Request,
+    message_id: str,
+    reason: Annotated[str | None, Body(None, embed=True)] = None,
+) -> OkResponse:
+    """Don't send a waiting message; its agent gets a one-line notice, with ``reason`` if given."""
+    optional_text(reason, "reason")
     cache, _wake = get_cache_and_wake(request)
-    await service.decline(cache, message_id, publish_event=get_event_publisher(request))
+    await service.decline(
+        cache, message_id, reason=reason, publish_event=get_event_publisher(request)
+    )
     return OkResponse()
 
 
@@ -206,23 +231,61 @@ async def agent_chats_remove_queued(request: Request, message_id: str) -> None:
 
 @ui_router.get("/list", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_list_view(request: Request) -> AgentChatListResponse:
-    """The Agents page's chat list: recent chats, then Older chats."""
+    """The Agents page's chat list: recent chats, then Older chats, then the archived ones."""
     cache, _wake = get_cache_and_wake(request)
     found = await views.list_chats(cache)
     return AgentChatListResponse(
-        recent=[_chat(c) for c in found.recent], older=[_chat(c) for c in found.older]
+        recent=[_chat(c) for c in found.recent],
+        older=[_chat(c) for c in found.older],
+        archived=[_chat(c) for c in found.archived],
+        held=[AgentHeldMessageResponse(**asdict(h)) for h in found.held],
     )
 
 
 @ui_router.get("/{chat_id}/view", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_view(
-    request: Request, chat_id: str, before: Annotated[str | None, Query()] = None
+    request: Request,
+    chat_id: str,
+    before: Annotated[str | None, Query()] = None,
+    through: Annotated[str | None, Query()] = None,
 ) -> AgentChatViewResponse:
-    """One chat: a page of posts with statuses, your queued messages, approvals and progress."""
+    """One chat: a page of posts with statuses, your queued messages, approvals and progress.
+
+    ``through`` names a post (a search hit): the view then reaches back to it.
+    """
     cache, _wake = get_cache_and_wake(request)
     sup = app_state.agent_supervisor(request.app)
-    view = await views.chat_view(cache, sup, chat_id, before=before)
+    view = await views.chat_view(cache, sup, chat_id, before=before, through=through)
     return AgentChatViewResponse.model_validate(asdict(view))
+
+
+@ui_router.get("/search", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_search(
+    request: Request,
+    q: Annotated[str, Query()],
+    chat_id: Annotated[str | None, Query()] = None,
+) -> AgentChatSearchResponse:
+    """Posts that contain ``q`` across every chat, or in ``chat_id`` alone, newest first."""
+    cache, _wake = get_cache_and_wake(request)
+    hits = await views.search_posts(cache, q, chat_id=chat_id)
+    return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
+
+
+@ui_router.get("/{chat_id}/export", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_export(request: Request, agg: Agg, chat_id: str) -> Response:
+    """The whole chat as one Markdown download, oldest first (a page link, not an MCP tool)."""
+    cache, _wake = get_cache_and_wake(request)
+    exported = await chat_export.export_chat(cache, chat_id, local_day=agg.local_day)
+    return Response(
+        body=exported.text.encode("utf-8"),
+        content_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(exported.filename)}",
+            "X-Content-Type-Options": "nosniff",
+            # Not kept by the browser cache: the chat must not outlive a sign-out.
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @ui_router.get("/posts/{post_id}/steps", dependencies=[needs_scope("admin"), _PERSON])

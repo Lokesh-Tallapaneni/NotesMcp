@@ -7,8 +7,8 @@
     "paused": false,
     "archived": false,
     "members": [
-      {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "working", "state_text": "Answering a message", "workdir": "C:/work/launch"},
-      {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch"}
+      {"prefix": "Kp3Lr7Qa", "name": "Planner", "agent_id": "01JF0AGENTPLANNER000000000", "state": "working", "state_text": "Answering a message", "workdir": "C:/work/launch", "role": "Plans the work"},
+      {"prefix": "0W2UFm9F", "name": "Builder", "agent_id": "01JF0AGENTBUILDER000000000", "state": "idle", "state_text": "Running", "workdir": "C:/work/launch", "about": "Builds and ships the app"}
     ],
     "last_activity_at": "2026-12-13T10:05:00.000000+00:00",
     "preview": "Builder, does the build pass?",
@@ -53,10 +53,12 @@
       "recipients": [
         {"message_id": "01JF1MSG000000000000000003", "prefix": "local", "name": "You", "status": "read", "reason": null}
       ],
-      "steps": 3
+      "steps": 3,
+      "after_restart": true, "took_s": 42
     },
     {
       "id": "01JF1POSTHELD000000000001",
+      "hop_limit": true,
       "chat_id": "group:01JF1GROUP0000000000000001",
       "author": "Planner",
       "author_prefix": "Kp3Lr7Qa",

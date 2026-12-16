@@ -28,6 +28,7 @@ import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
+import app.notesmcp.android.domain.model.HeldMessage
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
@@ -56,7 +57,8 @@ class AgentChatsInput(
     /** Chat changes from the live stream; each one reads the list again. */
     val changes: Flow<Unit>,
     val createGroup: suspend (String, List<String>, ChatMode) -> AppResult<Chat>,
-    val onOpen: (String) -> Unit
+    val onOpen: (String) -> Unit,
+    val search: ChatSearchInput? = null
 )
 
 /** The chats with agents, then which keys have connected, what each may do, and the rules that hold changes. */
@@ -70,7 +72,10 @@ fun AgentsRoute(
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val chatState by chats.chats.state.collectAsStateWithLifecycle()
     var showOlder by rememberSaveable { mutableStateOf(false) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    val declining = rememberDeclineTarget((chatState as? ResourceState.Content)?.value?.held.orEmpty())
+    val search = chats.search?.let { rememberChatSearch(it) }
     WhileVisible(chats.chats) { chats.chats.keepFresh() }
     LaunchedEffect(chats.changes) {
         // Several changes in a burst read the list once.
@@ -83,14 +88,28 @@ fun AgentsRoute(
         onOpen = chats.onOpen,
         onNewChat = { creating = true },
         onRetry = chats.chats::refreshNow,
-        onToggleOlder = { showOlder = !showOlder }
+        onToggleOlder = { showOlder = !showOlder },
+        onToggleArchived = { showArchived = !showArchived },
+        onRestore = { catalog.onEvent(CatalogEvent.Run(CatalogAction.RestoreChat(it.id, it.title))) },
+        held = HeldActions(
+            onSend = { catalog.onEvent(CatalogEvent.Run(sendHeld(it))) },
+            onDecline = declining::open,
+            onOpen = chats.onOpen,
+            enabled = !catalogState.busy
+        ),
+        onOpenHit = { hit -> chats.search?.onOpen(hit.chatId, hit.postId) }
     )
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
-            chatList(chatState, showOlder, actions)
+            chatList(chatState, ChatFolds(showOlder, showArchived), actions, search)
             agentContent(overview, catalogState, catalog::onEvent)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    declining.message?.let { held ->
+        DeclineDialog(held.author, held.to, !catalogState.busy, declining::close) { reason ->
+            catalog.onEvent(CatalogEvent.Run(CatalogAction.DeclineHeld(held.messageId, held.author, held.to, reason)))
+        }
     }
     if (creating) {
         val list = (chatState as? ResourceState.Content)?.value
@@ -109,6 +128,12 @@ fun AgentsRoute(
 }
 
 private const val LIVE_SETTLE_MS = 300L
+
+/** Sends [held] at once; a single one is named in the toast the way the chat names it. */
+internal fun sendHeld(held: List<HeldMessage>): CatalogAction.SendHeld {
+    val first = held.first()
+    return CatalogAction.SendHeld(held.map { it.messageId }, first.to, preview(first.body))
+}
 
 internal fun LazyListScope.agentContent(
     overview: AgentsOverview,

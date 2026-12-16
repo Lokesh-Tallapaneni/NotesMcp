@@ -1,6 +1,7 @@
-/* Who can reach this NotesMCP, start at sign-in, and connecting an AI tool.
-   NM.reach.mount(el, {first}) draws it into Settings, Access (first=false) and into the steps that
-   follow the first password (first=true, which adds the AI tool step and a Done button). */
+/* Where this NotesMCP can be reached from, start at sign-in, and connecting an AI tool.
+   NM.reach.mount(el, {first}) draws it into Settings, Network (first=false) and into the steps that
+   follow the first password (first=true: Network access, then AI tools, one at a time, each with
+   one primary button that saves and moves on). */
 (function () {
   "use strict";
   var MODES = [
@@ -9,6 +10,35 @@
     ["internet", "The internet (advanced)", "Your notes become reachable from anywhere a key works. HTTPS and a key or a sign-in are always required."]
   ];
   var LABEL = { local: "This computer only", home: "My home network", internet: "The internet" };
+
+  /* A tool or phone that already uses a key keeps it (no new key piles up): say which key, and offer
+     the choices as buttons. ``choices`` are {label, attrs, ask}: ``attrs`` are the data attributes the
+     page's own handler acts on; a choice with ``ask`` (it turns the key in use off) asks first. */
+  NM.keptKey = function (r, choices) {
+    var used = r.kept.last_used_at ? ", last used " + NM.esc(NM.ago(r.kept.last_used_at)) : "";
+    var asks = choices.filter(function (c) { return c.ask; })[0];
+    return '<div class="kept-key" role="status"><p>Key in use: <span class="mono">' + NM.esc(r.kept.prefix) + "</span>" + used + '.</p><p class="meta">' + NM.esc(r.note) + "</p>" +
+      '<div class="hstack wrap" data-kept-choices>' + choices.map(function (c) {
+        return c.ask ? '<button type="button" class="btn" data-kept-ask>' + NM.esc(c.label) + "…</button>" : '<button type="button" class="btn" ' + c.attrs + ">" + NM.esc(c.label) + "</button>";
+      }).join("") + "</div>" +
+      (asks ? '<div class="kept-ask" data-kept-confirm hidden><p>' + NM.esc(asks.ask) + '</p><div class="hstack wrap"><button type="button" class="btn quiet" data-kept-cancel>Cancel</button><button type="button" class="btn danger" ' + asks.attrs + ">Replace key</button></div></div>" : "") + "</div>";
+  };
+  // A new key in place of the one shown (``data-replaces`` names it, so only that key is handed over).
+  NM.keptKey.replaceAttrs = function (r, attrs) {
+    return attrs + ' data-existing="replace" data-replaces="' + NM.esc(r.kept.prefix) + '"';
+  };
+  // An AI tool's one choice: a new key in place of the one in use (``attrs`` press the tool's button).
+  NM.keptKey.replaceTool = function (r, attrs) {
+    return { label: "Replace the key", attrs: NM.keptKey.replaceAttrs(r, attrs), ask: "Replace " + r.title + "'s key? The old key keeps working until " + r.title + " connects with the new setup text, then stops." };
+  };
+  document.addEventListener("click", function (e) {
+    var ask = e.target.closest("[data-kept-ask], [data-kept-cancel]");
+    if (!ask) return;
+    var box = ask.closest(".kept-key"), asking = ask.hasAttribute("data-kept-ask");
+    box.querySelector("[data-kept-choices]").hidden = asking;
+    box.querySelector("[data-kept-confirm]").hidden = !asking;
+    box.querySelector(asking ? "[data-kept-cancel]" : "[data-kept-ask]").focus();
+  });
 
   // The internet's sub-choices sit inside a card already, so they are plain rows (no border of their own).
   function card(name, value, title, text, checked) {
@@ -46,18 +76,19 @@
     return r.note ? '<p class="meta">' + NM.esc(r.note) + "</p>" : "";
   }
 
-  function reachForm(d) {
+  function reachForm(d, first) {
     if (d.locked_by) {
       return '<p>' + NM.esc(LABEL[d.mode]) + '.</p><p class="meta">Set by <span class="mono">' + NM.esc(d.locked_by) + "</span> where NotesMCP starts. Change it there.</p>";
     }
-    return '<form data-reach-form><fieldset class="reach-choices"><legend class="sr-only">Who can reach NotesMCP?</legend>' +
+    // In the first-run steps Continue saves, so the form has no Save button of its own.
+    return '<form data-reach-form><fieldset class="reach-choices"><legend class="sr-only">Where can NotesMCP be reached from?</legend>' +
       MODES.map(function (m) { return card("mode", m[0], m[1], m[2], d.mode === m[0]); }).join("") +
-      internetBlock(d) + '</fieldset><button class="btn primary" type="submit">Save</button></form>';
+      internetBlock(d) + "</fieldset>" + (first ? "" : '<button class="btn primary" type="submit">Save</button>') + "</form>";
   }
 
   function aiBlock(clients) {
     var buttons = function (attr) { return clients.map(function (c) { return '<button type="button" class="btn" ' + attr + '="' + NM.esc(c.id) + '">' + NM.esc(c.title) + "</button>"; }).join(""); };
-    return '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Connect an AI tool</h2>' +
+    return '<section class="panel u-pad-16"><h2 class="h2 u-mb-8" tabindex="-1">Connect an AI tool</h2>' +
       '<p><b>On this computer</b></p><p class="meta u-mb-8">No key is needed: programs on this computer are trusted.</p><div class="hstack wrap" role="group" aria-label="AI tool on this computer">' + buttons("data-ai-local") + "</div>" +
       '<p class="u-mt-12"><b>On another computer</b></p><p class="meta u-mb-8">Makes a key for the tool. Its changes wait in Review for you to Keep or Undo.</p>' +
       '<label class="hstack"><input type="checkbox" data-ai-direct> Apply its changes directly</label><div class="hstack wrap u-mt-8" role="group" aria-label="AI tool on another computer">' + buttons("data-ai-remote") + "</div>" +
@@ -68,6 +99,8 @@
     var first = !!(opts && opts.first);
     var clients = [];
     var data = null;
+    var step = 2;  // first run: 2 is Network access, 3 is AI tools (1 was the password)
+    var FAILED = {};
 
     function say(field, text) {
       el.querySelectorAll("[data-reach-error]").forEach(function (p) {
@@ -81,10 +114,22 @@
       var restartError = new URLSearchParams(location.search).get("restart_error");
       var signIn = d.start_at_sign_in === null ? "" :
         '<section class="panel u-pad-16"><label class="hstack"><input type="checkbox" data-sign-in' + (d.start_at_sign_in || first ? " checked" : "") + '> Start NotesMCP when I sign in</label><p class="meta">It opens in the tray, so your AI tools and phone can reach it without opening a window.</p></section>';
+      var reach = '<section class="panel u-pad-16"><h2 class="h2 u-mb-8" tabindex="-1">Where can NotesMCP be reached from?</h2>' + reachForm(d, first) +
+        '<div class="reach-out u-mt-12" aria-live="polite" data-reach-out>' + (result ? phoneBlock(result) : "") + (d.firewall_note ? '<p class="meta">' + NM.esc(d.firewall_note) + "</p>" : "") + httpsBlock(d) + restartBlock(d) + "</div></section>";
       el.innerHTML = (restartError ? '<p class="due-over" role="alert">NotesMCP could not start with the new choice, so it went back to the one before: ' + NM.esc(restartError) + "</p>" : "") +
-        '<section class="panel u-pad-16"><h2 class="h2 u-mb-8">Who can reach NotesMCP?</h2>' + reachForm(d) +
-        '<div class="reach-out u-mt-12" aria-live="polite" data-reach-out>' + (result ? phoneBlock(result) : "") + (d.firewall_note ? '<p class="meta">' + NM.esc(d.firewall_note) + "</p>" : "") + httpsBlock(d) + restartBlock(d) + "</div></section>" +
-        signIn + (first ? aiBlock(clients) + '<div class="hstack u-mt-12"><button type="button" class="btn primary" data-reach-done>Done</button></div>' : "");
+        (first ? '<div data-setup-step="2">' + reach + signIn + '<div class="setup-step-actions"><button type="button" class="btn primary" data-reach-next>Continue</button></div></div>' +
+          '<div data-setup-step="3" hidden>' + aiBlock(clients) + '<div class="setup-step-actions"><button type="button" class="btn quiet" data-reach-back>Back</button><button type="button" class="btn primary" data-reach-done>Finish</button></div></div>' : reach + signIn);
+      if (first) show(step, false);
+    }
+
+    // One step on screen; the counter above the card follows, and focus goes to the step's heading.
+    function show(n, focus) {
+      step = n;
+      el.querySelectorAll("[data-setup-step]").forEach(function (box) { box.hidden = box.getAttribute("data-setup-step") !== String(n); });
+      document.querySelectorAll(".setup-steps li").forEach(function (li, i) {
+        if (i + 1 === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+      });
+      if (focus) el.querySelector('[data-setup-step="' + n + '"] h2').focus();
     }
 
     function load() {
@@ -126,7 +171,8 @@
     // Saves the form's choice; resolves with the new state, or rejects after showing why at its field.
     function save(form) {
       var body = chosen(form);
-      var btn = form.querySelector("button[type=submit]");
+      // Settings saves with the form's Save button; the first-run steps with Continue.
+      var btn = form.querySelector("button[type=submit]") || el.querySelector("[data-reach-next]"), label = btn.textContent;
       btn.disabled = true; btn.textContent = body.via === "domain" ? "Setting up HTTPS…" : "Saving…"; say("", "");
       return NM.server.settings.setReach(body).then(function (r) {
         paint(r, r);
@@ -139,7 +185,7 @@
           var input = form.querySelector(field === "via" ? "input[name=via]:checked" : "#reach-url");
           if (input) input.focus();
         } else NM.toast(err.message);
-        btn.disabled = false; btn.textContent = "Save";
+        btn.disabled = false; btn.textContent = label;
         throw err;
       });
     }
@@ -160,7 +206,7 @@
         NM.server.settings.restart().then(function () {
           return new Promise(function (ok) { setTimeout(ok, 1200); });
         }).then(function () { return NM.waitForServer(60); }).then(function () {
-          location.replace("/settings?tab=access");
+          location.replace("/settings?tab=network");
         }).catch(function (err) { rs.disabled = false; rs.textContent = "Restart now"; NM.toast(err.message); });
         return;
       }
@@ -173,37 +219,45 @@
       var remote = e.target.closest("[data-ai-remote]");
       if (remote) {
         remote.disabled = true;
-        var direct = el.querySelector("[data-ai-direct]").checked;
-        NM.server.settings.connectAi(remote.getAttribute("data-ai-remote"), direct ? "person" : "agent").then(function (r) {
+        var direct = el.querySelector("[data-ai-direct]").checked, tool = remote.getAttribute("data-ai-remote");
+        NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing"), remote.getAttribute("data-replaces")).then(function (r) {
+          if (r.kept) { el.querySelector("[data-ai-out]").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-ai-remote="' + NM.esc(tool) + '"')]); return; }
           showText(r.title, r.where, r.text, r.note);
         }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });
         return;
       }
       if (e.target.closest("[data-ai-copy]")) { NM.copyText(el.querySelector("[data-ai-text]").textContent, "Copied"); return; }
-      var done = e.target.closest("[data-reach-done]");
-      if (done) {
-        done.disabled = true;
+      if (e.target.closest("[data-reach-back]")) { show(2, true); return; }
+      var next = e.target.closest("[data-reach-next]");
+      if (next) {
+        next.disabled = true;
         var form = el.querySelector("[data-reach-form]");
-        if (unsaved(form)) {
-          save(form).then(function (r) {
-            // The phone's key is shown only now: stay so it can be scanned, Done again moves on.
-            if (r.phone) { el.querySelector("[data-reach-done]").disabled = false; return; }
-            finish();
-          }, function () { done.disabled = false; });
-          return;
-        }
-        finish();
+        // save() says why at the field or in a toast; a failed save stays on this step.
+        var saved = unsaved(form) ? save(form).then(null, function () { return FAILED; }) : Promise.resolve(null);
+        saved.then(function (r) {
+          if (r === FAILED) { next.disabled = false; return; }
+          // The phone's key is shown only now: stay so it can be scanned; Continue again moves on.
+          if (r && r.phone) { el.querySelector("[data-reach-next]").disabled = false; return; }
+          var box = el.querySelector("[data-sign-in]");
+          return (box ? NM.server.settings.setStartAtSignIn(box.checked) : Promise.resolve()).then(function () {
+            el.querySelector("[data-reach-next]").disabled = false;
+            show(3, true);
+          });
+        }).catch(function (err) {
+          el.querySelector("[data-reach-next]").disabled = false;
+          NM.toast(err.message);
+        });
+        return;
       }
+      if (e.target.closest("[data-reach-done]")) finish();
     });
 
     function finish() {
       var done = el.querySelector("[data-reach-done]");
       done.disabled = true;
-      var box = el.querySelector("[data-sign-in]");
-      var step = box ? NM.server.settings.setStartAtSignIn(box.checked) : Promise.resolve();
-      step.then(function () {
-        if (data && data.restart_needed && data.start_at_sign_in !== null) return NM.server.settings.restart().then(function () { return NM.waitForServer(60); });
-      }).then(function () { location.assign("/welcome"); }).catch(function (err) { done.disabled = false; NM.toast(err.message); });
+      var restart = data && data.restart_needed && data.start_at_sign_in !== null;
+      (restart ? NM.server.settings.restart().then(function () { return NM.waitForServer(60); }) : Promise.resolve())
+        .then(function () { location.assign("/welcome"); }).catch(function (err) { done.disabled = false; NM.toast(err.message); });
     }
 
     function showText(title, where, text, note) {

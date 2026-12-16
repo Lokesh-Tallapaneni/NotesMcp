@@ -4,44 +4,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.PickDate
-import app.notesmcp.android.domain.edit.PickedDue
-import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.ChoiceButton
+import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.MentionSuggestions
 import app.notesmcp.android.ui.common.SheetTitle
-import app.notesmcp.android.ui.common.dayText
-import app.notesmcp.android.ui.common.label
 import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppDialog
-import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.MenuGroupTitle
 import app.notesmcp.android.ui.designsystem.components.MenuItem
-import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.Instant
 import java.time.ZoneId
@@ -52,6 +35,8 @@ enum class ItemSheet {
     SNOOZE,
     MORE,
     DUE,
+
+    /** Not a sheet: the item page opens the title for editing in place. */
     EDIT,
     PICK_LINK,
     PICK_WAITS,
@@ -215,15 +200,7 @@ private fun ActionSheets(
         }
     }
     BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
-        SheetTitle(stringResource(R.string.due_title))
-        // A due date is a day: at its local midnight, as a typed "tomorrow" is.
-        SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
-            ChoiceButton(stringResource(choice.label())) {
-                choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, clock.now, clock.zone), clock.zone)))
-            }
-        }
-        PickADate(clock) { picked -> choose(ItemAction.SetDue(PickDate.dueAt(picked.day, clock.zone, picked.time))) }
-        if (detail.dueAt != null) ChoiceButton(stringResource(R.string.due_clear)) { choose(ItemAction.ClearDue) }
+        DueChoices(clock.now, clock.zone, canClear = detail.dueAt != null, choose = choose)
     }
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
@@ -252,7 +229,6 @@ private fun ActionSheets(
             ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
         }
     }
-    if (sheet == ItemSheet.EDIT) EditDialog(detail, close) { action -> choose(action) }
 }
 
 /** Edit: the words and the links between items. */
@@ -295,66 +271,4 @@ private fun MoreSchedule(open: (ItemSheet) -> Unit) {
     MenuItem(stringResource(R.string.due_title), R.drawable.ic_upcoming, { open(ItemSheet.DUE) })
     MenuItem(stringResource(R.string.more_plan), R.drawable.ic_today, { open(ItemSheet.PLAN) })
     MenuItem(stringResource(R.string.more_repeat), R.drawable.ic_repeat, { open(ItemSheet.REPEAT) })
-}
-
-/** A date typed in quick-add words ("fri", "tomorrow", "next week", "2026-12-04"), shown as the day it means. */
-@Composable
-private fun PickADate(clock: ClockContext, onPick: (PickedDue) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val today = clock.now.atZone(clock.zone).toLocalDate()
-    val picked = PickDate.whenOf(text, today)
-    val day = picked?.day
-    AppTextField(
-        text,
-        { text = it },
-        label = stringResource(R.string.due_pick),
-        placeholder = stringResource(R.string.due_pick_hint),
-        error = if (text.isNotBlank() && day == null) stringResource(R.string.due_pick_unknown) else null,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { picked?.let(onPick) })
-    )
-    if (picked != null && day != null) {
-        AppButton(
-            stringResource(R.string.due_pick_set, dayText(day) + (picked.time?.let { " $it" } ?: "")),
-            { onPick(picked) },
-            Modifier.fillMaxWidth(),
-            style = ButtonStyle.PRIMARY,
-            fillWidth = true
-        )
-    }
-}
-
-@Composable
-private fun EditDialog(detail: ItemDetail, onClose: () -> Unit, onSave: (ItemAction) -> Unit) {
-    var title by rememberSaveable(detail.id) { mutableStateOf(detail.title) }
-    var body by rememberSaveable(detail.id) { mutableStateOf(detail.body) }
-    AppDialog(stringResource(R.string.action_edit), onClose) {
-        AppTextField(title, { title = it }, label = stringResource(R.string.edit_title_label))
-        if (detail.bodyTruncated) {
-            AppText(stringResource(R.string.edit_body_truncated), style = AppTheme.type.secondary)
-        } else {
-            AppTextField(body, { body = it }, label = stringResource(R.string.edit_body_label), singleLine = false)
-            MentionSuggestions(body, detail.projectId) { body = it }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppButton(stringResource(R.string.action_cancel), onClose, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.action_save),
-                { onSave(editFor(detail, title, body)) },
-                style = ButtonStyle.PRIMARY,
-                enabled = title.isNotBlank() && (title != detail.title || body != detail.body)
-            )
-        }
-    }
-}
-
-/** Only what changed is sent; a changed title and body travel together so neither is dropped. */
-internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {
-    val bodyChanged = body != detail.body && !detail.bodyTruncated
-    val titleChanged = title != detail.title
-    return when {
-        bodyChanged && titleChanged -> ItemAction.EditTitleAndBody(title, body, detail.updatedAt)
-        bodyChanged -> ItemAction.EditBody(body, detail.updatedAt)
-        else -> ItemAction.Rename(title, detail.updatedAt)
-    }
 }

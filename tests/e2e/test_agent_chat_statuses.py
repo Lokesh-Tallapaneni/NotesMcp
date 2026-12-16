@@ -13,6 +13,7 @@ from notesmcp.agents import messaging
 from tests.agent_sessions.fake_runtime import Script
 from tests.e2e.test_agent_chats import (
     WIDE,
+    H,
     Live,
     _agent,
     _browse,
@@ -56,22 +57,26 @@ async def test_message_moves_from_queue_into_chat_when_picked_up(live: Live) -> 
 
     def run(page: Any) -> dict[str, Any]:
         chat = _busy(page, live)
-        placeholder = chat.get_by_role("textbox", name="Message").get_attribute("placeholder")
+        # Each check waits for its state: the busy composer and the queue arrive by live events.
+        expect(chat.get_by_role("textbox", name="Message")).to_have_attribute(
+            "placeholder", "Enter queues it while Planner works"
+        )
         _say(chat, "two")
         strip = chat.locator(".ac-queued")
         expect(strip).to_contain_text("two")
-        heading = strip.locator(".meta").first.inner_text()
-        in_log_before = chat.locator(".ac-log .ac-mine", has_text="two").count()
+        expect(strip.locator(".meta").first).to_have_text(
+            "Queued — Planner reads these after it finishes, together"
+        )
+        expect(chat.locator(".ac-log .ac-mine", has_text="two")).to_have_count(0)
         script.gate.set()  # type: ignore[attr-defined]
-        expect(strip).to_be_hidden()
+        # The first answer lands, then Planner takes "two" from the queue into the chat.
+        expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible(timeout=15_000)
+        expect(strip).to_be_hidden(timeout=15_000)
         expect(chat.locator(".ac-log .ac-mine", has_text="two")).to_be_visible()
-        return {"placeholder": placeholder, "heading": heading, "in_log_before": in_log_before}
+        return {}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["placeholder"] == "Enter queues it while Planner works"
-    assert out["heading"] == "Queued — Planner reads these after it finishes, together"
-    assert out["in_log_before"] == 0
 
 
 async def test_queued_messages_are_answered_together(live: Live) -> None:
@@ -161,6 +166,7 @@ async def test_approve_card_send_edit_and_dont_send(live: Live) -> None:
         chat.locator(".ac-post", has_text="delete the repo").get_by_role(
             "button", name="Don't send"
         ).click()
+        dialog.get_by_role("button", name="Don't send").click()
         expect(cards).to_have_count(0)
         expect(chat.locator(".ac-declined")).to_have_text("Not sent")
         expect(page.locator(".ac-list .ac-badge")).to_have_count(0)
@@ -186,14 +192,15 @@ async def test_switch_to_auto_asks_about_waiting(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         chat = _pair(page, live, ["one", "two"])
         expect(chat.locator(".ac-approve")).to_have_count(2)
-        mode = chat.get_by_role("group", name="Messages between agents")
-        mode.get_by_role("button", name="Auto").click()
+        mode = chat.locator("[data-ac-mode-menu]")
+        mode.click()
+        page.get_by_role("menuitemradio", name="Auto").click()
         dialog = page.locator("#agent-chat-dialog")
         question = dialog.locator("h2").inner_text()
         buttons = dialog.get_by_role("button").all_inner_texts()
         dialog.get_by_role("button", name="Send them").click()
         expect(chat.locator(".ac-approve")).to_have_count(0)
-        expect(mode.get_by_role("button", name="Auto")).to_have_attribute("aria-pressed", "true")
+        expect(mode).to_contain_text("Auto")
         return {"question": question, "buttons": buttons}
 
     out = await _browse(live, WIDE, run)
@@ -226,3 +233,103 @@ async def test_failed_answer_offers_send_again(live: Live) -> None:
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["mine"] == 2
+
+
+async def test_waiting_for_you_queue_sends_declines_with_a_reason_and_sends_all(
+    live: Live,
+) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _pair(page, live, ["please review", "delete the repo", "check the tests", "run the build"])
+        queue = page.get_by_role("region", name="Waiting for you")
+        heading = queue.locator("h3").inner_text()
+        items = queue.locator(".ac-queue-item")
+        expect(items).to_have_count(4)
+        where = items.first.locator(".ac-queue-where").inner_text()
+        items.first.get_by_role("button", name="Send", exact=True).click()
+        expect(items).to_have_count(3)
+        items.filter(has_text="delete the repo").get_by_role("button", name="Don't send").click()
+        dialog = page.locator("#agent-chat-dialog")
+        question = dialog.locator("h2").inner_text()
+        dialog.get_by_role("textbox", name="Reason").fill("don't touch the repo")
+        dialog.get_by_role("button", name="Don't send").click()
+        expect(items).to_have_count(2)
+        queue.get_by_role("button", name="Send all 2").click()
+        expect(queue).to_have_count(0)
+        return {
+            "heading": heading,
+            "where": where,
+            "question": question,
+            "toasts": page.locator(".toast-stack").inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["heading"] == "Waiting for you (4)"
+    assert out["where"] == "Builder → Reviewer"
+    assert out["question"] == "Don't send Builder's message to Reviewer?"
+    assert "Sent to Reviewer: please review" in out["toasts"]
+    assert "Not sent: Builder's message to Reviewer" in out["toasts"]
+    assert "Sent 2 waiting messages" in out["toasts"]
+    to_zed = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="zed")
+    assert [m.body for m in to_zed] == ["please review", "check the tests", "run the build"]
+    [notice] = await messaging.recv(live.svc.cache, live.wake, recipient_prefix="amy")
+    assert notice.body == "The person did not send your message to Reviewer: don't touch the repo"
+
+
+async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        page.clock.install()
+        made = _agent(page, live, "Planner")
+        stopped = page.request.post(
+            f"{live.base_url}/api/v1/agent-sessions/{made['id']}/stop", headers=H
+        )
+        assert stopped.ok, stopped.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "are you there?")
+        status = chat.locator(".ac-mine .ac-status")
+        expect(status).to_contain_text("Waiting")
+        before = status.inner_text()
+        page.clock.fast_forward("06:00")
+        expect(status).to_contain_text("no answer for 6 min")
+        return {"before": before, "after": status.inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert "no answer" not in out["before"]
+    assert out["after"].endswith("· no answer for 6 min")
+
+
+def _bounce_past_the_hop_limit(live: Live) -> None:
+    """Builder and Reviewer answer each other in an Auto chat until one answer is held."""
+    for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
+        live.call(messaging.register(live.svc.cache, prefix=prefix, display_name=name))
+    live.call(live.svc.cache.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z"))
+    last = None
+    for i in range(messaging.MAX_HOPS + 2):
+        sender, to = ("amy", "zed") if i % 2 == 0 else ("zed", "amy")
+        send = messaging.send_post(
+            live.svc.cache, live.wake, from_prefix=sender, to_prefixes=[to],
+            body=f"round {i}", reply_to=last,
+        )  # fmt: skip
+        last = live.call(send).post_id
+
+
+async def test_a_message_held_at_the_hop_limit_says_why(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _bounce_past_the_hop_limit(live)
+        page.goto(f"{live.base_url}/agents")
+        queue = page.get_by_role("region", name="Waiting for you")
+        expect(queue.locator(".ac-queue-item")).to_have_count(1)
+        chat = _open_chat(page, "Builder and Reviewer")
+        card = chat.locator(".ac-approve")
+        expect(card).to_have_count(1)
+        return {
+            "queue": queue.locator(".ac-queue-item .meta").last.inner_text(),
+            "card": card.locator(".meta").inner_text(),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["queue"] == "These agents keep answering each other"
+    assert out["card"] == "Waiting for your approval: these agents keep answering each other"

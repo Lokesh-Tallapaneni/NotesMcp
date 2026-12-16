@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.edit.undo
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskOrder
@@ -107,6 +108,26 @@ class CatalogEditorTest {
         val self = editor.perform(CatalogAction.MoveProject("p1", "p1"))
         assertTrue(self is AppResult.Failure && self.error is AppError.Validation)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `starring a project puts its star and reads the counts again`() = runTest {
+        reply(200, """{"id":"p1","starred":true}""")
+        val action = CatalogAction.StarProject("p1", "Launch", starred = true)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/api/v1/projects/p1/star", request.path)
+        assertEquals("""{"starred":true}""", request.body.readUtf8())
+        assertEquals(listOf<CatalogAction>(action), refreshed)
+    }
+
+    @Test
+    fun `unstarring offers starring again as its undo`() {
+        assertEquals(
+            CatalogAction.StarProject("p1", "Launch", starred = true),
+            CatalogAction.StarProject("p1", "Launch", starred = false).undo()
+        )
     }
 
     @Test
@@ -209,6 +230,17 @@ class CatalogEditorTest {
         assertEquals("/api/v1/saved-views/v1", request.path)
         reply(404, Fixtures.load("error_404_saved_view"))
         assertEquals(AppError.NotFound, editor.perform(CatalogAction.DeleteView("v1")).errorOrNull())
+    }
+
+    @Test
+    fun `renaming a view patches its name and a blank name is refused`() = runTest {
+        reply(200, "{}")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.RenameView("v1", " Late ")))
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/saved-views/v1", request.path)
+        assertEquals("""{"name":"Late"}""", request.body.readUtf8())
+        assertTrue(editor.perform(CatalogAction.RenameView("v1", " ")).errorOrNull() is AppError.Validation)
     }
 
     @Test

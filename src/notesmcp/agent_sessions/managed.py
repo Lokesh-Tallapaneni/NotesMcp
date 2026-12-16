@@ -12,25 +12,28 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import contextlib
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
+from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
 from notesmcp.agent_sessions.runtime import (
     Runtime,
     RuntimeConfig,
     TurnError,
     TurnResult,
+    limited_error,
 )
 from notesmcp.agent_sessions.runtimes import RUNTIME_LABELS
 from notesmcp.agents import chat_routing, messaging
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import DuplicateAskError, NotesMCPError
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -50,27 +53,61 @@ DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
 RECHECK_S: Final = 5.0
+# After a wake-up, an idle agent waits this long so a burst of messages becomes one turn.
+ADMISSION_DELAY_S: Final = 0.25
+# A usage limit that names no reset time is tried again after this; a named one waits at most
+# a day, so a wrong reset time cannot park the agent for good.
+LIMIT_RECHECK_S: Final = 30 * 60.0
+LIMIT_WAIT_MAX_S: Final = 24 * 3600.0
+# A reset time already past is stale (a refused request does not refresh it): try in a minute.
+LIMIT_STALE_WAIT_S: Final = 60.0
 INTERRUPTED: Final = "the server stopped during this turn"
 STOPPED_MID_TURN: Final = "the agent was stopped during this turn"
 RESTARTED_MID_TURN: Final = "the agent was restarted during this turn"
 STOPPED_BY_YOU: Final = "stopped by you"
+RESUMED_NOTE: Final = (
+    "You were stopped part way through answering this before. If you already sent part of "
+    "your answer, do not send it again: carry on from where you stopped.\n\n"
+)
+_CUT_SHORT: Final = frozenset({INTERRUPTED, STOPPED_MID_TURN, RESTARTED_MID_TURN})
 _SHORTENED: Final = "\n\n[Reply shortened to fit the 64 KiB message limit.]"
 _PERSON_LABEL: Final = "the person using NotesMCP on this computer"
 _PERSON_NAME: Final = "The person"
 CONTEXT_HEAD: Final = "since you last spoke:"
+# A new message (not a reply) from an agent this one asked counts as its answer this long after.
+ANSWER_WINDOW: Final = timedelta(minutes=30)
+_CONTEXT_WRITERS: Final = "the chat, one message per line, each after its writer's name"
 # How far back an answer is traced to the person's request (ask, answer, ask again, ...).
 _ASK_CHAIN_MAX: Final = 5
 CONTEXT_MAX_POSTS: Final = 20
 CONTEXT_MAX_BYTES: Final = 8 * 1024
+# After a runtime switch, each chat's first turn gets this much of its history (as Goose's ACP
+# handoff memo does); a switch older than HANDOFF_WINDOW is not repeated.
+HANDOFF_MAX_POSTS: Final = 60
+HANDOFF_MAX_BYTES: Final = 16 * 1024
+HANDOFF_WINDOW: Final = timedelta(days=7)
+_HANDOFF_HEAD: Final = (
+    "You take over as {name} from {source}, which answered for it until {when}. You start a new "
+    "session without its memory, so here are the recent messages in {where}, oldest first:"
+)
 _ANSWER_GOES_BACK: Final = (
     "Your answer is delivered to {to} automatically, so just answer here. "
     "Use NotesMCP's send_message only to write to a different agent."
 )
 # Agents otherwise thank each other until the pair pauses; a person always gets an answer.
 NO_REPLY: Final = "NO_REPLY"
+# One session spans all of an agent's chats; without this it carries one chat into another.
+_WHICH_CHAT: Final = (
+    "This message is in {where}. Your other chats are separate: answer for this one.\n\n"
+)
 _MAY_END_THREAD: Final = (
     f" If it needs no answer, such as thanks or an acknowledgement, answer only {NO_REPLY} "
     "and nothing is sent."
+)
+# Warned one answer ahead, so the agent wraps up instead of being cut off (as LibreChat does).
+_LAST_HOP: Final = (
+    " After this answer, more messages between you and {to} wait for the owner to send them, "
+    "so wrap up or say what you need from the owner."
 )
 _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
@@ -78,8 +115,19 @@ _NOTICE: Final[dict[str, str]] = {
     "crashed": "it stopped unexpectedly",
 }
 
+NOT_SENT: Final = "{name}'s answer was not sent: {why}."
+NOT_REACHED: Final = "{name}'s answer did not reach {to}: {why}."
+_NOT_SENT_WHY: Final[dict[str, str]] = {
+    "pending_limit_exceeded": "too many of its messages to {to} are still unread",
+    "message_too_large": "it was too long",
+}
+
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
 Publish = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+class ClaimLostError(Exception):
+    """Another server holds the claim on the managed agents: this one must not write a turn."""
 
 
 def token_source(agent_id: str) -> str:
@@ -108,6 +156,9 @@ class AgentHost:
     state_root: Path
     pair_limit: int
     local_day: LocalDay
+    # Called first in each write block that records a turn's outcome: it renews this server's
+    # claim, or raises ClaimLostError so another server's work is never overwritten.
+    keep_claim: Callable[[], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +172,8 @@ class Batch:
     # The person's message this agent's answer serves: the rows answer a question the agent asked
     # another agent while working on it, so the answer goes to the person, not the sender.
     for_person: StoredChatMessage | None = None
+    # An earlier turn on these rows was cut short by a stop or restart, so this is a second go.
+    resumed: bool = False
 
     @property
     def first(self) -> StoredChatMessage:
@@ -146,6 +199,9 @@ class ManagedAgent:
         self._session_ref = row.session_ref
         self._crashes: collections.deque[float] = collections.deque()
         self._progress: TurnProgress | None = None
+        # How long to wait out a usage limit, and whether the sender was told about this one.
+        self._limit_wait_s: float | None = None
+        self._limit_told = False
         self.state = "stopped"
 
     @property
@@ -175,15 +231,23 @@ class ManagedAgent:
             if not await self._boot():
                 return
             while self.state != "failed":
-                async with self._host.wake.waiting(self._prefix) as event:
+                async with self._host.wake.waiting(self._prefix) as wakeup:
                     batch = await self._next_batch()
                     if batch is None:
-                        with contextlib.suppress(TimeoutError):
-                            await asyncio.wait_for(event.wait(), RECHECK_S)
+                        try:
+                            await asyncio.wait_for(wakeup.wait(), RECHECK_S)
+                        except TimeoutError:
+                            continue
+                        # Let the rest of a burst land, so it is one turn (as LibreChat does).
+                        await asyncio.sleep(self._setting("admission_delay_s", ADMISSION_DELAY_S))
                         continue
                 await self._answer(batch)
+                await self._wait_out_limit()
         except asyncio.CancelledError:
             raise
+        except ClaimLostError:
+            # The server that took the agents over answers instead; nothing is written here.
+            logger.warning("agent_worker_claim_lost", extra={"agent_id": self.agent_id})
         except Exception as e:
             # A bug here must not take the server down; the agent shows it on the Agents page.
             logger.exception("agent_worker_failed", extra={"agent_id": self.agent_id})
@@ -196,9 +260,16 @@ class ManagedAgent:
             await asyncio.to_thread(runtime.stop)
 
     async def _set_state(
-        self, state: str, *, error: str | None = None, turn: str | None = None
+        self,
+        state: str,
+        *,
+        error: str | None = None,
+        turn: str | None = None,
+        resume_at: datetime | None = None,
     ) -> None:
         fields: dict[str, Any] = {"state": state}
+        if resume_at is not None:
+            fields["resume_at"] = resume_at.isoformat()
         if state == "failed":
             fields["last_error"] = error
         elif state == "idle":
@@ -223,12 +294,14 @@ class ManagedAgent:
         show as failed with ``reason`` and the person can send them again.
         """
         cache = self._host.cache
-        for turn in await cache.list_working_agent_turns():
-            if turn.agent_id != self.agent_id:
-                continue
-            await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
-            if settle:
-                await self._settle(await cache.list_turn_message_ids(turn.id))
+        async with cache.transaction():
+            await self._host.keep_claim()
+            for turn in await cache.list_working_agent_turns():
+                if turn.agent_id != self.agent_id:
+                    continue
+                await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
+                if settle:
+                    await self._settle(await cache.list_turn_message_ids(turn.id))
 
     async def _settle(self, message_ids: list[str]) -> None:
         chats: set[str] = set()
@@ -287,9 +360,11 @@ class ManagedAgent:
             await self._host.cache.update_managed_agent(self.agent_id, session_ref=ref)
 
     async def _next_batch(self) -> Batch | None:
-        """The oldest unread message outside a paused chat, with the person's later ones there.
+        """The oldest unread message, with the person's later ones in its chat (paused chats are
+        left out by the query).
 
-        Messages from agents get a turn each; notices are never answered on their own.
+        An agent's later messages in the same chat that serve the same request ride along too;
+        notices are never answered on their own.
         """
         cache = self._host.cache
         rows = await cache.list_unread_chat_rows(self._prefix, limit=messaging.MAX_LIST_LIMIT)
@@ -303,20 +378,55 @@ class ManagedAgent:
         notices = tuple(r for r in rows if r.notice)
         for row in rows:
             chat = chats[row.chat_id]
-            if row.notice or chat is None or chat.paused_at is not None:
+            if row.notice or chat is None:
                 continue
             person = owners[row.from_prefix]
-            batch: tuple[StoredChatMessage, ...] = (row,)
             if person:
                 batch = tuple(
                     r for r in rows
                     if r.chat_id == row.chat_id and not r.notice and owners[r.from_prefix]
                 )  # fmt: skip
-            for_person = None if person else await self._asked_for_person(row)
+                return Batch(chat=chat, rows=batch, notices=notices, person=True)
+            for_person = await self._asked_for_person(row)
+            batch = await self._same_request(row, rows, for_person)
             return Batch(
-                chat=chat, rows=batch, notices=notices, person=person, for_person=for_person
+                chat=chat, rows=batch, notices=notices, person=False, for_person=for_person
             )
         return None
+
+    async def _same_request(
+        self,
+        first: StoredChatMessage,
+        rows: list[StoredChatMessage],
+        for_person: StoredChatMessage | None,
+    ) -> tuple[StoredChatMessage, ...]:
+        """``first`` and its writer's later unread messages in the chat that serve the same
+        person's request, so a burst is one turn and not one per message."""
+        serving = for_person.id if for_person is not None else None
+        batch = [first]
+        for row in rows:
+            if row.seq <= first.seq or row.notice or row.chat_id != first.chat_id:
+                continue
+            if row.from_prefix != first.from_prefix:
+                continue
+            asked = await self._asked_for_person(row)
+            if (asked.id if asked is not None else None) == serving:
+                batch.append(row)
+        return tuple(batch)
+
+    async def _open_question(self, row: StoredChatMessage) -> str | None:
+        """The question ``row`` answers when its writer sent a new message instead of a reply.
+
+        Only this agent's latest message to the writer in the chat, asked within
+        ANSWER_WINDOW and not yet answered: a later message from the writer is not an answer.
+        """
+        asked = await self._host.cache.get_last_question(
+            row.chat_id, asker=self._prefix, answerer=row.from_prefix, before_seq=row.seq
+        )
+        if asked is None:
+            return None
+        waited = datetime.fromisoformat(row.created_at) - datetime.fromisoformat(asked.created_at)
+        return asked.id if waited <= ANSWER_WINDOW else None
 
     async def _asked_for_person(self, row: StoredChatMessage) -> StoredChatMessage | None:
         """The person's message ``row`` serves: it answers what this agent asked while on it.
@@ -325,7 +435,7 @@ class ManagedAgent:
         or during a turn on an earlier such answer. Derived from stored rows, never stored.
         """
         cache = self._host.cache
-        reply_to = row.reply_to
+        reply_to = row.reply_to or await self._open_question(row)
         for _ in range(_ASK_CHAIN_MAX):
             asked = await cache.get_chat_row(reply_to) if reply_to else None
             if asked is None or asked.from_prefix != self._prefix:
@@ -340,12 +450,17 @@ class ManagedAgent:
         return None
 
     async def _name(self, prefix: str) -> str:
-        if await chat_routing.is_owner(self._host.cache, prefix):
-            return _PERSON_NAME
-        agent = await self._host.cache.get_agent(prefix)
-        return str(agent["display_name"]) if agent else prefix
+        return (await self._names([prefix]))[prefix]
 
-    async def _context(self, batch: Batch) -> str:
+    async def _names(self, prefixes: list[str]) -> dict[str, str]:
+        """How each prefix is named in a prompt, in two reads however many there are."""
+        cache = self._host.cache
+        unique = list(dict.fromkeys(prefixes))
+        owners = await chat_routing.owners_among(cache, unique)
+        registered = await cache.list_agent_names([p for p in unique if p not in owners])
+        return {p: _PERSON_NAME if p in owners else registered.get(p, p) for p in unique}
+
+    async def _context(self, batch: Batch, marker: str) -> str:
         """The chat's messages this agent missed since it last spoke, newest kept within caps."""
         chat = batch.chat
         if chat.kind == "direct":
@@ -359,46 +474,101 @@ class ManagedAgent:
         rows = await cache.list_chat_context(
             chat.id, self._prefix, after=seen, before=batch.first.id, limit=CONTEXT_MAX_POSTS
         )
-        lines: list[str] = []
-        room = CONTEXT_MAX_BYTES
-        for row in reversed(rows):
-            line = f"{await self._name(row.from_prefix)}: {' '.join(row.body.split())}"
-            size = len(line.encode("utf-8")) + 1
-            if size > room:
-                if not lines:
-                    lines.append(_cut_to(line, room - 1))
-                break
-            lines.append(line)
-            room -= size
+        names = await self._names([row.from_prefix for row in rows])
+        lines = _newest_within(
+            [f"{names[row.from_prefix]}: {' '.join(row.body.split())}" for row in rows],
+            CONTEXT_MAX_BYTES,
+        )
         if not lines:
             return ""
         where = chat.name or await self._pair_label(chat)
-        return f"Messages in {where} {CONTEXT_HEAD}\n" + "\n".join(reversed(lines)) + "\n\n"
+        # One body per line (whitespace collapsed), so a body cannot start a line of its own.
+        block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
+        return f"Messages in {where} {CONTEXT_HEAD}\n{block}\n\n"
+
+    async def _handoff(self, batch: Batch, marker: str) -> str:
+        """After a runtime switch, the chat's history for the first turn there on the new one."""
+        handoff = self._row.settings.get("handoff")
+        if not isinstance(handoff, dict) or not isinstance(handoff.get("at"), str):
+            return ""
+        at = handoff["at"]
+        cache = self._host.cache
+        if datetime.fromisoformat(at) < datetime.now(UTC) - HANDOFF_WINDOW:
+            return ""
+        if await cache.has_agent_answered_in_chat(self.agent_id, batch.chat.id, since=at):
+            return ""
+        posts = await cache.list_chat_posts(
+            batch.chat.id, before=batch.first.post_id, limit=HANDOFF_MAX_POSTS
+        )
+        posts = [p for p in posts if p.held is None and not p.notice]
+        if not posts:
+            return ""
+        names = await self._names([p.from_prefix for p in posts])
+        lines = _newest_within(
+            [f"{names[p.from_prefix]}: {' '.join(p.body.split())}" for p in posts],
+            HANDOFF_MAX_BYTES,
+        )
+        head = _HANDOFF_HEAD.format(
+            name=self._row.name,
+            source=handoff.get("from") or "another runtime",
+            when=self._local_time(at),
+            where=await self._chat_place(batch.chat),
+        )
+        block = fence("\n".join(lines), marker=marker, writer=_CONTEXT_WRITERS)
+        return f"{head}\n{block}\n\n"
 
     async def _members(self, chat: StoredChat) -> str:
         """In a group, who else is in it and what runs each, so a name the person uses resolves."""
         if chat.kind != "group":
             return ""
         cache = self._host.cache
-        runtimes = {a.key_prefix: a.runtime for a in await cache.list_managed_agents()}
+        agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
+        members = [m.prefix for m in await cache.list_chat_members(chat.id)]
+        owners = await chat_routing.owners_among(cache, members)
+        peers = [p for p in members if p != self._prefix and p not in owners]
+        named = await self._names(peers)
+        cards = await cache.list_agent_cards()
         names: list[str] = []
-        for m in await cache.list_chat_members(chat.id):
-            if m.prefix == self._prefix or await chat_routing.is_owner(cache, m.prefix):
-                continue
-            name, runtime = await self._name(m.prefix), runtimes.get(m.prefix)
-            names.append(f"{name} ({RUNTIME_LABELS.get(runtime, runtime)})" if runtime else name)
+        for prefix in peers:
+            agent = agents.get(prefix)
+            line = _member_line(named[prefix], agent, cards.get(prefix), self._limit_text(agent))
+            names.append(line)
         others = ", ".join(names) if names else "no other agents"
         return (
             f'Members of "{chat.name}" besides you: {others}. '
             f"{_PERSON_LABEL[0].upper()}{_PERSON_LABEL[1:]} reads the chat too.\n\n"
         )
 
+    def _limit_text(self, agent: StoredManagedAgent | None) -> str | None:
+        """'at its usage limit until 14:30' for a peer waiting out its quota, else None."""
+        if agent is None or agent.state != "limited":
+            return None
+        if agent.resume_at is None:
+            return "at its usage limit"
+        return f"at its usage limit until {self._local_time(agent.resume_at)}"
+
+    async def _role_line(self) -> str:
+        """The role the person gave this agent, read on every turn so a change needs no restart."""
+        row = await self._host.cache.get_managed_agent(self.agent_id)
+        role = row.role if row is not None else None
+        return f"Your role here: {role.rstrip('.')}.\n\n" if role else ""
+
     async def _pair_label(self, chat: StoredChat) -> str:
         members = await self._host.cache.list_chat_members(chat.id)
-        others = [await self._name(m.prefix) for m in members if m.prefix != self._prefix]
+        named = await self._names([m.prefix for m in members if m.prefix != self._prefix])
+        others = list(named.values())
         return f"your chat with {' and '.join(others)}" if others else "this chat"
 
+    async def _chat_place(self, chat: StoredChat) -> str:
+        """The chat in words: "your direct chat with the person", "the group chat "Launch""."""
+        if chat.kind == "direct":
+            return "your direct chat with the person"
+        if chat.kind == "group":
+            return f'the group chat "{chat.name}"'
+        return await self._pair_label(chat)
+
     async def _frame(self, batch: Batch) -> str:
+        marker = new_marker()
         sender = batch.first.from_prefix
         ending = "" if batch.person or batch.for_person else _MAY_END_THREAD
         asked = ""
@@ -413,17 +583,33 @@ class ManagedAgent:
             to = "them"
             asked = (
                 f"{await self._name(sender)} answered what you asked it for {_PERSON_LABEL}, "
-                f"who asked you:\n{batch.for_person.body}\n\n"
+                f"who asked you:\n"
+                f"{fence(batch.for_person.body, marker=marker, writer=_PERSON_LABEL)}\n\n"
             )
         notices = "".join(f"Notice: {n.body}\n\n" for n in batch.notices)
         if len(batch.rows) == 1:
-            body = f"Message from {label}:\n{batch.first.body}"
+            body = f"Message from {label}:\n{fence(batch.first.body, marker=marker, writer=label)}"
         else:
-            parts = [f"({self._local_time(r.created_at)}) {r.body}" for r in batch.rows]
+            parts = [
+                fence(r.body, marker=marker, writer=f"{label} at {self._local_time(r.created_at)}")
+                for r in batch.rows
+            ]
             body = f"Messages from {label}, in order:\n" + "\n\n".join(parts)
-        context = await self._members(batch.chat) + await self._context(batch)
+        handoff = await self._handoff(batch, marker)
+        context = await self._members(batch.chat) + (handoff or await self._context(batch, marker))
+        if batch.person:
+            rows = [r.body for r in batch.rows]
+            context += await mentioned_items(self._host.cache, rows, marker=marker)
+        where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
+        where += await self._role_line()
         # Without this an agent hunts for a way to send its answer back.
-        return f"{notices}{context}{asked}{body}\n\n{_ANSWER_GOES_BACK.format(to=to)}{ending}"
+        if not batch.person and _reply_hop(batch) == chat_routing.MAX_HOPS:
+            ending += _LAST_HOP.format(to=to)
+        return (
+            f"{fence_note(marker)}{where}{notices}{context}{asked}"
+            f"{RESUMED_NOTE if batch.resumed else ''}{body}\n\n"
+            f"{_ANSWER_GOES_BACK.format(to=to)}{ending}"
+        )
 
     def _local_time(self, stamp: str) -> str:
         moment = datetime.fromisoformat(stamp)
@@ -437,11 +623,15 @@ class ManagedAgent:
         """
         cache = self._host.cache
         async with cache.transaction():
+            await self._host.keep_claim()
             rows = tuple(await cache.list_unread_rows_by_id([r.id for r in batch.rows]))
             if not rows:
                 return None
             first = rows[0]
-            attempt = await cache.count_agent_turn_attempts(self.agent_id, first.id) + 1
+            errors = await cache.list_agent_turn_errors(self.agent_id, first.id)
+            cut = sum(1 for error in errors if error in _CUT_SHORT)
+            # A turn the server or the person cut short was no fault of the agent's: no retry used.
+            attempt = len(errors) - cut + 1
             turn = await cache.add_agent_turn(
                 self.agent_id,
                 message_id=first.id,
@@ -450,7 +640,7 @@ class ManagedAgent:
                 prune_ended_before=_retention_cutoff(),
             )
             await cache.link_turn_messages(turn.id, [r.id for r in rows])
-        return turn, replace(batch, rows=rows)
+        return turn, replace(batch, rows=rows, resumed=cut > 0)
 
     async def _answer(self, batch: Batch) -> None:
         taken = await self._take(batch)
@@ -501,7 +691,7 @@ class ManagedAgent:
 
     async def _turn_done(self, turn: StoredTurn, batch: Batch, result: TurnResult) -> None:
         cache = self._host.cache
-        await self._save_session_ref(result.session_ref)
+        self._limit_told = False
         last = batch.last
         reply = None
         text = result.text.strip()
@@ -509,33 +699,45 @@ class ManagedAgent:
         to_agent = not batch.person and batch.for_person is None
         if text and to_agent and text.splitlines()[0].strip().rstrip(".") == NO_REPLY:
             text = ""
-        if text and batch.answers.from_prefix not in result.sent_to:
-            reply = await self._reply(fit_reply(text), batch)
-        await self._ack(batch.rows + batch.notices)
-        await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
-        reply_id = reply.messages[0].id if reply is not None else None
-        await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
-        if reply is not None and not reply.held and to_agent:
-            await self._count_reply(batch.chat)
+        # All or nothing: a crash part way would leave an answer whose question is still unread,
+        # and a restart would answer it again. Wake-ups and live events wait for the commit.
+        async with cache.transaction():
+            await self._host.keep_claim()
+            await self._save_session_ref(result.session_ref)
+            if text and batch.answers.from_prefix not in result.sent_to:
+                reply = await self._reply(fit_reply(text), batch)
+            await self._ack(batch.rows + batch.notices)
+            await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
+            reply_id = reply.messages[0].id if reply is not None else None
+            await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
+            if reply is not None and not reply.held and to_agent:
+                await self._count_reply(batch.chat)
         await self._set_state("idle")
 
     async def _turn_failed(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+        if error.kind == "refused":
+            error = limited_error(error.message) or error
+        if error.kind == "limited":
+            await self._limited(turn, batch, error)
+            return
         final = error.kind == "refused" or turn.attempt >= 2
         outcome = "timed_out" if error.kind in ("idle", "cap") and not final else "failed"
-        await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
         logger.warning(
             "agent_turn_failed",
             extra={"agent_id": self.agent_id, "kind": error.kind, "attempt": turn.attempt},
         )
-        if final:
-            await self._ack(batch.rows)
-            reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
-            await self._send(
-                [batch.last.from_prefix],
-                f"{self._row.name} could not answer: {reason}.",
-                batch,
-                reply_to=None,
-            )
+        async with self._host.cache.transaction():
+            await self._host.keep_claim()
+            await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
+            if final:
+                await self._ack(batch.rows)
+                reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
+                await self._send(
+                    [batch.last.from_prefix],
+                    f"{self._row.name} could not answer: {reason}.",
+                    batch,
+                    reply_to=None,
+                )
         if error.kind == "refused":
             await self._set_state("idle")
             return
@@ -544,6 +746,46 @@ class ManagedAgent:
             await self._fail(f"it stopped unexpectedly {CRASH_LIMIT} times in 5 minutes")
             return
         await self._boot()
+
+    async def _limited(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+        """The account is out of quota: the turn never ran, so it is forgotten and its messages
+        stay unread for after the reset; the sender hears once, and no crash is counted."""
+        logger.warning(
+            "agent_usage_limit",
+            extra={"agent_id": self.agent_id, "resume_at": error.resume_at, "error": error.message},
+        )
+        resume_at = error.resume_at
+        wait = LIMIT_RECHECK_S
+        if resume_at is not None:
+            wait = (resume_at - datetime.now(UTC)).total_seconds()
+            if wait <= 0:
+                resume_at, wait = None, LIMIT_STALE_WAIT_S
+            elif wait > LIMIT_WAIT_MAX_S:
+                resume_at, wait = None, LIMIT_WAIT_MAX_S
+        self._limit_wait_s = wait
+        if not self._limit_told:
+            self._limit_told = True
+            when = (
+                f"will answer at {self._local_time(resume_at.isoformat())}"
+                if resume_at is not None
+                else f"will try again in {_minutes(wait)}"
+            )
+            body = f"{self._row.name} hit its usage limit and {when}."
+        else:
+            body = None
+        async with self._host.cache.transaction():
+            await self._host.keep_claim()
+            await self._host.cache.delete_agent_turn(turn.id)
+            if body is not None:
+                await self._send([batch.last.from_prefix], body, batch, reply_to=None)
+        await self._set_state("limited", resume_at=resume_at)
+
+    async def _wait_out_limit(self) -> None:
+        wait, self._limit_wait_s = self._limit_wait_s, None
+        if wait is None:
+            return
+        await asyncio.sleep(wait)
+        await self._set_state("idle")
 
     async def _ack(self, rows: tuple[StoredChatMessage, ...]) -> None:
         for row in rows:
@@ -568,14 +810,50 @@ class ManagedAgent:
         by_hold: dict[str | None, list[str]] = {}
         for prefix in to:
             hold = await chat_routing.hold_for(
-                cache, batch.chat, sender=self._prefix, recipient=prefix
+                cache, batch.chat, sender=self._prefix, recipient=prefix, hop=_reply_hop(batch)
             )
             by_hold.setdefault(hold, []).append(prefix)
         first = None
         for recipients in by_hold.values():
-            sent = await self._send(recipients, body, batch, reply_to=last.id)
+            try:
+                sent = await self._post(recipients, body, batch, reply_to=last.id)
+            except NotesMCPError as e:
+                await self._not_sent(batch, e, recipients)
+                continue
             first = first or sent
         return first
+
+    async def _not_sent(self, batch: Batch, error: NotesMCPError, missed: list[str]) -> None:
+        """Tell the writer that the answer, or a tagged agent's copy of it, did not go, and why.
+
+        The turn itself still counts. A notice that cannot be stored either is only logged.
+        """
+        logger.warning(
+            "agent_reply_not_sent",
+            extra={"agent_id": self.agent_id, "missed": missed, "error": str(error)},
+        )
+        if isinstance(error, DuplicateAskError):
+            return  # The same answer went already (a restarted turn).
+        writer = batch.answers.from_prefix
+        if writer in missed:
+            body = NOT_SENT.format(name=self._row.name, why=_why_not_sent(error, to="you"))
+        else:
+            names = await self._names(missed)
+            to = ", ".join(names[p] for p in missed)
+            body = NOT_REACHED.format(name=self._row.name, to=to, why=_why_not_sent(error, to=to))
+        try:
+            await messaging.post_notice(
+                self._host.cache,
+                self._host.publish,
+                chat_id=batch.chat.id,
+                to_prefix=writer,
+                body=body,
+                reply_to=batch.answers.id,
+            )
+        except NotesMCPError as e:
+            logger.warning(
+                "agent_not_sent_notice_failed", extra={"agent_id": self.agent_id, "error": str(e)}
+            )
 
     async def _tagged(self, batch: Batch, body: str, *, besides: str) -> list[str]:
         """The group's other agents ``body`` tags by name (all of them for @all)."""
@@ -585,26 +863,32 @@ class ManagedAgent:
             m.prefix for m in await self._host.cache.list_chat_members(batch.chat.id)
             if m.prefix not in (self._prefix, besides)
         ]  # fmt: skip
-        names = {prefix: await self._name(prefix) for prefix in others}
+        names = await self._names(others)
         mentions = chat_routing.parse_mentions(body, names)
         if mentions == "all":
             return others
         return [p for p in others if isinstance(mentions, list) and p in mentions]
 
+    async def _post(
+        self, to: list[str], body: str, batch: Batch, *, reply_to: str | None
+    ) -> messaging.SentPost:
+        return await messaging.send_post(
+            self._host.cache,
+            self._host.wake,
+            from_prefix=self._prefix,
+            to_prefixes=to,
+            body=body,
+            reply_to=reply_to,
+            chat_id=batch.chat.id,
+            publish_event=self._host.publish,
+        )
+
     async def _send(
         self, to: list[str], body: str, batch: Batch, *, reply_to: str | None
     ) -> messaging.SentPost | None:
+        """A notice from this agent (could not answer, usage limit); one that fails is logged."""
         try:
-            return await messaging.send_post(
-                self._host.cache,
-                self._host.wake,
-                from_prefix=self._prefix,
-                to_prefixes=to,
-                body=body,
-                reply_to=reply_to,
-                chat_id=batch.chat.id,
-                publish_event=self._host.publish,
-            )
+            return await self._post(to, body, batch, reply_to=reply_to)
         except NotesMCPError as e:
             # The sender may have been deleted or revoked since; the turn itself still counts.
             logger.warning(
@@ -619,7 +903,56 @@ class ManagedAgent:
             return
         if await cache.count_chat_reply(chat.id) >= self._host.pair_limit:
             await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
-            await self._host.publish({"type": "agent_chat", "chat": chat.id, "change": "status"})
+            event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
+            await cache.defer_until_commit(lambda: self._host.publish(event))
+
+
+def _member_line(
+    name: str, agent: StoredManagedAgent | None, card: str | None, limit: str | None
+) -> str:
+    """A peer as another agent reads it: what runs it and the job the person gave it, else what
+    it says it does (quoted: its own words), and whether it waits out a usage limit."""
+    about = [RUNTIME_LABELS.get(agent.runtime, agent.runtime)] if agent is not None else []
+    if agent is not None and agent.role:
+        about.append(f"role: {agent.role}")
+    elif card:
+        about.append(f"says it: {json.dumps(card, ensure_ascii=False)}")
+    if limit:
+        about.append(limit)
+    return f"{name} ({'; '.join(about)})" if about else name
+
+
+def _newest_within(lines: list[str], max_bytes: int) -> list[str]:
+    """The newest of ``lines`` (oldest first) that fit in ``max_bytes``, still oldest first; the
+    newest alone is cut to fit when it is too long."""
+    kept: list[str] = []
+    room = max_bytes
+    for line in reversed(lines):
+        size = len(line.encode("utf-8")) + 1
+        if size > room:
+            if not kept:
+                kept.append(_cut_to(line, room - 1))
+            break
+        kept.append(line)
+        room -= size
+    return kept[::-1]
+
+
+def _why_not_sent(error: NotesMCPError, *, to: str) -> str:
+    """Why an answer to ``to`` did not go, in a sentence for the person."""
+    text = str(error)
+    why = next((w for code, w in _NOT_SENT_WHY.items() if code in text), None)
+    return why.format(to=to) if why is not None else text.rstrip(".")
+
+
+def _reply_hop(batch: Batch) -> int:
+    """The hop of this agent's answer to ``batch``."""
+    return chat_routing.hop_after(batch.answers, sender_is_owner=False)
+
+
+def _minutes(seconds: float) -> str:
+    n = max(1, round(seconds / 60))
+    return "1 minute" if n == 1 else f"{n} minutes"
 
 
 def _cut_to(text: str, size: int) -> str:
@@ -633,11 +966,14 @@ def _retention_cutoff() -> str:
 
 
 __all__ = [
+    "ADMISSION_DELAY_S",
     "CONTEXT_HEAD",
     "DEFAULT_PAIR_LIMIT",
     "INTERRUPTED",
+    "NOT_SENT",
     "NO_REPLY",
     "RESTARTED_MID_TURN",
+    "RESUMED_NOTE",
     "STOPPED_BY_YOU",
     "STOPPED_MID_TURN",
     "TOKEN_KEY",

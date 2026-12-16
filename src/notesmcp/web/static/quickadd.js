@@ -16,26 +16,40 @@
 
   /* The create request for `raw`, or a rejection. A date word the server cannot read stays in the
    * title instead of vanishing. opts: ignored[] tokens the user undid, body, isTask (default true),
-   * projectId. Resolves { request, parsed }. */
+   * projectId, due (a picked YYYY-MM-DD day, which wins over a date typed in the title).
+   * Resolves { request, parsed }. */
   quickAdd.prepare = function (raw, opts) {
     opts = opts || {};
     var text = String(raw || "").trim();
     var ignored = (opts.ignored || []).slice();
-    var parsed = NM.parseCapture(text, ignored);
-    var lookup = parsed.dateWord || parsed.timeWord ? NM.dateFor(parsed.dateWord, parsed.timeWord) : Promise.resolve(null);
-    return lookup.then(function (when) {
-      if ((parsed.dateWord || parsed.timeWord) && !when) {
-        if (parsed.dateWord) ignored.push(parsed.dateWord);
-        if (parsed.timeWord) ignored.push("!" + parsed.timeWord);
-        parsed = NM.parseCapture(text, ignored);
-        when = null;
-      }
+    // Each word that names nothing stays in the title, and the text is read again: keeping one word (a project
+    // that does not exist) can bring back another (a date inside it), which is then looked up in its turn.
+    function settle(ignored) {
+      var parsed = NM.parseCapture(text, ignored);
+      var lookup = parsed.dateWord || parsed.timeWord ? NM.dateFor(parsed.dateWord, parsed.timeWord) : Promise.resolve(null);
+      var findProject = parsed.projectWord
+        ? NM.captureProjects().then(function (list) { return NM.captureProject(parsed.projectWord, list); })
+        : Promise.resolve(null);
+      return Promise.all([lookup, findProject]).then(function (found) {
+        var when = found[0], project = found[1], keep = [];
+        if (!when && parsed.dateWord) keep.push(parsed.dateWord);
+        if (!when && parsed.timeWord) keep.push("!" + parsed.timeWord);
+        if (!project && parsed.projectWord) keep.push("project:" + parsed.projectWord.toLowerCase());
+        if (keep.length) return settle(ignored.concat(keep));
+        return { parsed: parsed, when: when, project: project };
+      });
+    }
+    return settle(ignored).then(function (got) {
+      var parsed = got.parsed, when = got.when, project = got.project;
       var request = { title: parsed.title || text, is_task: opts.isTask !== false };
       if (typeof opts.body === "string") request.body = opts.body;
       if (parsed.tags.length) request.tags = parsed.tags;
-      if (when && when.iso) request.due = when.iso;
+      if (opts.due) request.due = opts.due;
+      else if (when && when.iso) request.due = when.iso;
       if (parsed.priority) request.priority = parsed.priority;
-      if (opts.projectId) request.project_id = opts.projectId;
+      // A project typed in the text wins over the one picked in a form: it is the more specific choice.
+      if (project) request.project_id = project.id;
+      else if (opts.projectId) request.project_id = opts.projectId;
       return { request: request, parsed: parsed };
     });
   };
@@ -95,6 +109,15 @@
   /* Busy look for a form while a submit is in flight. The text field becomes read-only (not
    * disabled: a disabled field loses keyboard focus), the form announces aria-busy, and every submit
    * button is switched off. */
+  /* The toast for a created item, naming its project by path ("Added to Work › API: Fix bug"). */
+  quickAdd.addedText = function (item) {
+    if (!item.project_id) return Promise.resolve(NM.addedText(item));
+    return NM.captureProjects().then(function (list) {
+      var hit = NM.projectTree(list).filter(function (e) { return e.project.id === item.project_id; })[0];
+      return NM.addedText(item, hit ? hit.path : "");
+    }, function () { return NM.addedText(item); });
+  };
+
   quickAdd.busyUi = function (form, input, on) {
     if (!form) return;
     if (on) form.setAttribute("aria-busy", "true");

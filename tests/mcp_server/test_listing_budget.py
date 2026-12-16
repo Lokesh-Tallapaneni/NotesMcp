@@ -10,7 +10,11 @@ from typing import Any
 
 from tests.mcp_server._helpers import make_server, make_service
 
-LISTING_MAX_CHARS = 101_150
+# Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
+# by 50 when send_message named the waiting_for_usage_limit status, and by 350 when the tag rename,
+# merge and delete answers gained change_id (the change that undoes them), and to 102,600 when
+# item answers gained archived_at (when the item was archived, which the purge countdown runs from).
+LISTING_MAX_CHARS = 102_600
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -50,6 +54,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # 100,684.
 # list_links says whether each other item is a task and done (item_is_task, item_done, B6):
 # 1,787, the full listing 100,835.
+# Item answers say when an item was archived (archived_at): create_item 3,212, import_item 2,508,
+# get_today 3,716, get_review 3,601, the full listing 102,541.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -60,14 +66,14 @@ TOOL_MAX_CHARS = {
     "comment_record": 1_000,
     "create_comment": 1_300,
     "create_dependency": 1_100,
-    "create_item": 3_200,
+    "create_item": 3_400,
     "create_link": 1_050,
     "create_project": 1_300,
     "create_tag": 700,
     "delete_dependency": 650,
     "delete_link": 550,
-    "delete_tag": 500,
-    "drain_messages": 1_400,
+    "delete_tag": 700,
+    "drain_messages": 1_550,
     "duplicate_item": 2_650,
     "edit_comment": 1_000,
     "find_items": 7_550,
@@ -80,14 +86,14 @@ TOOL_MAX_CHARS = {
     "get_item_relationships": 2_700,
     "get_project": 1_050,
     "get_record_type": 1_650,
-    "get_review": 3_550,
+    "get_review": 3_800,
     "get_source": 1_300,
     "get_stats": 1_350,
-    "get_today": 3_650,
-    "import_item": 2_500,
+    "get_today": 3_950,
+    "import_item": 2_650,
     "link_record": 1_000,
     "list_activity": 1_300,
-    "list_agents": 1_400,
+    "list_agents": 1_450,
     "list_comments": 1_450,
     "list_item_history": 1_850,
     "list_links": 1_850,
@@ -96,11 +102,11 @@ TOOL_MAX_CHARS = {
     "list_record_types": 1_350,
     "list_sources": 1_550,
     "list_tags": 1_250,
-    "merge_tags": 800,
+    "merge_tags": 850,
     "receive_messages": 1_700,
-    "register_agent": 1_400,
-    "rename_tag": 800,
-    "send_message": 1_600,
+    "register_agent": 1_600,
+    "rename_tag": 900,
+    "send_message": 1_650,
     "summarize_items": 1_550,
     "sync_sources": 1_450,
     "unlink_record": 500,

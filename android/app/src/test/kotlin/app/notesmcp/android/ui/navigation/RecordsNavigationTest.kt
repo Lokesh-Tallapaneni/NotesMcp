@@ -27,9 +27,9 @@ class RecordsNavigationTest {
     }
 
     @Test
-    fun `a record page hides the add button, a type page too`() {
+    fun `a record page hides the add button, a type page keeps it to add a record`() {
         assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.Record("r1")))
-        assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.RecordType("p", "Job")))
+        assertTrue(Destination.showsAddButton(Destination.TODAY, DetailRoute.RecordType("p", "Job")))
     }
 
     @Test

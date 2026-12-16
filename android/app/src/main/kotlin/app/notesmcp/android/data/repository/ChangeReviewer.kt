@@ -12,6 +12,9 @@ interface ChangeReviewer {
     /** Undoes the change on the item. */
     suspend fun revert(changeId: Long): AppResult<Unit>
 
+    /** Puts an undone change back on the item (the Undo in the "Undone" toast); it waits in Review again. */
+    suspend fun restore(changeId: Long): AppResult<Unit>
+
     suspend fun acceptAll(): AppResult<Unit>
 }
 
@@ -27,6 +30,10 @@ class DefaultChangeReviewer(
 
     override suspend fun revert(changeId: Long): AppResult<Unit> = guarded(reverted = true) {
         api.revertChange(changeId)
+    }
+
+    override suspend fun restore(changeId: Long): AppResult<Unit> = guarded(reverted = true) {
+        api.restoreChange(changeId)
     }
 
     override suspend fun acceptAll(): AppResult<Unit> = guarded(reverted = false) { api.acceptAllChanges() }

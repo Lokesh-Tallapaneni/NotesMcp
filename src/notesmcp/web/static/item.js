@@ -40,7 +40,7 @@
   function noAccess(view) {
     var box = $("no-access"), on = !!view.placeholder;
     box.hidden = !on;
-    document.querySelectorAll("#edit-body, #meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
+    document.querySelectorAll("#meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
     if (!on) return;
     var name = NM.srcName(view.source);
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
@@ -51,6 +51,7 @@
   function remoteFiles(view) {
     var box = $("remote-att"), files = view.remote_attachments || [];
     box.hidden = !files.length;
+    if (NM.showAttachments) NM.showAttachments();
     if (!files.length) { box.innerHTML = ""; return; }
     box.innerHTML = '<h3 class="meta s-cafd282">From ' + NM.esc(NM.srcName(view.source)) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
       return '<div class="row s-d8c0226"><div class="grow"><a class="title" href="' + NM.href(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(NM.bytes(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(NM.srcName(f.from)) + "</div></div></div>";
@@ -86,6 +87,66 @@
     if (wait) wait.remove();
     $("page").hidden = false;
   }
+  /* The properties card: a property shows once it has a value (or was just added from the menu), so a plain
+     task is not a wall of "Set date", "None" and "Nobody"; the rest wait under one Add property menu. */
+  var revealed = {};
+  // The project is a link back to its page, like the ancestors after it.
+  function projectLink() {
+    var it = v.item;
+    if (!v.project_name) return "";
+    return it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name);
+  }
+  function renderMeta(project) {
+    var it = v.item, r = v.relationships, can = v.can, open = !it.archived;
+    var rows = [], missing = [];
+    function prop(key, label, isSet, canSet, html) {
+      if (isSet || (revealed[key] && canSet)) rows.push(html);
+      else if (canSet) missing.push([key, label]);
+    }
+    var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
+    if (it.is_task) rows.push("<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>");
+    if (it.is_task) prop("due", "Due date", !!it.due_at, can.due && open, "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(NM.day(it.due_at))) + "</dd></div>");
+    rows.push("<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (can.title && open ? ' <button type="button" class="btn s-3a8bc58" data-do="mktask">Make it a task</button>' : "")) + "</dd></div>");
+    if (it.is_task && !it.done) prop("plan", "Plan for", planChoice() !== "none", open, '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>" : NM.esc(v.plan ? NM.day(v.plan.day) : "")) + "</dd></div>");
+    if (it.is_task && can.repeat) prop("repeat", "Repeat", !!v.repeat, open, '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (x) { return '<option value="' + x[0] + '"' + (v.repeat && v.repeat.rule === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (x) { return x[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(' + NM.esc(NM.srcName(v.repeat.managed_by)) + " repeats it)</span>" : "") : NM.esc(v.repeat ? v.repeat.label : "")) + "</dd></div>");
+    if (it.is_task) prop("priority", "Priority", !!v.priority, open, '<div><dt><label for="prio-sel">Priority</label></dt><dd>' + (open ? '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>" : NM.esc(v.priority || "")) + "</dd></div>");
+    // The assignee is picked from the project's people; peopleReady() turns it into text when nobody can be.
+    if (it.is_task) prop("assignee", "Assignee", !!it.assignee, can.assignee && open, can.assignee && open ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>" : "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>");
+    // Project is set here, in the open; Source only shows when there is more than one.
+    prop("project", "Project", !!v.project_name, can.move && open, "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && open ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>");
+    if (NM.srcTag(v.source, v.external_id)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id, v.external_url) + "</dd></div>");
+    if (open) missing.push(["file", "File"]);
+    addable = missing;
+    $("meta").innerHTML = rows.join("") + (missing.length ? '<div class="meta-add"><dt class="sr-only">More properties</dt><dd><button type="button" class="btn quiet" id="add-prop" aria-haspopup="menu">Add property</button></dd></div>' : "");
+    peopleReady();
+  }
+  var addable = [];
+  /* Each choice shows its row and opens its control; File opens the file picker (dropping or pasting still adds one). */
+  var OPENS = { due: "#due-btn", plan: "#plan-sel", repeat: "#repeat-sel", priority: "#prio-sel", assignee: "#assignee-btn", project: '[data-pal="move"]' };
+  function addProperty(key) {
+    if (key === "file") { $("att-file").click(); return; }
+    revealed[key] = true;
+    renderMeta(projectLink());
+    var control = document.querySelector("#meta " + OPENS[key]);
+    if (!control) return;
+    control.focus();
+    if (control.tagName === "BUTTON") control.click();
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("#add-prop");
+    if (!btn) return;
+    var menu = document.createElement("div");
+    menu.id = "add-prop-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Add property");
+    menu.innerHTML = addable.map(function (a) { return '<button type="button" role="menuitem" class="menu-item" data-add-prop="' + a[0] + '"><span>' + NM.esc(a[1]) + "</span></button>"; }).join("");
+    var box = btn.getBoundingClientRect();
+    var stop = NM.popover(menu, { anchor: btn, at: function () { return { left: box.left, top: box.bottom + 4 }; } });
+    menu.addEventListener("click", function (ev) {
+      var pick = ev.target.closest("[data-add-prop]");
+      if (!pick) return;
+      stop(false);
+      addProperty(pick.getAttribute("data-add-prop"));
+    });
+  });
   function render() {
     var it = v.item, r = v.relationships, can = v.can;
     document.title = NM.plainTitle(it.title) + " · NotesMCP";
@@ -105,26 +166,17 @@
       if (it.is_task) { notesLink.removeAttribute("aria-current"); tasksLink.setAttribute("aria-current", "page"); }
       else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
     }
-    // The project is a link back to its page, like the ancestors after it.
-    var project = v.project_name ? (it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name)) : "";
+    var project = projectLink();
     $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
-    var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
-    $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
-      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (can.title && !it.archived ? ' <button type="button" class="btn s-3a8bc58" data-do="mktask">Make it a task</button>' : "")) + "</dd></div>" +
-      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field s-30e741d" id="plan-sel">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      (it.is_task && can.repeat ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field s-30e741d" id="repeat-sel"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(' + NM.esc(NM.srcName(v.repeat.managed_by)) + " repeats it)</span>" : "")) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field s-30e741d" id="prio-sel"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
-      // The assignee is picked from the project's people; peopleReady() turns it into text when nobody can be.
-      (it.is_task && can.assignee && !it.archived ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>"
-        : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
-      // Project is set here, in the open; Source only shows when there is more than one.
-      (can.move || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && !it.archived ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
-      (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
-    peopleReady();
+    renderMeta(project);
     $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
-    $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
-    $("edit-body").hidden = !can.body;
+    // The body is edited where it reads: a click on its text (not a link) or Enter on it opens the editor in place.
+    var writable = bodyEditable();
+    $("body-view").innerHTML = v.rendered_body || '<p class="muted">' + (writable ? "Add notes…" : "No notes yet.") + "</p>";
+    $("body-view").classList.toggle("editable", writable);
+    if (writable) $("body-view").setAttribute("tabindex", "0"); else $("body-view").removeAttribute("tabindex");
+    $("body-hint").textContent = writable ? "Click the notes or press Enter to edit them. They save as you type." : "";
+    NM.codeCopy($("body-view"));
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
@@ -139,7 +191,11 @@
     $("actions").classList.toggle("action-bar", !!(completes || reopens));
     applySourceState();
 
-    $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (can.tags ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
+    // A tag opens the tasks that carry it (as on the phone); its × is a separate button that removes it.
+    $("tags").innerHTML = v.tag_names.map(function (t) {
+      var open = '<a class="tag-link" href="/tasks?tag=' + encodeURIComponent(t) + "&amp;label=" + encodeURIComponent("#" + t) + '" title="Tasks tagged #' + NM.esc(t) + '">#' + NM.esc(t) + "</a>";
+      return '<span class="pill">' + open + (can.tags ? '<button type="button" data-rmtag="' + NM.esc(t) + '" aria-label="Remove tag #' + NM.esc(t) + '">×</button>' : "") + "</span>";
+    }).join("") || '<span class="meta">No tags</span>';
     $("tag-form").hidden = !can.tags;
 
     group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
@@ -211,11 +267,19 @@
       var wait = $("page-loading");
       if (wait) wait.remove();
       $("page").hidden = true;
-      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", goneHtml());
     },
     when: function () { return $("body-edit").hidden && document.activeElement !== $("title"); },
   });
   var load = refresh.load;
+  // Same as the server's gone page: a search, and one way back to the page that linked here.
+  function goneHtml() {
+    var ref = document.referrer, origin = location.origin + "/";
+    var back = ref.indexOf(origin) === 0 && ref.split("#")[0] !== location.href.split("#")[0] ? ref.slice(location.origin.length) : "";
+    return '<div class="empty" id="gone" role="alert"><b class="empty-title">This item no longer exists</b><p class="u-my-8-12">It may have been deleted for good, or removed at its source. If it moved, a search may find it.</p>' +
+      '<form class="hstack wrap u-mb-12" action="/search" method="get" role="search"><input class="field" name="q" type="search" placeholder="Search notes and tasks" aria-label="Search notes and tasks" autocomplete="off"><button class="btn" type="submit">Search</button></form>' +
+      '<a class="btn primary" id="go-back" href="' + NM.esc(back || "/today") + '">' + (back ? "Go back" : "Go to Today") + "</a></div>";
+  }
 
   var changes = [], histFilter = "all";
   /* What the change did, from its diff ("Renamed to “Pay rent today”"); names cover this item's project. */
@@ -265,6 +329,12 @@
     el.style.height = el.scrollHeight + 2 + "px";
   }
   $("title").addEventListener("input", fitTitle);
+  /* The body editor grows with its text, as the reading view it replaces does. */
+  function fitBody() {
+    var el = $("body-text");
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + 2 + "px";
+  }
   $("title").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   window.addEventListener("resize", fitTitle);
   $("title").addEventListener("change", function () {
@@ -272,12 +342,17 @@
     if (!t) { $("err").textContent = "Title cannot be empty."; this.value = v.item.title; return; }
     if (t !== v.item.title) save({ title: t }, "Title saved");
   });
-  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved or cancelled. */
-  var bodyBase = null;
+  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved. ``sessionStart`` is the
+   * saved text when this editing began: Undo after finishing puts it back. */
+  var bodyBase = null, sessionStart = null;
+  function bodyEditable() { return !!v && !!v.can.body && !v.item.archived && !v.placeholder; }
   function editBody(draft) {
+    if (!$("body-edit").hidden) return;
+    sessionStart = v.item.body || "";
     bodyBase = draft ? draft.base : v.item.updated_at;
     $("body-text").value = draft ? draft.body : v.item.body;
-    $("body-view").hidden = true; $("body-edit").hidden = false; $("edit-body").hidden = true;
+    $("body-view").hidden = true; $("body-edit").hidden = false;
+    fitBody();
     if (draft) $("saved").textContent = "Restored your unsaved draft from this tab.";
     if (draft && draft.base !== v.item.updated_at && draft.body !== v.item.body) showConflict();
     $("body-text").focus();
@@ -291,7 +366,7 @@
     $("conflict-theirs").textContent = v.item.body;
     $("conflict").hidden = false;
     $("saved").textContent = "";
-    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Save replaces it with yours; Cancel keeps theirs.";
+    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Keep mine replaces theirs with your text; Keep theirs drops yours.";
   }
   function conflict() { return load().then(showConflict); }
   var draftChecked = false;
@@ -301,7 +376,7 @@
     var draft = NM.draft.get(id);
     if (draft && v.can.body && !v.item.archived) editBody(draft);
   }
-  function closeBody() { conflicted = false; $("conflict").hidden = true; $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
+  function closeBody() { conflicted = false; $("conflict").hidden = true; $("body-edit").hidden = true; $("body-view").hidden = false; }
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
   // The same insert toolbar and [[ picker as the Notes page.
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
@@ -330,27 +405,67 @@
     return autoInflight;
   }
   $("body-text").addEventListener("input", function () {
+    fitBody();
     if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
     else NM.draft.clear(id);
     clearTimeout(autoTimer);
     autoTimer = setTimeout(autosave, AUTOSAVE_MS);
   });
   $("body-text").addEventListener("blur", function () { if (NM.unsaved()) autosave(); });
-  $("edit-body").addEventListener("click", function () { editBody(null); });
-  $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
-  $("save-body").addEventListener("click", function () {
+  /* Finish editing: flush the autosave, then show the reading view fresh from the server. It stays open while a
+   * conflict waits for Keep mine or Keep theirs, or while a failed save still holds unsaved text. A session that
+   * changed the text ends with a toast whose Undo puts the text from before it back. */
+  function finishBody(refocus) {
+    if ($("body-edit").hidden) return Promise.resolve();
     clearTimeout(autoTimer);
-    var alreadyShown = conflicted;
-    autoInflight.then(function () {
-      // The autosave this very click triggered (by blurring the box) may have just found a conflict:
-      // show it first, so a click the person has not seen the result of never replaces their version.
-      if (conflicted && !alreadyShown) return null;
-      return save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
-        if ($("err").textContent) return;
-        NM.draft.clear(id);
-        closeBody();
+    return autoInflight.then(autosave).then(function () {
+      if (conflicted || NM.unsaved() || $("body-edit").hidden) return null;
+      var before = sessionStart, after = v.item.body || "", title = v.item.title;
+      closeBody();
+      if (refocus) $("body-view").focus();
+      return load().then(function () {
+        if (before === null || before === after) return;
+        NM.toast("Saved: " + NM.plainTitle(title), function () {
+          NM.server.items.edit(id, { body: before, expected_updated_at: v.item.updated_at }).then(load).catch(function (e) {
+            NM.reportError(e);
+            return load();
+          });
+        });
       });
     });
+  }
+  $("body-view").addEventListener("click", function (e) {
+    if (!bodyEditable() || e.target.closest("a, button, input, summary, label")) return;
+    // Selecting text to copy it is reading, not editing.
+    var picked = window.getSelection ? String(window.getSelection()) : "";
+    if (picked) return;
+    editBody(null);
+  });
+  $("body-view").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target === this && bodyEditable()) { e.preventDefault(); editBody(null); }
+  });
+  // Esc or leaving the editor finishes it; Ctrl+S saves at once (the Notes page shares these keys).
+  NM.bodyEditor.session({
+    root: function () { return $("body-edit"); },
+    open: function () { return !$("body-edit").hidden; },
+    finish: finishBody,
+    saveNow: function () { clearTimeout(autoTimer); autosave(); },
+  });
+  $("keep-mine").addEventListener("click", function () {
+    clearTimeout(autoTimer);
+    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
+      if ($("err").textContent) return;
+      NM.draft.clear(id);
+      closeBody();
+      $("body-view").focus();
+    });
+  });
+  $("keep-theirs").addEventListener("click", function () {
+    clearTimeout(autoTimer);
+    NM.draft.clear(id);
+    $("err").textContent = "";
+    closeBody();
+    load().then(function () { $("body-view").focus(); });
   });
   /* A local item keeps its tags here; a provider item's tags are its labels at the provider. */
   function tagEdit(add, name) {
@@ -478,10 +593,15 @@
     put(o.value, true).catch(function (err) { NM.reportError(err, function () { put(o.value, true); }); });
   }
   /* When the source cannot assign anyone here, the field is text with the reason. */
+  /* When nobody can be assigned here, Add property stops offering Assignee and a set one reads as text. */
   function peopleReady() {
-    if (!$("assignee-dd")) return;
+    if (!v.item.is_task || !v.can.assignee || v.item.archived) return;
+    var asked = v.item.project_id || "";
     people().then(function (r) {
-      if (r.can_assign || !$("assignee-dd")) return;
+      // An answer for the project the task has since left would take Assignee away from the new one.
+      if (r.can_assign || asked !== (v.item.project_id || "")) return;
+      addable = addable.filter(function (a) { return a[0] !== "assignee"; });
+      if (!$("assignee-dd")) return;
       $("assignee-dd").innerHTML = NM.esc(v.item.assignee || "Nobody") + (r.note ? ' <span class="meta">' + NM.esc(r.note) + "</span>" : "");
     }).catch(function () { /* the button still works and reports its own error */ });
   }
@@ -505,7 +625,15 @@
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");
-    if (rm) { save(tagEdit(false, rm.getAttribute("data-rmtag"))); return; }
+    if (rm) {
+      // Undo puts back a tag this item had: its pill was shown, so adding it again is the exact opposite.
+      var tag = rm.getAttribute("data-rmtag"), title = v.item.title;
+      save(tagEdit(false, tag)).then(function () {
+        if ($("err").textContent) return;
+        NM.toast("Untagged #" + tag + ": " + NM.plainTitle(title), function () { save(tagEdit(true, tag)); });
+      });
+      return;
+    }
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");

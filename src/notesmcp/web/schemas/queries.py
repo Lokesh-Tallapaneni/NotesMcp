@@ -83,6 +83,7 @@ class HealthResponse(WireModel):
 
 class SummaryRowResponse(WireModel):
     group: list[str]
+    keys: list[str]
     count: int
     open: int
     done: int

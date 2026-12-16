@@ -1,13 +1,22 @@
 package app.notesmcp.android.ui.feature.lists
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,5 +66,55 @@ class ArchiveDeleteTest {
         rule.onNodeWithText("Delete for good").assertIsNotEnabled().performClick()
         assertEquals(0, deletes)
         assertEquals(1, explained)
+    }
+
+    @Test
+    fun emptyTheArchiveIsInTheHeaderMenuNotAtopTheList() {
+        var asked = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { HeaderWithMenu(adminAvailable = true, {}) { asked++ } }
+        }
+        rule.onNodeWithText("Empty the archive").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Archive actions").performClick()
+        rule.onNodeWithText("Empty the archive").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun theMenuOpensFromTheHeaderOfALoadedList() {
+        var asked = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                HeaderWithMenu(adminAvailable = true, {}) { asked++ }
+            }
+        }
+        rule.onNodeWithContentDescription("Archive actions").performClick()
+        rule.onNodeWithText("Empty the archive").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aKeyWithoutAdminIsToldInsteadOfEmptying() {
+        var asked = 0
+        var explained = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                HeaderWithMenu(adminAvailable = false, { explained++ }) { asked++ }
+            }
+        }
+        rule.onNodeWithContentDescription("Archive actions").performClick()
+        rule.onNodeWithText("Empty the archive").performClick()
+        assertEquals(0, asked)
+        assertEquals(1, explained)
+    }
+}
+
+/** As the Archive screen draws it: the ⋯ in the header row of a loaded list, its sheet outside the list. */
+@Composable
+private fun HeaderWithMenu(adminAvailable: Boolean, onAdminOnly: () -> Unit, onEmpty: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        LazyColumn { item { PageHeader("Archive", end = { ArchiveMenuButton { open = true } }) } }
+        ArchiveMenu(open, adminAvailable, onAdminOnly, { open = false }, onEmpty)
     }
 }

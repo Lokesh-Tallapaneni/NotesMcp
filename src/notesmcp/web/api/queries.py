@@ -154,7 +154,8 @@ async def list_activity(
         "- q: full-text search (every word; `a OR b`, `NOT c`), best match first, with a "
         "`snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_item (full toolset only)). remote=off|auto|always. No `total`."
+        "bring one in with import_item (full toolset only)). remote=off|auto|always. "
+        "sort=best|updated|due (rank, last edit, soonest due; paging keeps it). No `total`."
     ),
 )
 async def find_items(
@@ -189,6 +190,7 @@ async def find_items(
     external_id: str | None = None,
     q: str | None = None,
     remote: str = "auto",
+    sort: str = "best",
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions, or read them by ids, provider id or words (q)."""
     params = {k: v for k, v in locals().items() if k != "svc"}
@@ -202,7 +204,6 @@ async def find_items(
     mcp_description=(
         "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
         "created_month, done_week (status: done, overdue, waiting, open, note). "
-        "Each row: count, open, done, overdue, waiting. "
         "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )

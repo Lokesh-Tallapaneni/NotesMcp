@@ -16,7 +16,7 @@ from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
 from notesmcp.security.scope import current_actor
-from notesmcp.services import record_bulk, record_pages, record_reads, records
+from notesmcp.services import record_bulk, record_changes, record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import (
@@ -32,6 +32,7 @@ from notesmcp.web.schemas import (
     BulkResultResponse,
     RecordErrorResponse,
     RecordFindResponse,
+    RecordHistoryResponse,
     RecordLinkResponse,
     RecordOverviewResponse,
     RecordPageResponse,
@@ -343,6 +344,22 @@ async def get_record(agg: Agg, record_id: str) -> RecordPageResponse:
     page = await record_pages.record_page(agg, record_id)
     send_etag(str(page["record"]["updated_at"]))
     return RecordPageResponse.model_validate(page)
+
+
+@router.get("/{record_id}/history")
+async def get_record_history(
+    agg: Agg, record_id: str, limit: int = 50, cursor: str | None = None
+) -> RecordHistoryResponse:
+    """Who changed which field of a record from what to what, and when; newest first."""
+    page = await record_changes.list_record_changes(agg, record_id, limit=limit, cursor=cursor)
+    return RecordHistoryResponse.model_validate(
+        {
+            "record_id": record_id,
+            "items": page.items,
+            "next_cursor": page.next_cursor,
+            "limit": page.limit,
+        }
+    )
 
 
 @router.post(

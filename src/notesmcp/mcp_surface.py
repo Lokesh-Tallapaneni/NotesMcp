@@ -29,6 +29,7 @@ from notesmcp.core.ulid import new_ulid
 from notesmcp.security.actions import SERVER_WIDE, actions_for
 from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.scope import (
     Actor,
     acting_as,
@@ -287,10 +288,11 @@ def mcp_mount_options(settings: Settings) -> dict[str, Any]:
     return options
 
 
-def http_mcp_options(settings: Settings) -> dict[str, Any]:
+def http_mcp_options(settings: Settings, live_sessions: LiveMcpSessions) -> dict[str, Any]:
     """``mcp_mount_options`` plus the ``Mcp-Session-Id`` lifecycle the HTTP transport needs.
 
     A keyless caller's identity is derived from its session id (``keyless_mcp_actor``); a
-    stateless transport issues none, so every keyless caller would share one inbox.
+    stateless transport issues none, so every keyless caller would share one inbox. The issued
+    ids are kept in ``live_sessions`` so the agents push channel can refuse a made-up one.
     """
-    return {**mcp_mount_options(settings), "sessions": True}
+    return {**mcp_mount_options(settings), "sessions": True, "session_backend": live_sessions}

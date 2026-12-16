@@ -78,15 +78,26 @@ class ConnectClientsResponse(WireModel):
     clients: list[ConnectClientResponse]
 
 
+class KeptKeyResponse(WireModel):
+    """The key a tool or phone already uses, kept instead of making another."""
+
+    prefix: str
+    kind: str
+    created_at: str
+    last_used_at: str | None
+
+
 class ConnectAiResponse(WireModel):
-    """A key made for one AI tool, with the setup text that carries it (shown once)."""
+    """A key made for one AI tool, with the setup text that carries it (shown once); or, when
+    the tool already uses a key, that key (``kept``) and no text."""
 
     client: str
     title: str
     where: str
     format: str
-    text: str
-    key_prefix: str
+    text: str | None
+    key_prefix: str | None
+    kept: KeptKeyResponse | None
     note: str
 
 
@@ -99,6 +110,7 @@ class ConnectPhoneResponse(WireModel):
     qr_svg: str | None
     other_addresses: list[str]
     key_prefix: str | None
+    kept: KeptKeyResponse | None
     note: str
 
 
@@ -113,6 +125,12 @@ class AppearanceResponse(WireModel):
     """The palette every page is drawn in: graphite, paper or console."""
 
     palette: str
+
+
+class PhoneTabsResponse(WireModel):
+    """The tabs on the phone bar, in the Menu's order; Menu follows them."""
+
+    tabs: list[str]
 
 
 class MyNameResponse(WireModel):

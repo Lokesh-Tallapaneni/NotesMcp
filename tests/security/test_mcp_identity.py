@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 import pytest
 from veloce import LiveServer
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.mcp_surface import http_mcp_options
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
+from tests.uvicorn_server import serving
 from tests.web.conftest import _build_aggregator
 
 _ACCEPT = {"Accept": "application/json, text/event-stream"}
@@ -29,7 +34,9 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
 async def live() -> AsyncIterator[tuple[LiveServer, AggregatorService]]:
     svc = await _build_aggregator()
     app = create_app(service=svc)
-    app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(Settings()))
+    app.mount_mcp(
+        transport="http", path="/mcp", **http_mcp_options(Settings(), app.state.mcp_sessions)
+    )
     async with LiveServer(app) as server:
         yield server, svc
 
@@ -190,3 +197,60 @@ async def test_open_dev_mode_still_gives_each_keyless_session_its_own_identity(
     two = await _call_tool(server, await _open_session(server, {}), "get_current_agent")
     assert one["prefix"].startswith("mcp-") and two["prefix"].startswith("mcp-")
     assert one["prefix"] != two["prefix"]
+
+
+async def _push_channel_close_code(authority: str, session: str) -> int | None:
+    """The close code the agents push channel answers a keyless ``session`` with, or None."""
+    url = f"ws://{authority}/api/v1/agents/ws"
+    async with connect(url, additional_headers={"Mcp-Session-Id": session}) as ws:
+        try:
+            await asyncio.wait_for(ws.recv(), 3)
+        except ConnectionClosed:
+            return ws.close_code
+        except TimeoutError:
+            return None
+    return None
+
+
+async def _issued_session(authority: str) -> str:
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {}},
+    }
+    async with httpx.AsyncClient(base_url=f"http://{authority}") as client:
+        response = await client.post("/mcp", json=hello, headers=_ACCEPT)
+    assert response.status_code == 200, response.text
+    return response.headers["mcp-session-id"]
+
+
+@pytest.fixture
+async def on_uvicorn() -> AsyncIterator[str]:
+    svc = await _build_aggregator()
+    app = create_app(service=svc)
+    app.mount_mcp(
+        transport="http", path="/mcp", **http_mcp_options(Settings(), app.state.mcp_sessions)
+    )
+    async with serving(app) as authority:
+        yield authority
+
+
+async def test_the_push_channel_refuses_a_session_id_the_server_never_issued(
+    on_uvicorn: str,
+) -> None:
+    # The keyless identity comes from the session id; a forged one must not open that inbox.
+    assert await _push_channel_close_code(on_uvicorn, "made-up-session") == 4001
+
+
+async def test_the_push_channel_opens_for_a_live_session(on_uvicorn: str) -> None:
+    session = await _issued_session(on_uvicorn)
+    assert await _push_channel_close_code(on_uvicorn, session) is None
+
+
+async def test_a_keyless_identity_is_too_long_to_guess(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    # A visible prefix of 8 hex digits could be matched by hashing made-up ids offline.
+    me = await _whoami(live[0], {})
+    assert len(me["prefix"].removeprefix("mcp-")) >= 32

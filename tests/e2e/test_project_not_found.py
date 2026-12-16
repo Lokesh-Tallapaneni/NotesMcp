@@ -14,7 +14,7 @@ expect = sync_api.expect
 from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
 
 pytestmark = pytest.mark.e2e
-_CONTROLS = ("#set-target", "#post-update", "#add-task", "#h-burn", "#tiles", "#error")
+_CONTROLS = ("#set-target", "#post-update", "#add-task", "#h-burn", "#tasks", "#error")
 
 
 def _unknown(seeded: Seeded) -> dict[str, Any]:

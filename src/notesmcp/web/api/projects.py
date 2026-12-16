@@ -20,13 +20,14 @@ from notesmcp.web.api._responses import (
     sent_fields,
     version_checked,
 )
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     PersonResponse,
     ProjectPeopleResponse,
     ProjectResponse,
     ProjectRestoreResponse,
     ProjectsListResponse,
+    ProjectStarResponse,
     ProjectViewResponse,
 )
 from notesmcp.web.serialization import serialize_project
@@ -173,6 +174,20 @@ async def archive_project(
         )
     found = await projects_service.get_project(svc, str(archived.id))
     return _tagged(serialize_project(found.project, found.target_at))
+
+
+# HTTP-only: a star is the person's own mark for the sidebar and the phone Menu, not project data.
+@router.put("/{project_id}/star", dependencies=[needs_scope("write")])
+async def star_project(
+    svc: Agg,
+    project_id: str,
+    starred: Annotated[Flag, Body(None, embed=True)] = None,
+) -> ProjectStarResponse:
+    """Star or unstar a project; starred projects are the sidebar list, in the order starred."""
+    on = read_flag(starred, "starred")
+    return ProjectStarResponse.model_validate(
+        await projects_service.star_project(svc, project_id, on)
+    )
 
 
 # HTTP-only: restore an archived project (the MCP surface keeps archive final).

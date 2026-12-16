@@ -12,5 +12,13 @@ class TagCountResponse(WireModel):
     item_count: int
 
 
+class TagChangedResponse(TagCountResponse):
+    change_id: int | None
+
+
+class TagDeletedResponse(WireModel):
+    change_id: int
+
+
 class TagsListResponse(PageFields):
     items: list[TagCountResponse]

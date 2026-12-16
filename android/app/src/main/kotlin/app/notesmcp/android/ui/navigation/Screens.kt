@@ -44,6 +44,7 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ListStepper
@@ -58,6 +59,7 @@ import app.notesmcp.android.ui.feature.lists.AgentChatRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatsInput
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
+import app.notesmcp.android.ui.feature.lists.ChatSearchInput
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
 import app.notesmcp.android.ui.feature.lists.TagsRoute
 import app.notesmcp.android.ui.feature.map.MapClusterRoute
@@ -80,6 +82,7 @@ import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.PaletteChoice
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.TaskSelecting
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
@@ -95,13 +98,24 @@ private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     return saved?.value.orEmpty()
 }
 
+/** What a read-only task list needs to select rows: the account's batch runner, the server clock, projects for Move. */
+@Composable
+private fun rememberTaskSelecting(container: AppContainer, scope: String): TaskSelecting = TaskSelecting(
+    batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+    clock = { container.serverClock() },
+    projects = rememberProjects(container)
+)
+
 @Composable
 internal fun DetailScreen(
     container: AppContainer,
     scope: String,
     route: DetailRoute,
     onBack: () -> Unit,
-    onOpen: (DetailRoute) -> Unit
+    onOpen: (DetailRoute) -> Unit,
+    onAdded: (AddedItem) -> Unit = {},
+    /** Leaves the page for another screen, as a tag opening Tasks filtered to it. */
+    onJump: (JumpTarget) -> Unit = {}
 ) {
     val reads = container.readRepository
     when (route) {
@@ -111,7 +125,10 @@ internal fun DetailScreen(
                 factory = container.agentChatFactory(route.id)
             ),
             catalog = catalogModel(container, scope, "catalog-admin"),
-            onBack = onBack
+            onBack = onBack,
+            onAdded = onAdded,
+            focusPost = route.postId,
+            exportChat = container::exportChat
         )
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
@@ -158,6 +175,7 @@ internal fun DetailScreen(
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) },
                 onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) },
+                onOpenTag = { onJump(JumpTarget.Tag(it)) },
                 headerEnd = { ListStepper(route.id) }
             )
         }
@@ -201,7 +219,6 @@ internal fun DetailScreen(
             title = Names.human(route.typeName),
             onBack = onBack,
             onOpenRecord = { onOpen(DetailRoute.Record(it)) },
-            onAdd = { onOpen(DetailRoute.RecordForm(route.projectId, route.typeName, null)) },
             batch = viewModel(
                 key = "record-batch:$scope:${route.projectId}:${route.typeName}",
                 factory = container.recordBatchFactory(route.projectId, route.typeName)
@@ -241,7 +258,8 @@ internal fun DetailScreen(
             projects = rememberProjects(container),
             viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
             onBack = onBack,
-            onOpenItem = { onOpen(DetailRoute.Item(it)) }
+            onOpenItem = { onOpen(DetailRoute.Item(it)) },
+            selecting = rememberTaskSelecting(container, scope)
         )
     }
 }
@@ -272,7 +290,9 @@ internal fun TopLevelScreen(
                 onOpenItem = openItem,
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
                 onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) },
-                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) }
+                onOpenInsights = { onJump(JumpTarget.Screen("/insights")) },
+                projects = rememberProjects(container),
+                onOpenProject = { onOpen(DetailRoute.Project(it)) }
             )
         }
         Destination.TASKS -> {
@@ -286,7 +306,8 @@ internal fun TopLevelScreen(
                 onOpenItem = openItem,
                 initialFilter = pendingText,
                 onFilterApplied = onPendingTextApplied,
-                work = container.dispatchers.default
+                work = container.dispatchers.default,
+                projects = rememberProjects(container)
             )
         }
         Destination.SETTINGS -> {
@@ -302,6 +323,7 @@ internal fun TopLevelScreen(
             val save: suspend (String) -> AppResult<Unit> = { name -> container.people.saveMyName(name) }
             val choose: suspend (Palette) -> AppResult<Unit> = { picked -> container.appearance.choose(picked) }
             val palette by container.appearance.palette.collectAsStateWithLifecycle()
+            val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
             val unavailable = when {
                 writable -> null
                 !online -> R.string.error_needs_connection
@@ -312,7 +334,13 @@ internal fun TopLevelScreen(
                 local,
                 onOpenQueue = { onOpen(DetailRoute.Queue) },
                 myName = MyName(me?.value.orEmpty(), save.takeIf { writable }, unavailable),
-                palette = PaletteChoice(palette, choose.takeIf { writable }, unavailable)
+                palette = PaletteChoice(palette, choose.takeIf { writable }, unavailable),
+                tabs = tabsChoice(
+                    container.phoneTabs.tabs.collectAsStateWithLifecycle().value,
+                    account.canAdmin,
+                    chooseTabs.takeIf { writable },
+                    unavailable
+                )
             )
         }
         Destination.SEARCH -> {
@@ -332,7 +360,8 @@ internal fun TopLevelScreen(
         Destination.INBOX -> InboxTasksRoute(
             resourceModel("inbox-tasks", scope, container, reads.inboxTasks()),
             openItem,
-            onLoadMore = { reads.loadMoreInbox() }
+            onLoadMore = { reads.loadMoreInbox() },
+            selecting = rememberTaskSelecting(container, scope)
         )
         Destination.REVIEW -> InboxRoute(
             resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
@@ -354,13 +383,15 @@ internal fun TopLevelScreen(
                     )
                 }
             ),
-            openItem
+            openItem,
+            selecting = rememberTaskSelecting(container, scope)
         )
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
             catalog = catalogModel(container, scope, "catalog"),
             onOpen = { onOpen(DetailRoute.Project(it)) },
-            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
+            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects()),
+            starred = starredProjects(container)
         )
         Destination.TREE -> PagedTreeRoute(
             viewModel(key = "tree-paged:$scope", factory = container.treeFactory()),
@@ -390,7 +421,10 @@ internal fun TopLevelScreen(
                 chats = resourceModel("agent-chats", scope, container, container.agentSessions.chatList()),
                 changes = container.live.chatChanges(),
                 createGroup = container.agentSessions::createGroup,
-                onOpen = { onOpen(DetailRoute.AgentChat(it)) }
+                onOpen = { onOpen(DetailRoute.AgentChat(it)) },
+                search = ChatSearchInput(container.agentSessions::searchChats) { chat, post ->
+                    onOpen(DetailRoute.AgentChat(chat, post))
+                }
             )
         )
         Destination.SOURCES -> SourcesRoute(
@@ -432,3 +466,10 @@ private const val OPEN_ITEM_INTERVAL_MS = 60_000L
 @Composable
 private fun catalogModel(container: AppContainer, scope: String, name: String): CatalogActionsViewModel =
     viewModel(key = "$name:$scope", factory = container.catalogActionsFactory())
+
+/** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
+@Composable
+private fun starredProjects(container: AppContainer): Set<String> {
+    val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
+    return counts?.projects.orEmpty().filter { it.starred }.mapTo(mutableSetOf()) { it.id }
+}

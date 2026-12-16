@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
@@ -20,14 +21,19 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.quickadd.AddedItem
@@ -78,7 +84,10 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
         LaunchedEffect(connectLink) { container.connectLink.value = null }
         // A palette picked on the web shows each time the app comes to the front; offline, the phone keeps its copy.
-        WhileVisible(accountScope(current)) { container.appearance.refresh() }
+        WhileVisible(accountScope(current)) {
+            container.appearance.refresh()
+            container.phoneTabs.refresh()
+        }
         ProvideViewModels(stores.storeFor(RootView.Shell(accountScope(current))), "root:session") {
             Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
         }
@@ -105,6 +114,7 @@ private fun Shell(
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<AddedItem?>(null) }
     val addScope = rememberCoroutineScope()
     var undoError by remember { mutableStateOf<AppError?>(null) }
@@ -134,6 +144,15 @@ private fun Shell(
         openedText = ""
         container.openItem.value = null
     }
+    val chatToOpen by container.openChat.collectAsStateWithLifecycle()
+    // A chat's notification opens it over Agents, so Back lands on the chat list.
+    LaunchedEffect(chatToOpen) {
+        val id = chatToOpen ?: return@LaunchedEffect
+        destination = Destination.AGENTS
+        stackText = DetailRoute.AgentChat(id).encode()
+        openedText = ""
+        container.openChat.value = null
+    }
     val stack = BackStack.decode(stackText)
     var twoPaneShown by remember { mutableStateOf(false) }
     val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
@@ -147,6 +166,8 @@ private fun Shell(
         seenCounts = now
     }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+    val phoneTabs by container.phoneTabs.tabs.collectAsStateWithLifecycle()
+    val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
     val sourceList = remember(container) { container.readRepository.sources() }
     val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
     // Read once per session so rows know whether a source tag tells anything apart.
@@ -159,6 +180,12 @@ private fun Shell(
                 named?.let { OpenedList.of(it).encode() }.orEmpty()
         }
         stackText = BackStack.encode(BackStack.push(stack, route, twoPaneShown))
+    }
+
+    /** Opened from the list pane: the page replaces the one beside it, and the list becomes the one to step through. */
+    fun openBeside(depth: Int, route: DetailRoute) {
+        openedText = opening.take()?.let { OpenedList.of(it).encode() }.orEmpty()
+        stackText = BackStack.encode(BackStack.openBeside(stack, depth, route))
     }
 
     fun step(id: String) {
@@ -187,6 +214,10 @@ private fun Shell(
         is JumpTarget.Screen -> destinationAt(target.path)?.let(::select) ?: Unit
     }
 
+    // With no page open, Back on any screen but Today goes to Today; a screen's own Back (a selection, an open
+    // filter) is registered later and so runs first.
+    val backTo = Destination.backFrom(destination).takeIf { stack.isEmpty() }
+    BackHandler(enabled = backTo != null) { backTo?.let(::select) }
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = stack.isNotEmpty()) { gesture ->
         try {
@@ -198,8 +229,9 @@ private fun Shell(
     }
 
     val openQuickAdd: QuickAddLauncher? = if (account.canWrite && !quickAddOpen) {
-        QuickAddLauncher { asTask ->
+        QuickAddLauncher { asTask, projectId ->
             quickAddAsTask = asTask
+            quickAddProject = projectId
             quickAddOpen = true
         }
     } else {
@@ -223,53 +255,66 @@ private fun Shell(
                 counts,
                 connection,
                 keyRejected,
-                account.canAdmin
+                account.canAdmin,
+                phoneTabs
             ),
+            // Offline or with a view-only key the bar cannot change, so holding it does nothing.
+            chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
             onSelect = ::select,
+            onOpenProject = { open(DetailRoute.Project(it)) },
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd?.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
-                ?.let { add -> { add.open(asTask = Destination.addsAsTask(destination)) } }
+                ?.let { add -> { addFrom(add, destination, stack.lastOrNull(), ::open) } },
+            addLabel = addLabel(stack.lastOrNull())
         ) {
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
-            // A page's saved state (where its list was scrolled to, an open editor) is kept while another page is
-            // open over it, and dropped once it is popped so reopening it starts fresh.
-            val detailKeys = remember { mutableMapOf<String, Int>() }
+            val routes = rememberRouteStates(saveable)
             LaunchedEffect(stack.size) {
                 delay(PURGE_STATE_DELAY_MS)
-                detailKeys.filterValues { it > stack.size }.keys.toList().forEach {
-                    detailKeys.remove(it)
-                    saveable.removeState(it)
-                }
+                routes.dropDeeperThan(stack.size)
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val paned = TwoPane.applies(destination, stack, maxWidth)
-                    SideEffect { twoPaneShown = paned }
-                    if (paned) {
-                        val item = stack.firstOrNull() as? DetailRoute.Item
-                        TwoPaneLayout(
-                            destination,
-                            item?.id,
-                            list = {
-                                TopLevelScreen(
-                                    container = container,
-                                    account = account,
-                                    scope = scope,
-                                    destination = destination,
-                                    pendingText = pendingText,
-                                    onPendingTextApplied = { pendingText = null },
-                                    onOpen = ::open,
-                                    onJump = ::jump
-                                )
-                            },
-                            detail = {
-                                item?.let {
-                                    DetailScreen(container, scope, it, onBack = { stackText = "" }, onOpen = ::open)
+                    val split = TwoPane.split(destination, stack, maxWidth)
+                    SideEffect { twoPaneShown = split != null }
+                    if (split != null) {
+                        val besideList: (DetailRoute) -> Unit = { openBeside(split.listDepth, it) }
+
+                        // One function draws a route in either pane, so a page that changes pane is the same page.
+                        fun page(depth: Int, route: DetailRoute, inList: Boolean) =
+                            TwoPaneSlot(routes.keyOf(depth, route)) {
+                                routes.Slot(depth, route) {
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        route,
+                                        onBack = if (inList) ({ stackText = "" }) else ::back,
+                                        onOpen = if (inList) besideList else ::open,
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
+                                    )
                                 }
                             }
+                        TwoPaneLayout(
+                            hint = TwoPane.hint(destination, split),
+                            openItem = split.openId,
+                            list = split.list?.let { page(split.listDepth, it, inList = true) }
+                                ?: TwoPaneSlot("top:${destination.name}") {
+                                    TopLevelScreen(
+                                        container = container,
+                                        account = account,
+                                        scope = scope,
+                                        destination = destination,
+                                        pendingText = pendingText,
+                                        onPendingTextApplied = { pendingText = null },
+                                        onOpen = besideList,
+                                        onJump = ::jump
+                                    )
+                                },
+                            detail = split.detail?.let { page(stack.size, it, inList = false) }
                         )
                     } else {
                         AnimatedContent(
@@ -286,10 +331,16 @@ private fun Shell(
                         ) { shown ->
                             val detail = shown.route
                             if (detail != null) {
-                                val key = "detail:${shown.depth}:${detail.encode()}"
-                                detailKeys[key] = shown.depth
-                                saveable.SaveableStateProvider(key) {
-                                    DetailScreen(container, scope, detail, onBack = ::back, onOpen = ::open)
+                                routes.Slot(shown.depth, detail) {
+                                    DetailScreen(
+                                        container,
+                                        scope,
+                                        detail,
+                                        onBack = ::back,
+                                        onOpen = ::open,
+                                        onAdded = { item -> added = item },
+                                        onJump = ::jump
+                                    )
                                 }
                             } else {
                                 TopLevelHost(destination, reduced, saveable) { top ->
@@ -309,13 +360,21 @@ private fun Shell(
                     }
                 }
             }
-            QuickAdd(container, scope, quickAddSession, quickAddOpen, quickAddAsTask, onSaved = { added = it }) {
+            QuickAdd(
+                container,
+                scope,
+                quickAddSession,
+                quickAddOpen,
+                QuickAddOpening(quickAddAsTask, quickAddProject),
+                onSaved = { added = it }
+            ) {
                 quickAddOpen = false
                 quickAddAsTask = null
+                quickAddProject = null
                 quickAddSession++
                 container.sharedText.value = null
             }
-            AddedToast(added, quickAddSession, onUndo = { item ->
+            AddedToast(added, onUndo = { item ->
                 addScope.launch { undoAdded(container, item).errorOrNull()?.let { undoError = it } }
             }) {
                 added = null
@@ -341,3 +400,27 @@ private class ListOpening {
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
 
 private const val PURGE_STATE_DELAY_MS = 600L
+
+/** The + button: a record on a record type's list, a task on a project's page, else the kind the screen lists. */
+private fun addFrom(
+    add: QuickAddLauncher,
+    destination: Destination,
+    detail: DetailRoute?,
+    open: (DetailRoute) -> Unit
+) {
+    val project = Destination.addsToProject(detail)
+    when {
+        detail is DetailRoute.RecordType -> open(DetailRoute.RecordForm(detail.projectId, detail.typeName, null))
+        project != null -> add.open(asTask = true, projectId = project)
+        else -> add.open(Destination.addsAsTask(destination))
+    }
+}
+
+/** What a wider + button says it adds ("Add task", "Add job"); null where the round + is enough. */
+@Composable
+private fun addLabel(detail: DetailRoute?): String? = when {
+    detail is DetailRoute.RecordType ->
+        stringResource(R.string.record_add_type, Names.midSentence(Names.human(detail.typeName)))
+    Destination.addsToProject(detail) != null -> stringResource(R.string.project_add_task)
+    else -> null
+}

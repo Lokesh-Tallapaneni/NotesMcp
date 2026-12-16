@@ -67,7 +67,7 @@ def _header_hits(seeded: Seeded, path: str, width: int) -> list[str]:
     return hits
 
 
-@pytest.mark.parametrize("width", [390, 600, 700, 768, 860])
+@pytest.mark.parametrize("width", [390, 599, 600, 768, 839])
 @pytest.mark.parametrize("path", ["/item/{note}", "/tasks", "/notes"])
 async def test_no_header_control_sits_under_the_phone_search_icon(
     seeded: Seeded, path: str, width: int

@@ -26,7 +26,7 @@ def _tables(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport=PHONE, has_touch=True).new_page()
-        for path, action in (("/archive", "Restore"), ("/tags", "Rename")):
+        for path, action in (("/archive", "Restore"), ("/tags", "Actions for")):
             page.goto(f"{seeded.base_url}{path}")
             row = page.locator("#main tbody tr").first
             expect(row).to_be_visible()

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from veloce import TestClient
+from veloce.contrib.mcp.transports.session_store import SessionRecord
 
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
@@ -188,10 +189,10 @@ def test_ws_drain_race_no_lost_messages_under_concurrent_send() -> None:
         # of everything sent.
         all_sent: list[str] = []
         all_drained: list[str] = []
-        for _ in range(20):
+        for n in range(20):
             msgs = await asyncio.gather(
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="x"),
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="y"),
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"x{n}"),
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"y{n}"),
             )
             all_sent.extend(m.id for m in msgs)
             drained = await asyncio.gather(
@@ -239,7 +240,10 @@ def test_a_keyless_ws_with_an_mcp_session_id_receives_that_sessions_messages() -
     mine = keyless_mcp_actor("session-1").prefix
     asyncio.run(messaging.register(svc.cache, prefix="__local__", display_name="Local"))
     asyncio.run(messaging.register(svc.cache, prefix=mine, display_name="Keyless"))
-    client = TestClient(create_app(service=svc))
+    app = create_app(service=svc)
+    record = SessionRecord(initialized=True, client_capabilities={}, client_info={})
+    asyncio.run(app.state.mcp_sessions.write("session-1", record, 60))  # as /mcp does on issue
+    client = TestClient(app)
     client.post(
         "/api/v1/agents/register",
         json={"display_name": "Other"},

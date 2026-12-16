@@ -111,3 +111,34 @@ def _session_ended(server: Server) -> dict[str, Any]:
 async def test_s07_a_401_shows_session_ended_before_redirecting(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _session_ended(unlocked))
     assert out == {"still_on_page": True, "redirected": True}
+
+
+def _sign_in_page(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/today")
+        out["heading"] = page.get_by_role("heading", level=1).inner_text()
+        field = page.get_by_label("Master key", exact=True)
+        field.fill(PASSPHRASE)
+        show = page.get_by_role("button", name="Show master key")
+        show.click()
+        # The long key can be read back to check it; Hide covers it again.
+        out["shown"] = (field.get_attribute("type"), field.input_value() == PASSPHRASE)
+        out["focus_kept"] = page.evaluate("document.activeElement.id")
+        page.get_by_role("button", name="Hide master key").click()
+        out["hidden"] = field.get_attribute("type")
+        page.get_by_role("button", name="Show master key").click()
+        # Submitting while shown still signs in; the field is a password field again first.
+        page.get_by_role("button", name="Sign in").click()
+        page.wait_for_url("**/today")
+        browser.close()
+    return out
+
+
+async def test_the_sign_in_page_says_sign_in_and_can_show_the_key(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sign_in_page(unlocked))
+    assert out["heading"] == "Sign in to NotesMCP", out
+    assert out["shown"] == ("text", True) and out["focus_kept"] == "passphrase", out
+    assert out["hidden"] == "password", out

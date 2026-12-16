@@ -82,8 +82,9 @@ async def test_turns_page_newest_first_and_count_attempts(cache: UnifiedCache) -
     assert (rest[0].outcome, rest[0].reply_message_id) == ("done", "r0")
     assert rest[0].ended_at is not None
     assert {t.id for t in await cache.list_working_agent_turns()} == {ids[1], ids[2]}
+    await cache.update_agent_turn(ids[1], outcome="failed", error="it stopped responding")
     await cache.add_agent_turn(agent_id, message_id="m1", peer="nmcp_b", attempt=2)
-    assert await cache.count_agent_turn_attempts(agent_id, "m1") == 2
+    assert await cache.list_agent_turn_errors(agent_id, "m1") == ["it stopped responding", None]
 
 
 async def test_turn_links_its_messages_and_keeps_its_steps(cache: UnifiedCache) -> None:

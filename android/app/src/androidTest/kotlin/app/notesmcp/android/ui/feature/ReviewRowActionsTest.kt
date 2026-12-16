@@ -4,9 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ChangeEntry
@@ -21,7 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Each agent change in Review can be kept or undone on its own, as on the web; Keep all is not the only way. */
+/** Review by exception on a phone: Keep all is the one Keep, and a change is undone by swiping its row left. */
 @RunWith(AndroidJUnit4::class)
 class ReviewRowActionsTest {
     @get:Rule
@@ -49,32 +53,38 @@ class ReviewRowActionsTest {
     }
 
     @Test
-    fun aChangeIsKeptOrUndoneByItself() {
+    fun aChangeIsUndoneBySwipingItLeftAndKeepsItsWholeWidth() {
         show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
-        rule.onNodeWithText("Keep").performClick()
-        rule.onNodeWithText("Undo").performClick()
-        assertEquals(listOf(InboxActionsEvent.Accept(7, "Pay rent"), InboxActionsEvent.Revert(7, "Pay rent")), sent)
-    }
-
-    @Test
-    fun keepAllSaysHowManyChangesItKeeps() {
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
-        rule.onNodeWithText("Keep 308 changes").assertExists()
-    }
-
-    @Test
-    fun aRunOfOneAgentsChangesIsKeptOrUndoneAtOnce() {
-        val run = listOf(change(9, "Buy milk", "2026-11-30T09:01:00Z"), change(8, "Call Sam", "2026-11-30T09:00:00Z"))
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"), run)
-        rule.onNodeWithText("planner agent · 2 changes").assertExists()
-        rule.onNodeWithText("Undo 2").performClick()
-        assertEquals(listOf(InboxActionsEvent.ReviewRun(listOf(9L, 8L), keep = false)), sent)
-    }
-
-    @Test
-    fun aViewOnlyKeyIsNotOfferedKeep() {
-        show(InboxActionsUiState(canWrite = false))
         rule.onNodeWithText("Keep").assertDoesNotExist()
         rule.onNodeWithText("Undo").assertDoesNotExist()
+        rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
+        assertEquals(listOf(InboxActionsEvent.Revert(7, "Pay rent")), sent)
+    }
+
+    @Test
+    fun talkBackCanUndoWithoutTheGesture() {
+        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        val undo = SemanticsMatcher("can be undone") { node ->
+            node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Undo" }
+        }
+        rule.onNode(undo).assertExists()
+    }
+
+    @Test
+    fun keepAllIsTheOnlyKeepAndARunHasNoButtonsOfItsOwn() {
+        val run = listOf(change(9, "Buy milk", "2026-11-30T09:01:00Z"), change(8, "Call Sam", "2026-11-30T09:00:00Z"))
+        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"), run)
+        rule.onNodeWithText("Keep 308 changes").assertExists()
+        rule.onNodeWithText("planner agent · 2 changes").assertDoesNotExist()
+        rule.onNodeWithText("Keep 2").assertDoesNotExist()
+        rule.onNodeWithText("Undo 2").assertDoesNotExist()
+    }
+
+    @Test
+    fun aViewOnlyKeyIsNotOfferedKeepOrTheSwipe() {
+        show(InboxActionsUiState(canWrite = false))
+        rule.onNodeWithText("Keep", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
+        assertEquals(emptyList<InboxActionsEvent>(), sent)
     }
 }

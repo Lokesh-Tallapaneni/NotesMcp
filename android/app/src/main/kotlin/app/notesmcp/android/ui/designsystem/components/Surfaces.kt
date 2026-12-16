@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -55,7 +56,11 @@ fun Divider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(Sizes.hairline).background(AppTheme.colors.line))
 }
 
-/** Pill-shaped chip. When [onClick] is set it is tappable; [selected] fills it with ink. */
+/**
+ * Pill-shaped chip. When [onClick] is set it is tappable; [selected] fills it with ink. With [onRemove] it ends in
+ * an x that is a second button of its own (an input chip): the x is drawn 16 dp but takes a 48 dp target, so the
+ * chip's layout is 48 dp tall around its 32 dp pill.
+ */
 @Composable
 fun Chip(
     label: String,
@@ -64,7 +69,10 @@ fun Chip(
     onClick: (() -> Unit)? = null,
     trailing: String? = null,
     /** What TalkBack reads instead of the label, for a chip whose tap does something else ("Remove tag #x"). */
-    description: String? = null
+    description: String? = null,
+    onRemove: (() -> Unit)? = null,
+    /** What TalkBack reads for the x ("Remove tag #x"). */
+    removeDescription: String? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -84,24 +92,52 @@ fun Chip(
                 .clip(Radii.control)
                 .background(fill)
                 .border(Sizes.hairline, colors.lineCtl, Radii.control)
-                .padding(horizontal = Spacing.md),
+                .padding(start = Spacing.md, end = if (onRemove != null) Spacing.lg else Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(label, style = AppTheme.type.secondary, color = text, maxLines = 1)
             if (trailing != null) AppText(trailing, style = AppTheme.type.secondary, color = trailingColor)
+            if (onRemove != null) {
+                // With the row's gap, the x sits centred in a 48 dp slot of its own: its target never covers the label.
+                AppIcon(
+                    R.drawable.ic_close,
+                    Modifier.padding(start = REMOVE_SLOT_GAP),
+                    tint = trailingColor,
+                    size = REMOVE_ICON
+                )
+            }
         }
     }
-    if (onClick ==
-        null
-    ) {
-        Box(modifier) { body() }
-    } else {
-        TouchTarget(onClick, modifier, role = Role.Button, interactionSource = source, description = description) {
-            body()
+    val pill: @Composable (Modifier) -> Unit = { at ->
+        if (onClick == null) {
+            Box(at) { body() }
+        } else {
+            TouchTarget(onClick, at, role = Role.Button, interactionSource = source, description = description) {
+                body()
+            }
         }
+    }
+    if (onRemove == null) {
+        pill(modifier)
+        return
+    }
+    Box(modifier.heightIn(min = Sizes.touchTarget), contentAlignment = Alignment.CenterStart) {
+        // The x's 48 dp target ends with the pill and is centred on the drawn x (16 dp of padding plus half of 16 dp).
+        pill(Modifier)
+        TouchTarget(
+            onRemove,
+            Modifier.align(Alignment.CenterEnd).size(Sizes.touchTarget),
+            description = removeDescription,
+            showFocusRing = true
+        ) {}
     }
 }
+
+private val REMOVE_ICON = 16.dp
+
+/** Added to the row's 8 dp gap so the x has 16 dp each side: 16 + 16 + 16 = the 48 dp target. */
+private val REMOVE_SLOT_GAP = 8.dp
 
 /** Round avatar for a person (initials) or a square one for an agent (mono). */
 @Composable

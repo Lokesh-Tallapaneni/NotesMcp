@@ -145,7 +145,7 @@ def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
 
 
 def test_phone_tab_strips_stay_on_one_line() -> None:
-    phone = CSS[CSS.index("@media (max-width: 860px)") :]
+    phone = CSS[CSS.index("@media (max-width: 599.98px) {\n  :root {") :]
     tabs = _block(phone, "  .tabs {")
     assert "flex-wrap: nowrap" in tabs and "overflow-x: auto" in tabs
 
@@ -322,8 +322,8 @@ def test_toasts_name_the_item(bare: str) -> None:
 
 def test_deleting_a_tag_names_how_many_items_carry_it() -> None:
     admin = _static_js()["admin.js"]
-    confirm = re.search(r"data-tagdel=.*?</button>", admin)
-    assert confirm is not None and "item_count" in admin[confirm.start() - 200 : confirm.end()]
+    delete = re.search(r"function deleteTag\(name\) \{.*?\n  \}", admin, re.S)
+    assert delete is not None and "item_count" in delete.group() and "itemsLine" in delete.group()
 
 
 def test_no_transition_animates_layout() -> None:

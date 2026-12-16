@@ -38,18 +38,21 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.folderName
+import app.notesmcp.android.domain.format.folderPaths
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
+import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.ErrorState
-import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
@@ -57,17 +60,17 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
-import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.LocalCloseDialog
 import app.notesmcp.android.ui.designsystem.components.StatusChip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
-import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
+import app.notesmcp.android.ui.designsystem.components.rememberCopyText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -75,7 +78,10 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogNotice
 import app.notesmcp.android.ui.feature.projects.CatalogToast
+import java.io.File
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 @Composable
@@ -83,26 +89,74 @@ fun AgentChatRoute(
     viewModel: AgentChatViewModel,
     catalog: CatalogActionsViewModel,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAdded: (AddedItem) -> Unit = {},
+    focusPost: String? = null,
+    exportChat: (suspend (Chat) -> AppResult<File>)? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.saved) {
+        val saved = state.saved ?: return@LaunchedEffect
+        onAdded(saved)
+        viewModel.onEvent(ChatEvent.SavedShown)
+    }
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     // Read again whenever the screen comes back; the live stream keeps it current while it is shown.
-    WhileVisible(viewModel) { viewModel.onEvent(ChatEvent.Refresh) }
+    WhileVisible(viewModel) {
+        viewModel.onEvent(ChatEvent.Refresh)
+        viewModel.onEvent(ChatEvent.Shown(true))
+        try {
+            awaitCancellation()
+        } finally {
+            viewModel.onEvent(ChatEvent.Shown(false))
+        }
+    }
     LaunchedEffect(state.closed) { if (state.closed) onBack() }
-    val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent)
+    // A toast already showing when the chat opened (say, the Undo of its own archive) never closes it.
+    val noticeOnArrival = remember { catalogState.notice?.id }
+    LaunchedEffect(catalogState.notice) {
+        val chatId = state.chat?.id ?: return@LaunchedEffect
+        if (archivedHere(catalogState.notice, chatId, noticeOnArrival)) viewModel.onEvent(ChatEvent.Archived)
+    }
+    val share = exportChat?.let { rememberChatShare(it) }
+    val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack)
+        AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
         ChatToast(state, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** Start, stop and restart the agents of a chat, through the same admin actions as before. */
-internal class AgentActions(val allowed: Boolean, val onCatalog: (CatalogEvent) -> Unit) {
+/**
+ * Start, stop and restart the agents of a chat, through the same admin actions as before; [share] hands the
+ * chat as Markdown to another app (null where the screen cannot).
+ */
+internal class AgentActions(
+    val allowed: Boolean,
+    val onCatalog: (CatalogEvent) -> Unit,
+    val share: ((Chat) -> Unit)? = null
+) {
     fun run(agentId: String, name: String, action: AgentMainAction) =
         onCatalog(CatalogEvent.Run(CatalogAction.RunAgent(agentId, name, action)))
+
+    /** Asks to archive [chat]; the chat closes once the server has done it ([archivedHere]), never before. */
+    fun archive(chat: Chat) {
+        if (!allowed) {
+            onCatalog(CatalogEvent.TappedAdminOnly)
+            return
+        }
+        onCatalog(CatalogEvent.Run(CatalogAction.ArchiveChat(chat.id, chat.title)))
+    }
 }
+
+/**
+ * True when [notice] says the server archived [chatId]: only then does the open chat close. A failure keeps it open
+ * beside the error toast, and a notice older than the screen ([seenOnArrival]) is ignored.
+ */
+internal fun archivedHere(notice: CatalogNotice?, chatId: String, seenOnArrival: Long?): Boolean =
+    notice is CatalogNotice.Done &&
+        notice.id != seenOnArrival &&
+        (notice.action as? CatalogAction.ArchiveChat)?.chatId == chatId
 
 /** What is open over the chat: a sheet or a dialog. */
 private sealed interface ChatOverlay {
@@ -114,7 +168,12 @@ private sealed interface ChatOverlay {
 
     data class EditHeld(val post: ChatPost) : ChatOverlay
 
+    data class Decline(val post: ChatPost) : ChatOverlay
+
     data class EditQueued(val post: ChatPost) : ChatOverlay
+
+    /** What a long press on a post offers: Reply, and for an agent's answer, keeping it as a note or task. */
+    data class PostMenu(val post: ChatPost) : ChatOverlay
 }
 
 @Composable
@@ -122,19 +181,20 @@ internal fun AgentChatScreen(
     state: AgentChatState,
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    focusPost: String? = null
 ) {
     var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
-        ChatHeader(state, onBack, agents) { overlay = it }
-        chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) }
+        ChatHeader(state, onBack) { overlay = it }
+        chat?.takeIf { it.kind != ChatKind.DIRECT }?.let { MemberChips(it) { overlay = ChatOverlay.Mode } }
         when {
             chat == null && state.loadError != null -> ErrorState(state.loadError, { onEvent(ChatEvent.Refresh) })
             chat == null -> LoadingRows()
             else -> {
                 if (chat.paused) PausedNote(onEvent)
-                Messages(state, chat, onEvent, agents, Modifier.weight(1f)) { overlay = it }
+                Messages(state, chat, onEvent, agents, Modifier.weight(1f), focusPost) { overlay = it }
                 QueuedStrip(state, onEvent) { overlay = ChatOverlay.EditQueued(it) }
                 ChatComposer(state, onEvent)
             }
@@ -164,46 +224,24 @@ private fun SendWaitingDialog(waiting: Int, onEvent: (ChatEvent) -> Unit) {
     }
 }
 
-/** Name and who is in it; the mode (not in a direct chat), the agent's Start or Stop, and More. */
+/**
+ * Back, the name (with a direct chat's agent state under it) and ⋯, nothing else, so a long name keeps one line on a
+ * 360 dp phone. The mode is a chip on the members line; a direct agent's Start or Stop is the first choice in ⋯.
+ */
 @Composable
-private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, agents: AgentActions, open: (ChatOverlay) -> Unit) {
+private fun ChatHeader(state: AgentChatState, onBack: () -> Unit, open: (ChatOverlay) -> Unit) {
     val chat = state.chat
     PageHeader(
         title = chat?.title.orEmpty(),
         onBack = onBack,
         subtitle = chat?.takeIf { it.kind == ChatKind.DIRECT }?.let { membersLine(it) },
-        end = chat?.let {
+        end = chat?.takeIf(::hasMore)?.let {
             {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (it.kind != ChatKind.DIRECT) {
-                        AppButton(
-                            stringResource(it.mode.label()),
-                            { open(ChatOverlay.Mode) },
-                            style = ButtonStyle.QUIET,
-                            iconRes = R.drawable.ic_chevron_down
-                        )
-                    }
-                    DirectAgentButton(it, agents)
-                    if (hasMore(it)) {
-                        val more = stringResource(R.string.agents_chat_more, it.title)
-                        TouchTarget({ open(ChatOverlay.More) }, Modifier.semantics { contentDescription = more }) {
-                            AppIcon(R.drawable.ic_more, tint = AppTheme.colors.ink2)
-                        }
-                    }
-                }
+                val more = stringResource(R.string.agents_chat_more, it.title)
+                HeaderIconButton(R.drawable.ic_more, more, { open(ChatOverlay.More) })
             }
         }
     )
-}
-
-@Composable
-private fun DirectAgentButton(chat: Chat, agents: AgentActions) {
-    val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT } ?: return
-    val id = agent.agentId ?: return
-    val action = mainActionFor(agent.state)
-    Guarded(agents.allowed, { agents.onCatalog(CatalogEvent.TappedAdminOnly) }) {
-        AppButton(stringResource(action.label()), { agents.run(id, agent.name, action) }, enabled = agents.allowed)
-    }
 }
 
 private fun hasMore(chat: Chat): Boolean =
@@ -215,8 +253,12 @@ private fun membersLine(chat: Chat): String {
     val one = chat.members.singleOrNull()
     return when {
         one == null -> chat.members.joinToString(" · ") { it.name }
-        one.agentId == null -> one.stateText ?: stringResource(R.string.agents_chat_outside)
-        else -> listOf(one.stateText.orEmpty(), folderName(one.workdir)).filter { it.isNotEmpty() }.joinToString(" · ")
+        one.agentId == null ->
+            listOfNotNull(one.job, one.stateText ?: stringResource(R.string.agents_chat_outside)).joinToString(" · ")
+        else ->
+            listOf(one.job.orEmpty(), memberState(one).orEmpty(), folderName(one.workdir))
+                .filter { it.isNotEmpty() }
+                .joinToString(" · ")
     }
 }
 
@@ -225,15 +267,18 @@ private fun membersLine(chat: Chat): String {
  * is in the chat and whether each one runs. One line that scrolls sideways, like the web's header chips.
  */
 @Composable
-private fun MemberChips(chat: Chat) {
+private fun MemberChips(chat: Chat, onMode: () -> Unit) {
     val colours = chipColours(chat.members.map { it.prefix })
     val outside = stringResource(R.string.agents_chat_outside)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(
             rememberScrollState()
         ).padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // Approve each or Auto leads the line and opens the same choice the header used to hold.
+        Chip(stringResource(chat.mode.label()), onClick = onMode, trailing = "▾")
         chat.members.forEach { member ->
             val (text, background) = AppTheme.colors.agentChip(colours.getValue(member.prefix))
             Row(
@@ -247,11 +292,20 @@ private fun MemberChips(chat: Chat) {
             ) {
                 AgentStateMark(member.state ?: AgentState.UNKNOWN)
                 AppText(member.name, style = AppTheme.type.captionLabel, color = text, maxLines = 1)
+                member.job?.let {
+                    AppText(
+                        it,
+                        Modifier.widthIn(max = Sizes.tableCellMax),
+                        style = AppTheme.type.caption,
+                        color = AppTheme.colors.ink2,
+                        maxLines = 1
+                    )
+                }
                 folderName(member.workdir).takeIf { it.isNotEmpty() }?.let {
                     AppText(it, style = AppTheme.type.caption, color = AppTheme.colors.ink3, maxLines = 1)
                 }
                 AppText(
-                    member.stateText ?: outside,
+                    memberState(member) ?: outside,
                     style = AppTheme.type.caption,
                     color = AppTheme.colors.ink2,
                     maxLines = 1
@@ -290,6 +344,7 @@ private fun Messages(
     onEvent: (ChatEvent) -> Unit,
     agents: AgentActions,
     modifier: Modifier,
+    focusPost: String?,
     open: (ChatOverlay) -> Unit
 ) {
     val list = rememberLazyListState()
@@ -299,9 +354,12 @@ private fun Messages(
     val earlierRow = if (state.hasEarlier) 1 else 0
     val count = earlierRow + posts.size + answers.size
     val follow = rememberFollow(list, posts.size, count, answers.sumOf { it.text.length + it.steps.size })
+    val flashing = focusedPost(focusPost, state, list, follow, onEvent)
     val actions = PostActions(
         onEvent = onEvent,
         onEdit = { open(ChatOverlay.EditHeld(it)) },
+        onDecline = { open(ChatOverlay.Decline(it)) },
+        onMore = { open(ChatOverlay.PostMenu(it)) },
         onJump = { id ->
             val index = posts.indexOfFirst { it.id == id }
             if (index >= 0) scope.launch { list.animateScrollToItem(earlierRow + index) }
@@ -330,7 +388,7 @@ private fun Messages(
                     }
                 }
                 items(posts.size, key = { "post:${posts[it].id}" }, contentType = { "post" }) { index ->
-                    PostBubble(posts[index], chat, state, actions)
+                    FoundTint(posts[index].id == flashing) { PostBubble(posts[index], chat, state, actions) }
                 }
                 items(answers.size, key = { answerKey(answers[it].agentId) }, contentType = { "answer" }) { index ->
                     val answer = answers[index]
@@ -385,7 +443,7 @@ private fun answerAboveTop(list: LazyListState): String? {
 
 /** Whether the list follows the newest message, and how many arrived while it did not. */
 @Stable
-private class ChatFollow {
+internal class ChatFollow {
     var following by mutableStateOf(true)
     var unseen by mutableIntStateOf(0)
 
@@ -473,10 +531,21 @@ private fun Overlays(
     }
     BottomSheet(visible = overlay == ChatOverlay.More, onDismiss = close) {
         SheetTitle(chat.title)
-        MoreChoices(chat, onEvent, agents, show)
+        FolderPaths(chat)
+        MoreChoices(chat, agents, show)
+    }
+    val menuPost = (overlay as? ChatOverlay.PostMenu)?.post
+    BottomSheet(visible = menuPost != null, onDismiss = close) {
+        if (menuPost != null) PostMenuChoices(menuPost, onEvent, close)
     }
     val save = stringResource(R.string.action_save)
     when (overlay) {
+        is ChatOverlay.Decline -> DeclineDialog(
+            overlay.post.author,
+            overlay.post.recipients.joinToString(", ") { it.name },
+            enabled = true,
+            onDismiss = close
+        ) { onEvent(ChatEvent.Decline(overlay.post, it)) }
         ChatOverlay.Rename -> TextDialog(
             TextEdit(stringResource(R.string.agents_chat_rename_title, chat.title), chat.title, save),
             close
@@ -497,11 +566,43 @@ private fun Overlays(
     }
 }
 
+/** Where the chat's agents work, in full with Copy, as the web's folder button does. */
 @Composable
-private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
+private fun FolderPaths(chat: Chat) {
+    val copy = rememberCopyText()
+    val named = chat.kind != ChatKind.DIRECT
+    folderPaths(chat.members).forEach { (name, path) ->
+        val said = stringResource(R.string.code_copied, path)
+        val label = stringResource(R.string.agents_chat_copy_folder, path)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (named) RowDetail(name)
+                AppText(path, style = AppTheme.type.caption)
+            }
+            AppButton(
+                stringResource(R.string.action_copy),
+                { copy(path, said) },
+                Modifier.semantics { contentDescription = label },
+                style = ButtonStyle.QUIET
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreChoices(chat: Chat, agents: AgentActions, show: (ChatOverlay?) -> Unit) {
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
+        val action = mainActionFor(agent.state)
+        ChoiceButton(stringResource(action.label())) {
+            close()
+            if (agents.allowed) agents.run(id, agent.name, action) else agents.onCatalog(CatalogEvent.TappedAdminOnly)
+        }
         ChoiceButton(stringResource(R.string.agents_restart)) {
             close()
             agents.run(id, agent.name, AgentMainAction.RESTART)
@@ -509,9 +610,34 @@ private fun MoreChoices(chat: Chat, onEvent: (ChatEvent) -> Unit, agents: AgentA
     }
     if (chat.kind == ChatKind.GROUP) {
         ChoiceButton(stringResource(R.string.agents_chat_rename)) { show(ChatOverlay.Rename) }
-        ChoiceButton(stringResource(R.string.agents_chat_archive)) {
+    }
+    agents.share?.let { share ->
+        ChoiceButton(stringResource(R.string.agents_chat_share)) {
             close()
-            onEvent(ChatEvent.Archive)
+            share(chat)
+        }
+    }
+    ChoiceButton(stringResource(R.string.agents_chat_archive)) {
+        close()
+        agents.archive(chat)
+    }
+}
+
+@Composable
+private fun PostMenuChoices(post: ChatPost, onEvent: (ChatEvent) -> Unit, close: () -> Unit) {
+    SheetTitle(post.author)
+    ChoiceButton(stringResource(R.string.agents_chat_reply)) {
+        close()
+        onEvent(ChatEvent.ReplyTo(post))
+    }
+    if (post.isAnswer) {
+        ChoiceButton(stringResource(R.string.agents_chat_save_note)) {
+            close()
+            onEvent(ChatEvent.Save(post, asTask = false))
+        }
+        ChoiceButton(stringResource(R.string.agents_chat_save_task)) {
+            close()
+            onEvent(ChatEvent.Save(post, asTask = true))
         }
     }
 }
@@ -567,7 +693,6 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.MODE_APPROVE -> stringResource(R.string.agents_toast_approve, w[0])
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
-        ChatNotice.Kind.ARCHIVED -> stringResource(R.string.agents_toast_archived, w[0])
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()
     }
 }

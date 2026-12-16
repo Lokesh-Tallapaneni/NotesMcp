@@ -67,3 +67,30 @@ async def test_s01_chips_appear_while_typing_and_can_be_undone(seeded: Seeded) -
     assert created["tag_ids"] == [] and out["box_after"] == ""
     assert out["plain_hidden"] is True and out["cleared_hidden"] is True
     assert "×" in out["time_chip"] and (":" in out["time_chip"] or "AM" in out["time_chip"].upper())
+
+
+def _undo_day_and_time(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        box = page.locator("#capture-input")
+        box.fill("Call Sam tomorrow 16:00")
+        due = page.locator("#capture-chips .chip", has_text="Due")
+        expect(due).to_be_visible()
+        due.click()
+        expect(due).to_have_count(0)
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/v1/items") and r.request.method == "POST"
+        ) as made:
+            box.press("Enter")
+        created: dict[str, Any] = made.value.json()
+        browser.close()
+    return created
+
+
+async def test_undoing_a_day_and_time_due_chip_keeps_both_as_words(seeded: Seeded) -> None:
+    created = await asyncio.to_thread(_in_browser_thread, lambda: _undo_day_and_time(seeded))
+    # The 16:00 used to be read again on its own, as a due time today.
+    assert created["title"] == "Call Sam tomorrow 16:00"
+    assert created.get("due_at") is None

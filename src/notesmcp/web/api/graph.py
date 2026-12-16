@@ -54,10 +54,23 @@ async def api_tree_level(
     attention: bool = False,
     limit: int = graph_service.TREE_PAGE,
     cursor: str | None = None,
+    project_id: str | None = None,
+    q: str | None = None,
 ) -> TreeLevelResponse:
-    """One level of the parent/child tree (top level or one item's children), a page at a time."""
+    """One level of the parent/child tree (top level or one item's children), a page at a time.
+
+    ``project_id`` keeps one project's tree; ``q`` keeps the matches with their parents and
+    children.
+    """
     level = await graph_service.tree_level(
-        agg, parent_id=parent_id, loose=loose, attention=attention, limit=limit, cursor=cursor
+        agg,
+        parent_id=parent_id,
+        loose=loose,
+        attention=attention,
+        limit=limit,
+        cursor=cursor,
+        project_id=project_id,
+        q=q,
     )
     return TreeLevelResponse.model_validate(level)
 

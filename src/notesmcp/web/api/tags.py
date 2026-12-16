@@ -13,7 +13,9 @@ from notesmcp.services.pagination import clip_limit, paged_window, query_fingerp
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
+    TagChangedResponse,
     TagCountResponse,
+    TagDeletedResponse,
     TagsListResponse,
 )
 
@@ -61,6 +63,13 @@ async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
     return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
 
 
+async def _with_change(
+    svc: AggregatorService, tag: Tag, change_id: int | None
+) -> TagChangedResponse:
+    counted = await _with_count(svc, tag)
+    return TagChangedResponse(**counted.model_dump(), change_id=change_id)
+
+
 @router.post(
     "",
     expose_as_mcp_tool=True,
@@ -93,9 +102,10 @@ async def rename_tag(
     svc: Agg,
     tag_id: str,
     name: Annotated[str, Body(embed=True)],
-) -> TagCountResponse:
-    """Rename a local tag."""
-    return await _with_count(svc, await svc.rename_tag(tag_id, name))
+) -> TagChangedResponse:
+    """Rename a local tag; answers it with the change that undoes it."""
+    tag, change_id = await svc.rename_tag(tag_id, name)
+    return await _with_change(svc, tag, change_id)
 
 
 @router.post(
@@ -113,9 +123,10 @@ async def merge_tags(
     svc: Agg,
     tag_id: str,
     into_id: Annotated[str, Body(embed=True)],
-) -> TagCountResponse:
+) -> TagChangedResponse:
     """Fold one local tag into another."""
-    return await _with_count(svc, await svc.merge_tags(tag_id, into_id))
+    tag, change_id = await svc.merge_tags(tag_id, into_id)
+    return await _with_change(svc, tag, change_id)
 
 
 @router.delete(
@@ -128,14 +139,13 @@ async def merge_tags(
         "Delete a tag: it is removed from every item. Tags on synced provider items are "
         "refused: change those at the source."
     ),
-    status_code=204,
 )
 async def delete_tag(
     svc: Agg,
     tag_id: str,
-) -> None:
+) -> TagDeletedResponse:
     """Delete a local tag."""
-    await svc.delete_tag(tag_id)
+    return TagDeletedResponse(change_id=await svc.delete_tag(tag_id))
 
 
 __all__ = ["router"]

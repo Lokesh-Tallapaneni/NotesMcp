@@ -1,10 +1,9 @@
 """In-process wake-up registry for receive_messages waiters.
 
-Each receiver prefix gets one ``asyncio.Event``. ``send_message`` sets the
-recipient's event after the SQLite commit; ``receive_messages(wait_secs > 0)``
-awaits the event with a timeout. Multiple concurrent waiters on the same
-prefix all wake on a single send (the writer sets-and-clears the event so
-new waiters block again immediately).
+Each receiver prefix gets one ``asyncio.Event`` and a wake count. ``send_message`` wakes the
+recipient after the commit; a waiter holds a ``Wakeup`` from ``waiting()`` and awaits it with a
+timeout. Every waiter on the prefix wakes on a single send, and a wake that lands while a waiter
+is still reading its inbox (before it awaits) is counted, so its next ``wait()`` returns at once.
 
 Single-process only — if the deploy ever splits into multiple workers, swap
 this for a Redis pub/sub adapter. ``messaging.py`` does not need to change.
@@ -26,11 +25,28 @@ from typing import Final
 _MAX_EVENTS: Final[int] = 1024
 
 
+class Wakeup:
+    """One waiter's view of a prefix: ``wait()`` returns for each wake it has not seen yet."""
+
+    def __init__(self, registry: WakeRegistry, prefix: str) -> None:
+        self._registry = registry
+        self._prefix = prefix
+        self._event = registry.subscribe(prefix)
+        self._seen = registry.wake_count(prefix)
+
+    async def wait(self) -> None:
+        """Return once a wake has come since the last ``wait()`` (or since ``waiting()``)."""
+        if self._registry.wake_count(self._prefix) == self._seen:
+            await self._event.wait()
+        self._seen = self._registry.wake_count(self._prefix)
+
+
 class WakeRegistry:
     """Lazy per-prefix ``asyncio.Event`` map for receiver wake-up."""
 
     def __init__(self) -> None:
         self._events: dict[str, asyncio.Event] = {}
+        self._wakes: Counter[str] = Counter()
         self._waiting: Counter[str] = Counter()
         self.closing = False
 
@@ -43,13 +59,19 @@ class WakeRegistry:
             self._events[prefix] = event
         return event
 
+    def wake_count(self, prefix: str) -> int:
+        """How many times ``prefix`` has been woken (since its entry was created)."""
+        return self._wakes[prefix]
+
     @asynccontextmanager
-    async def waiting(self, prefix: str) -> AsyncIterator[asyncio.Event]:
-        """Subscribe for the duration of a wait; the entry cannot be trimmed while waited on."""
-        event = self.subscribe(prefix)
+    async def waiting(self, prefix: str) -> AsyncIterator[Wakeup]:
+        """Subscribe for the duration of a wait; the entry cannot be trimmed while waited on.
+
+        Enter it before reading the inbox: a wake that lands during the read is not lost.
+        """
         self._waiting[prefix] += 1
         try:
-            yield event
+            yield Wakeup(self, prefix)
         finally:
             self._waiting[prefix] -= 1
             if self._waiting[prefix] <= 0:
@@ -65,13 +87,15 @@ class WakeRegistry:
         event = self._events.get(prefix)
         if event is None:
             return
+        self._wakes[prefix] += 1
         event.set()
         event.clear()
 
     def wake_all(self) -> None:
         """Wake every waiting receiver (used on shutdown so long-polls return at once)."""
         self.closing = True
-        for event in list(self._events.values()):
+        for prefix, event in list(self._events.items()):
+            self._wakes[prefix] += 1
             event.set()
             event.clear()
 
@@ -89,6 +113,7 @@ class WakeRegistry:
         droppable = [key for key in self._events if key not in self._waiting]
         for old_key in droppable[:to_drop]:
             self._events.pop(old_key, None)
+            self._wakes.pop(old_key, None)
 
 
-__all__ = ["WakeRegistry"]
+__all__ = ["WakeRegistry", "Wakeup"]

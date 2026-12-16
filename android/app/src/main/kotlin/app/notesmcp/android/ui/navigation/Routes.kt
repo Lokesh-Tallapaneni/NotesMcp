@@ -28,6 +28,10 @@ internal object BackStack {
 
     fun pop(stack: List<DetailRoute>): List<DetailRoute> = stack.dropLast(1)
 
+    /** A page opened from the list pane replaces whatever was open beside it, keeping the [depth] pages of the list. */
+    fun openBeside(stack: List<DetailRoute>, depth: Int, route: DetailRoute): List<DetailRoute> =
+        stack.take(depth) + route
+
     /**
      * Whether [route] is opened from a list (a top-level screen, a record type, or the list beside an item), so the
      * list it names becomes the one to step through; opened from a page, the list stays as it was.
@@ -58,8 +62,8 @@ sealed interface DetailRoute {
     /** The form that adds a record of a type, or changes [recordId]. */
     data class RecordForm(val projectId: String, val typeName: String, val recordId: String?) : DetailRoute
 
-    /** One chat with agents, opened from the Agents screen. */
-    data class AgentChat(val id: String) : DetailRoute
+    /** One chat with agents, opened from the Agents screen; at [postId] when a search found it. */
+    data class AgentChat(val id: String, val postId: String? = null) : DetailRoute
 
     /** The Waiting to send list. */
     data object Queue : DetailRoute
@@ -75,7 +79,7 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
-        is AgentChat -> "agentchat:$id"
+        is AgentChat -> postId?.let { listOf("agentchatpost", it, id).joinToString(FIELD) } ?: "agentchat:$id"
         is Record -> "record:$id"
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
@@ -90,6 +94,7 @@ sealed interface DetailRoute {
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
             text.startsWith("agentchat:") -> AgentChat(text.removePrefix("agentchat:"))
+            text.startsWith("agentchatpost$FIELD") -> text.split(FIELD, limit = 3).let { AgentChat(it[2], it[1]) }
             text.startsWith("record:") -> Record(text.removePrefix("record:"))
             text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
             text.startsWith("recordform$FIELD") -> recordFormOf(text)

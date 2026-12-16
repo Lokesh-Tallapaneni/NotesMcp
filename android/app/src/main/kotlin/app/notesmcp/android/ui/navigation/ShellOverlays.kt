@@ -35,7 +35,7 @@ internal fun QuickAdd(
     scope: String,
     session: Int,
     visible: Boolean,
-    asTask: Boolean?,
+    opening: QuickAddOpening,
     onSaved: (AddedItem) -> Unit,
     onClose: () -> Unit
 ) {
@@ -44,7 +44,11 @@ internal fun QuickAdd(
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
     val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
-    LaunchedEffect(visible) { if (visible) viewModel.onEvent(QuickAddEvent.Opened(asTask)) }
+    val tags by container.readRepository.tags().observe().collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(tags) { tags?.let { viewModel.setTags(it.value) } }
+    LaunchedEffect(visible) {
+        if (visible) viewModel.onEvent(QuickAddEvent.Opened(opening.asTask, opening.projectId))
+    }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
         val text = shared ?: return@LaunchedEffect
@@ -57,13 +61,19 @@ internal fun QuickAdd(
 
 private const val MAX_SHARED_TEXT = 2000
 
+/** How the sheet was opened: the kind the screen lists, and the project whose page it was opened from. */
+internal data class QuickAddOpening(val asTask: Boolean?, val projectId: String?)
+
 /** Names what was captured and where it went ("Added to Inbox: Buy milk"), with Undo; offline it says not sent. */
 @Composable
-internal fun AddedToast(item: AddedItem?, session: Int, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
+internal fun AddedToast(item: AddedItem?, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
     val text = item?.let { addedText(it) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ToastHost(
-            message = item?.let { ToastMessage(session.toLong(), text.orEmpty(), undo = { onUndo(it) }) },
+            // Keyed by the item, so each of several added from one sheet (Add another) gets its own toast.
+            message = item?.let { added ->
+                ToastMessage(added.localRef.hashCode().toLong(), text.orEmpty(), undo = { onUndo(added) })
+            },
             onDismiss = { onDone() }
         )
     }

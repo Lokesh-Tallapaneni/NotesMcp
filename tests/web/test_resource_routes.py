@@ -129,7 +129,7 @@ def test_a_tag_is_created_renamed_merged_and_deleted_by_id(client: TestClient) -
     assert clash.status_code == 409
     merged = client.post(f"/api/v1/tags/{one}/merge", json={"into_id": two}, headers=H)
     assert merged.status_code == 200 and merged.json()["name"] == "two"
-    assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 204
+    assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 200
     assert client.delete(f"/api/v1/tags/{two}", headers=H).status_code == 404
 
 

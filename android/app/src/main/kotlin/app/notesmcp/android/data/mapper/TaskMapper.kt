@@ -10,13 +10,17 @@ import app.notesmcp.android.data.local.NavCountsEntity
 import app.notesmcp.android.data.local.ScopedItem
 import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.dto.NavCountsDto
+import app.notesmcp.android.data.remote.dto.NavProjectDto
 import app.notesmcp.android.data.remote.dto.SlimTaskDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.model.NavProject
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 /** A task row from tasks/view or today/view. An unknown status is an error, never a silent default. */
 fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
@@ -101,9 +105,26 @@ fun NavCountsDto.toEntity() = NavCountsEntity(
     sourcesAttention = sourcesAttention,
     timezone = timezone,
     review = review,
-    agents = agents
+    agents = agents,
+    pagesInUse = pagesInUse?.joinToString(","),
+    projects = navProjectsJson.encodeToString(NAV_PROJECTS, projects)
 )
 
-fun NavCountsEntity.toDomain() = NavCounts(inbox, tasks, notes, today, sourcesAttention, review, agents)
+fun NavCountsEntity.toDomain() = NavCounts(
+    inbox,
+    tasks,
+    notes,
+    today,
+    sourcesAttention,
+    review,
+    agents,
+    pagesInUse = pagesInUse?.split(",")?.filter { it.isNotEmpty() }?.toSet(),
+    projects = projects?.let { stored ->
+        navProjectsJson.decodeFromString(NAV_PROJECTS, stored).map { NavProject(it.id, it.name, it.starred) }
+    }.orEmpty()
+)
+
+private val navProjectsJson = Json { ignoreUnknownKeys = true }
+private val NAV_PROJECTS = ListSerializer(NavProjectDto.serializer())
 
 private const val UNKNOWN_SOURCE = "local"

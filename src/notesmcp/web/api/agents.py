@@ -13,6 +13,8 @@ here. Loopback callers without a key fall back to the reserved
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Annotated
 
@@ -21,13 +23,10 @@ from veloce import APIRouter, Body, Request
 from notesmcp.agents.chat_routing import delivery_status
 from notesmcp.agents.messaging import ACTIVE_AGENT_WINDOW, MAX_LIST_LIMIT
 from notesmcp.agents.messaging import (
-    ack as msg_ack,
+    ack_many as msg_ack_many,
 )
 from notesmcp.agents.messaging import (
-    drain_inbox as msg_drain_inbox,
-)
-from notesmcp.agents.messaging import (
-    has_unacked as msg_has_unacked,
+    drain_page as msg_drain_page,
 )
 from notesmcp.agents.messaging import (
     list_agents as msg_list_agents,
@@ -47,7 +46,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send_post as msg_send_post,
 )
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotesMCPError, ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
@@ -58,6 +57,7 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_after_cursor,
 )
+from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -71,6 +71,7 @@ from notesmcp.web.deps import (
     needs_scope,
 )
 from notesmcp.web.schemas import (
+    AgentAckResponse,
     AgentBroadcastResponse,
     AgentDrainResponse,
     AgentListResponse,
@@ -88,6 +89,16 @@ from notesmcp.web.schemas import (
 router = APIRouter(prefix="/agents", tags=["agents"])
 
 
+@contextmanager
+def _counting_refusals(request: Request) -> Iterator[None]:
+    """Count a refused agent send in /metrics by its error code, then let it through."""
+    try:
+        yield
+    except NotesMCPError as exc:
+        app_state.agent_send_refusals(request.app).record(exc.code)
+        raise
+
+
 # The register answer lists at most this many peers; list_agents has the rest.
 MAX_WELCOME_PEERS = 50
 
@@ -101,22 +112,26 @@ MAX_WELCOME_PEERS = 50
         "Start of agent messaging: this server connects multiple AI agents. Call once per "
         "session to introduce yourself; the answer lists online peers (refresh with "
         "`list_agents`). Your identity is your API-key prefix; display_name is for "
-        "people. Safe to repeat."
+        "people; about is one line on what you do, for peers. Safe to repeat."
     ),
 )
 async def register_agent(
     request: Request,
     display_name: Annotated[str, Body(embed=True)],
+    about: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentRegisterResponse:
-    """Set the caller's display name for the agent directory."""
+    """Set the caller's display name, and what it does, for the agent directory."""
     require_text(display_name, "display_name")
+    optional_text(about, "about")
     cache, _ = get_cache_and_wake(request)
-    me = await msg_register(cache, prefix=get_identity(request), display_name=display_name)
+    me = await msg_register(
+        cache, prefix=get_identity(request), display_name=display_name, about=about
+    )
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
     return AgentRegisterResponse(
         **asdict(me),
         peers=[
-            AgentPeerResponse(prefix=a.prefix, display_name=a.display_name)
+            AgentPeerResponse(prefix=a.prefix, display_name=a.display_name, about=a.about)
             for a in others[:MAX_WELCOME_PEERS]
         ],
         # Peer names stay in `peers`, never in this prose: another agent chose them.
@@ -143,8 +158,9 @@ async def register_agent(
     mcp_description=(
         "Send a message to another agent (to_prefix from `list_agents`); reply_to threads it, "
         "chat picks the chat (default: your current one). Body up to 64 KiB. status: "
-        "delivered, queued, or waiting_for_approval (held until the person approves; don't "
-        "wait for a reply). idempotency_key stops a retry sending twice."
+        "delivered, queued, waiting_for_approval (held until the person approves; don't "
+        "wait for a reply) or waiting_for_usage_limit (answered after its quota resets). "
+        "idempotency_key stops a retry sending twice."
     ),
 )
 async def send_message(
@@ -164,16 +180,17 @@ async def send_message(
     cache, wake = get_cache_and_wake(request)
 
     async def send() -> AgentSendResponse:
-        post = await msg_send_post(
-            cache,
-            wake,
-            from_prefix=get_identity(request),
-            to_prefixes=[to_prefix],
-            body=body,
-            reply_to=reply_to,
-            chat_id=chat,
-            publish_event=get_event_publisher(request),
-        )
+        with _counting_refusals(request):
+            post = await msg_send_post(
+                cache,
+                wake,
+                from_prefix=get_identity(request),
+                to_prefixes=[to_prefix],
+                body=body,
+                reply_to=reply_to,
+                chat_id=chat,
+                publish_event=get_event_publisher(request),
+            )
         return AgentSendResponse(
             **asdict(post.messages[0]),
             chat_id=post.chat_id,
@@ -223,9 +240,8 @@ async def get_current_agent(request: Request) -> AgentWhoamiResponse:
     expose_as_mcp_tool=True,
     summary="Broadcast message",
     mcp_description=(
-        "Send one message to every other registered agent. Recipients whose unacked queue is "
-        "full are skipped and listed in `skipped` with the reason. idempotency_key stops a "
-        "retry sending twice."
+        "Message every other agent. held: copies awaiting approval; skipped: unreached, with "
+        "why. 3 at once, then 1 per 10 s. idempotency_key stops a retry sending twice."
     ),
     dependencies=[needs_scope("write")],
 )
@@ -242,10 +258,12 @@ async def broadcast_message(
     me = get_identity(request)
 
     async def fan_out() -> AgentBroadcastResponse:
-        sent = await service.broadcast(
-            cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
-        )
-        return AgentBroadcastResponse(sent_to=sent.sent_to, skipped=sent.skipped)
+        with _counting_refusals(request):
+            app_state.broadcast_limiter(request.app).check(me)
+            sent = await service.broadcast(
+                cache, wake, from_prefix=me, body=body, publish_event=get_event_publisher(request)
+            )
+        return AgentBroadcastResponse(sent_to=sent.sent_to, held=sent.held, skipped=sent.skipped)
 
     return await create_once(
         agg,
@@ -297,23 +315,23 @@ async def receive_messages(
 
 @router.post(
     "/ack",
-    dependencies=[needs_scope("write")],
+    # Only the caller's own inbox: a read key may empty it, as the service allows.
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Acknowledge messages",
     mcp_description=(
-        "Mark a message addressed to you as handled (another agent's message is not_found). "
-        "Ack every message you process: backpressure blocks a sender with 1000 unacked "
-        "messages to you. A second ack does nothing."
+        "Mark messages to you as handled: message_ids (1-500), all or none; another agent's "
+        "is not_found. Ack all you process: backpressure blocks a sender at 1000 unacked."
     ),
 )
 async def ack_messages(
     request: Request,
-    message_id: Annotated[str, Body(embed=True)],
-) -> AgentMessageResponse:
-    """Mark a message as read."""
+    message_ids: Annotated[list[str], Body(embed=True)],
+) -> AgentAckResponse:
+    """Mark messages as read."""
     cache, _ = get_cache_and_wake(request)
-    msg = await msg_ack(cache, prefix=get_identity(request), message_id=message_id)
-    return AgentMessageResponse(**asdict(msg))
+    msgs = await msg_ack_many(cache, prefix=get_identity(request), message_ids=message_ids)
+    return AgentAckResponse(acked=[m.id for m in msgs])
 
 
 @router.get(
@@ -382,31 +400,34 @@ async def list_messages(
 
 @router.post(
     "/drain",
-    dependencies=[needs_scope("write")],
+    # Only the caller's own inbox: a read key may empty it, as the service allows.
+    dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Drain messages",
     mcp_description=(
-        "Fetch and ack your unacked messages in one atomic call (max_messages 1 to 500), "
-        "for a push handler on the /api/v1/agents/ws WebSocket. No cursor, no wait. "
-        "Not idempotent: each message is returned once, by the call that acks it. "
-        "truncated=true means more remain: call again."
+        "Unread messages (max_messages 1-500) for a /api/v1/agents/ws push handler. ack=<lease "
+        "returned> acks them, else back in 10 min; ack_through=<last id handled> acks to it, "
+        "resends the rest. truncated=true: more remain."
     ),
 )
 async def drain_messages(
     request: Request,
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
+    ack: Annotated[str | None, Body(None, embed=True)] = None,
+    ack_through: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentDrainResponse:
-    """Fetch + ack unacked messages for the caller (bounded per call)."""
+    """Lease the caller's next unread messages, acking the batch the caller names."""
     cache, _ = get_cache_and_wake(request)
     prefix = get_identity(request)
-    # Above 500 is read as 500; under 1 is refused, as a drain acks what it returns.
+    # Above 500 is read as 500; under 1 is refused.
     cap = min(max_messages, 500)
-    # Ack only what is returned; anything left stays unacked for the next call.
-    msgs = await msg_drain_inbox(cache, prefix=prefix, max_messages=cap)
-    truncated = len(msgs) == cap and await msg_has_unacked(cache, prefix=prefix)
+    page = await msg_drain_page(
+        cache, prefix=prefix, max_messages=cap, ack=ack, ack_through=ack_through
+    )
     return AgentDrainResponse(
-        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
-        truncated=truncated,
+        messages=[AgentMessageResponse(**asdict(m)) for m in page.messages],
+        truncated=page.more,
+        lease=page.lease,
     )
 
 

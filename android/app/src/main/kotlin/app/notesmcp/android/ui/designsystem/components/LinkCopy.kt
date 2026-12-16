@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -35,9 +36,8 @@ fun AnnotatedString.linkAddressAt(offset: Int): String? {
 @Composable
 fun Modifier.copyLinkOnLongPress(text: AnnotatedString, layout: () -> TextLayoutResult?): Modifier {
     if (!text.hasLinkAnnotations(0, text.length)) return this
-    val clipboard = LocalClipboardManager.current
+    val copy = rememberCopyText()
     val haptic = LocalHapticFeedback.current
-    val context = LocalContext.current
     val config = LocalViewConfiguration.current
     val copiedMessage = stringResource(R.string.link_copied)
     return pointerInput(text) {
@@ -56,12 +56,8 @@ fun Modifier.copyLinkOnLongPress(text: AnnotatedString, layout: () -> TextLayout
                 }
             } == null
             if (!held) return@awaitEachGesture
-            clipboard.setText(AnnotatedString(address))
+            copy(address, copiedMessage)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            // Android 13+ shows its own "copied" chip; earlier versions get a short note.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
-            }
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
@@ -74,4 +70,19 @@ private fun linkUnder(text: AnnotatedString, layout: TextLayoutResult, position:
     val offset = layout.getOffsetForPosition(position)
     // The layout answers with the nearest character; only a touch that lands on the text itself counts.
     return text.linkAddressAt(offset)?.takeIf { layout.getBoundingBox(offset).contains(position) }
+}
+
+/** Copies text and says so in [said]; Android 13+ shows its own "copied" chip, earlier versions a short note. */
+@Composable
+fun rememberCopyText(): (text: String, said: String) -> Unit {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    return remember(clipboard, context) {
+        { text, said ->
+            clipboard.setText(AnnotatedString(text))
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 }

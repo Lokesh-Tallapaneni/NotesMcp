@@ -46,7 +46,6 @@ import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** The server's read calls, one function per endpoint. Paths come from [Endpoints]. */
@@ -310,21 +309,15 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRevert(changeId))
 
+    suspend fun restoreChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRestore(changeId))
+
     suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =
         client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to TASKS_SCOPE), SavedViewsDto.serializer())
 
-    /** [state] values are strings except the two switches, which the server stores as booleans. */
-    suspend fun createSavedView(name: String, state: Map<String, String>, idempotencyKey: String): AppResult<Unit> =
-        client.post(
-            Endpoints.SAVED_VIEWS,
-            savedViewBody(name, state, idempotencyKey),
-            strategy = JsonElement.serializer()
-        ).map { }
-
-    suspend fun deleteSavedView(id: String): AppResult<Unit> =
-        client.delete(Endpoints.savedView(id), strategy = JsonElement.serializer()).map { }
+    /** Saving, renaming and deleting the Tasks views. */
+    val savedViewEdits: SavedViewsApi = SavedViewsApi(client)
 
     /** Links between items and the edges that make one item wait on another. */
     val relations: RelationsApi = RelationsApi(client)
@@ -400,23 +393,6 @@ class NotesApi(private val client: ApiClient) {
         private const val GRAPH_PAGE = 2000
     }
 }
-
-private val SWITCH_KEYS = setOf("showDone", "mine")
-
-/** The request body for a new saved view; the server refuses a switch sent as text. */
-internal fun savedViewBody(name: String, state: Map<String, String>, idempotencyKey: String): String = buildJsonObject {
-    put("scope", TASKS_SCOPE)
-    put("name", name)
-    put("idempotency_key", idempotencyKey)
-    put(
-        "state",
-        buildJsonObject {
-            state.forEach { (key, value) ->
-                if (key in SWITCH_KEYS) put(key, value == "true") else put(key, value)
-            }
-        }
-    )
-}.toString()
 
 /** The first page asks for the total; a later one names the cursor it continues from. */
 private fun MutableMap<String, String>.firstWithTotal(cursor: String?) {

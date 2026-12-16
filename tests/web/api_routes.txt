@@ -22,6 +22,8 @@ GET /activity
 GET /agents
 GET /api/ui/agent-chats/list
 GET /api/ui/agent-chats/posts/{post_id}/steps
+GET /api/ui/agent-chats/search
+GET /api/ui/agent-chats/{chat_id}/export
 GET /api/ui/agent-chats/{chat_id}/view
 GET /api/ui/items/{item_id}/view
 GET /api/ui/map
@@ -78,6 +80,7 @@ GET /api/v1/record-search
 GET /api/v1/record-types
 GET /api/v1/records/{record_id}
 GET /api/v1/records/{record_id}/comments
+GET /api/v1/records/{record_id}/history
 GET /api/v1/saved-views
 GET /api/v1/settings/api-keys
 GET /api/v1/settings/appearance
@@ -86,6 +89,7 @@ GET /api/v1/settings/database
 GET /api/v1/settings/master-key
 GET /api/v1/settings/mcp
 GET /api/v1/settings/me
+GET /api/v1/settings/phone-tabs
 GET /api/v1/settings/reach
 GET /api/v1/settings/security
 GET /api/v1/settings/sign-in-password
@@ -146,6 +150,7 @@ PATCH /api/v1/items/{item_id}/comments/{comment_id}
 PATCH /api/v1/projects/{project_id}
 PATCH /api/v1/record-types/{type_id}
 PATCH /api/v1/records/{record_id}/comments/{comment_id}
+PATCH /api/v1/saved-views/{view_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/settings/webhooks/{webhook_id}
 PATCH /api/v1/tags/{tag_id}
@@ -154,6 +159,7 @@ POST /api/v1/agent-chats/messages/approve
 POST /api/v1/agent-chats/messages/{message_id}/decline
 POST /api/v1/agent-chats/messages/{message_id}/send-edited
 POST /api/v1/agent-chats/{chat_id}/posts
+POST /api/v1/agent-chats/{chat_id}/read
 POST /api/v1/agent-sessions
 POST /api/v1/agent-sessions/pairs/resume
 POST /api/v1/agent-sessions/{agent_id}/restart
@@ -173,6 +179,7 @@ POST /api/v1/desktop/quit
 POST /api/v1/desktop/show
 POST /api/v1/inbox/changes/accept-all
 POST /api/v1/inbox/changes/{change_id}/accept
+POST /api/v1/inbox/changes/{change_id}/restore
 POST /api/v1/inbox/changes/{change_id}/revert
 POST /api/v1/items
 POST /api/v1/items/authors
@@ -218,9 +225,11 @@ POST /settings/login
 POST /settings/logout
 POST /setup
 POST /webhooks/{source}
+PUT /api/v1/projects/{project_id}/star
 PUT /api/v1/record-types/{type_id}
 PUT /api/v1/settings/appearance
 PUT /api/v1/settings/me
+PUT /api/v1/settings/phone-tabs
 PUT /api/v1/settings/reach
 PUT /api/v1/settings/security
 PUT /api/v1/settings/sign-in-password

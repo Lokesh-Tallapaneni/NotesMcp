@@ -35,6 +35,7 @@ SECTIONS = (
     "plans",
     "repeat_rules",
     "project_targets",
+    "project_stars",
     "project_people",
     "attachments",
     "agent_rules",
@@ -143,6 +144,7 @@ async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
             {"item_id": item_id, "rule": repeats[item_id]} for item_id in sorted(repeats)
         ],
         "project_targets": await cache.list_project_targets(),
+        "project_stars": await cache.list_project_stars(),
         "project_people": await cache.list_all_local_people(),
         "attachments": await cache.list_all_attachments(),
         "agent_rules": await cache.get_agent_rules(),

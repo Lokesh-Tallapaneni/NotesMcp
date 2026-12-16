@@ -33,4 +33,18 @@ class ChatComposerTest {
         assertEquals("@all ", completeMention("@", "all"))
         assertNull(mentionQuery("no tag here"))
     }
+
+    @Test
+    fun `the title being typed after open brackets is the link query`() {
+        assertEquals("Rel", linkQuery("Follow [[Rel"))
+        assertEquals("", linkQuery("[["))
+        assertNull(linkQuery("Follow [[Release plan]] now"))
+        assertNull(linkQuery("[[two\nlines"))
+        assertNull(linkQuery("no brackets"))
+    }
+
+    @Test
+    fun `picking a note closes its brackets`() {
+        assertEquals("Follow [[Release plan]] ", completeLink("Follow [[Rel", "Release plan"))
+    }
 }

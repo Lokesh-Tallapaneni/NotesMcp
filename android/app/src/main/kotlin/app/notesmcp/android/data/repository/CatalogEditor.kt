@@ -8,6 +8,7 @@ import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
+import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
@@ -51,7 +52,11 @@ class DefaultCatalogEditor(
             action == CatalogAction.SyncAll ||
             action is CatalogAction.DeleteForever ||
             action == CatalogAction.EmptyArchive ||
-            action is CatalogAction.RunAgent
+            action is CatalogAction.RunAgent ||
+            action is CatalogAction.ArchiveChat ||
+            action is CatalogAction.RestoreChat ||
+            action is CatalogAction.SendHeld ||
+            action is CatalogAction.DeclineHeld
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -71,6 +76,7 @@ class DefaultCatalogEditor(
         action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
         action is CatalogAction.DeleteForever && action.ids.isEmpty() -> AppError.Validation("ids", "nothing selected")
         action is CatalogAction.SaveView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
+        action is CatalogAction.RenameView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
         else -> null
     }
 
@@ -89,19 +95,25 @@ class DefaultCatalogEditor(
         is CatalogAction.CreateTag -> api.createTag(storedTagName(action.name)).map { }
         is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
+        is CatalogAction.StarProject -> projects.star(action.projectId, action.starred)
         is CatalogAction.UnarchiveProject -> error("a restore is read by send")
         is CatalogAction.RenameTag -> api.tagEdits.renameTag(action.name, storedTagName(action.newName))
         is CatalogAction.MergeTag -> api.tagEdits.mergeTag(action.name, storedTagName(action.into))
         is CatalogAction.DeleteTag -> api.tagEdits.deleteTag(action.name)
         is CatalogAction.SaveView ->
-            api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)
-        is CatalogAction.DeleteView -> api.deleteSavedView(action.id)
+            api.savedViewEdits.create(action.name.trim(), SavedViews.stateOf(action.query), action.idempotencyKey)
+        is CatalogAction.RenameView -> api.savedViewEdits.rename(action.id, action.name.trim())
+        is CatalogAction.DeleteView -> api.savedViewEdits.delete(action.id)
         is CatalogAction.SetRule -> api.agents.setRule(action.rule, action.enabled)
         is CatalogAction.SyncSource -> error("a source sync is read by syncOutcome")
         CatalogAction.SyncAll -> api.syncAllSources()
         is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
         CatalogAction.EmptyArchive -> api.emptyArchive()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
+        is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
+        is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
+        is CatalogAction.SendHeld -> api.agents.approve(action.messageIds)
+        is CatalogAction.DeclineHeld -> api.agents.decline(action.messageId, action.reason)
     }
 }
 

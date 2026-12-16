@@ -98,7 +98,7 @@ def test_the_json_key_form_rejects_an_unknown_kind(authed_client: TestClient) ->
 
 def test_the_old_settings_pages_send_you_to_the_settings_shell(authed_client: TestClient) -> None:
     targets = {
-        "/settings/security": "/settings?tab=access",
+        "/settings/security": "/settings?tab=signin",
         "/settings/security/api-keys": "/settings?tab=keys",
         "/settings/security/master-key": "/settings?tab=master",
     }

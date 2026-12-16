@@ -25,7 +25,7 @@ class EmptyStateActionTest {
     val rule = createComposeRule()
 
     private val opened = mutableListOf<Boolean?>()
-    private val launcher = QuickAddLauncher { opened += it }
+    private val launcher = QuickAddLauncher { asTask, _ -> opened += asTask }
 
     private fun today(canAdd: Boolean) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {

@@ -4,6 +4,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
+import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatKind
@@ -30,28 +31,66 @@ class AgentChatMapperTest {
         assertEquals(ChatKind.PAIR, pair.kind)
         assertEquals(ChatMode.APPROVE, pair.mode)
         assertEquals(1, pair.waiting)
+        // Held because the two agents kept answering each other, not because the chat asks first.
+        assertEquals(listOf(true), list.held.map { it.hopLimit })
         assertEquals(AgentState.WORKING, pair.members[0].state)
         assertNull(pair.members[1].agentId)
         // Each managed agent's folder, so the list can show which project a chat is about.
         assertEquals("C:/work/launch", pair.members[0].workdir)
         assertNull(pair.members[1].workdir)
-        assertEquals("Running", direct.members[0].stateText)
+        // An idle agent that asked another one says so, and the list shows it in place of the preview.
+        assertEquals("Waiting for Builder", direct.members[0].stateText)
+        assertEquals(direct.members[0], direct.waitingMember)
+        assertNull(pair.waitingMember)
         val removed = list.older.single().members.single()
         assertEquals(AgentState.REMOVED to "Removed", removed.state to removed.stateText)
         assertEquals(ChatMode.AUTO, direct.mode)
         assertEquals(Instant.parse("2026-12-13T09:40:00Z"), direct.lastActivityAt)
         assertNull(list.older.single().preview)
         assertNull(list.older.single().lastActivityAt)
+        // Archived chats come in the same answer, so the screen folds them in without another request.
+        assertEquals(listOf("Launch"), list.archived.map { it.title })
+        assertEquals(listOf(true, false), list.recent.map { it.unread }.take(2))
+        // The Waiting for you queue comes in the same answer, oldest first.
+        val held = list.held.single()
+        assertEquals(listOf("Builder", "Planner", "delete the old branch?"), listOf(held.author, held.to, held.body))
+        assertEquals("pair:0W2UFm9F:Kp3Lr7Qa", held.chatId)
+    }
+
+    @Test
+    fun `an agent at its usage limit carries when it started and when it ends`() {
+        val list = json.decodeFromString(AgentChatListDto.serializer(), Fixtures.load("agent_chats_list")).toChatList()
+        val builder = list.archived.single().members.single()
+        assertEquals(AgentState.LIMITED, builder.state)
+        assertEquals(Instant.parse("2026-12-14T14:30:00Z"), builder.resumeAt)
+        assertEquals(Instant.parse("2026-12-14T09:00:00Z"), builder.stateSince)
+    }
+
+    @Test
+    fun `a search answer maps each found post`() {
+        val raw = """{"items": [{"chat_id": "direct:Kp3Lr7Qa", "chat_title": "Planner", "archived": true,
+            "post_id": "p1", "author": "You", "created_at": "2026-12-14T09:00:00Z", "snippet": "When is the release?"}]}"""
+        val (hit) = json.decodeFromString(AgentChatSearchDto.serializer(), raw).toHits()
+        assertEquals("direct:Kp3Lr7Qa", hit.chatId)
+        assertEquals(true, hit.archived)
+        assertEquals(Instant.parse("2026-12-14T09:00:00Z"), hit.createdAt)
+        assertEquals("When is the release?", hit.snippet)
     }
 
     @Test
     fun `the recorded chat maps posts, queue, approvals and progress`() {
         val chat = view()
         assertEquals(ChatKind.GROUP, chat.chat.kind)
+        assertEquals(listOf("Plans the work", null), chat.chat.members.map { it.role })
+        assertEquals(listOf("Plans the work", "Builds and ships the app"), chat.chat.members.map { it.job })
         val (mine, answer, held) = chat.posts
         assertEquals(3, answer.steps)
+        assertEquals(true, answer.afterRestart)
+        assertEquals(42L, answer.tookS)
+        assertNull(mine.tookS)
         assertEquals(mine.id, answer.replyTo)
         assertEquals(HeldReason.APPROVAL, held.held)
+        assertEquals(listOf(false, false, true), chat.posts.map { it.hopLimit })
         assertEquals(listOf("01JF1MSG000000000000000004"), chat.held)
         assertEquals("Also add the Android changes", chat.queued.single().body)
         val progress = chat.progress.single()

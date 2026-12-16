@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,8 +52,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.awaitsAnswer
 import app.notesmcp.android.domain.format.chipColours
 import app.notesmcp.android.domain.format.elapsedText
+import app.notesmcp.android.domain.format.noAnswerFor
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.HeldReason
@@ -77,6 +80,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val BUBBLE_MAX = 560.dp
@@ -99,6 +103,9 @@ internal fun postTime(at: Instant): String {
 internal class PostActions(
     val onEvent: (ChatEvent) -> Unit,
     val onEdit: (ChatPost) -> Unit,
+    val onDecline: (ChatPost) -> Unit,
+    /** A long press: Reply, and for an answer, Save as a note or task. */
+    val onMore: (ChatPost) -> Unit,
     val onJump: (String) -> Unit,
     val quoteOf: (String) -> ChatPost?
 )
@@ -111,6 +118,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
         return
     }
     val replyLabel = stringResource(R.string.agents_chat_reply_to, post.author)
+    val saveLabels = stringResource(R.string.agents_chat_save_note) to stringResource(R.string.agents_chat_save_task)
     val reply = { actions.onEvent(ChatEvent.ReplyTo(post)) }
     Column(
         Modifier.fillMaxWidth().swipeToReply(enabled = post.queuedOnPhone == null, onReply = reply),
@@ -120,15 +128,8 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             Modifier.widthIn(max = BUBBLE_MAX)
                 .background(if (post.mine) AppTheme.colors.accentSoft else AppTheme.colors.surface, Radii.panel)
                 .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
-                .longPressToReply(reply)
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(replyLabel) {
-                            reply()
-                            true
-                        }
-                    )
-                }
+                .longPressFor { actions.onMore(post) }
+                .semantics { customActions = postActions(post, replyLabel, reply, saveLabels, actions.onEvent) }
                 .padding(horizontal = Spacing.md, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
@@ -137,7 +138,12 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
             // An agent answers in markdown; the person's own words keep their @names marked.
             if (post.mine) AppRichText(withMentions(post.body, chat)) else MarkdownBlocks(post.body)
             if (post.editedBy != null) RowDetail(stringResource(R.string.agents_chat_edited))
-            if (post.steps > 0) StepsFold(post, state, actions.onEvent)
+            if (post.afterRestart) RowDetail(stringResource(R.string.agents_chat_after_restart))
+            if (post.steps > 0) {
+                StepsFold(post, state, actions.onEvent)
+            } else {
+                post.tookS?.let { RowDetail(stringResource(R.string.agents_chat_took, elapsedText(it))) }
+            }
             if (post.held == HeldReason.APPROVAL) ApprovalCard(post, post.id in state.busy, actions)
             if (post.held == HeldReason.DECLINED) RowDetail(stringResource(R.string.chat_status_not_sent))
         }
@@ -201,7 +207,9 @@ private fun ApprovalCard(post: ChatPost, busy: Boolean, actions: PostActions) {
         Modifier.fillMaxWidth().background(AppTheme.colors.waitSoft, Radii.small).padding(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        AppText(stringResource(R.string.chat_status_waiting_for_approval), style = AppTheme.type.captionLabel)
+        val why =
+            if (post.hopLimit) R.string.chat_status_waiting_hop_limit else R.string.chat_status_waiting_for_approval
+        AppText(stringResource(why), style = AppTheme.type.captionLabel)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             AppButton(
                 stringResource(R.string.agents_chat_send),
@@ -212,7 +220,7 @@ private fun ApprovalCard(post: ChatPost, busy: Boolean, actions: PostActions) {
             AppButton(stringResource(R.string.agents_chat_edit), { actions.onEdit(post) }, enabled = !busy)
             AppButton(
                 stringResource(R.string.agents_chat_dont_send),
-                { actions.onEvent(ChatEvent.Decline(post)) },
+                { actions.onDecline(post) },
                 style = ButtonStyle.QUIET,
                 enabled = !busy
             )
@@ -226,7 +234,8 @@ private fun StatusLine(post: ChatPost, onEvent: (ChatEvent) -> Unit) {
     val status = post.status ?: return
     var open by rememberSaveable(post.id) { mutableStateOf(false) }
     val several = post.recipients.size > 1 && post.queuedOnPhone == null
-    val line = if (several) statusPhrases(post.recipients) else statusWords(status, post.recipients.singleOrNull())
+    val words = if (several) statusPhrases(post.recipients) else statusWords(status, post.recipients.singleOrNull())
+    val line = words + noAnswerText(post)
     Column(horizontalAlignment = Alignment.End) {
         Row(
             Modifier.heightIn(min = Sizes.touchTarget).clickable(enabled = several) { open = !open },
@@ -266,6 +275,28 @@ private fun MessageStatus.mark(): String = when (this) {
     MessageStatus.NOT_SENT -> "✕"
     MessageStatus.UNKNOWN -> ""
     else -> "◷"
+}
+
+// "no answer for 12 min" grows while the chat is open; the clock runs only while an answer is still due.
+private const val NO_ANSWER_TICK_MS = 30_000L
+
+@Composable
+private fun noAnswerText(post: ChatPost): String {
+    val due = awaitsAnswer(post)
+    val now by produceState(Instant.now(), due) {
+        while (due) {
+            value = Instant.now()
+            delay(NO_ANSWER_TICK_MS)
+        }
+    }
+    val waited = noAnswerFor(post, now) ?: return ""
+    val hours = waited.toHours()
+    val minutes = waited.toMinutesPart()
+    return when {
+        hours == 0L -> stringResource(R.string.agents_chat_no_answer_min, waited.toMinutes())
+        minutes == 0 -> stringResource(R.string.agents_chat_no_answer_h, hours)
+        else -> stringResource(R.string.agents_chat_no_answer_h_min, hours, minutes)
+    }
 }
 
 @Composable
@@ -312,7 +343,9 @@ private fun statusPhrases(recipients: List<Recipient>): String {
 @Composable
 private fun StepsFold(post: ChatPost, state: AgentChatState, onEvent: (ChatEvent) -> Unit) {
     var open by rememberSaveable(post.id) { mutableStateOf(false) }
-    Fold(pluralStringResource(R.plurals.agents_chat_steps, post.steps, post.steps), open) {
+    val count = pluralStringResource(R.plurals.agents_chat_steps, post.steps, post.steps)
+    val took = post.tookS?.let { stringResource(R.string.agents_chat_took, elapsedText(it)) }
+    Fold(listOfNotNull(took, count).joinToString(" · "), open) {
         open = !open
         if (open) onEvent(ChatEvent.LoadSteps(post.id))
     }
@@ -405,8 +438,18 @@ internal fun AnswerInProgress(
             RowDetail(if (running > 0) stringResource(R.string.agents_chat_steps_running, count, running) else count)
             StepRows(answer.steps, answer.moreSteps)
         }
-        if (answer.text.isNotEmpty()) GrowingText(answer.text)
+        if (answer.text.isNotEmpty()) LiveText(answer)
     }
+}
+
+/** Finished blocks as markdown, so a table or list does not jump when the answer ends; the open block grows as text. */
+@Composable
+private fun LiveText(answer: LiveAnswer) {
+    val lines = answer.text.split('\n')
+    val stable = answer.stableLines.coerceAtMost(lines.size)
+    if (stable > 0) MarkdownBlocks(lines.take(stable).joinToString("\n"))
+    val tail = lines.drop(stable).joinToString("\n")
+    if (tail.isNotEmpty() || stable == 0) GrowingText(tail)
 }
 
 /** "Planner is answering… 0:12" and Stop this answer, when this server runs the agent. */
@@ -577,12 +620,38 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
 
 /** Touch and hold a message to reply to it. */
 @Composable
-private fun Modifier.longPressToReply(onReply: () -> Unit): Modifier {
+private fun Modifier.longPressFor(onLongPress: () -> Unit): Modifier {
     val haptics = LocalHapticFeedback.current
-    return pointerInput(onReply) {
+    return pointerInput(onLongPress) {
         detectTapGestures(onLongPress = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onReply()
+            onLongPress()
         })
     }
+}
+
+/** The long-press choices as screen-reader actions, so they need no gesture. */
+private fun postActions(
+    post: ChatPost,
+    replyLabel: String,
+    reply: () -> Unit,
+    saveLabels: Pair<String, String>,
+    onEvent: (ChatEvent) -> Unit
+): List<CustomAccessibilityAction> {
+    val replyAction = CustomAccessibilityAction(replyLabel) {
+        reply()
+        true
+    }
+    if (!post.isAnswer) return listOf(replyAction)
+    return listOf(
+        replyAction,
+        CustomAccessibilityAction(saveLabels.first) {
+            onEvent(ChatEvent.Save(post, asTask = false))
+            true
+        },
+        CustomAccessibilityAction(saveLabels.second) {
+            onEvent(ChatEvent.Save(post, asTask = true))
+            true
+        }
+    )
 }

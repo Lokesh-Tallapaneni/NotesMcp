@@ -43,13 +43,19 @@ async def api_tasks_view(
     q: str | None = None,
     tab: tasks_service.TasksTab = "all",
     source: str | None = None,
+    project_id: str | None = None,
+    tag: str | None = None,
+    due_week: str | None = None,
+    include_snoozed: bool = True,
 ) -> TasksViewResponse:
     """A page of tasks with status, project, dependency counts and tags (total, next_cursor).
 
     ``assignee=me`` keeps tasks assigned to me; any other text matches part of the assignee.
     ``q`` searches the title, tag names, project name and assignee. ``tab`` keeps one Tasks tab
     (``overdue``, ``today``, ``waiting``, ``nodue``) or ``upcoming`` (due today or later).
-    ``source`` keeps one source's tasks.
+    ``source`` keeps one source's tasks. ``project_id``, ``tag`` and ``due_week`` (``2026-W51``
+    or ``none``) narrow it to one Insights cell, ``tab=open`` to tasks neither overdue nor waiting,
+    and ``include_snoozed=false`` leaves snoozed tasks out, as Insights counts them.
     """
     page = await tasks_service.tasks_view(
         agg,
@@ -60,6 +66,10 @@ async def api_tasks_view(
         q=q,
         tab=tab,
         source=source,
+        project_id=project_id,
+        tag=tag,
+        due_week=due_week,
+        include_snoozed=include_snoozed,
     )
     return TasksViewResponse.model_validate(page)
 

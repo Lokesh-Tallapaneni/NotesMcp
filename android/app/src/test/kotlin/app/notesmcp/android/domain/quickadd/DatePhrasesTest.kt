@@ -62,12 +62,13 @@ class DatePhrasesTest {
     }
 
     @Test
-    fun `a time follows with an exclamation mark in capture and as a word in date fields`() {
+    fun `a time follows with or without an exclamation mark in capture and in date fields`() {
         val capture = QuickAddParser.parse("Call Sam dec 4 !3pm", today)
         assertEquals(LocalTime.of(15, 0), capture.dueTime)
         assertEquals("Call Sam", capture.title)
-        assertNull(QuickAddParser.parse("dec 4 3pm", today).dueTime)
-        val field = app.notesmcp.android.domain.edit.PickDate.whenOf("dec 4 3pm", today)
+        // C24: capture reads "3pm" after a day too, as the web does.
+        assertEquals(LocalTime.of(15, 0), QuickAddParser.parse("dec 4 3pm", today).dueTime)
+        val field = app.notesmcp.android.domain.edit.PickDate.whenOf("dec 4 3pm", today, java.time.LocalTime.NOON)
         assertEquals(LocalTime.of(15, 0), field?.time)
         assertEquals(LocalTime.of(9, 30), DatePhrases.timeOf("9:30am"))
         assertNull(DatePhrases.timeOf("25:00"))

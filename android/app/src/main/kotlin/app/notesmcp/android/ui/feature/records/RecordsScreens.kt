@@ -2,7 +2,6 @@ package app.notesmcp.android.ui.feature.records
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -37,6 +36,7 @@ import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.LoadMoreRow
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -48,7 +48,6 @@ import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
-import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
@@ -74,7 +73,8 @@ fun RecordsRoute(
                 ListRow(
                     RowContent(Names.human(type.name), ItemStatus.NOTE, typeMeta(type), statusSaid = false),
                     { onOpenType(project.id, type.name) },
-                    Modifier.padding(horizontal = Spacing.md)
+                    Modifier.padding(horizontal = Spacing.md),
+                    selected = "${project.id}/${type.name}" == LocalOpenItem.current
                 )
             }
         }
@@ -100,7 +100,6 @@ fun RecordTypeRoute(
     title: String,
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
-    onAdd: () -> Unit,
     batch: RecordBatchViewModel,
     board: RecordBoardViewModel,
     modifier: Modifier = Modifier
@@ -135,25 +134,11 @@ fun RecordTypeRoute(
             above = type?.let {
                 {
                     RecordSelectionArea(picking, batch, it) {
-                        Column {
-                            RecordViewTabs(savedViews, it, query, change)
-                            RecordLayoutControls(it, onBoard, boardState.field, { on -> boardAsked = on }) { field ->
-                                groupBy = field
-                            }
-                            RecordTableControls(it, query, change) { open -> sheet = open }
-                        }
+                        RecordDisplayButton(savedViews, it, query, onBoard) { sheet = RecordTableSheet.DISPLAY }
                     }
                 }
             }
         ) { page ->
-            item(key = "add") {
-                AppButton(
-                    stringResource(R.string.record_add_type, Names.midSentence(title)),
-                    onAdd,
-                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                    style = ButtonStyle.PRIMARY
-                )
-            }
             if (onBoard) {
                 item(key = "board", contentType = "board") { RecordBoardView(boardState, board, moves, onOpenRecord) }
                 return@ResourceRoute
@@ -186,7 +171,7 @@ fun RecordTypeRoute(
                     { if (picking.selecting) batch.toggle(row.id, row.title) else open(row.id) },
                     Modifier.padding(horizontal = Spacing.md),
                     onLongClick = { batch.toggle(row.id, row.title) },
-                    selected = row.id in picking.selected
+                    selected = row.id in picking.selected || row.id == LocalOpenItem.current
                 )
             }
             if (page.hasMore) {
@@ -206,6 +191,10 @@ fun RecordTypeRoute(
         }
         type?.let {
             val close = { sheet = null }
+            val layout = RecordLayout(onBoard, boardState.field, { on -> boardAsked = on }) { field -> groupBy = field }
+            RecordDisplaySheet(sheet == RecordTableSheet.DISPLAY, savedViews, it, query, change, layout, { open ->
+                sheet = open
+            }, close)
             RecordSortSheet(sheet == RecordTableSheet.SORT, it, query, change, close)
             RecordFilterSheet(sheet == RecordTableSheet.FILTER, it, query, change, close)
             RecordSetFieldSheet(picking, it, batch)

@@ -51,6 +51,7 @@ def _filter(seeded: Seeded) -> dict[str, Any]:
         out["sub"] = page.locator("#sub").inner_text()
         # Emptying the archive still names the whole archive, not the filtered rows.
         page.locator("#empty-archive").click()
+        expect(page.locator("#purge-dialog")).to_be_visible()
         out["purge_heading"] = page.locator("#pg-h").inner_text()
         page.locator("#pg-cancel").click()
         expect(page.locator("#purge-dialog")).not_to_be_visible()
@@ -68,6 +69,7 @@ async def test_the_filter_finds_an_item_beyond_the_first_page(seeded: Seeded) ->
     out = await asyncio.to_thread(_in_browser_thread, lambda: _filter(seeded))
     assert out["first_page_has_it"] == 0, out
     assert out["rows"] == 1 and out["sub"] == "1 archived item matches “quarterly”", out
-    assert out["purge_heading"].startswith("Empty the archive: delete 200+"), out
+    # The exact number, counted on the server, so it can be typed to confirm.
+    assert out["purge_heading"] == "Empty the archive: delete 206 items for good?", out
     assert out["empty"] == "No archived items match “no such words at all”.", out
     assert out["sub_cleared"].endswith("+ archived"), out

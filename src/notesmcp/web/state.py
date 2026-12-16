@@ -14,12 +14,15 @@ from veloce import Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.master_key import MasterKey
+from notesmcp.security.mcp_sessions import LiveMcpSessions
 from notesmcp.security.settings_store import AppSettingsStore
 
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
+    from notesmcp.security.agent_rate_limit import BroadcastLimiter
+    from notesmcp.services.agents import SendRefusals
 
 
 def _state(request: Any) -> Any:
@@ -74,6 +77,24 @@ def wake_registry(app: Any) -> WakeRegistry | None:
     return value
 
 
+def mcp_sessions(app: Any) -> LiveMcpSessions:
+    """The MCP session ids this server issued (always set by ``create_app``)."""
+    value: LiveMcpSessions = app.state.mcp_sessions
+    return value
+
+
+def broadcast_limiter(app: Any) -> BroadcastLimiter:
+    """Each sender's agent-broadcast budget (always set by ``create_app``)."""
+    value: BroadcastLimiter = app.state.broadcast_limiter
+    return value
+
+
+def agent_send_refusals(app: Any) -> SendRefusals:
+    """Agent sends refused since start, by error code (always set by ``create_app``)."""
+    value: SendRefusals = app.state.agent_send_refusals
+    return value
+
+
 def agent_supervisor(app: Any) -> Supervisor | None:
     """The managed-agent supervisor; None outside ``--web`` (stdio never runs agents)."""
     value: Supervisor | None = app.state.get("agent_supervisor")
@@ -88,6 +109,26 @@ def palette(app: Any) -> str:
 
 def set_palette(app: Any, value: str) -> None:
     app.state.palette = value
+
+
+def phone_tabs(app: Any) -> list[str]:
+    """The tabs on the phone bar (the default, then the saved ones from startup)."""
+    value: list[str] = app.state.phone_tabs
+    return value
+
+
+def set_phone_tabs(app: Any, value: list[str]) -> None:
+    app.state.phone_tabs = value
+
+
+def pages_in_use(app: Any) -> list[str] | None:
+    """Of review, agents and records, the pages the shell shows; None before the first look."""
+    value: list[str] | None = app.state.get("pages_in_use")
+    return value
+
+
+def set_pages_in_use(app: Any, value: list[str]) -> None:
+    app.state.pages_in_use = value
 
 
 def bg_tasks(app: Any) -> set[asyncio.Task[Any]]:

@@ -92,6 +92,7 @@ def serialize_item(
         created_at=item.created_at,
         updated_at=item.updated_at,
         archived=item.archived,
+        archived_at=item.archived_at,
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
         assignee=item.assignee,

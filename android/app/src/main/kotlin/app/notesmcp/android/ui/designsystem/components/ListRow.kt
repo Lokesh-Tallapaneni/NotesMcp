@@ -4,11 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -24,6 +26,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
@@ -55,13 +58,20 @@ data class RowContent(
     /** A short muted word above the title (a link's type), as the web's pill. */
     val kicker: String? = null,
     /** How many lines the title may take before "…"; at large font it takes at least two. */
-    val titleLines: Int = 1
+    val titleLines: Int = 1,
+    /** Short muted text at the end of the title line (a note's date): never the part that is cut. */
+    val aside: String? = null,
+    /** How many lines [meta] may take; a note keeps its tags and preview to one. */
+    val metaLines: Int = META_MAX_LINES,
+    /** A source's own two-letter mark ("GH"), drawn instead of the status glyph on the Sources list. */
+    val mark: String? = null
 )
 
 /**
  * The shared list row: 56 dp minimum, status glyph, one-line title (two at large font), a muted meta line,
  * optional source tag and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour
- * at 40%.
+ * at 40%. With [completeLane] a task starts with a 48 dp lane whose circle completes it in one tap ([onComplete]);
+ * without an action (selecting, done) the lane keeps its width and the glyph is only a mark.
  */
 @Composable
 fun ListRow(
@@ -71,9 +81,13 @@ fun ListRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
     /** False when the caller draws the divider itself, so it can run under something beside the row. */
-    divider: Boolean = true
+    divider: Boolean = true,
+    onComplete: (() -> Unit)? = null,
+    completeLane: Boolean = onComplete != null
 ) {
     val colors = AppTheme.colors
+    val circle = content.keepsLane(completeLane)
+    val taps = content.tapsToComplete(completeLane, onComplete)
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val tint by animateColorAsState(
@@ -102,15 +116,24 @@ fun ListRow(
                 .heightIn(min = Sizes.listRow)
                 .background(tint)
                 .then(if (divider) Modifier.divider(colors.line) else Modifier)
-                .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                // The circle's 48 dp lane starts at the row's edge and holds its own space before the title.
+                .padding(start = if (circle) 0.dp else Spacing.xs, end = Spacing.xs)
+                .padding(vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(if (circle) Spacing.xs else Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val icon = content.iconRes
-            if (icon != null) {
-                AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
-            } else {
-                StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+            val mark = content.mark
+            when {
+                mark != null -> SourceMark(mark)
+                icon != null -> AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
+                taps && onComplete != null -> CompleteCircle(content.title, onComplete) {
+                    StatusIcon(content.status, description = null)
+                }
+                circle -> Box(Modifier.size(Sizes.touchTarget), contentAlignment = Alignment.Center) {
+                    StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+                }
+                else -> StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
             }
             Column(Modifier.weight(1f)) {
                 content.kicker?.let { AppText(it, style = AppTheme.type.caption, color = colors.ink3, maxLines = 1) }
@@ -119,19 +142,31 @@ fun ListRow(
                     Motion.feedback(Motion.BASE),
                     label = "titleColor"
                 )
-                AppText(
-                    content.title,
-                    style = AppTheme.type.bodyStrong.copy(
-                        textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = titleColor,
-                    maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
-                        maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
-                    } else {
-                        content.titleLines
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppText(
+                        content.title,
+                        modifier = Modifier.weight(1f),
+                        style = AppTheme.type.bodyStrong.copy(
+                            textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = titleColor,
+                        maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                            maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
+                        } else {
+                            content.titleLines
+                        }
+                    )
+                    content.aside?.let { aside ->
+                        AppText(
+                            aside,
+                            modifier = Modifier.padding(start = Spacing.sm),
+                            style = AppTheme.type.caption,
+                            color = colors.ink3,
+                            maxLines = 1
+                        )
                     }
-                )
-                MetaLines(content.due, content.meta, colors.ink3)
+                }
+                MetaLines(content.due, content.meta, colors.ink3, content.metaLines)
             }
             if (content.pending) PendingBadge()
             if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
@@ -144,7 +179,7 @@ fun ListRow(
  * text gets its own line with no limit, so it can never be the part that is cut.
  */
 @Composable
-private fun MetaLines(due: String?, meta: List<String>, color: Color) {
+private fun MetaLines(due: String?, meta: List<String>, color: Color, maxLines: Int) {
     val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     if (due != null && large) {
         AppText(due, style = AppTheme.type.caption, color = color)
@@ -159,7 +194,7 @@ private fun MetaLines(due: String?, meta: List<String>, color: Color) {
             line.joinToString(META_SEPARATOR),
             style = AppTheme.type.caption,
             color = color,
-            maxLines = META_MAX_LINES
+            maxLines = maxLines
         )
     }
 }

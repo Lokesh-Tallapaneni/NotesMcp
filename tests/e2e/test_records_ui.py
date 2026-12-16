@@ -347,7 +347,9 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
         add(page, "title", "text")
         stage = add(page, "stage", "enum")
         out["enum_details"] = details(stage)
-        stage.locator('[name="options"]').fill("new, won")
+        for option in ("new", "won"):
+            stage.locator('[name="option_new"]').fill(option)
+            stage.locator('[name="option_new"]').press("Enter")
         company = add(page, "company", "reference")
         out["reference_details"] = details(company)
         company.locator('[name="target_type"]').select_option("Company")
@@ -369,7 +371,8 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
         out["saved"] = rows.evaluate_all(
             """rows => rows.map(r => {
                 const v = n => { const e = r.querySelector('[name="' + n + '"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
-                return [v('name'), v('kind'), v('options'), v('target_type'), v('many'), v('item_kind')];
+                const opts = [...r.querySelectorAll('[data-opt]')].map(e => e.dataset.opt).join(', ') || null;
+                return [v('name'), v('kind'), opts, v('target_type'), v('many'), v('item_kind')];
             })"""
         )
         return out
@@ -379,7 +382,7 @@ def _every_kind_from_the_editor(world: World) -> dict[str, Any]:
 
 async def test_the_editor_adds_enum_reference_and_list_fields(world: World) -> None:
     out = await asyncio.to_thread(_every_kind_from_the_editor, world)
-    assert out["enum_details"] == ["options"]
+    assert out["enum_details"] == ["option_new"]
     assert out["reference_details"] == ["target_type", "many"]
     assert out["list_details"] == ["item_kind"]
     assert out["back_to_text"] == ["max_length", "long"]
@@ -414,7 +417,9 @@ def _new_field_kinds(world: World) -> dict[str, Any]:
         price.locator('[name="currency"]').fill("eur")
         share = add(page, "share", "percent")
         share.locator('[name="precision"]').select_option("1")
-        page.locator("#schema-summary").fill("name, closes, site, price, share")
+        for row in page.locator("[data-field-row]").all():
+            if row.locator('[name="name"]').input_value() != "contact":
+                row.locator('[name="summary"]').check()
         page.locator("#schema-mode").select_option("enforce")
         page.locator("#schema-save").click()
         page.wait_for_url(f"{world.base_url}/records/{world.project}/Deal")
@@ -480,8 +485,8 @@ def _sort_filter_columns(world: World) -> dict[str, Any]:
         expect(page.locator("#sub")).to_contain_text("10 records")
         out["chip"] = page.locator("[data-filter-chip]").inner_text()
         out["filter_button"] = page.locator("#rec-filter").inner_text()
-        page.locator("#rec-columns").click()
-        page.locator('#columns-menu input[value="website"]').check()
+        page.locator("#rec-display").click()
+        page.locator('#display-menu input[value="website"]').check()
         page.keyboard.press("Escape")
         expect(page.locator("#records-body thead th:not(.sel-col)")).to_have_count(2)
         out["url"] = page.url.split("?", 1)[1]
@@ -537,9 +542,13 @@ def _saved_views(world: World) -> dict[str, Any]:
         out["strip_hidden"] = page.locator("#rec-views").is_hidden()
         page.goto(table)
         expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        page.locator("#rec-display").click()
+        expect(page.locator("#display-menu")).to_be_visible()
         out["save_on_plain_table"] = page.locator("#rec-save-view").is_visible()
+        page.keyboard.press("Escape")
         page.goto(table + "?sort=name:desc")
         expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        page.locator("#rec-display").click()
         page.locator("#rec-save-view").click()
         page.locator("#vd-name").fill("Z first")
         page.locator("#vd-save").click()
@@ -554,7 +563,8 @@ def _saved_views(world: World) -> dict[str, Any]:
         page.locator("#rec-views [data-view-id]").click()
         expect(page.locator('th[aria-sort="descending"]')).to_have_count(1)
         out["url"] = page.url.split("?", 1)[1]
-        page.locator("#rec-views [data-view-del]").click()
+        page.locator("#rec-display").click()
+        page.locator("#display-menu [data-view-del]").click()
         toast = page.locator(".toast.show", has_text="Z first")
         expect(toast).to_be_visible()
         out["toast"] = toast.inner_text()
@@ -808,7 +818,9 @@ def _rejected_then_saved_once(world: World) -> dict[str, Any]:
         # A rejected save says why, in words, and the editor stays open.
         expect(page.locator("#schema-msg")).to_have_text("Stage needs at least one option.")
         out["enabled_after_error"] = page.locator("#schema-save").is_enabled()
-        row.locator('[name="options"]').fill("open, won")
+        for option in ("open", "won"):
+            row.locator('[name="option_new"]').fill(option)
+            row.locator('[name="option_new"]').press("Enter")
         posts.clear()
         hold["on"] = True
         page.locator("#schema-save").click()
@@ -1036,3 +1048,90 @@ async def test_a_type_with_rule_breaks_still_starts_its_rows_in_the_top_third_on
     out = await asyncio.to_thread(_phone_breaks, world)
     assert out["row_top"] < 844 / 3, out
     assert out["chip_height"] <= 32, out
+
+
+def _column_keys(world: World) -> dict[str, Any]:
+    focused = "() => { const el = document.activeElement; return el.value || el.textContent; }"
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/Company")
+        expect(page.locator("#records-body tbody tr")).to_have_count(25)
+        page.locator("#rec-display").click()
+        box = page.locator('#display-menu input[value="website"]')
+        box.focus()
+        with page.expect_response(lambda r: "/records/find" in r.url):
+            page.keyboard.press("Space")
+        expect(page.locator('#display-menu input[value="website"]')).to_be_checked()
+        out["after_tick"] = page.evaluate(focused)
+        page.locator("[data-cols-reset]").focus()
+        with page.expect_response(lambda r: "/records/find" in r.url):
+            page.keyboard.press("Enter")
+        expect(page.locator('#display-menu input[value="website"]')).not_to_be_checked()
+        out["after_reset"] = page.evaluate(focused)
+        return out
+
+    return _browse(world, go)
+
+
+async def test_column_choices_keep_keyboard_focus_after_the_menu_redraws(world: World) -> None:
+    out = await asyncio.to_thread(_column_keys, world)
+    assert out == {"after_tick": "website", "after_reset": "Default columns"}
+
+
+def _key_and_list_rules(world: World) -> dict[str, Any]:
+    def add(page: Any, name: str, kind: str) -> Any:
+        page.locator("#schema-add-field").click()
+        row = page.locator("[data-field-row]").last
+        row.locator('[name="name"]').fill(name)
+        row.locator('[name="kind"]').select_option(kind)
+        return row
+
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        page.goto(f"{world.base_url}/records/{world.project}/_new/schema")
+        expect(page.locator("#schema-form")).to_be_visible()
+        page.locator("#schema-name").fill("Ticket")
+        key_ok = {}
+        for kind in ("money", "percent", "boolean", "reference"):
+            row = add(page, f"f_{kind}", kind)
+            key_ok[kind] = row.locator('[name="key"]').is_enabled()
+            row.locator("[data-remove-field]").click()
+        out["key_ok"] = key_ok
+        company = add(page, "company", "reference")
+        company.locator('[name="target_type"]').select_option("Company")
+        company.locator('[name="key"]').check()
+        out["key_ticks_required"] = company.locator('[name="required"]').is_checked()
+        # Many links cannot identify a record; ticking Many takes the key away.
+        company.locator('[name="many"]').check()
+        out["many_key"] = [
+            company.locator('[name="key"]').is_enabled(),
+            company.locator('[name="key"]').is_checked(),
+        ]
+        company.locator('[name="many"]').uncheck()
+        company.locator('[name="key"]').check()
+        body = add(page, "body", "text")
+        body.locator('[name="summary"]').check()
+        body.locator('[name="long"]').check()
+        out["long_in_lists"] = [
+            body.locator('[name="summary"]').is_enabled(),
+            body.locator('[name="summary"]').is_checked(),
+        ]
+        out["long_key"] = body.locator('[name="key"]').is_enabled()
+        page.locator("#schema-save").click()
+        page.wait_for_url(f"{world.base_url}/records/{world.project}/Ticket")
+        return out
+
+    return _browse(world, go)
+
+
+async def test_the_editor_offers_the_servers_key_and_list_rules(world: World) -> None:
+    out = await asyncio.to_thread(_key_and_list_rules, world)
+    assert out["key_ok"] == {
+        "money": False,
+        "percent": False,
+        "boolean": False,
+        "reference": True,
+    }
+    assert out["key_ticks_required"] is True and out["many_key"] == [False, False]
+    assert out["long_in_lists"] == [False, False] and out["long_key"] is True

@@ -66,6 +66,15 @@ def turn(ws: ServerConnection, text: str) -> None:
         done["params"]["turn"].update(status="failed", error={"message": "model refused"})
         send(ws, done)
         return
+    if text == "LIMIT":
+        send(ws, {"method": "account/rateLimits/updated", "params": {"rateLimits": {
+            "primary": {"usedPercent": 100, "resetsAt": 1900000000, "windowDurationMins": 300},
+            "secondary": {"usedPercent": 40, "resetsAt": 1900500000}}}})  # fmt: skip
+        done["params"]["turn"].update(status="failed", error={
+            "message": "You've hit your usage limit. Try again later.",
+            "codexErrorInfo": "usageLimitExceeded"})  # fmt: skip
+        send(ws, done)
+        return
     if text.startswith("SEND:"):
         send(ws, {"method": "item/completed", "params": {"item": {
             "type": "mcpToolCall", "server": "notesmcp", "tool": "send_message",

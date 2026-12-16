@@ -26,6 +26,11 @@ if TYPE_CHECKING:
     from notesmcp.core.models import Item
 
 
+# Which value of a diff's [before, after] pair a review sets or expects.
+_BEFORE, _AFTER = 0, 1
+_TAG_OPS = frozenset({"rename_tag", "merge_tag", "delete_tag"})
+
+
 class ReviewWrites(CallerCache):
     """Change review, mixed into ``WritesCollaborator`` (its cache, clock and locks)."""
 
@@ -33,6 +38,10 @@ class ReviewWrites(CallerCache):
     _clock: Callable[[], datetime]
 
     if TYPE_CHECKING:  # the item writes a revert replays, provided by the collaborator
+
+        async def _revert_tag_change(
+            self, change: dict[str, Any], diff: dict[str, Any]
+        ) -> None: ...
 
         async def update_item(
             self,
@@ -109,6 +118,11 @@ class ReviewWrites(CallerCache):
         async with self._review_lock:
             await self._revert_change(change_id)
 
+    async def restore_change(self, change_id: int) -> None:
+        """Put back a change that was undone, and return it to Review (Undo of an Undo)."""
+        async with self._review_lock:
+            await self._restore_change(change_id)
+
     async def accept_change(self, change_id: int) -> None:
         """Mark an agent's change as seen and kept."""
         async with self._review_lock:
@@ -130,23 +144,62 @@ class ReviewWrites(CallerCache):
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be reverted")
         item_id = ItemId(str(change["item_id"]))
-        if "__created__" in diff:
+        if str(change["op"]) in _TAG_OPS:
+            await self._revert_tag_change(change, diff)
+        elif "__created__" in diff:
             await self.archive_item(item_id)
         else:
-            from notesmcp.aggregator._change_log import OVERLAY_FIELDS, _item_state
-
-            overlays = tuple(f for f in OVERLAY_FIELDS if f in diff)
-            current = await _item_state(self, str(item_id), overlays)
-            if current is None:
-                raise NotFoundError(f"item not found: {item_id}")
-            for field, (_, new) in diff.items():
-                held = current.get(field)
-                if field == "tags":  # a tag set: the order names come back in means nothing
-                    held, new = set(held or ()), set(new or ())
-                if held != new:
-                    raise ConflictError(f"{field} changed since this edit; revert it by hand")
-            await self._apply_inverse(item_id, diff)
+            await self._require_side(item_id, diff, _AFTER, "revert it by hand")
+            await self._apply_side(item_id, diff, _BEFORE)
         await self._cache.mark_change_reviewed(change_id, "reverted")
+
+    async def _restore_change(self, change_id: int) -> None:
+        """Apply an undone change again: refused unless it was undone and the item still holds
+        the values the Undo put back (nobody edited it since). It waits in Review once more."""
+        change = await self._cache.get_change(change_id)
+        if change is None:
+            raise NotFoundError(f"change not found: {change_id}")
+        ensure_may_review(change)
+        if change["review_state"] != "reverted":
+            raise ConflictError("only an undone change can be put back")
+        diff = json.loads(change["diff"]) if change["diff"] else None
+        if not diff:
+            raise ValidationError(field="change", reason="this change cannot be put back")
+        if str(change["op"]) in _TAG_OPS:
+            raise ConflictError("an undone tag change is not put back; make it again on Tags")
+        item_id = ItemId(str(change["item_id"]))
+        if "__created__" in diff:
+            await self.restore_item(item_id)
+        else:
+            await self._require_side(item_id, diff, _BEFORE, "put it back by hand")
+            await self._apply_side(item_id, diff, _AFTER)
+        if not await self._cache.mark_change_unreviewed(change_id):
+            raise AlreadyReviewedError("this change was reviewed again meanwhile")
+
+    async def _require_side(
+        self, item_id: ItemId, diff: dict[str, Any], side: int, by_hand: str
+    ) -> None:
+        """Refuse unless every field the change touched still holds its ``side`` value, so an
+        Undo (or putting one back) never clobbers later work."""
+        from notesmcp.aggregator._change_log import OVERLAY_FIELDS, _item_state
+
+        overlays = tuple(f for f in OVERLAY_FIELDS if f in diff)
+        current = await _item_state(self, str(item_id), overlays)
+        if current is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        for field, values in diff.items():
+            held, want = current.get(field), values[side]
+            if field == "tags":  # a tag set: the order names come back in means nothing
+                held, want = set(held or ()), set(want or ())
+            elif field == "snoozed_until":  # as _apply_side writes it: one that ran out is none
+                held, want = self._live_snooze(held), self._live_snooze(want)
+            if held != want:
+                raise ConflictError(f"{field} changed since this edit; {by_hand}")
+
+    def _live_snooze(self, value: str | None) -> datetime | None:
+        """A snooze as an instant, or None when there is none or it has run out."""
+        until = iso_to_dt(value)
+        return until if until is not None and until > self._clock() else None
 
     async def _accept_change(self, change_id: int) -> None:
         change = await self._cache.get_change(change_id)
@@ -160,51 +213,51 @@ class ReviewWrites(CallerCache):
         if not await self._cache.mark_change_reviewed(change_id, "accepted"):
             raise AlreadyReviewedError("this change was already reviewed")
 
-    async def _apply_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
-        core = {k: diff[k][0] for k in ("title", "body", "is_task") if k in diff}
+    async def _apply_side(self, item_id: ItemId, diff: dict[str, Any], side: int) -> None:
+        """Set every field the change touched to its ``side`` value: before it (an Undo) or
+        after it (putting an Undo back)."""
+        core = {k: diff[k][side] for k in ("title", "body", "is_task") if k in diff}
         if core:
             await self.update_item(item_id, **core)
         if "due_at" in diff:
-            old = diff["due_at"][0]
-            await self.set_due(item_id, iso_to_dt(old))
+            await self.set_due(item_id, iso_to_dt(diff["due_at"][side]))
         if "done" in diff:
-            if diff["done"][0]:
+            if diff["done"][side]:
                 await self.mark_done(item_id, force=True)
             else:
                 await self.mark_undone(item_id)
         if "archived" in diff:
-            if diff["archived"][0]:
+            if diff["archived"][side]:
                 await self.archive_item(item_id)
             else:
                 await self.restore_item(item_id)
         if "project_id" in diff:
-            old_project = diff["project_id"][0]
-            await self.set_project(item_id, ProjectId(old_project) if old_project else None)
+            project = diff["project_id"][side]
+            await self.set_project(item_id, ProjectId(project) if project else None)
         if "snoozed_until" in diff:
-            old_snooze = diff["snoozed_until"][0]
-            restored = iso_to_dt(old_snooze)
+            restored = self._live_snooze(diff["snoozed_until"][side])
             # A snooze that has run out since is the same as none: it cannot be set again.
-            if restored is not None and restored > self._clock():
+            if restored is not None:
                 await self.snooze(item_id, restored)
             else:
                 await self.unsnooze(item_id)
         if "tags" in diff:
-            old_tags, new_tags = set(diff["tags"][0]), set(diff["tags"][1])
-            if old_tags - new_tags:
-                await self.add_tags(item_id, sorted(old_tags - new_tags))
-            if new_tags - old_tags:
-                await self.remove_tags(item_id, sorted(new_tags - old_tags))
-        await self._apply_overlay_inverse(item_id, diff)
+            wanted, other = set(diff["tags"][side]), set(diff["tags"][1 - side])
+            if wanted - other:
+                await self.add_tags(item_id, sorted(wanted - other))
+            if other - wanted:
+                await self.remove_tags(item_id, sorted(other - wanted))
+        await self._apply_overlay_side(item_id, diff, side)
 
-    async def _apply_overlay_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
+    async def _apply_overlay_side(self, item_id: ItemId, diff: dict[str, Any], side: int) -> None:
         if "pinned" in diff:
-            await (self.pin_item if diff["pinned"][0] else self.unpin_item)(item_id)
+            await (self.pin_item if diff["pinned"][side] else self.unpin_item)(item_id)
         if "priority" in diff:
-            await self.set_priority(item_id, diff["priority"][0])
+            await self.set_priority(item_id, diff["priority"][side])
         if "plan" in diff:
-            # A plan day that has passed since is restored as is: past plans roll over to today.
-            old_plan = diff["plan"][0]
-            day = str(old_plan["day"]) if old_plan else None
-            await self.set_plan(item_id, day, evening=bool(old_plan and old_plan["evening"]))
+            # A plan day that has passed since is set as is: past plans roll over to today.
+            plan = diff["plan"][side]
+            day = str(plan["day"]) if plan else None
+            await self.set_plan(item_id, day, evening=bool(plan and plan["evening"]))
         if "repeat" in diff:
-            await self.set_repeat(item_id, diff["repeat"][0])
+            await self.set_repeat(item_id, diff["repeat"][side])

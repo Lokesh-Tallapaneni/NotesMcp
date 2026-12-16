@@ -4,7 +4,7 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pane = $("pane");
-  var tab = "mcp";
+  var tab = "profile";
   var minted = null;
 
   function clearMessages() { $("err").textContent = ""; $("ok").textContent = ""; }
@@ -26,7 +26,7 @@
       return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
     }).join("");
     var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
+    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. A tool keeps its key: pressing its button again makes no new one. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
@@ -37,10 +37,17 @@
 
   /* ---------------- sources ---------------- */
   var STATE = { env: "set by environment", saved: "saved" };
-  // One source's form is open at a time; the name survives the 30-second refresh.
-  var openSource = null;
+  // One source's form is open at a time; the name survives the 30-second refresh. A link may name it
+  // (?source=, from Edit sign-in or Reconnect), and its first field then takes focus once.
+  var openSource = new URLSearchParams(location.search).get("source"), focusSource = openSource;
+  // The source list says how many items each holds, which Disconnect names before it asks.
   function fetchSources() {
-    return NM.server.settings.sources();
+    return Promise.all([NM.server.settings.sources(), NM.server.sources.list()]).then(function (r) {
+      var held = {};
+      r[1].sources.forEach(function (s) { held[s.name] = s.items_total; });
+      r[0].held = held;
+      return r[0];
+    });
   }
   function sourceState(s) {
     var needed = s.fields.filter(function (f) { return f.required; });
@@ -66,8 +73,18 @@
           // An empty box already says "not set", so only a saved or environment value is named.
           var help = [f.help ? NM.esc(f.help) : "", STATE[f.state] || ""].filter(Boolean).join(" · ");
           return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">" + remove, help);
-        }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button></form></details>";
+        }).join("") + '<div class="hstack wrap"><button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" +
+          // A saved sign-in can be forgotten here too; one set in the environment can only be removed there.
+          (st.label === "Saved" && !d.locked ? '<button type="button" class="btn danger" data-disconnect-ask="' + NM.esc(s.name) + '" data-items="' + ((d.held || {})[s.name] || 0) + '">Disconnect…</button>' : "") +
+          "</div></form></details>";
     }).join("");
+    var named = focusSource && pane.querySelector('details[data-source-card="' + CSS.escape(focusSource) + '"][open]');
+    if (named) {
+      focusSource = null;
+      named.scrollIntoView({ block: "nearest" });
+      var first = named.querySelector("input:not([disabled])");
+      if (first) first.focus();
+    }
   }
   document.addEventListener("toggle", function (e) {
     var card = e.target.closest && e.target.closest("details[data-source-card]");
@@ -77,15 +94,38 @@
     else if (openSource === card.getAttribute("data-source-card")) openSource = null;
   }, true);
 
-  /* ---------------- access ---------------- */
-  function fetchAccess() {
-    return Promise.all([NM.server.settings.security(), NM.server.settings.signInPassword()]);
+  /* ---------------- profile ---------------- */
+  // Who you are here: the name "Assigned to me" counts, and the password you sign in with.
+  function fetchProfile() {
+    return Promise.all([NM.server.settings.me(), NM.server.settings.signInPassword()]);
   }
-  function paintAccess(r) {
-    var c = r[0], pw = r[1];
+  function paintProfile(r) {
+    var pw = r[1];
+    pane.innerHTML =
+      '<form class="panel u-pad-16" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>' +
+      '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
+      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
+      (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
+      field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
+      field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
+      '<p class="meta" id="password-relogin">Saving signs out every browser, this one included. Sign in again with the new password.</p>' +
+      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>";
+    $("me-name").value = r[0].name;
+  }
+
+  /* ---------------- network and sign-in ---------------- */
+  // Where NotesMCP can be reached from; the panel loads and saves itself.
+  function paintNetwork() {
+    pane.innerHTML = '<div id="reach-panel"></div>';
+    NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
+  }
+  function fetchAccess() {
+    return NM.server.settings.security();
+  }
+  // Who can open NotesMCP, and signing browsers out.
+  function paintSignIn(c) {
     var gated = c.require_master_key_for_dashboard;
-    pane.innerHTML = '<div id="reach-panel"></div>' +
-      '<form id="access-form" class="panel u-pad-16 u-mt-12">' +
+    pane.innerHTML = '<form id="access-form" class="panel u-pad-16">' +
       '<fieldset class="s-5c9d879"><legend class="s-80affcc"><h2 class="h2">Who can open NotesMCP?</h2></legend>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' class="s-c00d391"><span><b>Only people who are signed in</b><br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>' +
       '<label class="panel kind-card"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' class="s-c00d391"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
@@ -95,14 +135,7 @@
       '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
-      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
-      '<form id="password-form" class="panel s-fa21ad4"><h2 class="h2">Sign-in password</h2>' +
-      '<p class="meta s-c8ccf97">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
-      (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
-      field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
-      field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
-    NM.reach.mount($("reach-panel"), { first: false }).catch(fail);
+      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
   }
 
   /* ---------------- keys ---------------- */
@@ -129,6 +162,15 @@
     ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
+  // Scopes in the words of what a key may do; the table shows the same words.
+  var SCOPE_CHOICES = [
+    ["read", "Read only", "Finds and reads notes and tasks. Changes nothing."],
+    ["write", "Read and change", "Also adds, edits and completes items."],
+    ["admin", "Everything", "Also manages keys, sources and settings. It cannot be limited to projects."]
+  ];
+  function choiceCards(name, choices, picked) {
+    return choices.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="' + name + '" value="' + c[0] + '"' + (c[0] === picked ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("");
+  }
   function fetchKeys() {
     return Promise.all([NM.server.settings.apiKeys(), NM.server.projects.all()]).then(function (r) {
       return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
@@ -136,7 +178,7 @@
   }
   /* Limits of an agent key: projects (each read or read and write) and, optionally, action groups.
      No project rows reach every project; leaving "Only some actions" off allows every action. */
-  var keyData = null;
+  var keyData = null, showDead = false;
   function limitRow(projects, pick) {
     var write = !pick || pick.access === "write";
     return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
@@ -171,25 +213,37 @@
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
-  // Stored scopes stay lower case; the page shows them as the Expires choices read.
-  var SCOPE_WORDS = { read: "Read", write: "Write", admin: "Admin" };
+  var SCOPE_WORDS = SCOPE_CHOICES.reduce(function (m, c) { m[c[0]] = c[1]; return m; }, {});
+  // Asked in the order a person decides: what the key is for, what it may do, then its name and expiry.
+  function openMint() {
+    var dlg = $("mint-dialog");
+    dlg.innerHTML = '<form id="mint-form"><h2 class="h2 u-text-18" id="mint-h">New key</h2>' +
+      '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' + choiceCards("kind", KIND_CHOICES, "agent") + "</fieldset>" +
+      '<fieldset class="s-31706c9" id="mint-scope"><legend class="s-22f4c29">What may it do?</legend>' + choiceCards("scope", SCOPE_CHOICES, "write") + "</fieldset>" +
+      '<div class="mint-name-row">' + field("Name", '<input class="field" name="label" autocomplete="off" required placeholder="Claude on my laptop">') +
+      field("Expires", '<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select>') + "</div>" +
+      '<details class="mint-limits" data-limits-more><summary>Limit to some projects or actions</summary>' + limitsFields(keyData, null, false) + "</details>" +
+      '<p class="due-over" role="alert" data-form-err></p>' +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-mint-cancel>Cancel</button><button type="submit" class="btn primary">Create key</button></div></form>';
+    dlg.showModal();
+    dlg.querySelector("input[name=kind]:checked").focus();
+  }
   function paintKeys(d) {
     keyData = d;
     var html = "";
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
-    html += '<form id="mint-form" class="panel s-bfac220"><h2 class="h2">Create a key</h2>' +
-      '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
-      '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">Read</option><option value="write" selected>Write</option><option value="admin">Admin</option></select></label>' +
-      '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
-      '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
-      KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
-      "</fieldset>" + limitsFields(d, null, true) + '<button class="btn primary" type="submit">Create key</button></form>';
-    html += d.items.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.items.map(function (k) {
+    html += '<div class="section-head head-tools"><h2 class="h2">Your keys</h2><button type="button" class="btn primary" data-mint-open>New key</button></div>';
+    // Revoked and expired keys wait behind one button, so the keys that work are what the table shows.
+    var dead = d.items.filter(function (k) { return k.revoked_at || k.expired; });
+    var shown = showDead ? d.items : d.items.filter(function (k) { return !(k.revoked_at || k.expired); });
+    var deadWord = dead.some(function (k) { return !k.revoked_at; }) ? "revoked and expired" : "revoked";
+    var deadBtn = dead.length ? '<button type="button" class="btn quiet u-mt-8" data-show-dead aria-expanded="' + showDead + '">' + (showDead ? "Hide " + deadWord : "Show " + deadWord + " (" + dead.length + ")") + "</button>" : "";
+    html += shown.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>May do</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + shown.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
       return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
-    }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
+    }).join("") + "</tbody></table></div>" + deadBtn : (dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>');
     pane.innerHTML = html;
   }
 
@@ -222,14 +276,16 @@
     else document.documentElement.setAttribute("data-palette", p);
   }
   function appearance() {
-    var cur = document.documentElement.getAttribute("data-theme");
+    var cur = NM.themeChoice();
     var pal = document.documentElement.getAttribute("data-palette") || "graphite";
-    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div>' +
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme">' +
+      [["light", "Light"], ["dark", "Dark"], ["system", "System"]].map(function (t) { return '<button type="button" data-theme-set="' + t[0] + '" aria-pressed="' + (cur === t[0]) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
+      '<p class="meta palette-note" id="theme-note">Kept in this browser only.</p>' +
       '<h2 class="h2 u-mb-8 palette-head">Palette</h2><div class="seg" id="palette-seg" role="group" aria-label="Palette">' +
       PALETTES.map(function (p) { return '<button type="button" data-palette-set="' + p[0] + '" aria-pressed="' + (pal === p[0]) + '">' + p[1] + "</button>"; }).join("") + "</div>" +
       '<p class="meta palette-note" id="palette-note" role="status">' + NM.esc(PALETTES.filter(function (p) { return p[0] === pal; })[0][2]) + " Saved for every device you sign in from.</p></div>" +
-      '<form class="panel s-7995b8d" id="me-form"><h2 class="h2 s-c81ce4b"><label for="me-name">Your name</label></h2><p class="meta u-mb-12">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div class="hstack wrap"><input class="field s-f3407a8" id="me-name" maxlength="100" autocomplete="name"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
-    NM.server.settings.me().then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
+      '<section class="panel s-7995b8d" aria-labelledby="h-tabs"><h2 class="h2 u-mb-8" id="h-tabs">Bottom bar</h2><p class="meta u-mb-12">The tabs along the bottom of the screen on a phone, here and in the Android app. On a phone you can also hold the bar to change them.</p><div id="tab-picker"></div></section>';
+    NM.wireTabPicker(document.getElementById("tab-picker"));
     NM.ink.sync(pane, true);
   }
 
@@ -241,10 +297,14 @@
   function paintData(both) {
     var r = both[0], nav = both[1], update = both[2], db = both[3];
     var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted u-mb-12">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, project people, attachment details, agent rules, record types with their version history, records and their links to items, and the comments kept on local items and records. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p><a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
-      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Time zone</h2><p class="muted s-1169661" id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + (ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
-      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Database</h2><p class="muted s-1169661" id="db-note">Your data is kept in <b>' + NM.esc(db.database) + '</b>. Set with <span class="mono">NOTESMCP_DATABASE_URL</span>; restart to apply.</p></div>' +
-      '<div class="panel s-7995b8d"><h2 class="h2 u-mb-8">Retention</h2><p class="muted s-1169661">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>' +
+    pane.innerHTML = '<div class="panel u-pad-16"><h2 class="h2 u-mb-8">Export</h2><p class="muted" id="export-lede">Download everything you keep in NotesMCP as one JSON file.</p>' +
+      '<details class="export-more"><summary>What is included</summary><p class="meta">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates, saved views, plans, repeat rules, project targets, project stars, project people, attachment details, agent rules, record types with their version history, records and their links to items, and the comments kept on local items and records. The attached files themselves, change history and stored source payloads are not in it; for a copy of the database run <span class="mono">notesmcp --backup FILE</span> on the server and copy the attachments folder beside it.</p></details>' +
+      '<a class="btn primary" id="export-link" href="' + NM.server.urls.export() + '" download>Download JSON</a></div>' +
+      // Read-only: each is set where NotesMCP starts, so the list states them and says where.
+      '<section class="panel u-pad-16 s-7995b8d" id="server-config" aria-labelledby="h-server-config"><h2 class="h2 u-mb-8" id="h-server-config">Server configuration</h2><dl class="config-list">' +
+      '<dt>Time zone</dt><dd id="zone-note">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + (ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</dd>" +
+      '<dt>Database</dt><dd id="db-note">Your data is kept in <b>' + NM.esc(db.database) + '</b>. Set with <span class="mono">NOTESMCP_DATABASE_URL</span>; restart to apply.</dd>' +
+      '<dt>Retention</dt><dd>' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</dd></dl></section>' +
       NM.appUpdate.panels(update);
     NM.appUpdate.wire(pane, update, load);
   }
@@ -267,8 +327,8 @@
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { mcp: fetchMcp, sources: fetchSources, access: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
-  var PAINT = { mcp: paintMcp, sources: paintSources, access: paintAccess, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
+  var FETCH = { profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
+  var PAINT = { profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     tab = t; clearMessages();
@@ -285,6 +345,7 @@
     // The URL names the tab, so a reload or a shared link opens it again.
     var url = new URL(location.href);
     url.searchParams.set("tab", t);
+    if (t !== "sources") url.searchParams.delete("source");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
     return load();
@@ -294,16 +355,16 @@
   function sources() { return load(); }
   function keys() { return load(); }
 
-  // At 900 px and wider the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
-  var vertical = window.matchMedia("(min-width: 900px)");
+  // With room for two panes the tabs are a vertical list (the arrow keys are handled by NM's shared tablist keys).
+  var vertical = NM.atLeast("panes");
   function orient() { $("tabs").setAttribute("aria-orientation", vertical.matches ? "vertical" : "horizontal"); }
   orient();
   if (vertical.addEventListener) vertical.addEventListener("change", orient);
 
-  // Limits are for agent keys; a person's app key reaches everything its scope allows.
+  // Limits are for agent keys below Everything; any other key reaches all its scope allows.
   document.addEventListener("change", function (e) {
-    var form = e.target.name === "kind" && e.target.closest("#mint-form");
-    if (form) form.querySelector("fieldset[data-limits]").hidden = e.target.value !== "agent";
+    var form = (e.target.name === "kind" || e.target.name === "scope") && e.target.closest("#mint-form");
+    if (form) form.querySelector("[data-limits-more]").hidden = form.elements.kind.value !== "agent" || form.elements.scope.value === "admin";
   });
 
   document.addEventListener("submit", function (e) {
@@ -319,6 +380,12 @@
     if (e.target.id !== "rem-lead") return;
     NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });
     NM.toast("Saved: reminder time");
+  });
+  document.addEventListener("click", function (e) {
+    var ask = e.target.closest("[data-disconnect-ask]");
+    if (!ask || !pane.contains(ask)) return;
+    NM.disconnectSource({ name: ask.getAttribute("data-disconnect-ask"), items: Number(ask.getAttribute("data-items")) })
+      .then(function (done) { if (done) { openSource = null; sources(); } });
   });
   document.addEventListener("click", function (e) {
     var copyKey = e.target.closest("[data-key-copy]");
@@ -346,7 +413,9 @@
     var cn = e.target.closest("[data-connect]");
     if (cn) {
       cn.disabled = true;
-      NM.server.settings.connectAi(cn.getAttribute("data-connect"), $("connect-direct").checked ? "person" : "agent").then(function (r) {
+      var tool = cn.getAttribute("data-connect");
+      NM.server.settings.connectAi(tool, $("connect-direct").checked ? "person" : "agent", cn.getAttribute("data-existing"), cn.getAttribute("data-replaces")).then(function (r) {
+        if (r.kept) { $("connect-out").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-connect="' + NM.esc(tool) + '"')]); return; }
         $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
       }).catch(fail).then(function () { cn.disabled = false; });
       return;
@@ -354,8 +423,15 @@
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
-      NM.server.settings.connectPhone().then(function (r) {
-        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=access">Open Access</a></p>'; return; }
+      NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces")).then(function (r) {
+        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=network">Open Network</a></p>'; return; }
+        if (r.kept) {
+          $("phone-out").innerHTML = NM.keptKey(r, [
+            { label: "Connect another phone", attrs: 'data-connect-phone data-existing="another"' },
+            { label: "Replace the key", attrs: NM.keptKey.replaceAttrs(r, "data-connect-phone"), ask: "Replace this phone's key? The phone keeps working until the new code is scanned, then the old key stops." }
+          ]);
+          return;
+        }
         var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
         $("phone-out").innerHTML = '<div class="s-dc89d3d"><div class="s-00486df" id="phone-qr">' + r.qr_svg + '</div><div><p class="s-ad7f18b">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
       }).catch(fail).then(function () { ph.disabled = false; });
@@ -364,6 +440,7 @@
     var pc = e.target.closest("[data-phone-copy]");
     if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
+    if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
     var fs = e.target.closest("fieldset[data-limits]");
@@ -372,6 +449,9 @@
     var acc = fs && e.target.closest("[data-access]");
     if (acc) { acc.parentNode.querySelectorAll("[data-access]").forEach(function (b) { b.setAttribute("aria-pressed", b === acc ? "true" : "false"); }); return; }
     if (fs && e.target.matches("[data-limit-actions]")) { fs.querySelector("[data-limit-groups]").hidden = !e.target.checked; return; }
+    if (e.target.closest("[data-mint-open]")) { openMint(); return; }
+    var mdlg = $("mint-dialog");
+    if (e.target.closest("[data-mint-cancel]") || e.target === mdlg) { mdlg.close(); return; }
     var ldlg = $("limits-dialog");
     if (e.target.closest("[data-limits-cancel]") || e.target === ldlg) { ldlg.close(); return; }
     var r = e.target.closest("[data-revoke]");
@@ -399,7 +479,7 @@
       return;
     }
     var th = e.target.closest("[data-theme-set]");
-    if (th) { document.documentElement.setAttribute("data-theme", th.getAttribute("data-theme-set")); try { localStorage.setItem("nm-theme", th.getAttribute("data-theme-set")); } catch (x) {} appearance(); }
+    if (th) { NM.setTheme(th.getAttribute("data-theme-set")); appearance(); }
     var pl = e.target.closest("[data-palette-set]");
     if (pl) {
       var was = document.documentElement.getAttribute("data-palette") || "graphite", v = pl.getAttribute("data-palette-set");
@@ -418,7 +498,9 @@
   function failIn(f) {
     return function (err) {
       var name = err && err.details && err.details.field, el = name && f.elements[name];
-      if (!el || !el.setAttribute) { fail(err); return; }
+      // A form in a dialog says it there: the page's own error line sits under the dialog.
+      var box = f.querySelector("[data-form-err]");
+      if (!el || !el.setAttribute) { if (box) box.textContent = err.message; else fail(err); return; }
       var id = f.id + "-" + name + "-err", p = document.getElementById(id);
       if (!p) { p = document.createElement("p"); p.id = id; p.className = "due-over field-err"; p.setAttribute("role", "alert"); (el.closest("label") || el).after(p); }
       p.textContent = err.message;
@@ -429,6 +511,8 @@
   }
   function clearFieldErrors(f) {
     f.querySelectorAll(".field-err").forEach(function (p) { p.remove(); });
+    var box = f.querySelector("[data-form-err]");
+    if (box) box.textContent = "";
     f.querySelectorAll("[aria-invalid]").forEach(function (el) { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); });
   }
   document.addEventListener("submit", function (e) {
@@ -451,8 +535,18 @@
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       var body = { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days };
-      if (body.kind === "agent") Object.assign(body, readLimits(f));
-      NM.server.settings.mintApiKey(body).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+      if (body.kind === "agent" && body.scope !== "admin") Object.assign(body, readLimits(f));
+      NM.server.settings.mintApiKey(body).then(function (m) {
+        // Closing gives focus back to New key, so Copy takes it once the dialog has gone.
+        var dlg = $("mint-dialog"), gone = new Promise(function (ok) { dlg.addEventListener("close", ok, { once: true }); });
+        dlg.close();
+        minted = m;
+        return Promise.all([keys(), gone]);
+      }).then(function () {
+        minted = null;
+        var copy = pane.querySelector("[data-key-copy]");
+        if (copy) copy.focus();
+      }).catch(fail);
     } else if (f.id === "limits-form") {
       var save = f.querySelector('[type="submit"]');
       save.disabled = true;
@@ -476,5 +570,6 @@
   }
 
   var wanted = new URLSearchParams(location.search).get("tab");
-  show(PAINT[wanted] ? wanted : "mcp");
+  // Settings opens on Profile; a link may name any other tab.
+  show(PAINT[wanted] ? wanted : "profile");
 })();

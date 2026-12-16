@@ -77,8 +77,12 @@ async def test_a_purged_item_has_no_plan_up_to_today(cache: UnifiedCache) -> Non
 
 
 # Tables keyed by an item id that a purge deliberately leaves: the change log is history, and
-# record links go with the item through ON DELETE CASCADE.
-_KEPT_OR_CASCADED = {("item_changes", "item_id"), ("record_item_links", "item_id")}
+# record links and the archiving date go with the item through ON DELETE CASCADE.
+_KEPT_OR_CASCADED = {
+    ("item_changes", "item_id"),
+    ("record_item_links", "item_id"),
+    ("item_archived_at", "item_id"),
+}
 
 
 @pytest.mark.sqlite_only(

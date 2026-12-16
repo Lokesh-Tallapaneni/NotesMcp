@@ -38,6 +38,7 @@ CASES = [
     ("inbox_changes", "/api/v1/inbox/changes"),
     ("activity_feed", "/api/v1/activity/feed"),
     ("settings_appearance", "/api/v1/settings/appearance"),
+    ("settings_phone_tabs", "/api/v1/settings/phone-tabs"),
 ]
 
 # Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.

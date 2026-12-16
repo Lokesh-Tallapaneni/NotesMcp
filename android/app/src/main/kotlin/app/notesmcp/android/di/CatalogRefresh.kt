@@ -13,7 +13,21 @@ internal class CatalogRefresh(
     private val todayRepository: TodayRepository,
     private val countsRepository: CountsRepository
 ) {
-    suspend fun after(action: CatalogAction) = refreshTogether(reads(action))
+    suspend fun after(action: CatalogAction) {
+        // The chat list follows the server's live chat events; nothing else depends on a chat.
+        if (action.isChatOnly()) return
+        // A star changes only the sidebar list, which rides on the counts.
+        if (action is CatalogAction.StarProject) {
+            countsRepository.refresh()
+            return
+        }
+        refreshTogether(reads(action))
+    }
+
+    private fun CatalogAction.isChatOnly() = this is CatalogAction.ArchiveChat ||
+        this is CatalogAction.RestoreChat ||
+        this is CatalogAction.SendHeld ||
+        this is CatalogAction.DeclineHeld
 
     private fun reads(action: CatalogAction): List<suspend () -> Unit> = buildList {
         when (action) {
@@ -27,7 +41,8 @@ internal class CatalogRefresh(
                 if (action is CatalogAction.RenameProject) add { readRepository.project(action.projectId).refresh() }
                 add { todayRepository.refresh() }
             }
-            is CatalogAction.SaveView, is CatalogAction.DeleteView -> add { readRepository.savedViews().refresh() }
+            is CatalogAction.SaveView, is CatalogAction.RenameView, is CatalogAction.DeleteView ->
+                add { readRepository.savedViews().refresh() }
             is CatalogAction.SetRule, is CatalogAction.RunAgent ->
                 add { readRepository.agents().refresh() }
             is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {

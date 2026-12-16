@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -66,7 +67,7 @@ class SettingsViewModelTest {
         viewModel =
             SettingsViewModel(
                 session,
-                SignOut(session) {
+                SignOut(session, Mutex()) {
                     session.order += "wipe"
                 },
                 deviceTimezone = { "Europe/London" }
@@ -94,10 +95,10 @@ class SettingsViewModelTest {
     @Test
     fun `no notice when the zones match or the server does not say`() = runTest {
         session = FakeSession(account.copy(serverTimezone = "Europe/London"))
-        viewModel = SettingsViewModel(session, SignOut(session) { }, deviceTimezone = { "Europe/London" })
+        viewModel = SettingsViewModel(session, SignOut(session, Mutex()) { }, deviceTimezone = { "Europe/London" })
         assertNull(observe()().timezoneMismatch)
         session = FakeSession(account.copy(serverTimezone = null))
-        viewModel = SettingsViewModel(session, SignOut(session) { }, deviceTimezone = { "Europe/London" })
+        viewModel = SettingsViewModel(session, SignOut(session, Mutex()) { }, deviceTimezone = { "Europe/London" })
         assertNull(observe()().timezoneMismatch)
     }
 
@@ -127,7 +128,7 @@ class SettingsViewModelTest {
     @Test
     fun `an agent style key shows the notice flag`() = runTest {
         session = FakeSession(account.copy(kind = null))
-        viewModel = SettingsViewModel(session, SignOut(session) { }, deviceTimezone = { "Asia/Kolkata" })
+        viewModel = SettingsViewModel(session, SignOut(session, Mutex()) { }, deviceTimezone = { "Asia/Kolkata" })
         assertTrue(observe()().account?.treatedAsAgent == true)
     }
 }

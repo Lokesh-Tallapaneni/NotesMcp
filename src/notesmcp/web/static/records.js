@@ -158,7 +158,7 @@
       if (tab.view.sort && def.sortable.indexOf(tab.view.sort.field) < 0) { tab.view.sort = null; tab.view.dropped++; }
       titleEl.textContent = human(def.name);
       actions.innerHTML = '<input class="field" id="rec-q" type="search" placeholder="Search ' + esc(midSentence(def.name)) + '" aria-label="Search records" autocomplete="off">' +
-        '<span id="rec-layout"></span><button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
+        '<button type="button" class="btn primary" id="rec-new">New record</button><a class="btn" id="rec-schema" href="' + tableUrl(projectId, def.name) + '/schema">Schema</a>';
       $("rec-q").value = tab.view.q;
       $("rec-q").addEventListener("input", debounce(function () { tab.view.q = $("rec-q").value.trim(); loadRows(true); }, 200));
       $("rec-new").addEventListener("click", function () { openForm(def, null, { project: projectId, after: function () { loadRows(true); } }); });
@@ -226,23 +226,10 @@
   function paintTools() {
     if (tab.views.length) paintViews();
     var def = tab.def, view = tab.view, host = $("rec-tools");
-    var count = view.filters.length;
-    var sortChoices = '<option value="">No sort</option>' + def.sortable.map(function (name) {
-      return ["asc", "desc"].map(function (dir) {
-        var on = view.sort && view.sort.field === name && view.sort.dir === dir;
-        return '<option value="' + esc(name) + ":" + dir + '"' + (on ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>";
-      }).join("");
-    }).join("");
-    var enums = enumFields(def), onBoard = !!boardField();
-    var layout = enums.length ? '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' : "";
-    var groupBy = onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "";
-    // The layout sits with the page's actions, so a phone's tool row stays one line above the rows.
-    $("rec-layout").innerHTML = layout;
+    var count = view.filters.length, onBoard = !!boardField();
     body.classList.toggle("is-board", onBoard);
-    host.innerHTML = groupBy + (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
-      (onBoard ? "" : '<button type="button" class="btn" id="rec-columns" aria-haspopup="dialog">Columns</button>') +
-      '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save view</button>" +
-      (def.sortable.length ? '<select class="field rec-sort-phone" id="rec-sort" aria-label="Sort by">' + sortChoices + "</select>" : "") +
+    host.innerHTML = (Object.keys(def.filterable).length ? '<button type="button" class="btn" id="rec-filter" aria-haspopup="dialog">' + (count ? "Filter · " + count : "Filter") + "</button>" : "") +
+      '<button type="button" class="btn" id="rec-display" aria-haspopup="dialog"' + (display ? ' aria-expanded="true"' : "") + ">Display</button>" +
       view.filters.map(function (filter, i) {
         var f = fieldOf(def, filter.field), error = tab.filterErrors[i];
         var text = NM.filterSentence(human(filter.field), filter.op, filterValueText(f, filter.value));
@@ -250,6 +237,7 @@
           '<button type="button" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(text) + '">×</button></span>';
       }).join("") +
       (view.dropped ? '<span class="pill" role="status" id="rec-dropped">' + plural(view.dropped, "saved setting") + " no longer " + (view.dropped === 1 ? "applies" : "apply") + '<button type="button" data-undrop aria-label="Dismiss">×</button></span>' : "");
+    repaintDisplay();
   }
 
   /* ---------------- saved views: "All", then each view, as tabs above the table ---------------- */
@@ -265,17 +253,15 @@
     var tabHtml = function (attrs, selected, label) { return '<button type="button" role="tab" class="tab" ' + attrs + ' aria-selected="' + selected + '">' + esc(label) + "</button>"; };
     host.innerHTML = tabHtml("data-view-all", now === "", "All") + tab.views.map(function (v) {
       var mine = NM.tableState.write(NM.tableState.fromView(v.state)) === now;
-      return '<span class="tab-wrap s-f1fab47">' + tabHtml('data-view-id="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)"', mine, v.name) +
-        '<button type="button" class="btn quiet s-ca0e247" data-view-del="' + esc(v.id) + '" aria-hidden="true" tabindex="-1">×</button></span>';
+      return tabHtml('data-view-id="' + esc(v.id) + '" aria-keyshortcuts="Delete" title="Saved view (Display lists it with Delete)"', mine, v.name);
     }).join("");
     NM.ink.sync(host);
   }
-  // Save view shows only while the table has choices that no view (and not All) already keeps;
+  // Save current view shows only while the table has choices that no view (and not All) already keeps;
   // the selected tab follows the same comparison. Nothing is re-rendered under an open popover.
   function syncViews() {
-    var button = $("rec-save-view");
-    if (button) button.hidden = !unsaved();
     if (tab.views.length) paintViews();
+    repaintDisplay();
   }
   function unsaved() {
     var now = NM.tableState.write(tab.view);
@@ -330,24 +316,76 @@
     else if (now.dir === "asc") setSort({ field: name, dir: "desc" });
     else setSort(null);
   }
-  function openColumns(anchor) {
-    var def = tab.def, shown = shownColumns(def);
+  /* ---------------- Display: layout, sort, column order and views in one menu ---------------- */
+  var display = null, displayPressed = false;
+  // Pressing Display while its menu is open closes it: the press is seen before the menu's own outside-click rule.
+  window.addEventListener("mousedown", function (e) { displayPressed = !!display && !!(e.target.closest && e.target.closest("#rec-display")); }, true);
+  function displayHtml() {
+    var def = tab.def, view = tab.view, enums = enumFields(def), onBoard = !!boardField(), shown = shownColumns(def);
+    var part = function (head, html) { return '<div class="menu-head">' + head + "</div>" + html; };
+    var html = enums.length ? part("Layout", '<div class="seg" role="group" aria-label="Layout"><button type="button" data-layout="table" aria-pressed="' + !onBoard + '">Table</button><button type="button" data-layout="board" aria-pressed="' + onBoard + '">Board</button></div>' +
+      (onBoard && enums.length > 1 ? '<select class="field" id="rec-group" aria-label="Board columns by">' + enums.map(function (f) { return '<option value="' + esc(f.name) + '"' + (f.name === boardField() ? " selected" : "") + ">By " + esc(human(f.name)) + "</option>"; }).join("") + "</select>" : "")) : "";
+    if (!onBoard && def.sortable.length) html += part("Sort", '<select class="field" id="rec-sort" aria-label="Sort by"><option value="">No sort</option>' + def.sortable.map(function (name) {
+      return ["asc", "desc"].map(function (dir) { return '<option value="' + esc(name) + ":" + dir + '"' + (view.sort && view.sort.field === name && view.sort.dir === dir ? " selected" : "") + ">" + esc(human(name)) + (dir === "asc" ? " ↑" : " ↓") + "</option>"; }).join("");
+    }).join("") + "</select>");
+    // Shown columns first, in their order, then the rest; drag a row or use its arrows to move it.
+    var names = (def.fields || []).filter(function (f) { return f.kind !== "object"; }).map(function (f) { return f.name; });
+    var ordered = shown.filter(function (n) { return names.indexOf(n) >= 0; }).concat(names.filter(function (n) { return shown.indexOf(n) < 0; }));
+    if (!onBoard) html += part("Columns", '<ol class="col-order">' + ordered.map(function (n) {
+      var label = esc(human(n));
+      return '<li draggable="true" data-col="' + esc(n) + '"><span class="drag-grip" aria-hidden="true">⋮⋮</span><label><input type="checkbox" value="' + esc(n) + '" data-focus-key="col:' + esc(n) + '"' + (shown.indexOf(n) >= 0 ? " checked" : "") + "> " + label + '</label><button type="button" class="btn quiet" data-col-move="-1" aria-label="Move ' + label + ' up">↑</button><button type="button" class="btn quiet" data-col-move="1" aria-label="Move ' + label + ' down">↓</button></li>';
+    }).join("") + '</ol><button type="button" class="btn quiet" data-cols-reset data-focus-key="cols-reset">Default columns</button>');
+    if (tab.views.length || unsaved()) html += part("Views", tab.views.map(function (v) {
+      return '<div class="view-line"><span>' + esc(v.name) + '</span><button type="button" class="btn quiet danger" data-view-del="' + esc(v.id) + '" aria-label="Delete view ' + esc(v.name) + '">Delete</button></div>';
+    }).join("") + '<button type="button" class="btn quiet" id="rec-save-view" aria-haspopup="dialog"' + (unsaved() ? "" : " hidden") + ">Save current view…</button>");
+    return html;
+  }
+  function openDisplay(anchor) {
     var box = document.createElement("div");
-    box.id = "columns-menu"; box.className = "menu columns-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Columns");
-    box.innerHTML = '<div class="menu-head">Columns</div>' + (def.fields || []).filter(function (f) { return f.kind !== "object"; }).map(function (f) {
-      return '<label><input type="checkbox" value="' + esc(f.name) + '"' + (shown.indexOf(f.name) >= 0 ? " checked" : "") + "> " + esc(human(f.name)) + "</label>";
-    }).join("") + '<div class="dialog-actions"><button type="button" class="btn quiet" data-cols-reset>Default</button></div>';
-    var stop = NM.popover(box, { anchor: anchor, arrows: false, at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; } });
-    box.addEventListener("change", function () {
-      var picked = [].filter.call(box.querySelectorAll("input:checked"), function () { return true; }).map(function (el) { return el.value; });
-      // A table keeps at least one column: the last box cannot be unticked.
-      if (!picked.length) { box.querySelector("input").checked = true; return; }
-      var order = (def.fields || []).map(function (f) { return f.name; });
-      picked.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
-      tab.view.cols = picked.join(",") === columnsOf(def).join(",") ? null : picked;
-      remember(); loadRows(true);
+    box.id = "display-menu"; box.className = "menu display-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Display");
+    box.innerHTML = displayHtml();
+    var stop = NM.popover(box, { anchor: anchor, arrows: false, onClose: function () { display = null; }, at: function () { var r = anchor.getBoundingClientRect(); return { left: r.left, top: r.bottom + 6 }; } });
+    display = { box: box, stop: function () { display = null; stop(true); } };
+    var dragged = null;
+    box.addEventListener("change", function (e) { if (e.target.type === "checkbox") applyColumns(); });
+    box.addEventListener("dragstart", function (e) { dragged = e.target.closest("li[data-col]"); dragged.classList.add("is-dragging"); e.dataTransfer.effectAllowed = "move"; });
+    box.addEventListener("dragover", function (e) {
+      var over = e.target.closest && e.target.closest("li[data-col]");
+      if (!dragged || !over || over === dragged) return;
+      e.preventDefault();
+      var r = over.getBoundingClientRect();
+      over.parentNode.insertBefore(dragged, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
     });
-    box.querySelector("[data-cols-reset]").addEventListener("click", function () { tab.view.cols = null; remember(); stop(true); loadRows(true); });
+    box.addEventListener("drop", function (e) { e.preventDefault(); });
+    box.addEventListener("dragend", function () { if (dragged) { dragged.classList.remove("is-dragging"); dragged = null; applyColumns(); } });
+  }
+  // A redraw after a change keeps the menu open on the same choice: a control is found again by its focus key,
+  // its label or its id.
+  function repaintDisplay() {
+    if (!display) return;
+    var el = document.activeElement, found = null;
+    if (el && display.box.contains(el)) {
+      var key = el.getAttribute("data-focus-key"), label = el.getAttribute("aria-label");
+      found = key ? '[data-focus-key="' + CSS.escape(key) + '"]' : label ? '[aria-label="' + CSS.escape(label) + '"]' : el.id ? "#" + CSS.escape(el.id) : null;
+    }
+    display.box.innerHTML = displayHtml();
+    var again = found && display.box.querySelector(found);
+    if (again) again.focus();
+  }
+  // The menu's order and ticks are the table's columns; the default order and set mean no choice at all.
+  function applyColumns() {
+    var picked = [].map.call(display.box.querySelectorAll(".col-order input:checked"), function (el) { return el.value; });
+    // A table keeps at least one column: the last box cannot be unticked.
+    if (!picked.length) { display.box.querySelector(".col-order input").checked = true; return; }
+    tab.view.cols = picked.join(",") === columnsOf(tab.def).join(",") ? null : picked;
+    remember(); loadRows(true);
+  }
+  function moveColumn(button) {
+    var li = button.closest("li"), step = +button.getAttribute("data-col-move"), to = step < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!to) return;
+    li.parentNode.insertBefore(li, step < 0 ? to : to.nextSibling);
+    button.focus();
+    applyColumns();
   }
   function rowsQuery(reset) {
     var def = tab.def, view = tab.view;
@@ -550,7 +588,7 @@
   }
   function askBulkDelete() {
     var n = pickedCount();
-    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
     dlg.showModal();
   }
   function bulkDelete() {
@@ -881,12 +919,59 @@
     return cell(v, f);
   }
 
+  /* ---------------- a record's History ---------------- */
+  var hist = { items: [], next: null, who: "all" };
+  var HIST_DONE = { create: "created this record", archive: "archived this record", restore: "restored this record" };
+  function histValue(v, f) { return cell(v, f, true) || "nothing"; }
+  // One field's change as words: a reference, list or group names the field only, its ids mean nothing here.
+  function fieldChange(name, pair, def) {
+    var f = fieldOf(def, name), label = esc(human(name)), old = pair[0], now = pair[1];
+    if (isRef(f) || (f && (f.kind === "list" || f.kind === "object"))) return "changed " + label;
+    if (old === null || old === undefined) return "set " + label + " to " + histValue(now, f);
+    if (now === null || now === undefined) return "cleared " + label;
+    return "changed " + label + " from " + histValue(old, f) + " to " + histValue(now, f);
+  }
+  function histSentence(c, def) {
+    if (HIST_DONE[c.op]) return HIST_DONE[c.op];
+    var parts = Object.keys(c.diff || {}).map(function (name) { return fieldChange(name, c.diff[name], def); });
+    if (parts.length > 3) parts = parts.slice(0, 2).concat(["changed " + (parts.length - 2) + " more fields"]);
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0] || "saved this record";
+  }
+  function histKind(c) { return c.actor_kind === "agent" ? "agents" : "people"; }
+  function paintHistory() {
+    var host = $("rec-hist"), def = rec.page && rec.page.type;
+    if (!host || !def) return;
+    var shown = hist.items.filter(function (c) { return hist.who === "all" || histKind(c) === hist.who; });
+    host.innerHTML = shown.length ? shown.map(function (c) {
+      return '<div class="hist">' + NM.actorBadge(c) + "<div><b>" + esc(NM.actorName(c)) + "</b> " + histSentence(c, def) + '<div class="meta"><time datetime="' + esc(c.at) + '" title="' + esc(new Date(c.at).toLocaleString()) + '">' + esc(NM.ago(c.at)) + "</time></div></div></div>";
+    }).join("") : '<p class="muted">' + (hist.items.length ? "Nothing from " + hist.who + "." : "No changes recorded.") + "</p>";
+    $("rec-hist-more").hidden = !hist.next;
+  }
+  function historySection() {
+    var tab = function (who, label) { return '<button type="button" class="tab" role="tab" data-rec-hist="' + who + '" aria-selected="' + (hist.who === who) + '">' + label + "</button>"; };
+    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
+  }
+  function subLine(page) {
+    var last = hist.items[0], who = last && NM.actorName(last);
+    return '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "") +
+      (last ? ' · <span title="' + esc(new Date(last.at).toLocaleString()) + '">Changed by ' + esc(who === "You" ? "you" : who) + " " + esc(NM.ago(last.at)) + "</span>" : "");
+  }
+  function loadHistory(page, cursor) {
+    return NM.server.records.history(recordId, 50, cursor).then(function (h) {
+      if (rec.page !== page) return;
+      hist.items = cursor ? hist.items.concat(h.items) : h.items;
+      hist.next = h.next_cursor;
+      sub.innerHTML = subLine(page);
+      paintHistory();
+    });
+  }
+
   function showRecord() {
     NM.listPager($("list-pager"), recordId, recordUrl);
     NM.server.records.get(recordId).then(function (page) {
       rec.page = page;
       titleEl.textContent = page.title;
-      sub.innerHTML = '<a href="' + tableUrl(page.project.id, page.type.name) + '">' + esc(human(page.type.name)) + "</a> · " + esc(page.project.name) + (page.record.archived ? " · archived" : "");
+      sub.innerHTML = subLine(page);
       actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
       // Each broken rule sits under its field; a broken field shows even when it is empty.
       var notes = {}, loose = [];
@@ -903,7 +988,9 @@
       out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(human(g.type)) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
-      body.innerHTML = out + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+      body.innerHTML = out + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+      paintHistory();
+      loadHistory(page).catch(function (e) { $("rec-hist").innerHTML = '<p class="due-over">Could not load the history: ' + esc(e.message || "try again") + "</p>"; });
       recordThread(page);
     }).catch(function (e) { notFound(e, "Record"); });
   }
@@ -932,7 +1019,7 @@
   }
   function askDelete() {
     var page = rec.page;
-    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="delete-go">Delete for good</button></div></form>';
+    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
     dlg.showModal();
   }
   dlg.addEventListener("submit", function (e) {
@@ -950,137 +1037,22 @@
     });
   });
 
-  /* ---------------- the schema editor ---------------- */
-  var schema = { def: null, typeId: "", types: [] };
-  var KINDS = ["text", "number", "boolean", "date", "datetime", "url", "email", "money", "percent", "enum", "list", "reference", "object"];
-  var ITEM_KINDS = ["text", "number", "boolean", "date"];
-
-  // A type being created can point at itself, so its typed name is offered too.
-  function referenceTargets() {
-    var own = !schema.typeId && $("schema-name") ? $("schema-name").value.trim() : "";
-    return own && schema.types.indexOf(own) < 0 ? schema.types.concat(own) : schema.types;
-  }
-
-  function detailsHtml(f) {
-    if (f.kind === "text") return '<input class="field" type="number" min="1" name="max_length" placeholder="Max length" aria-label="Max length" value="' + esc(f.max_length || "") + '"><label class="hstack"><input type="checkbox" name="long"' + (f.long ? " checked" : "") + "> Long text</label>";
-    if (f.kind === "number") return '<input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '"><input class="field" type="number" step="any" name="maximum" placeholder="Maximum" aria-label="Maximum" value="' + esc(f.maximum === undefined ? "" : f.maximum) + '">';
-    if (f.kind === "money") return '<input class="field" type="text" name="currency" maxlength="3" size="4" placeholder="Any" title="Currency: leave empty to allow any" aria-label="Currency (leave empty for any)" value="' + esc(f.currency || "") + '"><input class="field" type="number" step="any" name="minimum" placeholder="Minimum" aria-label="Minimum" value="' + esc(f.minimum === undefined ? "" : f.minimum) + '">';
-    if (f.kind === "percent") return '<select class="field" name="precision" aria-label="Decimals shown">' + [0, 1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + ((f.precision === undefined ? 2 : f.precision) === n ? " selected" : "") + ">" + plural(n, "decimal") + "</option>"; }).join("") + "</select>";
-    if (f.kind === "enum") return '<input class="field" type="text" name="options" placeholder="Options, comma separated" aria-label="Options" value="' + esc((f.options || []).join(", ")) + '">';
-    if (f.kind === "reference") return '<select class="field" name="target_type" aria-label="Points at">' + referenceTargets().map(function (t) { return '<option value="' + esc(t) + '"' + (t === f.target_type ? " selected" : "") + ">" + esc(human(t)) + "</option>"; }).join("") + '</select><label class="hstack"><input type="checkbox" name="many"' + (f.many ? " checked" : "") + "> Many</label>";
-    if (f.kind === "list") return '<select class="field" name="item_kind" aria-label="Item kind">' + ITEM_KINDS.map(function (k) { return '<option value="' + k + '"' + (f.item && f.item.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") + "</select>";
-    if (f.kind === "object") return '<span class="meta">Nested fields are edited over the API.</span>';
-    return "";
-  }
-
-  function rowHtml(f) {
-    // On a phone each row is a card, so "Required" is said next to its box (cell-label shows only there).
-    return '<tr data-field-row data-orig="' + esc(JSON.stringify(f)) + '"><td><input class="field" name="name" value="' + esc(f.name || "") + '" placeholder="Field name" aria-label="Field name" autocomplete="off"></td><td><select class="field" name="kind" aria-label="Kind">' +
-      KINDS.map(function (k) { return '<option value="' + k + '"' + (k === f.kind ? " selected" : "") + ">" + k + "</option>"; }).join("") + '</select></td><td><label class="hstack"><input type="checkbox" name="required" aria-label="Required"' + (f.required ? " checked" : "") + '><span class="cell-label" aria-hidden="true">Required</span></label></td><td><div class="hstack wrap" data-details>' + detailsHtml(f) + '</div></td><td><button type="button" class="btn quiet" data-remove-field aria-label="' + esc(removeLabel(f.name || "")) + '">Remove</button></td></tr>';
-  }
-  // Each Remove names the field as it is typed now, so a screen reader can tell the buttons apart.
-  function removeLabel(name) { return name ? "Remove field " + name : "Remove the unnamed field"; }
-
-  // Name, kind and required only: the details inputs belong to the kind drawn before a kind change.
-  function baseField(tr) {
-    var orig = JSON.parse(tr.getAttribute("data-orig")), q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
-    var kind = q("kind").value, f = kind === orig.kind ? orig : { kind: kind };
-    f.name = q("name").value.trim();
-    if (q("required").checked) f.required = true; else delete f.required;
-    return f;
-  }
-
-  function fieldFromRow(tr) {
-    var f = baseField(tr), kind = f.kind, q = function (n) { return tr.querySelector('[name="' + n + '"]'); };
-    var num = function (n, whole) { var el = q(n); if (!el) return; if (el.value === "") delete f[n]; else f[n] = whole ? parseInt(el.value, 10) : Number(el.value); };
-    if (kind === "text") { num("max_length", true); if (q("long").checked) f.long = true; else delete f.long; }
-    if (kind === "number") { num("minimum"); num("maximum"); }
-    if (kind === "money") { var c = q("currency").value.trim().toUpperCase(); if (c) f.currency = c; else delete f.currency; num("minimum"); }
-    if (kind === "percent") f.precision = parseInt(q("precision").value, 10);
-    if (kind === "enum") f.options = q("options").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-    if (kind === "reference") { f.target_type = q("target_type").value; if (q("many").checked) f.many = true; else delete f.many; }
-    if (kind === "list") f.item = { name: "item", kind: q("item_kind").value };
-    return f;
-  }
-
-  function csv(v) { return v.split(",").map(function (s) { return s.trim(); }).filter(Boolean); }
-
-  function schemaDefinition() {
-    return {
-      name: schema.typeId ? schema.def.name : $("schema-name").value.trim(),
-      purpose: $("schema-purpose").value,
-      mode: $("schema-mode").value,
-      fields: [].map.call(document.querySelectorAll("[data-field-row]"), fieldFromRow),
-      summary_fields: csv($("schema-summary").value),
-      key_fields: csv($("schema-key").value)
-    };
-  }
-
-  function paintSchema() {
-    var d = schema.def, isNew = !schema.typeId;
-    titleEl.textContent = isNew ? "New record type" : human(d.name);
-    sub.innerHTML = isNew ? "Describe the fields once; the web, the API and agents all use it." : '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version;
-    body.innerHTML = '<form id="schema-form" class="u-pad-16" novalidate>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-name">Name</label><input class="field" id="schema-name" value="' + esc(d.name || "") + '"' + (isNew ? "" : " readonly") + ' autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-purpose">What it is</label><input class="field" id="schema-purpose" value="' + esc(d.purpose || "") + '" autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-mode">When a record breaks the rules</label><select class="field" id="schema-mode"><option value="report"' + (d.mode === "report" ? " selected" : "") + '>Save it and report the problem</option><option value="enforce"' + (d.mode === "enforce" ? " selected" : "") + ">Refuse it</option></select></div>" +
-      '<table class="grid schema-grid"><thead><tr><th>Field</th><th>Kind</th><th>Required</th><th>Details</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="schema-fields">' + (d.fields || []).map(rowHtml).join("") + "</tbody></table>" +
-      '<div class="u-mt-12"><button type="button" class="btn" id="schema-add-field">Add field</button></div>' +
-      '<div class="u-mt-12 u-mb-12"><label class="meta" for="schema-summary">Fields shown in lists (up to 5, comma separated)</label><input class="field" id="schema-summary" value="' + esc((d.summary_fields || []).join(", ")) + '" autocomplete="off"></div>' +
-      '<div class="u-mb-12"><label class="meta" for="schema-key">Fields that identify a record, so it is never added twice (comma separated)</label><input class="field" id="schema-key" value="' + esc((d.key_fields || []).join(", ")) + '" autocomplete="off"></div>' +
-      '<p id="schema-msg" class="due-over" role="alert"></p><button type="submit" class="btn primary" id="schema-save">Save</button></form>' +
-      (isNew ? "" : '<div class="u-pad-16"><h2 class="h2">History</h2><ul id="schema-history" class="u-mt-8"></ul></div>');
-    if (!isNew) loadHistory();
-  }
-
-  function loadHistory() {
-    NM.server.recordHistory.versions({ project_id: projectId, type_name: schema.def.name }).then(function (r) {
-      $("schema-history").innerHTML = r.items.map(function (v) { return "<li>Version " + v.version + " · " + esc(v.summary) + ' <span class="meta">' + esc(v.author) + "</span></li>"; }).join("");
-    }).catch(fail);
-  }
-
+  /* ---------------- the schema editor (recordschema.js) ---------------- */
   function showSchema() {
-    var lists = NM.server.records.types(projectId);
-    var def = typeName ? NM.server.records.type(projectId, typeName) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
-    Promise.all([lists, def]).then(function (r) {
-      schema.types = r[0].types.map(function (t) { return t.name; });
-      schema.def = r[1];
-      schema.typeId = typeName ? r[1].id : "";
-      if (schema.def.name && schema.types.indexOf(schema.def.name) < 0) schema.types.push(schema.def.name);
-      paintSchema();
-    }).catch(function (e) { notFound(e, "Record type"); });
+    NM.recordSchema({ body: body, titleEl: titleEl, sub: sub, dlg: dlg, projectId: projectId, typeName: typeName, human: human, plural: plural, tableUrl: tableUrl, errorsOf: errorsOf, say: say, notFound: notFound, fail: fail });
   }
-
-  function saveSchema(confirmed) {
-    var save = $("schema-save");
-    // One save at a time: a double click must not define the type twice.
-    if (save.disabled) return;
-    $("schema-msg").textContent = "";
-    var definition = schemaDefinition();
-    save.disabled = true;
-    var request = schema.typeId ? NM.server.records.editType(schema.typeId, definition, confirmed) : NM.server.records.defineType(projectId, definition);
-    request.then(function () {
-      NM.toast("Saved type: " + human(definition.name));
-      if (!schema.typeId) { location.href = tableUrl(projectId, definition.name); return; }
-      save.disabled = false;
-      return NM.server.records.type(projectId, definition.name).then(function (d) { schema.def = d; $("schema-msg").textContent = ""; sub.innerHTML = '<a href="' + tableUrl(projectId, d.name) + '">Back to records</a> · version ' + d.version; loadHistory(); });
-    }).catch(function (err) {
-      save.disabled = false;
-      var errs = errorsOf(err);
-      if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(say(e)); }).join("<br>"); return; }
-      if (err.code === "confirm_required") {
-        dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
-        dlg.showModal();
-        return;
-      }
-      $("schema-msg").textContent = err.message || "Could not save.";
-    });
-  }
-  dlg.addEventListener("submit", function (e) { if (e.target.id === "confirm-form") { e.preventDefault(); dlg.close(); saveSchema(true); } });
 
   /* ---------------- wiring ---------------- */
   document.addEventListener("click", function (e) {
     var t = e.target;
+    var who = t.closest && t.closest("[data-rec-hist]");
+    if (who) {
+      hist.who = who.getAttribute("data-rec-hist");
+      document.querySelectorAll("[data-rec-hist]").forEach(function (b) { b.setAttribute("aria-selected", String(b === who)); });
+      paintHistory();
+      return;
+    }
+    if (t.id === "rec-hist-more") { t.disabled = true; loadHistory(rec.page, hist.next).catch(NM.reportError).then(function () { t.disabled = false; }); return; }
     var sortBtn = t.closest && t.closest("[data-sort]"), unfilter = t.closest && t.closest("[data-unfilter]");
     if (sortBtn) cycleSort(sortBtn.getAttribute("data-sort"));
     else if (unfilter) { var rest = tab.view.filters.slice(); rest.splice(+unfilter.getAttribute("data-unfilter"), 1); setFilters(rest); }
@@ -1088,11 +1060,13 @@
     else if (t.closest && t.closest("[data-view-all]")) openView(null);
     else if (t.closest && t.closest("[data-view-del]")) deleteView(t.closest("[data-view-del]").getAttribute("data-view-del"));
     else if (t.closest && t.closest("[data-view-id]")) openView(tab.views.filter(function (v) { return v.id === t.closest("[data-view-id]").getAttribute("data-view-id"); })[0]);
-    else if (t.id === "rec-save-view") { $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
+    else if (t.id === "rec-save-view") { if (display) display.stop(); $("vd-err").textContent = ""; $("vd-name").value = ""; $("view-dialog").showModal(); $("vd-name").focus(); }
     else if (t.id === "vd-cancel") $("view-dialog").close();
     else if (t.closest && t.closest("[data-layout]")) setLayout(t.closest("[data-layout]").getAttribute("data-layout"), tab.view.by);
     else if (t.id === "rec-filter") openFilters();
-    else if (t.id === "rec-columns") openColumns(t);
+    else if (t.id === "rec-display") { if (display) display.stop(); else if (!displayPressed) openDisplay(t); displayPressed = false; }
+    else if (t.closest && t.closest("[data-col-move]")) moveColumn(t.closest("[data-col-move]"));
+    else if (t.closest && t.closest("[data-cols-reset]")) { tab.view.cols = null; remember(); loadRows(true); repaintDisplay(); }
     else if (t.id === "rec-more") loadRows(false);
     else if (t.closest && t.closest("[data-rbulk]")) {
       var what = t.closest("[data-rbulk]"), kind = what.getAttribute("data-rbulk");
@@ -1104,27 +1078,13 @@
     else if (t.id === "rec-edit") { var p = rec.page; openForm(typeDefOf(p), p.record, { project: p.project.id, refs: p.references, violations: p.violations, after: showRecord }); }
     else if (t.id === "rec-archive") archive(!rec.page.record.archived);
     else if (t.id === "rec-delete") askDelete();
-    else if (t.id === "schema-add-field") { $("schema-fields").insertAdjacentHTML("beforeend", rowHtml({ name: "", kind: "text" })); }
-    else if (t.closest && t.closest("[data-remove-field]")) {
-      // The keyboard stays in the list: on the next row's Remove, else on Add field.
-      var gone = t.closest("tr"), after = gone.nextElementSibling || gone.previousElementSibling;
-      gone.remove();
-      (after ? after.querySelector("[data-remove-field]") : $("schema-add-field")).focus();
-    }
-  });
-  document.addEventListener("input", function (e) {
-    var tr = e.target.closest && e.target.closest("[data-field-row]");
-    if (tr && e.target.name === "name") tr.querySelector("[data-remove-field]").setAttribute("aria-label", removeLabel(e.target.value.trim()));
   });
   document.addEventListener("change", function (e) {
     if (e.target.id === "rec-sort") { var v = e.target.value.split(":"); setSort(v[0] ? { field: v[0], dir: v[1] } : null); return; }
     if (e.target.id === "bulk-field") { paintBulkValue(); return; }
     if (e.target.id === "rec-group") { setLayout("board", e.target.value); return; }
-    var tr = e.target.closest && e.target.closest("[data-field-row]");
-    if (tr && e.target.name === "kind") tr.querySelector("[data-details]").innerHTML = detailsHtml(baseField(tr));
   });
   document.addEventListener("submit", function (e) {
-    if (e.target.id === "schema-form") { e.preventDefault(); saveSchema(false); }
     if (e.target.id === "bulk-set-form") { e.preventDefault(); bulkSet(); }
     if (e.target.id === "bulk-delete-form") { e.preventDefault(); bulkDelete(); }
     if (e.target.id === "view-form") {
@@ -1133,7 +1093,7 @@
       if (name) saveView(name); else $("vd-err").textContent = "A view needs a name.";
     }
   });
-  // The × beside a view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
+  // Display lists each view with a Delete button; on a view's tab the Delete key removes it too.
   document.addEventListener("keydown", function (e) {
     var viewTab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view-id]") : null;
     if (viewTab) { e.preventDefault(); deleteView(viewTab.getAttribute("data-view-id")); return; }

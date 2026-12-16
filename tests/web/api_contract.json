@@ -152,7 +152,9 @@
     "path:tag_id*"
    ],
    "body": [],
-   "response": []
+   "response": [
+    "change_id"
+   ]
   },
   "GET /": {
    "params": [],
@@ -173,6 +175,8 @@
    "params": [],
    "body": [],
    "response": [
+    "archived",
+    "held",
     "older",
     "recent"
    ]
@@ -186,10 +190,28 @@
     "items"
    ]
   },
+  "GET /api/ui/agent-chats/search": {
+   "params": [
+    "query:chat_id",
+    "query:q*"
+   ],
+   "body": [],
+   "response": [
+    "items"
+   ]
+  },
+  "GET /api/ui/agent-chats/{chat_id}/export": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": []
+  },
   "GET /api/ui/agent-chats/{chat_id}/view": {
    "params": [
     "path:chat_id*",
-    "query:before"
+    "query:before",
+    "query:through"
    ],
    "body": [],
    "response": [
@@ -266,6 +288,8 @@
    "response": [
     "agents",
     "notes",
+    "pages_in_use",
+    "projects",
     "review",
     "sources",
     "sources_attention",
@@ -316,11 +340,15 @@
    "params": [
     "query:assignee",
     "query:cursor",
+    "query:due_week",
     "query:include_done",
+    "query:include_snoozed",
     "query:limit",
+    "query:project_id",
     "query:q",
     "query:source",
-    "query:tab"
+    "query:tab",
+    "query:tag"
    ],
    "body": [],
    "response": [
@@ -371,7 +399,9 @@
     "query:cursor",
     "query:limit",
     "query:loose",
-    "query:parent_id"
+    "query:parent_id",
+    "query:project_id",
+    "query:q"
    ],
    "body": [],
    "response": [
@@ -422,7 +452,8 @@
     "pair_limit",
     "running",
     "runtimes",
-    "total"
+    "total",
+    "workdir_example"
    ]
   },
   "GET /api/v1/agent-sessions/runtimes": {
@@ -448,9 +479,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -814,6 +848,7 @@
     "query:q",
     "query:ready_only",
     "query:remote",
+    "query:sort",
     "query:source",
     "query:tag_ids",
     "query:tags",
@@ -1015,6 +1050,21 @@
     "total"
    ]
   },
+  "GET /api/v1/records/{record_id}/history": {
+   "params": [
+    "path:record_id*",
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "record_id",
+    "total"
+   ]
+  },
   "GET /api/v1/saved-views": {
    "params": [
     "query:scope*"
@@ -1086,6 +1136,13 @@
    "body": [],
    "response": [
     "name"
+   ]
+  },
+  "GET /api/v1/settings/phone-tabs": {
+   "params": [],
+   "body": [],
+   "response": [
+    "tabs"
    ]
   },
   "GET /api/v1/settings/reach": {
@@ -1493,6 +1550,8 @@
     "preview",
     "preview_author",
     "title",
+    "unread",
+    "unread_answer",
     "waiting"
    ]
   },
@@ -1506,6 +1565,8 @@
     "model",
     "name",
     "permission_mode",
+    "role",
+    "runtime",
     "workdir"
    ],
    "response": [
@@ -1521,9 +1582,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1559,6 +1623,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -1721,6 +1786,7 @@
     "name*"
    ],
    "response": [
+    "change_id",
     "id",
     "item_count",
     "name"
@@ -1744,6 +1810,8 @@
     "preview",
     "preview_author",
     "title",
+    "unread",
+    "unread_answer",
     "waiting"
    ]
   },
@@ -1760,7 +1828,9 @@
    "params": [
     "path:message_id*"
    ],
-   "body": [],
+   "body": [
+    "reason"
+   ],
    "response": [
     "ok"
    ]
@@ -1783,9 +1853,11 @@
    "body": [
     "body*",
     "idempotency_key",
+    "mentions",
     "reply_to"
    ],
    "response": [
+    "after_restart",
     "author",
     "author_prefix",
     "body",
@@ -1793,14 +1865,26 @@
     "created_at",
     "edited_by",
     "held",
+    "hop_limit",
     "id",
     "mentions",
     "mentions_all",
     "mine",
     "notice",
     "recipients",
+    "rendered_body",
     "reply_to",
-    "steps"
+    "steps",
+    "took_s"
+   ]
+  },
+  "POST /api/v1/agent-chats/{chat_id}/read": {
+   "params": [
+    "path:chat_id*"
+   ],
+   "body": [],
+   "response": [
+    "ok"
    ]
   },
   "POST /api/v1/agent-sessions": {
@@ -1810,6 +1894,7 @@
     "name*",
     "permission_mode",
     "projects",
+    "role",
     "runtime*",
     "workdir*"
    ],
@@ -1826,9 +1911,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1847,7 +1935,8 @@
     "pair_limit",
     "running",
     "runtimes",
-    "total"
+    "total",
+    "workdir_example"
    ]
   },
   "POST /api/v1/agent-sessions/{agent_id}/restart": {
@@ -1868,9 +1957,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1894,9 +1986,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1920,9 +2015,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1946,9 +2044,12 @@
     "name",
     "paused",
     "permission_mode",
+    "resume_at",
+    "role",
     "runtime",
     "runtime_label",
     "state",
+    "state_since",
     "state_text",
     "workdir",
     "working_since"
@@ -1957,16 +2058,10 @@
   "POST /api/v1/agents/ack": {
    "params": [],
    "body": [
-    "message_id*"
+    "message_ids*"
    ],
    "response": [
-    "acked_at",
-    "body",
-    "created_at",
-    "from_prefix",
-    "id",
-    "reply_to",
-    "to_prefix"
+    "acked"
    ]
   },
   "POST /api/v1/agents/broadcast": {
@@ -1976,6 +2071,7 @@
     "idempotency_key"
    ],
    "response": [
+    "held",
     "sent_to",
     "skipped"
    ]
@@ -1983,9 +2079,12 @@
   "POST /api/v1/agents/drain": {
    "params": [],
    "body": [
+    "ack",
+    "ack_through",
     "max_messages"
    ],
    "response": [
+    "lease",
     "messages",
     "truncated"
    ]
@@ -2005,9 +2104,11 @@
   "POST /api/v1/agents/register": {
    "params": [],
    "body": [
+    "about",
     "display_name*"
    ],
    "response": [
+    "about",
     "display_name",
     "last_seen_at",
     "peers",
@@ -2125,6 +2226,17 @@
     "review_state"
    ]
   },
+  "POST /api/v1/inbox/changes/{change_id}/restore": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "item_id",
+    "review_state"
+   ]
+  },
   "POST /api/v1/inbox/changes/{change_id}/revert": {
    "params": [
     "path:change_id*"
@@ -2150,6 +2262,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2195,6 +2308,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2257,6 +2371,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2330,6 +2445,7 @@
    ],
    "response": [
     "archived",
+    "archived_at",
     "assignee",
     "assignee_id",
     "body",
@@ -2665,12 +2781,15 @@
    "body": [
     "action_groups",
     "client*",
+    "existing",
     "kind",
-    "projects"
+    "projects",
+    "replaces"
    ],
    "response": [
     "client",
     "format",
+    "kept",
     "key_prefix",
     "note",
     "text",
@@ -2680,9 +2799,13 @@
   },
   "POST /api/v1/settings/connect-phone": {
    "params": [],
-   "body": [],
+   "body": [
+    "existing",
+    "replaces"
+   ],
    "response": [
     "address",
+    "kept",
     "key_prefix",
     "link",
     "note",
@@ -2815,6 +2938,7 @@
     "into_id*"
    ],
    "response": [
+    "change_id",
     "id",
     "item_count",
     "name"
@@ -2843,6 +2967,18 @@
    "response": [
     "detail",
     "ok"
+   ]
+  },
+  "PUT /api/v1/projects/{project_id}/star": {
+   "params": [
+    "path:project_id*"
+   ],
+   "body": [
+    "starred"
+   ],
+   "response": [
+    "id",
+    "starred"
    ]
   },
   "PUT /api/v1/record-types/{type_id}": {
@@ -2884,6 +3020,15 @@
    ],
    "response": [
     "name"
+   ]
+  },
+  "PUT /api/v1/settings/phone-tabs": {
+   "params": [],
+   "body": [
+    "tabs*"
+   ],
+   "response": [
+    "tabs"
    ]
   },
   "PUT /api/v1/settings/reach": {

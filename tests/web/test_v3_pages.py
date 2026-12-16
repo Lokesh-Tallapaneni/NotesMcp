@@ -220,7 +220,7 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
     assert clash.status_code == 409
     missing = client.delete("/api/v1/tags/01NOSUCHTAG0000000000000000")
     assert missing.status_code == 404
-    assert client.delete(f"/api/v1/tags/{uno}").status_code == 204
+    assert client.delete(f"/api/v1/tags/{uno}").status_code == 200
     names = {t["name"] for t in client.get("/api/v1/tags").json()["items"]}
     assert names == {"two"}
 

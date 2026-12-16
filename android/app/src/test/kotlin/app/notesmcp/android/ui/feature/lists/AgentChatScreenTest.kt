@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.feature.lists
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.data.repository.AgentChatStore
 import app.notesmcp.android.data.repository.Cached
 import app.notesmcp.android.data.repository.Resource
@@ -18,7 +19,9 @@ import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.domain.quickadd.AddedPlace
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -98,8 +101,8 @@ class AgentChatScreenTest {
 
         override fun queuedOnPhone(chatId: String): Flow<List<ChatPost>> = onPhone
 
-        override suspend fun post(chat: Chat, body: String, replyTo: String?): AppResult<Unit> =
-            ok("post $body ${replyTo.orEmpty()}")
+        override suspend fun post(chat: Chat, body: String, replyTo: String?, mentions: List<String>): AppResult<Unit> =
+            ok("post $body ${replyTo.orEmpty()}" + if (mentions.isEmpty()) "" else " $mentions")
 
         override suspend fun steps(postId: String): AppResult<List<TurnStep>> =
             AppResult.Success(listOf(TurnStep("s1", "Read a.py", StepOutcome.DONE)))
@@ -112,17 +115,24 @@ class AgentChatScreenTest {
 
         override suspend fun rename(chatId: String, name: String) = ok("rename $name")
 
-        override suspend fun archive(chatId: String) = ok("archive")
-
         override suspend fun approve(messageIds: List<String>) = ok("approve $messageIds")
 
         override suspend fun sendEdited(messageId: String, body: String) = ok("send-edited $messageId $body")
 
-        override suspend fun decline(messageId: String) = ok("decline $messageId")
+        override suspend fun decline(messageId: String, reason: String?) = ok("decline $messageId ($reason)")
 
         override suspend fun editQueued(messageId: String, body: String) = ok("edit $messageId $body")
 
         override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
+
+        /** While set, a read mark waits for it: a request still on its way to the server. */
+        var markGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun markRead(chatId: String): AppResult<Unit> {
+            val answer = ok("read $chatId")
+            markGate?.await()
+            return answer
+        }
 
         override suspend fun earlier(chatId: String, before: String) = AppResult.Success(view(emptyList()))
 
@@ -157,6 +167,40 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `an_answer_saved_as_a_task_goes_to_the_shell_toast_once`() {
+        val answer = post("p9", "## Release steps\n\n1. Tag it", mine = false, status = MessageStatus.ANSWERED)
+        resource = FakeResource(view(listOf(answer)))
+        store = FakeStore(resource)
+        val outbox = NoOutbox()
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, saver = AnswerSaver(outbox) { true })
+        model.onEvent(ChatEvent.Save(answer, asTask = true))
+        val saved = model.state.value.saved
+        assertEquals("Release steps", saved?.title)
+        assertEquals(AddedPlace.Inbox, saved?.place)
+        assertEquals(true, outbox.created?.isTask)
+        assertTrue(outbox.created!!.body.startsWith("## Release steps"))
+        model.onEvent(ChatEvent.SavedShown)
+        assertNull(model.state.value.saved)
+    }
+
+    @Test
+    fun `open_brackets_suggest_saved_notes_and_picking_one_completes_it`() {
+        open(view(emptyList()))
+        val titles = NoteSuggester { text, _ ->
+            listOf(NoteSuggestion("Release plan", isTask = false), NoteSuggestion("Release v2", isTask = true))
+                .filter { it.title.contains(text, ignoreCase = true) }
+        }
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, notes = titles)
+        model.onEvent(ChatEvent.Typed("Follow [[plan"))
+        assertEquals(listOf("Release plan"), model.state.value.notes.map { it.title })
+        model.onEvent(ChatEvent.LinkNote("Release plan"))
+        assertEquals("Follow [[Release plan]] ", model.state.value.draft)
+        assertTrue(model.state.value.notes.isEmpty())
+        model.onEvent(ChatEvent.Typed("Follow [[Release plan]] ok"))
+        assertTrue(model.state.value.notes.isEmpty())
+    }
+
+    @Test
     fun `queued_message_moves_into_chat_on_pickup`() {
         open(view(emptyList(), queued = listOf(queued)))
         assertEquals(listOf(queued.id), model.state.value.queued.map { it.id })
@@ -166,6 +210,68 @@ class AgentChatScreenTest {
         assertEquals(1, resource.refreshes)
         assertEquals(emptyList<ChatPost>(), model.state.value.queued)
         assertEquals(listOf(queued.id), model.state.value.posts.map { it.id })
+    }
+
+    @Test
+    fun `an unread chat is marked read only while it is on show`() {
+        val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
+        open(unread)
+        assertEquals(emptyList<String>(), store.calls)
+        model.onEvent(ChatEvent.Shown(true))
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+        model.onEvent(ChatEvent.Shown(false))
+        resource.next = unread
+        live.tryEmit(LiveEvent.AgentChat(chat.id, "post"))
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+    }
+
+    @Test
+    fun `finished blocks of a live answer only grow`() {
+        val answer = LiveAnswer("a1", "t1", "", "", emptyList(), 0, at)
+        fun event(part: Int, text: String, stable: Int) =
+            LiveEvent.AgentProgress("a1", "t1", chat.id, text, "", emptyList(), 0, part, false, stable)
+        val grown = answer.plus(event(1, "# Plan\n\nHal", 2))!!.plus(event(2, "f", 0))!!
+        assertEquals("# Plan\n\nHalf", grown.text)
+        assertEquals(2, grown.stableLines)
+    }
+
+    @Test
+    fun `brackets never offer a title a link cannot carry`() {
+        open(view(emptyList()))
+        val titles = NoteSuggester { _, _ ->
+            listOf(
+                NoteSuggestion("Plan|Q3", isTask = false),
+                NoteSuggestion("Plan [draft]", isTask = false),
+                NoteSuggestion("Plan Q4", isTask = true)
+            )
+        }
+        model = AgentChatViewModel(store, live, chat.id, now = { at }, notes = titles)
+        model.onEvent(ChatEvent.Typed("See [[Plan"))
+        assertEquals(listOf("Plan Q4"), model.state.value.notes.map { it.title })
+    }
+
+    @Test
+    fun `a message that arrives while a read mark is on its way is marked once that mark is done`() {
+        val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
+        open(unread)
+        val gate = CompletableDeferred<Unit>()
+        store.markGate = gate
+        model.onEvent(ChatEvent.Shown(true))
+        val answer = post("p7", "Done", mine = false, status = MessageStatus.ANSWERED)
+        resource.next = view(listOf(answer)).let { it.copy(chat = it.chat.copy(unread = true)) }
+        live.tryEmit(LiveEvent.AgentChat(chat.id, "post"))
+        assertEquals(listOf("p7"), model.state.value.view?.posts?.map { it.id })
+        assertEquals(listOf("read ${chat.id}"), store.calls)
+        gate.complete(Unit)
+        // One more mark for the update it skipped, and no loop on the stale unread flag after that.
+        assertEquals(listOf("read ${chat.id}", "read ${chat.id}"), store.calls)
+    }
+
+    @Test
+    fun `a read chat is not marked again`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Shown(true))
+        assertEquals(emptyList<String>(), store.calls)
     }
 
     @Test
@@ -180,9 +286,9 @@ class AgentChatScreenTest {
         open(view(listOf(heldPost)))
         model.onEvent(ChatEvent.Approve(heldPost))
         model.onEvent(ChatEvent.SendEdited(heldPost, "Ship it after the tests"))
-        model.onEvent(ChatEvent.Decline(heldPost))
+        model.onEvent(ChatEvent.Decline(heldPost, "not the billing code"))
         assertEquals(
-            listOf("approve [m-h1]", "send-edited m-h1 Ship it after the tests", "decline m-h1"),
+            listOf("approve [m-h1]", "send-edited m-h1 Ship it after the tests", "decline m-h1 (not the billing code)"),
             store.calls
         )
         assertEquals(ChatNotice.Kind.NOT_SENT, model.state.value.notice?.kind)
@@ -251,6 +357,28 @@ class AgentChatScreenTest {
         assertEquals(listOf("post Looks good h1"), store.calls)
         assertEquals("", model.state.value.draft)
         assertNull(model.state.value.replyTo)
+    }
+
+    @Test
+    fun `an agent picked from the menu is sent by id`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Typed("@Pl"))
+        model.onEvent(ChatEvent.Mention("Planner"))
+        model.onEvent(ChatEvent.Typed("@Planner plan it"))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(listOf("post @Planner plan it  [${planner.prefix}]"), store.calls)
+    }
+
+    @Test
+    fun `a pick whose name was deleted from the text is not sent`() {
+        open(view(emptyList()))
+        model.onEvent(ChatEvent.Typed("@Pl"))
+        model.onEvent(ChatEvent.Mention("Planner"))
+        model.onEvent(ChatEvent.Typed("plan it"))
+        model.onEvent(ChatEvent.Send)
+        model.onEvent(ChatEvent.Typed("@Planner again"))
+        model.onEvent(ChatEvent.Send)
+        assertEquals(listOf("post plan it ", "post @Planner again "), store.calls)
     }
 
     @Test

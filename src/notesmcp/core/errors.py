@@ -63,6 +63,15 @@ class AlreadyReviewedError(ConflictError):
     code: ClassVar[str] = "already_reviewed"
 
 
+class DuplicateAskError(ConflictError):
+    """An agent sent the same message to the same agents a moment ago; it was not sent again.
+
+    ``details`` carries ``post_id``, the earlier message.
+    """
+
+    code: ClassVar[str] = "duplicate_ask"
+
+
 class StaleWriteError(ConflictError):
     """The resource changed since the caller read it (``expected_updated_at`` no longer matches).
 
@@ -247,6 +256,23 @@ class LocalCallerRequiredError(NotesMCPError):
         return {"action": self.action}
 
 
+class SignInRequiredError(NotesMCPError):
+    """Sign in or send a key: with agents running here, a call from this computer is not you."""
+
+    code: ClassVar[str] = "session_required"
+    status: ClassVar[int] = 401
+
+    def __init__(self, action: str) -> None:
+        self.action = action
+        super().__init__(
+            f"Sign in to {action}: agents can run commands on this computer, so NotesMCP needs "
+            "your sign-in (master key or password) or an API key, not just a call from here."
+        )
+
+    def details(self) -> dict[str, Any]:
+        return {"action": self.action}
+
+
 class LocalOnlyError(LocalCallerRequiredError):
     """A person may do this only on the computer the server runs on, never from another device."""
 
@@ -334,6 +360,20 @@ class RateLimitFloorReached(NotesMCPError):
         return {"source": self.source, "remaining": self.remaining, "floor": self.floor}
 
 
+class RateLimitedError(NotesMCPError):
+    """One caller asked for an expensive operation too often; retry after ``retry_after`` s."""
+
+    code: ClassVar[str] = "rate_limited"
+    status: ClassVar[int] = 429
+
+    def __init__(self, what: str, *, retry_after: int) -> None:
+        super().__init__(f"too many {what}; try again in {retry_after} s")
+        self.retry_after = retry_after
+
+    def details(self) -> dict[str, Any]:
+        return {"retry_after": self.retry_after}
+
+
 class TooManySubscribersError(NotesMCPError):
     """The live-event stream is at its subscriber cap; the client should try again later."""
 
@@ -406,6 +446,7 @@ __all__ = [
     "CredentialsLockedError",
     "CredentialsUnreadableError",
     "CycleError",
+    "DuplicateAskError",
     "HeldByRuleError",
     "LocalCallerRequiredError",
     "LocalOnlyError",
@@ -416,10 +457,12 @@ __all__ = [
     "PageTooLargeError",
     "PreconditionFailedError",
     "RateLimitFloorReached",
+    "RateLimitedError",
     "ReadOnlyError",
     "RecordValidationError",
     "ReleaseVerificationError",
     "ReviewNotAllowedError",
+    "SignInRequiredError",
     "StaleWriteError",
     "TooManySubscribersError",
     "ValidationError",

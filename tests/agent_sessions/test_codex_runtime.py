@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -93,6 +94,20 @@ def test_resume_and_a_lost_thread_starts_fresh(tmp_path: Path, record: Path) -> 
         rt.start()
         rt.stop()
         assert rt.session_ref == expected
+
+
+def test_a_usage_limit_is_its_own_error_with_the_full_windows_reset(tmp_path: Path) -> None:
+    rt = CodexRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        with pytest.raises(TurnError) as limited:
+            rt.run_turn("LIMIT", idle_s=10, cap_s=30)
+        assert rt.run_turn("after", idle_s=10, cap_s=30).text
+    finally:
+        rt.stop()
+    assert limited.value.kind == "limited"
+    assert limited.value.message == "You've hit your usage limit. Try again later."
+    assert limited.value.resume_at == datetime.fromtimestamp(1900000000, UTC)
 
 
 def test_failed_turn_is_refused_and_silence_is_idle(tmp_path: Path) -> None:

@@ -25,6 +25,7 @@ from notesmcp.services import appearance as appearance_service
 from notesmcp.services import connect, connect_phone
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
+from notesmcp.services.api_keys import ExistingKey, LabelledKey
 from notesmcp.services.guards import UnknownSourceError
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.services.settings import (
@@ -47,6 +48,7 @@ from notesmcp.web.schemas import (
     DatabaseInfoResponse,
     DisconnectSourceResponse,
     EnvOverrideResponse,
+    KeptKeyResponse,
     KeyActionGroupResponse,
     KeyGroupChoiceResponse,
     KeyProjectRequest,
@@ -56,6 +58,7 @@ from notesmcp.web.schemas import (
     MintedKeyResponse,
     MyNameResponse,
     PasswordStateResponse,
+    PhoneTabsResponse,
     ReloginResponse,
     SaveSourceResponse,
     SecuritySettingsResponse,
@@ -235,46 +238,100 @@ async def settings_connect_ai(
     projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
     action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
     kind: Annotated[Literal["agent", "person"], Body("agent", embed=True)] = "agent",
+    existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
+    replaces: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ConnectAiResponse:
     """Create a key for one AI tool, optionally limited to some projects and actions; the setup
-    text carries it, shown once. ``kind="person"`` makes its changes apply directly."""
+    text carries it, shown once. ``kind="person"`` makes its changes apply directly.
+
+    A tool that already uses a key keeps it and no key is made (``kept``), unless ``existing`` is
+    ``another``, or ``replace`` with the key it replaces as ``replaces``: that key keeps working
+    until the new one is first used.
+    """
     chosen = connect.client_for(client)
     if chosen is None:
         raise ValidationError(field="client", reason="unknown client")
     if kind == "person" and (projects or action_groups):
         raise ValidationError(field="kind", reason="limits are for an AI tool's (agent) key")
-    minted = await key_service.mint(
+    label = connect.label_for(chosen)
+    known = all_action_names(request.app)
+    got = await key_service.key_for_label(
         svc,
-        label=connect.label_for(chosen),
-        scope="write",
-        expires_at=None,
-        kind=kind,
-        projects=_project_pairs(projects),
-        action_groups=action_groups,
-        known_actions=all_action_names(request.app),
+        label=label,
+        existing=existing,
+        replaces=replaces,
+        make=lambda: key_service.mint(
+            svc,
+            label=label,
+            scope="write",
+            expires_at=None,
+            kind=kind,
+            projects=_project_pairs(projects),
+            action_groups=action_groups,
+            known_actions=known,
+        ),
     )
+    reply = {"client": chosen.id, "title": chosen.title, "where": chosen.where}
+    if got.minted is None:
+        return ConnectAiResponse(
+            **reply,
+            format=chosen.format,
+            text=None,
+            key_prefix=None,
+            kept=_kept(got),
+            note=(
+                f"{chosen.title} already has a key in use, so no new key was made. Its setup "
+                "text was shown when the key was made. Replace the key to get new setup text; "
+                f"the old key keeps working until {chosen.title} connects with the new one."
+            ),
+        )
     base = str(request.base_url).rstrip("/")
+    handover = (
+        f" The old key stops working once {chosen.title} connects with this one."
+        if existing == "replace"
+        else ""
+    )
     return ConnectAiResponse(
-        client=chosen.id,
-        title=chosen.title,
-        where=chosen.where,
+        **reply,
         format=chosen.format,
-        text=connect.snippet(chosen, base, minted.token),
-        key_prefix=minted.prefix,
+        text=connect.snippet(chosen, base, got.minted.token),
+        key_prefix=got.minted.prefix,
+        kept=None,
         note=(
             "Shown once. Its changes apply directly and count as yours."
             if kind == "person"
             else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo."
-        ),
+        )
+        + handover,
+    )
+
+
+def _kept(got: LabelledKey) -> KeptKeyResponse | None:
+    key = got.kept
+    if key is None:
+        return None
+    return KeptKeyResponse(
+        prefix=key.prefix,
+        kind=key.kind,
+        created_at=key.created_at,
+        last_used_at=key.last_used_at,
     )
 
 
 @router.post("/connect-phone", dependencies=[needs_person("make a phone key")])
-async def settings_connect_phone(request: Request, svc: Agg) -> ConnectPhoneResponse:
+async def settings_connect_phone(
+    request: Request,
+    svc: Agg,
+    existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
+    replaces: Annotated[str | None, Body(None, embed=True)] = None,
+) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
     No key is made when a phone cannot reach the server (it listens on this computer only). A key
     from an earlier click that was never used is replaced, so clicking again does not pile up keys.
+    A key a phone already uses is kept and no code is shown (``kept``), unless ``existing`` is
+    ``another`` (a second phone), or ``replace`` with the key it replaces as ``replaces``: that
+    phone keeps working until the new code is scanned.
     """
     bind_host = request.app.state.settings.web_host
     candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
@@ -287,21 +344,39 @@ async def settings_connect_phone(request: Request, svc: Agg) -> ConnectPhoneResp
             qr_svg=None,
             other_addresses=[],
             key_prefix=None,
+            kept=None,
             note=(
                 "A phone cannot reach NotesMCP yet: it is open on this computer only. In Settings, "
                 "Access, choose My home network, then try again. No key was created."
             ),
         )
-    minted = await connect_phone.mint_phone_key(svc)
-    link = connect_phone.deep_link(base, minted.token)
+    others = [connect_phone.with_host(base, a) for a in candidates]
+    got = await connect_phone.phone_key(svc, existing, replaces)
+    if got.minted is None:
+        return ConnectPhoneResponse(
+            link=None,
+            qr_svg=None,
+            address=base,
+            reachable=True,
+            other_addresses=others,
+            key_prefix=None,
+            kept=_kept(got),
+            note=(
+                "A phone already uses a key, so no new key was made. Connect another phone, or "
+                "replace the key; the phone using it keeps working until the new code is scanned."
+            ),
+        )
+    link = connect_phone.deep_link(base, got.minted.token)
     return ConnectPhoneResponse(
         link=link,
         qr_svg=connect_phone.qr_svg(link),
         address=base,
         reachable=True,
-        other_addresses=[connect_phone.with_host(base, a) for a in candidates],
-        key_prefix=minted.prefix,
-        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",
+        other_addresses=others,
+        key_prefix=got.minted.prefix,
+        kept=None,
+        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera."
+        + (" The old key stops working once it connects." if existing == "replace" else ""),
     )
 
 
@@ -399,6 +474,20 @@ async def settings_appearance_put(
     out = await appearance_service.set_palette(svc, palette)
     app_state.set_palette(request.app, out["palette"])
     return AppearanceResponse(**out)
+
+
+@router.get("/phone-tabs")
+async def settings_phone_tabs_get(svc: Agg) -> PhoneTabsResponse:
+    return PhoneTabsResponse(**await appearance_service.get_phone_tabs(svc))
+
+
+@router.put("/phone-tabs", dependencies=[needs_scope("write")])
+async def settings_phone_tabs_put(
+    request: Request, svc: Agg, tabs: Annotated[list[str], Body(embed=True)]
+) -> PhoneTabsResponse:
+    out = await appearance_service.set_phone_tabs(svc, tabs)
+    app_state.set_phone_tabs(request.app, out["tabs"])
+    return PhoneTabsResponse(**out)
 
 
 # --- API keys ---------------------------------------------------------------------------------

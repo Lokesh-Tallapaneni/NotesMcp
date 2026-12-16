@@ -7,24 +7,42 @@
   var kind = host.getAttribute("data-kind");
   var fail = NM.showError;
 
+  /* An agent counts however it connected: a key, the agent inbox (an agent on this computer needs no key),
+     or one this server runs. A list the caller may not read (403) counts as empty; any other failure is shown. */
+  var none = { items: [] };
+  function emptyIfRefused(err) { if (err && err.status === 403) return none; throw err; }
   function fetchWelcome() {
-    return Promise.all([NM.navCounts(), NM.server.agents.connectedKeys()]);
+    return Promise.all([
+      NM.navCounts(),
+      NM.server.agents.connectedKeys().catch(emptyIfRefused),
+      NM.server.agents.list().catch(emptyIfRefused),
+      NM.server.agentSessions.list().catch(emptyIfRefused)
+    ]);
   }
+  // Connecting a source is optional: it can be skipped, in this browser, and the skip undone.
+  var SKIP_SOURCES = "nm-welcome-skip-sources";
+  function sourcesSkipped() { try { return localStorage.getItem(SKIP_SOURCES) === "1"; } catch (_) { return false; } }
+  function skipSources(on) { try { if (on) localStorage.setItem(SKIP_SOURCES, "1"); else localStorage.removeItem(SKIP_SOURCES); } catch (_) { /* nothing to keep it in */ } }
+  var lastWelcome = null;
   function paintWelcome(r) {
-    var n = r[0], keys = r[1].items;
+    lastWelcome = r;
+    var n = r[0];
     var items = n.tasks + n.notes;
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
+    var agents = r[1].items.length + r[2].items.length + r[3].items.length;
     var steps = [
       { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
-      { done: remote > 0, title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
-      { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
-      { done: false, title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
+      { done: remote > 0, skipped: !remote && sourcesSkipped(), title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use. Optional.", cta: '<a class="btn" href="/settings/connect">Connect a source</a><button type="button" class="btn quiet" data-skip-sources>Skip this step</button>' },
+      { done: agents > 0, title: "Connect an agent", body: "AI tools connect over MCP: on this computer with no key, from elsewhere with one. They show up under Agents.", cta: '<a class="btn" href="/settings?tab=mcp">Connect an AI tool</a>' },
+      { done: NM.searchUsed(), title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
+    if (steps.every(function (s) { return s.done || s.skipped; })) { paintSetUp(steps[1].skipped); return; }
     var finished = steps.filter(function (s) { return s.done; }).length;
     $("sub").textContent = finished + " of " + steps.length + " done";
     var segments = '<div class="welcome-steps" role="img" aria-label="' + finished + " of " + steps.length + ' steps done">' + steps.map(function (s) { return '<i class="' + (s.done ? "on" : "") + '"></i>'; }).join("") + "</div>";
     var list = steps.map(function (s, i) {
-      return '<div class="row s-3589bfc">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + (s.done ? '<span class="meta">Done</span>' : s.cta) + "</div>";
+      var end = s.done ? '<span class="meta">Done</span>' : s.skipped ? '<span class="meta">Skipped</span><button type="button" class="btn quiet" data-unskip-sources>Undo</button>' : s.cta;
+      return '<div class="row s-3589bfc">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + end + "</div>";
     }).join("");
     var preview = '<aside class="welcome-preview" aria-label="Preview"><div class="meta s-ee7bbda">What you will see each morning</div><div class="panel s-01b9273"><h2 class="h2 s-761d3ad">Today</h2>' +
       '<div class="row s-dace990">' + NM.status("overdue") + '<span>Things that are late, first</span></div>' +
@@ -35,8 +53,30 @@
     host.innerHTML = '<div class="welcome-grid"><div>' + segments + '<div class="panel s-bd37e1a">' + list + "</div></div>" + preview + "</div>";
   }
 
-  var chosen = null;
-  var stage = "choose", checked = null, synced = null;
+  // Every step done or skipped: Welcome has done its job, so it says so instead of drawing the checklist.
+  function paintSetUp(skippedSources) {
+    $("sub").textContent = "Every step is done.";
+    host.innerHTML = '<section class="panel welcome-done" aria-labelledby="h-set-up"><h2 class="h2" id="h-set-up">You\'re set up</h2>' +
+      '<p class="meta">Today is where each day starts: what is late, what is waiting, and what your agents changed for you to Keep or Undo.</p>' +
+      (skippedSources ? '<p class="meta"><a class="link" href="/settings/connect">Connect a source</a> any time.</p>' : "") +
+      '<a class="btn primary" href="/today">Open Today</a></section>';
+  }
+  if (kind === "welcome") {
+    document.addEventListener("nm:search-used", function () { if (lastWelcome) paintWelcome(lastWelcome); });
+    host.addEventListener("click", function (e) {
+      var skip = e.target.closest("[data-skip-sources], [data-unskip-sources]");
+      if (!skip || !lastWelcome) return;
+      skipSources(skip.hasAttribute("data-skip-sources"));
+      paintWelcome(lastWelcome);
+      var back = host.querySelector("[data-unskip-sources], [data-skip-sources], .welcome-done .btn");
+      if (back) back.focus();
+    });
+  }
+
+  // ?source=<name> (Edit sign-in, Reconnect, Finish setup) opens the wizard on that source's sign-in step;
+  // a name that is not a source with a sign-in falls back to the list.
+  var chosen = new URLSearchParams(location.search).get("source");
+  var stage = chosen ? "signin" : "choose", checked = null, synced = null;
   var STEPS = ["Choose", "Sign in", "Check", "First sync"];
   function stepper() {
     var at = { choose: 0, signin: 1, check: 2, sync: 3 }[stage];
@@ -47,22 +87,29 @@
   }
   // Services are signed in to and take your changes back; a file feed is only read, each sync.
   var KINDS = [
-    { kind: "service", heading: "Connected services", hint: "Sign in once; NotesMCP syncs them and sends your changes back." },
+    { kind: "service", heading: "Services", hint: "Sign in once; NotesMCP syncs them and sends your changes back." },
     { kind: "file_feed", heading: "Imported files", hint: "A task file NotesMCP reads on each sync and never writes to." },
   ];
 
+  function isConnected(x) {
+    return x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
+  }
   function connectRow(x) {
-    var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
-    return '<div class="row connect-row s-60bde02">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
+    return '<div class="row connect-row s-60bde02">' + NM.status("placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">Needs credentials</div></div><button class="btn" data-pick="' + NM.esc(x.name) + '">Connect</button></div>';
+  }
+  // A connected source is changed in its one form in Settings, which checks and saves in one step.
+  function connectedRow(x) {
+    return '<div class="row s-60bde02">' + NM.status("done") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">Connected</div></div><a class="btn" href="' + NM.sourceSignInUrl(x.name) + '">Edit sign-in</a></div>';
   }
 
-  // One section per kind that has a source; an empty kind draws nothing.
+  // One section per kind with a source still to connect, then the connected ones; an empty one draws nothing.
   function groupedRows(cards) {
+    var open = cards.filter(function (c) { return !isConnected(c); }), done = cards.filter(isConnected);
     return KINDS.map(function (k) {
-      var rows = cards.filter(function (c) { return c.kind === k.kind; });
+      var rows = open.filter(function (c) { return c.kind === k.kind; });
       if (!rows.length) return "";
       return '<section class="section connect-group" data-source-kind="' + k.kind + '"><div class="section-head"><h2 class="h2">' + k.heading + '</h2><span class="meta">' + k.hint + '</span></div><div class="panel u-clip">' + rows.map(connectRow).join("") + "</div></section>";
-    }).join("");
+    }).join("") + (done.length ? '<section class="section connect-group" data-connected><div class="section-head"><h2 class="h2">Already connected</h2><span class="meta">They keep syncing. Change a sign-in in Settings, Sources.</span></div><div class="panel u-clip">' + done.map(connectedRow).join("") + "</div></section>" : "");
   }
 
   function fetchConnect() {
@@ -72,6 +119,10 @@
     var cards = d.sources.filter(function (s) { return s.fields.length; });
     var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
     if (!s) { chosen = null; stage = "choose"; }
+    // A locked store refuses every sign-in, so a Reconnect link shows how to unlock it instead of the form.
+    if (d.locked && stage === "signin") stage = "choose";
+    // The wizard only connects: a link to a source that already has a sign-in opens its form in Settings.
+    if (s && stage === "signin" && isConnected(s)) { location.replace(NM.sourceSignInUrl(s.name)); return; }
     $("sub").textContent = stage === "choose" ? "Pick a tool to pull work from. Credentials are stored encrypted on this server." : "";
     // Nothing to connect: say so once and where to change it, without the four-step wizard.
     if (stage === "choose" && !cards.length && !d.locked) {

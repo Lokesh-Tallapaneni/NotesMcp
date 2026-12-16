@@ -6,12 +6,27 @@ import re
 
 from markdown_it import MarkdownIt
 
-__all__ = ["WIKILINK", "extract_wikilink_titles", "normalize_title"]
+__all__ = ["WIKILINK", "extract_wikilink_titles", "normalize_title", "plain_title"]
 
 WIKILINK = re.compile(r"\[\[([^\[\]\n|]+?)\]\]")
 # [[item:ULID]] / [[project:ULID]] are internal references, not titles.
 _INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
 _PARSER = MarkdownIt("commonmark")
+
+
+_TITLE_WIKILINK = re.compile(r"!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+_TITLE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+_TITLE_EMPHASIS = re.compile(r"\*\*|__|~~|`")
+
+
+def plain_title(title: str) -> str:
+    """A title as a row shows it (the web's ``NM.plainTitle``, Android's ``plainTitle``).
+
+    Link and emphasis markup go and the words stay, so ``**Roadmap**`` reads ``Roadmap``.
+    """
+    text = _TITLE_WIKILINK.sub(lambda m: m.group(2) or m.group(1), title)
+    text = _TITLE_EMPHASIS.sub("", _TITLE_LINK.sub(r"\1", text))
+    return " ".join(text.split())
 
 
 def normalize_title(title: str) -> str:

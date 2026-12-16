@@ -337,7 +337,10 @@ data class SearchResults(
     // Asks for the next page of records; null when every match is shown.
     val recordsCursor: String? = null,
     // Items that match but every list hides (archived, in an archived project, snoozed); 0 when none.
-    val hiddenMatches: Int = 0
+    val hiddenMatches: Int = 0,
+    // A search that found nothing: a close spelling that does match, and how many results it has.
+    val didYouMean: String? = null,
+    val didYouMeanCount: Int = 0
 )
 
 /** The Inbox: open tasks with no project and no date, newest capture first, as on the web. */
@@ -365,7 +368,15 @@ fun dueEntries(actNow: List<TaskSummary>, backFromSnooze: List<TaskSummary>): Li
     (actNow + backFromSnooze).distinctBy { it.id }
 
 /** Open work for one project, as the Today table shows it. Progress is done over open plus done. */
-data class ProjectLoad(val project: String, val open: Int, val overdue: Int, val waiting: Int, val done: Int) {
+/** One project's open work on Today; [projectId] is null for the "No project" row, which opens nothing. */
+data class ProjectLoad(
+    val project: String,
+    val open: Int,
+    val overdue: Int,
+    val waiting: Int,
+    val done: Int,
+    val projectId: String? = null
+) {
     val progress: Float get() = if (open + done == 0) 0f else done.toFloat() / (open + done)
 }
 

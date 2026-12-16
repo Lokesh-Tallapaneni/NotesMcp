@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import ConflictError
 from notesmcp.core.ids import ProjectId
 from tests.web.conftest import _build_aggregator
 
@@ -101,13 +102,13 @@ def _naive_future() -> str:
 async def test_b3_reverting_a_naive_snooze_does_not_crash() -> None:
     svc = await _build_aggregator()
     item = await svc.add_item(title="legacy", is_task=True)
-    await svc._writes._apply_inverse(item.id, {"snoozed_until": [_naive_future(), None]})
+    await svc._writes._apply_side(item.id, {"snoozed_until": [_naive_future(), None]}, 0)
 
 
 async def test_b3_reverting_a_naive_due_date_does_not_crash() -> None:
     svc = await _build_aggregator()
     item = await svc.add_item(title="legacy", is_task=True)
-    await svc._writes._apply_inverse(item.id, {"due_at": [_naive_future(), None]})
+    await svc._writes._apply_side(item.id, {"due_at": [_naive_future(), None]}, 0)
 
 
 async def test_b4_planned_today_judges_a_snooze_by_the_instant_not_the_text() -> None:
@@ -136,3 +137,35 @@ async def test_b5_stale_open_tasks_returns_every_stale_task_up_to_the_limit() ->
         await _aged(svc, f"fresh {n}", fresh)
     found = await svc.stale_open_tasks(14, limit=3)
     assert {str(i.id) for i in found} == stale
+
+
+def _hours_from_now(hours: float) -> str:
+    return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "side"),
+    [
+        pytest.param(-1, 48, 0, id="undo-restored-a-snooze-that-ran-out"),
+        pytest.param(None, -1, 1, id="put-back-a-snooze-that-ran-out"),
+    ],
+)
+async def test_a_snooze_that_ran_out_matches_the_cleared_snooze_it_became(
+    before: float | None, after: float, side: int
+) -> None:
+    # Applying a side clears a snooze that has run out; checking that side must accept that.
+    svc = await _build_aggregator()
+    item = await svc.add_item(title="snoozed", is_task=True)
+    sides = [None if h is None else _hours_from_now(h) for h in (before, after)]
+    diff = {"snoozed_until": sides}
+    await svc._writes._apply_side(item.id, diff, side)
+    await svc._writes._require_side(item.id, diff, side, "by hand")
+
+
+async def test_a_different_future_snooze_still_blocks_an_undo() -> None:
+    svc = await _build_aggregator()
+    item = await svc.add_item(title="snoozed", is_task=True)
+    await svc.snooze(item.id, datetime.now(UTC) + timedelta(days=5))
+    diff = {"snoozed_until": [_hours_from_now(24), _hours_from_now(48)]}
+    with pytest.raises(ConflictError, match="snoozed_until"):
+        await svc._writes._require_side(item.id, diff, 1, "by hand")

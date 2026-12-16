@@ -12,6 +12,10 @@
   try { saved = localStorage.getItem('nm-theme'); } catch(e) {}
   var theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', theme);
+  // Hidden before the first paint, so the page does not jump when the warning goes.
+  var until = 0;
+  try { until = Number(localStorage.getItem('nm-auto-key-hidden-until')) || 0; } catch(e) {}
+  if (until > Date.now()) document.documentElement.setAttribute('data-auto-key-hidden', '');
 })();
 </script>
 <link rel="stylesheet" href="/static/ds.css?v={{ asset_v }}">
@@ -23,7 +27,7 @@
 </head>
 {#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
 {%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'review', 'agents', 'activity', 'archive', 'notes', 'records') %}
-<body class="v3{% if show_fab %} has-fab{% endif %}" data-sources="{{ (source_names or [])|join(',') }}">
+<body class="v3{% if show_fab %} has-fab{% endif %}" data-page="{% block page %}{% endblock %}" data-sources="{{ (source_names or [])|join(',') }}">
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'inbox' %}<path d="M2 9.5 4 3h8l2 6.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/>
@@ -50,9 +54,12 @@
 </svg>
 {%- endmacro %}
 
+{#- Review, Agents and Records join the sidebar once they hold something; the page you are on always shows. #}
+{%- set gated = ('review', 'agents', 'records') %}
 {% macro link(href, key, label, count_key=none) -%}
-<a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>
-  {{ icon(key) }}<span>{{ label }}</span>
+<a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}
+  {%- if key in gated %} data-in-use="{{ key }}"{% if pages_in_use is not none and key not in pages_in_use and nav != key %} hidden{% endif %}{% endif %}>
+  {{ icon(key) }}<span class="side-label">{{ label }}</span>
   {%- if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}
   {%- if key == 'sources' %}<span class="nav-dot" id="src-dot" hidden title="Sources need attention"></span>{% endif %}
 </a>
@@ -61,49 +68,53 @@
 <a class="skip" href="#main">Skip to main content</a>
 <div class="app">
   <aside class="side" id="side" aria-label="Main">
-    <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span>NotesMCP</a>
-    <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
-    <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
+    <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span><span class="side-label">NotesMCP</span></a>
+    <button type="button" class="btn primary" data-new-item><span class="s-870125b">{{ icon('plus') }}<span class="side-label">New item</span></span><kbd>C</kbd></button>
+    <a class="btn wide" id="search-jump" href="/search"><span class="s-870125b">{{ icon('search') }}<span class="side-label">Search or jump</span></span><kbd data-mod="K">Ctrl K</kbd></a>
+    {#- Five everyday views, then your busiest projects, then every other page under More. #}
     <nav aria-label="Primary">
-      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
-      {{ link('/review', 'review', 'Review', 'review') }}
       {{ link('/today', 'today', 'Today', 'today') }}
+      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
       {{ link('/upcoming', 'upcoming', 'Upcoming') }}
       {{ link('/tasks', 'tasks', 'Tasks') }}
       {{ link('/notes', 'notes', 'Notes') }}
-      <div class="nav-group">Workspace</div>
-      {{ link('/projects', 'projects', 'Projects') }}
-      {{ link('/records', 'records', 'Records') }}
-      {{ link('/tree', 'tree', 'Tree') }}
-      {{ link('/map', 'map', 'Map') }}
-      {{ link('/insights', 'insights', 'Insights') }}
-      {{ link('/tags', 'tags', 'Tags') }}
-      <div class="nav-group">System</div>
-      {{ link('/activity', 'activity', 'Activity') }}
-      {{ link('/agents', 'agents', 'Agents', 'agents') }}
-      {{ link('/sources', 'sources', 'Sources') }}
-      {{ link('/archive', 'archive', 'Archive') }}
-      {{ link('/settings', 'settings', 'Settings') }}
+      <section class="side-projects" aria-labelledby="side-projects-h">
+        <a class="nav-group nav-group-link" id="side-projects-h" href="/projects"{% if nav == 'projects' %} aria-current="page"{% endif %}>{{ icon('projects') }}<span class="side-label">Projects</span></a>
+        <div id="side-projects"></div>
+      </section>
+      {%- set more_keys = ('review', 'records', 'tree', 'map', 'insights', 'tags', 'activity', 'agents', 'sources', 'archive', 'settings') %}
+      <details class="nav-more"{% if nav in more_keys %} open{% endif %}>
+        <summary class="nav-link">{{ icon('menu') }}<span class="side-label">More</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></summary>
+        {{ link('/review', 'review', 'Review', 'review') }}
+        {{ link('/records', 'records', 'Records') }}
+        {{ link('/tree', 'tree', 'Tree') }}
+        {{ link('/map', 'map', 'Map') }}
+        {{ link('/insights', 'insights', 'Insights') }}
+        {{ link('/tags', 'tags', 'Tags') }}
+        {{ link('/activity', 'activity', 'Activity') }}
+        {{ link('/agents', 'agents', 'Agents', 'agents') }}
+        {{ link('/sources', 'sources', 'Sources') }}
+        {{ link('/archive', 'archive', 'Archive') }}
+        {{ link('/settings', 'settings', 'Settings') }}
+      </details>
     </nav>
     {% if update_ready %}<div id="update-chip" class="status-chip update-chip" role="status" data-update-version="{{ update_ready }}"><span data-update-text>Update {{ update_ready }} ready</span><button type="button" class="btn quiet" data-update-install>Install</button></div>{% endif %}
     <section class="side-sources" aria-label="Sources">
       <h2>Sources</h2>
       <div id="side-sources" style="--src-rows:{{ (source_names or [])|length }}"></div>
-      <div class="side-foot"><button type="button" class="btn quiet" id="theme-toggle" aria-label="Toggle theme">Theme</button>
+      <div class="side-foot">
         <form class="s-cccfa45" method="post" action="/settings/logout" id="account" hidden><button type="submit" class="btn quiet">Sign out</button></form></div>
     </section>
   </aside>
   <div class="scrim" id="scrim"></div>
   <nav class="tabbar" aria-label="Quick navigation">
-    {%- macro tab(href, key, label, count_key=none) %}
-    <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}</a>
-    {%- endmacro %}
-    {{ tab('/today', 'today', 'Today') }}
-    {{ tab('/inbox', 'inbox', 'Inbox', 'unsorted') }}
-    {{ tab('/tasks', 'tasks', 'Tasks') }}
-    {{ tab('/notes', 'notes', 'Notes') }}
-    {#- A page reached through Menu marks Menu current; Search is a header icon, not a Menu page. #}
-    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav not in ('today', 'inbox', 'tasks', 'notes', 'search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></button>
+    {#- Every tab that can be chosen is drawn, the unchosen ones hidden, so a new choice applies without a reload. #}
+    {%- set bar_tabs = [('today', 'Today', none), ('inbox', 'Inbox', 'unsorted'), ('review', 'Review', 'review'), ('tasks', 'Tasks', none), ('notes', 'Notes', none), ('upcoming', 'Upcoming', none), ('projects', 'Projects', none), ('records', 'Records', none), ('tree', 'Tree', none), ('map', 'Map', none), ('insights', 'Insights', none), ('tags', 'Tags', none), ('activity', 'Activity', none), ('agents', 'Agents', none), ('sources', 'Sources', none), ('archive', 'Archive', none)] %}
+    {%- for key, label, count_key in bar_tabs %}
+    <a href="/{{ key }}" data-tab-key="{{ key }}"{% if key not in phone_tabs %} hidden{% endif %}{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}</a>
+    {%- endfor %}
+    {#- A page reached through Menu marks Menu current; Search is a header icon, not a Menu page. Hold the bar to choose its tabs. #}
+    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav and nav not in phone_tabs and nav not in ('search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" data-menu-review aria-hidden="true"{% if 'review' in phone_tabs %} hidden{% endif %}></span><span class="sr-only" data-count-label="review"{% if 'review' in phone_tabs %} hidden{% endif %}></span></button>
   </nav>
   {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">
@@ -118,18 +129,27 @@
 
 <dialog id="new-item" aria-labelledby="ni-h" class="panel dialog-box" style="--dialog-w:440px">
   <form class="s-6788b49" method="dialog">
-    <h2 class="h2" id="ni-h">New item</h2>
-    <label>Title<input class="field s-0466783" name="title" autocomplete="off" maxlength="200"></label>
-    <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
-    <fieldset class="s-c8db4b4">
-      <label><input type="radio" name="kind" value="task" checked> Task</label>
-      <label><input type="radio" name="kind" value="note"> Note</label>
-    </fieldset>
-    <label>Project<select class="field s-f5f02e3" name="project"><option value="">No project</option></select></label>
-    <div id="ni-chips" class="chips" aria-live="polite"></div>
+    {#- One line, like Today's capture: Task or Note first, then a title that reads dates, times, #tags, p1 and project:. #}
+    <div class="ni-head">
+      <h2 class="h2" id="ni-h">New item</h2>
+      <fieldset class="seg seg-radio" aria-label="Kind">
+        <label><input type="radio" name="kind" value="task" checked><span>Task</span></label>
+        <label><input type="radio" name="kind" value="note"><span>Note</span></label>
+      </fieldset>
+    </div>
+    <input class="field s-0466783" name="title" aria-label="Title" aria-describedby="ni-hint" placeholder="Call Sam tomorrow 4pm p1 #calls" autocomplete="off" maxlength="200">
+    <p class="meta ni-hint" id="ni-hint">Reads <kbd>tomorrow</kbd> <kbd>fri 4pm</kbd> <kbd>p1</kbd>–<kbd>p4</kbd> <kbd>#tag</kbd> <kbd>project:Home</kbd> <kbd>every week</kbd>. Click a chip to keep its words as text.</p>
+    <div id="ni-chips" class="chips" aria-live="polite" hidden></div>
+    <button type="button" class="link ni-more" aria-expanded="false" aria-controls="ni-details">Add details</button>
+    <div id="ni-details" class="s-6788b49" hidden>
+      <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
+      <label>Project<select class="field s-f5f02e3" name="project" aria-label="Project"><option value="">No project</option></select></label>
+      <label data-ni-due>Due<input class="field" type="date" name="due"></label>
+    </div>
     <div data-err class="due-over" role="alert"></div>
     <div class="s-309cf47">
       <button type="button" class="btn" data-cancel>Cancel</button>
+      <button type="button" class="btn" data-another title="Ctrl+Enter">Create and add another</button>
       <button type="submit" class="btn primary">Create</button>
     </div>
   </form>
@@ -137,12 +157,16 @@
 
 <dialog id="palette" data-instant aria-label="Command palette" class="panel pal s-dece4b3">
   <div class="pal-main">
-    <input class="field s-cf26da4" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off">
-    <div class="meta s-ada43a2"><span class="pill" id="palette-scope">Everything</span></div>
+    <input class="field s-cf26da4" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search notes, tasks and pages" aria-describedby="palette-hint" autocomplete="off">
+    <p class="meta pal-hint" id="palette-hint">Type a page name, <kbd>&gt;</kbd> for commands, <kbd>#</kbd> for tags, <kbd>@</kbd> for people.</p>
     <ul class="s-36cec89" id="palette-list" role="listbox"></ul>
     <div class="meta pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd data-mod="↵">Ctrl ↵</kbd> new tab</span><span><kbd>Esc</kbd> close</span></div>
   </div>
   <aside class="pal-preview" id="palette-preview" aria-label="Preview" hidden></aside>
+</dialog>
+<dialog id="tabs-dialog" class="panel dialog-box" aria-labelledby="tabs-h" style="--dialog-w:360px">
+  <div class="s-02dd147"><h2 class="h2 u-text-18" id="tabs-h">Bottom bar</h2><button type="button" class="btn quiet" data-close-tabs>Done</button></div>
+  <div data-tab-picker></div>
 </dialog>
 <dialog id="keymap" class="panel dialog-box" aria-label="Keyboard shortcuts" style="--dialog-w:620px">
   <div class="s-02dd147"><h2 class="h2 u-text-18">Keyboard shortcuts</h2><button type="button" class="btn quiet" data-close-keymap>Close</button></div>
@@ -151,14 +175,16 @@
     <tr><td><kbd>C</kbd></td><td>Capture a new task or note</td><td>Every page</td></tr>
     <tr><td><kbd>?</kbd></td><td>Show this list</td><td>Every page</td></tr>
     <tr><td><kbd>J</kbd> <kbd>K</kbd></td><td>Move down / up the list</td><td>Every list</td></tr>
-    <tr><td><kbd>X</kbd></td><td>Select for bulk actions</td><td>Tasks, records</td></tr>
-    <tr><td><kbd>X</kbd></td><td>Complete the focused task</td><td>Today, Inbox, a project</td></tr>
+    <tr><td><kbd>X</kbd></td><td>Complete the focused task</td><td>Today, Inbox, Tasks, a project</td></tr>
+    <tr><td><kbd>Shift</kbd> <kbd>X</kbd></td><td>Select for bulk actions</td><td>Tasks</td></tr>
+    <tr><td><kbd>X</kbd></td><td>Pick a record; with Shift, every row up to it</td><td>Records, which have nothing to complete</td></tr>
     <tr><td><kbd>E</kbd></td><td>Archive</td><td>Tasks</td></tr>
     <tr><td><kbd>H</kbd></td><td>Snooze the focused task</td><td>Tasks</td></tr>
     <tr><td>Right click</td><td>Actions for a task</td><td>Tasks</td></tr>
     <tr><td><kbd>Space</kbd></td><td>Peek without leaving the list</td><td>Tasks</td></tr>
     <tr><td><kbd>↵</kbd></td><td>Open</td><td>Every list, palette</td></tr>
-    <tr><td><kbd>D</kbd></td><td>Set the due date of the focused task</td><td>Upcoming</td></tr>
+    <tr><td><kbd>D</kbd></td><td>Set the due date of the focused task</td><td>Upcoming, Inbox</td></tr>
+    <tr><td><kbd>T</kbd> <kbd>S</kbd></td><td>Due today, or Someday (back in three months)</td><td>Inbox</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd> or <kbd>K</kbd> <kbd>J</kbd></td><td>Previous / next in the list you came from</td><td>Item and record pages</td></tr>
     <tr><td><kbd>Z</kbd></td><td>Undo, while its message shows</td><td>Every page</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Close a dialog or the palette</td><td>Every page</td></tr>
@@ -178,6 +204,7 @@
 <script src="/static/quickadd.js?v={{ asset_v }}"></script>
 <script src="/static/itemactions.js?v={{ asset_v }}"></script>
 <script src="/static/reminders.js?v={{ asset_v }}"></script>
+<script src="/static/agentnotices.js?v={{ asset_v }}"></script>
 <script src="/static/paletteactions.js?v={{ asset_v }}"></script>
 {% block scripts %}{% endblock %}
 </body>

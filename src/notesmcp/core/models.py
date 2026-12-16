@@ -86,6 +86,8 @@ class Item:
     # What an assignee write takes for the same person: the name on local items, the source's
     # id (login, user id, email) on synced ones.
     assignee_id: str | None = None
+    # When it was archived; None while it is not.
+    archived_at: datetime | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -220,6 +222,10 @@ class Dependency:
 
 
 OrderBy = Literal["created", "updated", "due", "title"]
+# How a text search orders its hits: by rank, by last edit (newest first) or by due date
+# (soonest first, undated last). Paging keeps the order, so a sort never covers one page alone.
+SearchSort = Literal["best", "updated", "due"]
+SEARCH_SORTS: tuple[SearchSort, ...] = ("best", "updated", "due")
 Order = Literal["asc", "desc"]
 
 # Single source of truth for OrderBy → SQL column and Order → SQL keyword.

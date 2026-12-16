@@ -46,7 +46,9 @@ fun PendingItemRoute(viewModel: QueueViewModel, localRef: String, onBack: () -> 
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             PageHeader(stringResource(R.string.pending_item_title), onBack = onBack)
             if (action == null) {
-                MutedText(stringResource(R.string.pending_item_gone))
+                val discardedHere = state.discarded?.localRef == localRef
+                val why = if (discardedHere) R.string.pending_item_discarded else R.string.pending_item_gone
+                MutedText(stringResource(why))
             } else {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     AppTextField(title, {
@@ -62,15 +64,13 @@ fun PendingItemRoute(viewModel: QueueViewModel, localRef: String, onBack: () -> 
                         )
                         AppButton(
                             stringResource(R.string.queue_discard),
-                            {
-                                viewModel.onEvent(QueueEvent.Discard(action.id))
-                                onBack()
-                            },
+                            { viewModel.onEvent(QueueEvent.Discard(action.id)) },
                             style = ButtonStyle.DANGER
                         )
                     }
                 }
             }
         }
+        DiscardedToast(state.discarded, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }

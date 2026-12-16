@@ -37,6 +37,8 @@ class ItemResponse(WireModel):
     archived: bool
     source: str
     parent_id: str | None = None
+    # When it was archived; left out while it is not.
+    archived_at: IsoDatetimeOpt = Field(default=None, exclude_if=lambda value: value is None)
     # True when a compact listing cut the body down to a preview.
     body_truncated: bool = False
     # Tag names, sorted. Present on list and search results; null where only tag_ids are given.

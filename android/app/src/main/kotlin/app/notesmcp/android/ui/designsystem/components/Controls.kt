@@ -162,8 +162,6 @@ fun AppCheckbox(
     enabled: Boolean = true,
     label: String? = null
 ) {
-    val colors = AppTheme.colors
-    val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
     TouchTarget(
         { onCheckedChange(!checked) },
         modifier,
@@ -171,18 +169,24 @@ fun AppCheckbox(
         Role.Checkbox,
         toggleState = ToggleableState(checked),
         description = label
+    ) { CheckboxMark(checked, enabled) }
+}
+
+/** The drawn box of [AppCheckbox], for a row that is itself the checkbox (its label is part of the target). */
+@Composable
+fun CheckboxMark(checked: Boolean, enabled: Boolean = true) {
+    val colors = AppTheme.colors
+    val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
+    Box(
+        Modifier
+            .disabledLook(enabled)
+            .size(BOX_SIZE)
+            .clip(Radii.small)
+            .background(fill)
+            .border(Sizes.hairline, if (checked) colors.ink else colors.lineStrong, Radii.small),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            Modifier
-                .disabledLook(enabled)
-                .size(BOX_SIZE)
-                .clip(Radii.small)
-                .background(fill)
-                .border(Sizes.hairline, if (checked) colors.ink else colors.lineStrong, Radii.small),
-            contentAlignment = Alignment.Center
-        ) {
-            if (checked) AppIcon(app.notesmcp.android.R.drawable.ic_check, tint = colors.onInk, size = 14.dp)
-        }
+        if (checked) AppIcon(app.notesmcp.android.R.drawable.ic_check, tint = colors.onInk, size = 14.dp)
     }
 }
 
@@ -231,7 +235,9 @@ fun AppTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     focusRequester: FocusRequester? = null,
-    announceError: Boolean = false
+    announceError: Boolean = false,
+    /** Drawn at the end inside the box (a clear button); its slot is kept so the field never changes height. */
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -270,11 +276,21 @@ fun AppTextField(
                         .clip(Radii.control)
                         .background(colors.surface)
                         .border(if (focused) Sizes.focusRing else Sizes.hairline, borderColor, Radii.control)
-                        .padding(horizontal = Spacing.md, vertical = if (singleLine) 0.dp else Spacing.sm),
+                        .padding(
+                            start = Spacing.md,
+                            end = if (trailing != null) 0.dp else Spacing.md,
+                            top = if (singleLine) 0.dp else Spacing.sm,
+                            bottom = if (singleLine) 0.dp else Spacing.sm
+                        ),
                     contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
                 ) {
-                    if (value.isEmpty()) AppText(placeholder, style = textStyle, color = colors.ink3)
-                    inner()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            if (value.isEmpty()) AppText(placeholder, style = textStyle, color = colors.ink3)
+                            inner()
+                        }
+                        trailing?.invoke()
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth()
@@ -314,7 +330,14 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, trailing: @Composab
  * Reads as something to tap, unlike centred text in a box.
  */
 @Composable
-fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, value: String? = null) {
+fun ValueRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    /** The row opens a list of choices here, so it shows a down arrow, not the > of a row that opens a page. */
+    opensMenu: Boolean = false
+) {
     TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget),
@@ -323,7 +346,8 @@ fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
         ) {
             AppText(label, modifier = Modifier.weight(1f))
             if (value != null) AppText(value, color = AppTheme.colors.ink3, maxLines = 1)
-            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+            val arrow = if (opensMenu) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right
+            AppIcon(arrow, tint = AppTheme.colors.ink3)
         }
     }
 }

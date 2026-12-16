@@ -52,6 +52,7 @@ from notesmcp.security.public_listener import mark_remote
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.storage.contract import Backend
+from notesmcp.web import state as app_state
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
@@ -371,7 +372,11 @@ async def serve_web(
             configure_app(app)
         # Same create_app() as stdio; only the transport differs: HTTP here (so remote
         # MCP clients can hit /mcp over the network).
-        app.mount_mcp(transport="http", path="/mcp", **http_mcp_options(settings))
+        app.mount_mcp(
+            transport="http",
+            path="/mcp",
+            **http_mcp_options(settings, app_state.mcp_sessions(app)),
+        )
         supervisor = await _start_agent_supervisor(app, service, settings)
         # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
         # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing

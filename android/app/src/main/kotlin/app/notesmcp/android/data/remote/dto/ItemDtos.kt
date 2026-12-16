@@ -39,7 +39,10 @@ data class ItemPageDto(
     val total: Int? = null,
     @SerialName("next_cursor") val nextCursor: String? = null,
     /** A search that found nothing: how many items match but are archived or snoozed (the server stops at 100). */
-    @SerialName("hidden_matches") val hiddenMatches: Int? = null
+    @SerialName("hidden_matches") val hiddenMatches: Int? = null,
+    /** A search that found nothing: a close spelling that does match, and how many results it has. */
+    @SerialName("did_you_mean") val didYouMean: String? = null,
+    @SerialName("did_you_mean_count") val didYouMeanCount: Int? = null
 )
 
 /** A task row from the task list and Today views; carries display names the plain item does not. */
@@ -139,5 +142,13 @@ data class NavCountsDto(
     val agents: Int = 0,
     val timezone: String? = null,
     /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
-    @SerialName("timezone_source") val timezoneSource: String? = null
+    @SerialName("timezone_source") val timezoneSource: String? = null,
+    /** Of review, agents and records, the screens with something in them; null from a server that does not say. */
+    @SerialName("pages_in_use") val pagesInUse: List<String>? = null,
+    /** The sidebar's projects: the starred ones in the order starred, else the busiest (none starred). */
+    val projects: List<NavProjectDto> = emptyList()
 )
+
+/** One sidebar project, named by its path ("Data › API"). */
+@Serializable
+data class NavProjectDto(val id: String, val name: String, val starred: Boolean = false)

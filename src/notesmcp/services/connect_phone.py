@@ -11,22 +11,41 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import segno
 
 from notesmcp.services import api_keys as key_service
+from notesmcp.services.api_keys import ExistingKey, LabelledKey
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
     from notesmcp.aggregator import AggregatorService
     from notesmcp.security.api_keys import MintedKey
 
 PHONE_LABEL = "Phone (connected from Settings)"
 
 
-async def mint_phone_key(agg: AggregatorService) -> MintedKey:
-    """A new person key for the phone; one from an earlier try that was never used is revoked."""
-    for key in await key_service.list_keys(agg):
-        if key.label == PHONE_LABEL and key.last_used_at is None and not key.revoked_at:
-            await key_service.revoke(agg, prefix=key.prefix)
-    return await key_service.mint(
-        agg, label=PHONE_LABEL, scope="write", expires_at=None, kind="person"
+async def phone_key(
+    agg: AggregatorService, existing: ExistingKey, replaces: str | None = None
+) -> LabelledKey:
+    """The phone's person key: kept when a phone uses it, unless another phone or a new key is
+    asked for; one from an earlier try that was never used is replaced."""
+    return await key_service.key_for_label(
+        agg,
+        label=PHONE_LABEL,
+        existing=existing,
+        replaces=replaces,
+        make=lambda: _make_phone_key(agg),
     )
+
+
+async def mint_phone_key(agg: AggregatorService) -> MintedKey:
+    """A new phone key beside any in use (the network changed, a phone may be added); a key
+    from an earlier try that was never used is revoked."""
+    return await key_service.new_key_for_label(
+        agg, label=PHONE_LABEL, make=lambda: _make_phone_key(agg)
+    )
+
+
+def _make_phone_key(agg: AggregatorService) -> Awaitable[MintedKey]:
+    return key_service.mint(agg, label=PHONE_LABEL, scope="write", expires_at=None, kind="person")
 
 
 def deep_link(base_url: str, token: str) -> str:

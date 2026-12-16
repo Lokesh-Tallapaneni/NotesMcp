@@ -3,11 +3,17 @@ package app.notesmcp.android.ui.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.core.os.ConfigurationCompat
@@ -17,9 +23,13 @@ import app.notesmcp.android.domain.format.ChangeSentence
 import app.notesmcp.android.domain.format.ChangeSentences
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.divider
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -65,7 +75,13 @@ fun dateTime(iso: String?): String {
 
 /** A heading above a group of rows, with an optional muted count. */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? = null) {
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    count: String? = null,
+    /** A link at the end of the heading ("See insights"), as the web's section heads carry one. */
+    action: Pair<String, () -> Unit>? = null
+) {
     Row(
         modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xl, bottom = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -73,6 +89,12 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? =
     ) {
         AppText(title, style = AppTheme.type.bodyStrong)
         if (count != null) AppText(count, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+        if (action != null) {
+            Spacer(Modifier.weight(1f))
+            TouchTarget(onClick = action.second) {
+                AppText(action.first, style = AppTheme.type.secondary, color = AppTheme.colors.accent)
+            }
+        }
     }
 }
 
@@ -99,11 +121,8 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
         it > 0
     }?.let { stringResource(R.string.row_more_tags, it) }
     val tags = noteTagLine(note.tags, extraTags)
-    val meta = listOfNotNull(
-        note.preview.takeIf { it.isNotBlank() },
-        tags.takeIf { it.isNotBlank() },
-        date.takeIf { it.isNotBlank() }
-    )
+    // The date ends the title line so a long preview can never push it out; tags come first on the line below.
+    val meta = listOfNotNull(tags.takeIf { it.isNotBlank() }, note.preview.takeIf { it.isNotBlank() })
     ListRow(
         RowContent(
             note.title,
@@ -111,10 +130,9 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
             meta,
             source = note.source,
             done = note.done,
-            speakable = (
-                listOf(note.title) +
-                    meta
-                ).joinToString(", ")
+            speakable = (listOf(note.title, date) + meta).filter { it.isNotBlank() }.joinToString(", "),
+            aside = date.takeIf { it.isNotBlank() },
+            metaLines = 1
         ),
         onClick,
         modifier.padding(horizontal = Spacing.md),
@@ -158,28 +176,57 @@ fun ChangeRow(
     }
 }
 
-/** More than three of the same plain change in a row, as one line: "6 items created", then the first few titles. */
+/**
+ * More than three of the same plain change in a row, as one line: "6 items created", then the first few titles.
+ * A tap opens it in place to every item it covers, each opening like any change row, with "Show fewer" to fold it.
+ */
 @Composable
-fun RepeatedChangeRow(group: ChangeLine.Repeated, modifier: Modifier = Modifier) {
+fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    var open by rememberSaveable(group.first.id) { mutableStateOf(false) }
     val first = group.first
     val count = group.entries.size
-    val titles = group.entries.take(TITLES_SHOWN).joinToString(", ") { it.itemTitle }
-    val names = if (count > TITLES_SHOWN) {
-        stringResource(R.string.change_repeated_more, titles, count - TITLES_SHOWN)
-    } else {
-        titles
-    }
-    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
-        ListRow(
-            RowContent(
-                title = stringResource(ChangeSentences.ofOp(first.op).groupRes(), count),
-                status = changeStatus(first),
-                meta = listOf(names, actorName(first.actor, first.kind), shortDate(first.at)).filter { it.isNotBlank() }
-            ),
-            onClick = {}
-        )
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            ListRow(
+                RowContent(
+                    title = stringResource(ChangeSentences.ofOp(first.op).groupRes(), count),
+                    status = changeStatus(first),
+                    meta = listOf(
+                        if (open) "" else groupTitles(group),
+                        actorName(first.actor, first.kind),
+                        shortDate(first.at)
+                    ).filter { it.isNotBlank() }
+                ),
+                onClick = { open = !open },
+                modifier = Modifier.weight(1f).padding(start = Spacing.md)
+            )
+            val turn = if (open) HALF_TURN else 0f
+            AppIcon(R.drawable.ic_chevron_down, tint = AppTheme.colors.ink3, modifier = Modifier.rotate(turn))
+        }
+        if (open) {
+            group.entries.forEach { entry ->
+                ChangeRow(entry, onClick = { onOpen(entry.itemId) }, modifier = Modifier.padding(start = Spacing.lg))
+            }
+            AppButton(
+                stringResource(R.string.change_group_fold),
+                { open = false },
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                style = ButtonStyle.QUIET
+            )
+        }
     }
 }
+
+/** The first few titles: "A, B, C and 3 more". */
+@Composable
+private fun groupTitles(group: ChangeLine.Repeated): String {
+    val count = group.entries.size
+    val titles = group.entries.take(TITLES_SHOWN).joinToString(", ") { it.itemTitle }
+    if (count <= TITLES_SHOWN) return titles
+    return stringResource(R.string.change_repeated_more, titles, count - TITLES_SHOWN)
+}
+
+private const val HALF_TURN = 180f
 
 private const val TITLES_SHOWN = 3
 

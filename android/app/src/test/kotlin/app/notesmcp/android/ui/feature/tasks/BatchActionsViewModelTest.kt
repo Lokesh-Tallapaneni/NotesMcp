@@ -173,4 +173,30 @@ class BatchActionsViewModelTest {
         model.onEvent(BatchEvent.Undo(notice.id))
         assertEquals(1, batch.calls.size)
     }
+
+    @Test
+    fun `select all puts every row shown into the selection`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.SelectAll(listOf("a", "b", "c")))
+        assertEquals(setOf("a", "b", "c"), model.state.value.selected)
+    }
+
+    @Test
+    fun `a move names where the items went`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.SelectAll(listOf("a", "b")))
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.MoveToProject("p1"), target = "Data › API"))
+        val notice = model.state.value.notice as BatchNotice.Done
+        assertEquals("Data › API", notice.target)
+        assertEquals(listOf(listOf("a", "b") to ItemAction.MoveToProject("p1")), batch.calls)
+    }
+
+    @Test
+    fun `the list is read again after any batch that changed something, even a partial one`() {
+        assertTrue(BatchNotice.Done(1, 2, ItemAction.Complete()).changedTheList())
+        assertTrue(BatchNotice.Partial(2, done = 1, failed = 1, firstError = AppError.Offline).changedTheList())
+        assertFalse(BatchNotice.Failed(3, AppError.Offline).changedTheList())
+        assertFalse(BatchNotice.Unavailable(4, offline = true).changedTheList())
+    }
 }

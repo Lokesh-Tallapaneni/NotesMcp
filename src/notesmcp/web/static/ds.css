@@ -148,15 +148,9 @@
   gap: 6px !important;
   align-items: center !important;
 }
-.s-25fc3b8 {
-  grid-template-columns: minmax(0,1fr) minmax(0,1fr) !important;
-}
 .s-261ea5c {
   min-width: 130px !important;
   text-align: center !important;
-}
-.s-268b76c {
-  height: 32px !important;
 }
 .s-27af898 {
   max-width: 220px !important;
@@ -622,12 +616,11 @@
 .s-ad7f18b {
   margin: 0 0 6px !important;
 }
-.s-ada43a2 {
-  position: absolute !important;
-  top: 14px !important;
-  right: 12px !important;
-  display: flex !important;
-  pointer-events: none !important;
+.pal-hint {
+  margin: 6px 2px 0;
+}
+.pal-hint kbd {
+  font: var(--type-mono);
 }
 .s-aed5bfb {
   display: flex !important;
@@ -706,14 +699,6 @@
   padding: 24px !important;
   margin: 16px 0 !important;
 }
-.s-bfac220 {
-  padding: 16px !important;
-  margin-bottom: 16px !important;
-  display: flex !important;
-  gap: 8px !important;
-  flex-wrap: wrap !important;
-  align-items: end !important;
-}
 .s-bfd95d9 {
   padding: 14px !important;
   overflow: auto !important;
@@ -725,7 +710,6 @@
   margin: 6px 0 !important;
 }
 .s-c25fd40 {
-  grid-template-columns: minmax(0,1fr) 280px !important;
   gap: 20px !important;
   padding: 0 !important;
   align-items: start !important;
@@ -1046,6 +1030,10 @@
   gap: 8px !important;
   flex-wrap: wrap !important;
   padding: 8px 14px !important;
+  /* A Review run header wraps its Keep n / Undo n under the name on a phone: it grows to hold them,
+     where .group-head's fixed 36px let them spill over the first change. */
+  height: auto !important;
+  min-height: 36px;
 }
 .s-64bfbdc {
   gap: 6px !important;
@@ -1381,6 +1369,18 @@
 /* Paper: the warm palette the app shipped with until 2026-12-07, kept as a choice (Settings, Appearance).
    It changes colour, radius and depth only; the type roles, spacing and motion above are shared. */
 :root[data-palette="paper"]:not([data-theme="dark"]) {
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --bg: #f4f3ef;
   --surface: #fbfaf8;
   --sidebar: #eeede8;
@@ -1414,6 +1414,18 @@
   --r-panel: 10px;
 }
 :root[data-palette="paper"][data-theme="dark"] {
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --bg: #141311;
   --surface: #1b1a17;
   --sidebar: #181714;
@@ -1461,6 +1473,18 @@
   --r-dialog: 6px;
 }
 :root[data-palette="console"]:not([data-theme="dark"]) {
+  --agent-1: #0f6e66;
+  --agent-1-bg: #e0f2f0;
+  --agent-2: #6b46c1;
+  --agent-2-bg: #efe9fb;
+  --agent-3: #9a4a12;
+  --agent-3-bg: #fbeadf;
+  --agent-4: #b0285f;
+  --agent-4-bg: #fbe7ef;
+  --agent-5: #56650f;
+  --agent-5-bg: #eef2d8;
+  --agent-6: #3949ab;
+  --agent-6-bg: #e8eaf8;
   --bg: #f6f3ec;
   --surface: #fbf9f2;
   --sidebar: #f2eee5;
@@ -1492,6 +1516,18 @@
   --scrim: rgba(18, 16, 14, 0.5);
 }
 :root[data-palette="console"][data-theme="dark"] {
+  --agent-1: #6fd0c5;
+  --agent-1-bg: #15302d;
+  --agent-2: #b9a2f0;
+  --agent-2-bg: #2a2240;
+  --agent-3: #f0a36b;
+  --agent-3-bg: #3a2618;
+  --agent-4: #f08fb5;
+  --agent-4-bg: #3a1d2a;
+  --agent-5: #c3d36b;
+  --agent-5-bg: #2b2f14;
+  --agent-6: #9aa7f0;
+  --agent-6-bg: #1f2440;
   --bg: #12100e;
   --surface: #1a1814;
   --sidebar: #0e0d0b;
@@ -1618,6 +1654,19 @@ body.v3 button.btn {
   border: 1px solid var(--line-btn);
   border-radius: var(--r-sm);
   font: var(--type-caption);
+}
+/* A tag pill's name opens its tasks; it reads as the pill's text, underlined only on hover or focus. */
+.pill .tag-link {
+  color: inherit;
+  text-decoration: none;
+}
+.pill .tag-link:focus-visible {
+  text-decoration: underline;
+}
+@media (hover: hover) {
+  .pill .tag-link:hover {
+    text-decoration: underline;
+  }
 }
 /* The remove cross on a pill is at least 24 by 24 so it can be hit. */
 .pill button {
@@ -1770,6 +1819,66 @@ body.v3 .nums {
 .nav-link[aria-current="page"] svg {
   color: var(--accent);
 }
+/* Projects: a heading that opens the Projects page, then the busiest projects named by path. */
+.nav-group-link {
+  display: block;
+  text-decoration: none;
+  border-radius: var(--r-ctl);
+}
+.nav-group-link[aria-current="page"] {
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .nav-group-link:hover {
+    color: var(--ink);
+  }
+}
+.nav-project span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-project-dot {
+  width: 6px;
+  height: 6px;
+  margin: 0 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.nav-project[aria-current="page"] .nav-project-dot {
+  background: var(--accent);
+}
+/* Every other page folds under More; it opens by itself on a page it holds. */
+.nav-more {
+  margin-top: 8px;
+}
+.nav-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.nav-more > summary::-webkit-details-marker {
+  display: none;
+}
+.nav-more[open] > summary .count {
+  visibility: hidden;
+}
+/* A chevron says More opens; it turns down while open. The count before it keeps it at the right edge. */
+.nav-more > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 8px;
+  flex: none;
+  border-right: 1.5px solid var(--ink-3);
+  border-bottom: 1.5px solid var(--ink-3);
+  transform: rotate(-45deg);
+  transition: transform var(--t-fast) var(--ease);
+}
+.nav-more[open] > summary::after {
+  transform: rotate(45deg);
+}
 .nav-link .count {
   margin-left: auto;
   color: var(--ink-3);
@@ -1793,9 +1902,10 @@ body.v3 .nums {
   font: var(--type-caption-strong);
   color: var(--ink-2);
 }
-/* Shown only on a phone, where it stands in for controls marked phone-hide. */
+/* Shown only on a phone, where it stands in for controls marked phone-hide; important, so a
+   class that sets display later in this file (.btn) cannot show it on a wide screen. */
 .phone-only {
-  display: none;
+  display: none !important;
 }
 /* One 28 px row per connected source is kept while the list loads, so the footer below never jumps. */
 #side-sources {
@@ -1849,6 +1959,124 @@ body.v3 .nums {
 .side-foot .btn.quiet {
   padding-inline: 8px;
 }
+.nav-group-link svg {
+  display: none;
+}
+/* From 600 to 1199 px the sidebar is a 72 px rail of icons. Each label stays for screen readers and shows
+   as a tip beside its icon on hover or focus (chrome.js); a count becomes a dot. */
+@media (min-width: 600px) and (max-width: 1199.98px) {
+  :root,
+  :root[data-theme] {
+    --sidebar-w: 72px;
+  }
+  .side {
+    align-items: center;
+    overflow-x: hidden;
+    padding: 16px 12px;
+    scrollbar-width: thin;
+  }
+  .side .side-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .brand {
+    padding: 0 0 12px;
+  }
+  .side .btn.primary,
+  .side .btn.wide {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .side .btn kbd,
+  #side-projects,
+  .side-sources > h2,
+  #side-sources,
+  .nav-more > summary::after {
+    display: none;
+  }
+  .nav-link,
+  .nav-group-link {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    margin-inline: auto;
+    padding: 0;
+    justify-content: center;
+  }
+  .nav-group-link {
+    display: flex;
+    align-items: center;
+    margin-top: 8px;
+    color: var(--ink-3);
+  }
+  .nav-group-link svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .nav-link .count {
+    position: absolute;
+  }
+  .nav-link .count:not(:empty),
+  .nav-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    margin: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--accent);
+    color: transparent;
+  }
+  .nav-dot {
+    background: var(--wait);
+  }
+  .side-sources {
+    width: 100%;
+    padding-top: 12px;
+  }
+  .side-foot {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .side-foot .btn.quiet {
+    padding-inline: 4px;
+    font: var(--type-caption);
+  }
+  .update-chip {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    font: var(--type-caption);
+  }
+}
+.rail-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: var(--r-ctl);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--type-caption-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: rail-tip-in var(--t-fast) var(--ease-out);
+}
+@keyframes rail-tip-in {
+  from {
+    opacity: 0;
+  }
+}
 .main {
   min-width: 0;
   padding: 24px 32px 56px;
@@ -1886,8 +2114,9 @@ h2.h2 {
 .section {
   margin-top: 28px;
 }
-/* The project page's side column: any of its sections may be hidden, so the gap goes between the shown ones. */
-#project-body > aside > section:not([hidden]) ~ section:not([hidden]) {
+/* Side columns whose sections may each be hidden: the gap goes between the shown ones. */
+#project-body > aside > section:not([hidden]) ~ section:not([hidden]),
+#today-side > section:not([hidden]) ~ section:not([hidden]) {
   margin-top: 28px;
 }
 .section-head {
@@ -1896,6 +2125,12 @@ h2.h2 {
   justify-content: space-between;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
+}
+/* A head with the controls for its panel: the title left, the controls right, wrapping as one group. */
+.section-head.head-tools {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 .link {
   color: var(--ink);
@@ -2005,6 +2240,35 @@ button.link {
   border-radius: var(--r-ctl);
   overflow: auto;
   overflow-wrap: normal;
+}
+.md-code {
+  position: relative;
+}
+.md-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.md-code:focus-within .md-copy {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .md-code:hover .md-copy {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .md-copy {
+    opacity: 1;
+  }
+  .md-code pre {
+    padding-right: 64px;
+  }
 }
 .md pre code {
   font: inherit;
@@ -2150,6 +2414,21 @@ kbd {
   color: var(--ink-2);
   text-align: center;
 }
+/* The New item dialog: the line under the title that says what it reads, and a footer that wraps on a phone. */
+.ni-hint {
+  margin: 0;
+  line-height: 22px;
+}
+#new-item .s-309cf47 {
+  flex-wrap: wrap;
+}
+/* On a phone the three buttons fill their rows, so Create, when it wraps, is a full-width row of its own. */
+@media (max-width: 599.98px) {
+  #new-item .s-309cf47 > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
 .btn.primary kbd {
   background: transparent;
   border-color: color-mix(in srgb, var(--on-accent) 45%, transparent);
@@ -2196,6 +2475,10 @@ body.v3 #palette-input:focus-visible {
   align-items: center;
   gap: 8px;
   margin: 12px 0 14px;
+}
+/* An action on what the filters show (Export) ends the row, apart from the filters themselves. */
+.filter-row .filter-end {
+  margin-left: auto;
 }
 .filter-row select.field {
   flex: 1 1 140px;
@@ -2264,6 +2547,56 @@ body.v3 #palette-input:focus-visible {
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
+/* The same control over radios, for a form that submits its choice (New item's Task or Note). */
+.seg-radio {
+  margin: 0;
+  border: 0;
+}
+.seg-radio label {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: calc(var(--r-ctl) - 2px);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease);
+}
+.seg-radio input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seg-radio label:has(input:checked) {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+.seg-radio label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ni-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ni-more {
+  justify-self: start;
+}
+#ni-details label {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+#ni-details label > .field {
+  width: 100%;
+}
 
 /* --- status shapes (shape first, colour second) ------------------------------------------- */
 .st {
@@ -2293,6 +2626,17 @@ body.v3 #palette-input:focus-visible {
   font: var(--type-mono-strong);
   color: var(--ink-2);
   text-align: center;
+}
+a.src-tag {
+  text-decoration: none;
+  transition: background-color var(--t-fast), border-color var(--t-fast);
+}
+@media (hover: hover) {
+  a.src-tag:hover {
+    background: var(--hover);
+    border-color: var(--ink-3);
+    color: var(--ink);
+  }
 }
 .who {
   width: 24px;
@@ -2417,6 +2761,19 @@ a.title {
 }
 .cols > * {
   min-width: 0;
+}
+/* Page grids with their own columns: after .cols so they win, and only while wide; below 1200 px
+   .cols stacks them, as on every page. Insights' two charts are equal halves; Tags has Tidy up at 280 px. */
+@media (min-width: 1200px) {
+  .s-25fc3b8 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .s-c25fd40 {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+.cols:has(> aside[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
 }
 /* Today before its first answer: everything after the first block is laid out but not shown, so
    the list growing into place shifts nothing visible (today.js removes the class). */
@@ -2549,7 +2906,7 @@ a.title {
   }
 }
 /* A record's field names stay on one line; the value column has the room to wrap. */
-@media (min-width: 601px) {
+@media (min-width: 600px) {
   #records-body th[scope="row"] {
     min-width: 120px;
     white-space: nowrap;
@@ -2566,7 +2923,7 @@ a.title {
     opacity: 1;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.stack-grid.rec-table tbody tr {
     position: relative;
     padding-right: 52px;
@@ -2590,21 +2947,13 @@ a.title {
     background: none;
   }
 }
-/* The records table's controls: filter, columns, the active filters as chips, and a sort picker on a phone. */
+/* The records table's controls: Filter, Display, and the active filters as chips. */
 .rec-tools {
   margin-bottom: 8px;
 }
 .rec-tools .pill.is-error {
   border-color: var(--signal);
   color: var(--signal);
-}
-.rec-sort-phone {
-  display: none;
-}
-@media (max-width: 600px) {
-  .rec-sort-phone {
-    display: inline-flex;
-  }
 }
 th .sort-btn {
   display: inline-flex;
@@ -2621,10 +2970,55 @@ th .sort-btn {
 th .sort-btn .sort-mark {
   color: var(--ink-3);
 }
-.columns-menu label {
+/* Display (records): layout, sort, columns in order, and saved views, each part under a heading. */
+.display-menu {
+  width: 300px;
+  padding: 8px 12px 12px;
+}
+.display-menu .menu-head:not(:first-child) {
+  margin-top: 8px;
+}
+.display-menu select.field {
+  width: 100%;
+}
+.col-order {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.col-order li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--r-sm);
+}
+.col-order li.is-dragging {
+  opacity: 0.5;
+}
+.col-order label {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+.col-order button,
+.view-line button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+}
+.drag-grip {
+  color: var(--ink-3);
+  cursor: grab;
+  letter-spacing: -2px;
+}
+.view-line {
   display: flex;
   gap: 8px;
   align-items: center;
+  justify-content: space-between;
   min-height: 32px;
 }
 .date-menu {
@@ -2855,6 +3249,10 @@ table.grid th {
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* A ticked box draws its mark and moves its baseline; centred, ticking never resizes the row. */
+table.grid th.pick input {
+  vertical-align: middle;
+}
 table.grid td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
@@ -2932,6 +3330,9 @@ tr.kb-cursor > td:first-child {
   box-shadow: inset 2px 0 0 var(--ink);
 }
 .task .t-title {
+  display: block;
+  color: inherit;
+  text-decoration: none;
   font-weight: var(--fw-medium);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2965,7 +3366,7 @@ body:has(.bulkbar:not([hidden])) .main {
 body:has(.bulkbar:not([hidden])) .toast-stack {
   bottom: 88px;
 }
-@media (max-width: 860px) {
+@media (max-width: 599.98px) {
   .bulkbar {
     left: 16px;
     right: 16px;
@@ -3386,16 +3787,19 @@ bdi {
   top: 16px;
   padding: 16px;
 }
-.peek dl {
+.peek dl,
+.peek-sheet dl {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 6px 16px;
   margin: 12px 0;
 }
-.peek dt {
+.peek dt,
+.peek-sheet dt {
   color: var(--ink-2);
 }
-.peek dd {
+.peek dd,
+.peek-sheet dd {
   margin: 0;
   text-align: right;
 }
@@ -3407,9 +3811,14 @@ bdi {
   color: var(--ink-2);
   font: var(--type-caption);
 }
+.keys-btn {
+  margin-top: 12px;
+  gap: 6px;
+  color: var(--ink-2);
+}
 
 /* --- responsive --------------------------------------------------------------------------- */
-@media (max-width: 1100px) {
+@media (max-width: 1199.98px) {
   .cols {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3427,7 +3836,7 @@ bdi {
 :root {
   --bottom-chrome: 0px;
 }
-@media (max-width: 860px) {
+@media (max-width: 599.98px) {
   :root {
     --bottom-chrome: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
@@ -3743,7 +4152,7 @@ bdi {
   font-weight: var(--fw-medium);
 }
 /* On a phone only the current step keeps a visible name; the others stay readable to screen readers. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .stepper {
     flex-wrap: nowrap;
     gap: 12px;
@@ -3820,7 +4229,7 @@ dialog[open] {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   /* The circle completes the task; Snooze is on the item page on a phone. */
   #act .row-actions {
     display: none;
@@ -3835,6 +4244,7 @@ dialog[open] {
 /* Keyboard shortcuts mean nothing on a touch-only screen. */
 @media (hover: none) and (pointer: coarse) {
   .hints,
+  .keys-btn,
   #side kbd {
     display: none;
   }
@@ -3845,7 +4255,7 @@ dialog[open] {
   grid-template-columns: minmax(0, 1fr);
   gap: 32px;
 }
-@media (min-width: 1000px) {
+@media (min-width: 1200px) {
   .welcome-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
     align-items: start;
@@ -3864,6 +4274,17 @@ dialog[open] {
 }
 .welcome-steps i.on {
   background: var(--ink);
+}
+/* Welcome when every step is done or skipped: one panel in place of the checklist. */
+.welcome-done {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 560px;
+  padding: 24px;
+}
+.welcome-done :is(h2, p) {
+  margin: 0;
 }
 .welcome-preview {
   padding: 24px;
@@ -3992,12 +4413,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 599.98px) {
   #inbox-keys {
     display: none;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list .row:has(.inbox-actions) {
     flex-wrap: wrap;
   }
@@ -4010,7 +4431,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .graph-only {
     display: none;
   }
@@ -4029,7 +4450,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #proj th:nth-child(n + 5),
   #proj td:nth-child(n + 5) {
     display: none;
@@ -4054,16 +4475,22 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 }
 /* On a laptop the table fits without scrolling sideways: the open, overdue and waiting columns move into
    the meta line under the name, as on a phone. */
-@media (min-width: 601px) and (max-width: 1300px) {
-  .proj-figures {
-    display: inline;
-  }
-  #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
-  #list[data-kind="projects"] .row-actions {
-    display: none;
-  }
-  #list[data-kind="projects"] .row-more {
-    display: inline-flex;
+#list[data-kind="projects"] {
+  container: projects / inline-size;
+}
+/* The table's own width decides, not the window's: about 990 px is what its eight columns need. */
+@media (min-width: 600px) {
+  @container projects (max-width: 990px) {
+    .proj-figures {
+      display: inline;
+    }
+    #list[data-kind="projects"] table.grid :is(th, td):nth-child(n + 4):nth-child(-n + 6),
+    #list[data-kind="projects"] .row-actions {
+      display: none;
+    }
+    #list[data-kind="projects"] .row-more {
+      display: inline-flex;
+    }
   }
 }
 /* A table on a phone (stack-grid): no header row; the first column is the row's line, the rest follow it
@@ -4071,7 +4498,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .cell-label {
   display: none;
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.stack-grid thead {
     display: none;
   }
@@ -4115,7 +4542,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 /* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .proj-figures {
     display: inline;
   }
@@ -4147,14 +4574,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .cols {
     grid-template-columns: minmax(0, 1fr) !important;
     gap: 24px;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list table.grid th:nth-child(3),
   #list table.grid td:nth-child(3),
   #list table.grid th:nth-child(5),
@@ -4163,15 +4590,23 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
+/* The Agents tables stack every column into a labelled card instead: Status and Last action are what a
+   person opens the page for. */
+@media (max-width: 599.98px) {
+  #list[data-kind="agents"] table.stack-grid td:nth-child(n) {
+    display: block;
+  }
+}
+
 /* The Sources table keeps its fifth column: it holds the Sync, Reconnect and Finish setup buttons. */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   #list[data-kind="sources"] table.grid th:nth-child(5),
   #list[data-kind="sources"] table.grid td:nth-child(5) {
     display: table-cell;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   table.grid.grid-tight th,
   table.grid.grid-tight td {
     padding-inline: 6px;
@@ -4184,13 +4619,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 @media (hover: hover) { .status-btn:hover .st { opacity: 0.7; } }
 .status-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .row-actions { opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.row:focus-within .row-actions, .row-actions:focus-within { opacity: 1; }
-@media (hover: hover) { .row:hover .row-actions { opacity: 1; } }
+/* List rows and table rows (Projects) alike; the J/K cursor row shows them too. */
+:is(.row, tr):focus-within .row-actions, tr.kb-cursor .row-actions, .row-actions:focus-within { opacity: 1; }
+@media (hover: hover) { :is(.row, tr):hover .row-actions { opacity: 1; } }
 @media (hover: none) { .row-actions { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
 /* Inbox rows: hover actions on desktop, one "..." button on phones so titles keep their width. */
 .inbox-row .row-more { display: none; min-width: 44px; justify-content: center; }
-@media (max-width: 860px) {
+@media (max-width: 839.98px) {
   .inbox-row .row-actions { display: none; }
   .inbox-row .row-more { display: inline-flex; }
 }
@@ -4217,6 +4653,9 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* Today ends its own list with one link to the rest of the week (Upcoming). */
 .see-upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
   margin: 16px 0 0;
 }
 
@@ -4520,7 +4959,7 @@ body.v3 input[type="checkbox"].ticked:checked::after {
     display: none;
   }
 }
-@media (max-width:760px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
+@media (max-width:839.98px){.pal.has-preview{width:min(620px,94vw)}.pal.has-preview[open]{display:block}.pal-preview{display:none}}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
 
 /* One box for every modal dialog; a dialog sets only its width with --dialog-w. */
@@ -4603,7 +5042,7 @@ h2.palette-head {
 .src-cred > form {
   padding: 4px 16px 16px;
 }
-/* Who can reach NotesMCP (Settings, Access, and the first-run steps). */
+/* Where NotesMCP can be reached from (Settings, Network, and the first-run steps). */
 .reach-page {
   display: grid;
   gap: 16px;
@@ -4628,7 +5067,7 @@ h2.palette-head {
   padding: 8px;
   border-radius: var(--r-ctl);
 }
-@media (max-width: 480px) {
+@media (max-width: 599.98px) {
   .reach-sub {
     margin-left: 0;
   }
@@ -4652,9 +5091,20 @@ h2.palette-head {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-/* The key form lays its fields in a wrapping row; its title takes a line of its own. */
-#mint-form > h2 {
-  flex: 0 0 100%;
+/* A new key's name and expiry share a row; the optional limits fold under one line. */
+.mint-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+.mint-name-row > label {
+  flex: 1 1 180px;
+}
+.mint-limits > summary {
+  cursor: pointer;
+  min-height: 24px;
+  color: var(--ink-2);
 }
 /* What an agent key may reach: project rows, then the action groups, one per line. */
 .key-limits {
@@ -4727,6 +5177,74 @@ h2.palette-head {
   flex: 1 1 220px;
   min-width: 0;
 }
+/* Tree and Map on a phone: the project picker takes the room the view switch leaves, so the
+   header's actions stay on one row; the select keeps its name for screen readers. */
+@media (max-width: 599.98px) {
+  .page-head .graph-project.hstack {
+    flex: 1 1 0;
+    min-width: 0;
+    align-self: stretch;
+    align-items: stretch;
+  }
+  .graph-project-word {
+    display: none;
+  }
+  body.v3 .graph-project select.field {
+    width: 100%;
+    height: auto;
+    min-width: 0;
+  }
+  .graph-project ~ .seg .wide-text {
+    display: none;
+  }
+}
+/* Find in tree sits before the view controls; on a phone it takes a row of its own above them. */
+.tree-q {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+@media (max-width: 599.98px) {
+  .tree-q {
+    flex: 1 0 100%;
+    order: -1;
+  }
+}
+.tree-key-pop {
+  min-width: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 12px;
+}
+.tree-key-list {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 8px 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font: var(--type-caption);
+}
+.tree-key-list li {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+/* A short label stands in on a phone; the button's aria-label keeps the full words. */
+.graph-project ~ .seg .phone-text {
+  display: none;
+}
+@media (max-width: 599.98px) {
+  .graph-project ~ .seg .phone-text {
+    display: inline;
+  }
+}
+/* Search, New record and Schema stay on one line from 600 px up: a wrapping row sized itself to
+   two of them and put Schema on a second line even with room to spare. */
+@media (min-width: 600px) {
+  #head-actions:has(> #rec-q) {
+    flex-wrap: nowrap;
+  }
+}
 /* The schema editor: a table on a wide screen, one card per field on a phone. */
 table.schema-grid td {
   vertical-align: middle;
@@ -4744,7 +5262,25 @@ table.schema-grid [data-details] .field {
 table.schema-grid td:last-child {
   text-align: right;
 }
-@media (max-width: 600px) {
+/* Kinds are named in words ("One of a list"), so the picker is wide enough for the longest. */
+table.schema-grid select[name="kind"] {
+  min-width: 156px;
+}
+table.schema-grid input[name="name"] {
+  min-width: 136px;
+}
+/* Options as chips: one may hold a comma; the input after them adds the next on Enter. */
+table.schema-grid .opt-chips {
+  flex: 1 1 100%;
+  gap: 4px;
+}
+table.schema-grid .opt-chips .opt-new {
+  flex: 1 1 140px;
+}
+table.schema-grid input[type="checkbox"]:disabled + .cell-label {
+  color: var(--ink-3);
+}
+@media (max-width: 599.98px) {
   #rec-q,
   #new-type-project {
     flex: 1 1 100%;
@@ -4763,6 +5299,7 @@ table.schema-grid td:last-child {
     grid-template-areas:
       "name remove"
       "kind required"
+      "lists key"
       "details details";
     gap: 8px 12px;
     padding: 12px 0;
@@ -4785,16 +5322,22 @@ table.schema-grid td:last-child {
     align-self: center;
   }
   table.schema-grid td:nth-child(4) {
-    grid-area: details;
+    grid-area: lists;
   }
   table.schema-grid td:nth-child(5) {
+    grid-area: key;
+  }
+  table.schema-grid td:nth-child(6) {
+    grid-area: details;
+  }
+  table.schema-grid td:nth-child(7) {
     grid-area: remove;
   }
   table.schema-grid td > select.field {
     max-width: none;
   }
   table.schema-grid [data-details]:empty,
-  table.schema-grid td:nth-child(4):has([data-details]:empty) {
+  table.schema-grid td:nth-child(6):has([data-details]:empty) {
     display: none;
   }
 }
@@ -5037,16 +5580,13 @@ table.schema-grid td:last-child {
     text-decoration: underline;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .board-col {
     flex-basis: 85vw;
   }
   /* The search takes its own line, so the layout switch, New record and Schema share the next one. */
   #head-actions #rec-q {
     flex: 1 0 100%;
-  }
-  #rec-layout .seg button {
-    padding: 0 9px;
   }
   dialog.board-sheet[open] {
     position: fixed;
@@ -5138,6 +5678,56 @@ table.schema-grid td:last-child {
   overflow-y: auto;
   min-height: 0;
 }
+/* The list's frame: rows (or search results) take the room left under the head and search box. */
+.ac-list [data-ac-body] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.ac-list [data-ac-body][aria-busy="true"] {
+  opacity: 0.55;
+}
+.ac-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ac-search .field {
+  flex: 1;
+  min-width: 0;
+}
+.ac-search-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: var(--type-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ac-hit-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-list [data-ac-body] {
+    transition: none;
+  }
+}
 .ac-row {
   display: flex;
   gap: 8px;
@@ -5175,21 +5765,45 @@ table.schema-grid td:last-child {
   flex-direction: column;
   gap: 2px;
 }
+.ac-row.unread .ac-row-title {
+  font-weight: var(--fw-strong);
+}
+.ac-unread {
+  flex-shrink: 0;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .ac-row-title {
   font-weight: var(--fw-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ac-row-folder {
-  flex: none;
-  max-width: 14ch;
+/* A folder name in a chat's header: reads as text, a tap copies the full path. */
+button.ac-folder {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: copy;
+}
+button.ac-folder::after {
+  position: absolute;
+  inset: -6px -4px;
+  content: "";
+}
+/* Whether the agents run and where they work, in words; it wraps on a phone, where there is no hover. */
+.ac-row-where {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ac-row-folder::before {
-  content: "· ";
 }
 .ac-row-when {
   margin-left: auto;
@@ -5212,6 +5826,58 @@ table.schema-grid td:last-child {
 .ac-older summary {
   padding: 8px 12px;
   cursor: pointer;
+}
+.ac-queue {
+  margin: 0 8px 8px;
+  padding: 4px 0;
+  border-radius: var(--r-sm);
+  background: var(--wait-soft);
+}
+.ac-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+  min-height: 32px;
+}
+.ac-queue-head h3 {
+  margin: 0;
+  color: var(--wait);
+}
+.ac-queue-item {
+  padding: 4px 12px 8px;
+  border-top: 1px solid var(--line);
+}
+.ac-queue-where {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+.ac-queue-body {
+  margin: 2px 0 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ac-archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  min-height: 32px;
+}
+.ac-archived-row .ac-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .as-group,
 .as-elsewhere {
@@ -5268,6 +5934,16 @@ table.schema-grid td:last-child {
 .ac-member .ac-name {
   padding: 0;
   background: none;
+}
+/* An agent's role beside its name: one line, cut with an ellipsis; the title holds all of it. */
+.ac-role {
+  display: inline-block;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--ink-2);
 }
 .ac-c1 { --ac-c: var(--agent-1); --ac-c-bg: var(--agent-1-bg); }
 .ac-c2 { --ac-c: var(--agent-2); --ac-c-bg: var(--agent-2-bg); }
@@ -5351,6 +6027,9 @@ table.schema-grid td:last-child {
 .ac-body.md {
   white-space: normal;
   font: inherit;
+}
+.ac-body.md > .ac-tail {
+  white-space: pre-wrap;
 }
 .ac-body.md > :first-child {
   margin-top: 0;
@@ -5438,26 +6117,33 @@ table.schema-grid td:last-child {
   gap: 6px;
   margin: 4px 0;
 }
-.ac-reply-btn {
+.ac-act {
   min-height: 24px;
   padding: 0 6px;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.ac-post:focus-within .ac-reply-btn {
+.ac-post:focus-within .ac-act {
   opacity: 1;
 }
 @media (hover: hover) {
-  .ac-post:hover .ac-reply-btn {
+  .ac-post:hover .ac-act {
     opacity: 1;
   }
 }
 @media (hover: none) {
-  .ac-reply-btn {
+  .ac-act {
     opacity: 1;
   }
 }
 .ac-thinking,
+/* How long the turn behind an answer took; tabular so times line up down the chat. */
+.ac-took {
+  font-variant-numeric: tabular-nums;
+}
+.ac-took-line {
+  margin: 4px 0 0;
+}
 .ac-steps {
   margin: 4px 0;
 }
@@ -5585,10 +6271,47 @@ table.schema-grid td:last-child {
   gap: 8px;
   min-height: 32px;
 }
-@media (max-width: 719px) {
+/* The phone bar's tab choice: two columns of checkboxes under one line of guidance. */
+/* A webhook card's ⋯ menu button (Edit, Turn on or off, New secret, Delete sit in its menu). */
+.wh-actions .row-more {
+  min-width: 44px;
+  justify-content: center;
+}
+/* A tool or phone that already uses a key: which key, the note, then the choices (Settings, setup steps). */
+.kept-key,
+.kept-ask {
+  display: grid;
+  gap: 8px;
+}
+.kept-key p {
+  margin: 0;
+}
+.tab-pick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tab-pick legend {
+  grid-column: 1 / -1;
+  margin-bottom: 8px;
+  padding: 0;
+}
+/* At four tabs the rest cannot be ticked, and the last tab cannot be cleared; both read as such. */
+.tab-pick label:has(input:disabled) {
+  color: var(--ink-3);
+}
+@media (max-width: 839.98px) {
   .ac {
     grid-template-columns: minmax(0, 1fr);
-    height: calc(100dvh - var(--tabbar-h) - 140px);
+    height: var(--ac-h, calc(100dvh - var(--tabbar-h) - 140px));
+    margin-bottom: 0;
+  }
+  .ac-row-where {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
   .ac[data-view="chat"] .ac-list,
   .ac[data-view="list"] .ac-chat {
@@ -5611,11 +6334,1070 @@ table.schema-grid td:last-child {
 @media (prefers-reduced-motion: reduce) {
   .ac-row,
   .ac-post,
-  .ac-reply-btn {
+  .ac-act,
+  .md-copy {
     transition: none;
   }
   .ac-caret,
   .as-working::before {
     animation: none;
   }
+}
+
+/* --- Tasks (tasks.html): its rules apply only where body[data-page="tasks"] -------- */
+body[data-page="tasks"] .pop-anchor {
+  position: relative;
+}
+body[data-page="tasks"] .pop-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 260px;
+  padding: 14px;
+}
+body[data-page="tasks"] .pop-anchor.phone-hide .pop-panel {
+  left: auto;
+  right: 0;
+}
+body[data-page="tasks"] .btn-n:not(:empty) {
+  margin-left: 6px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+body[data-page="tasks"] dialog.sheet {
+  border: 0;
+  padding: 8px 16px 24px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+body[data-page="tasks"] dialog.sheet::backdrop {
+  background: rgba(0,0,0,.4);
+}
+body[data-page="tasks"] .grab {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  margin: 4px auto 12px;
+}
+body[data-page="tasks"] .sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+body[data-page="tasks"] .sheet-sec {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+body[data-page="tasks"] .sheet-sec h3 {
+  margin: 0 0 8px;
+  font: var(--type-caption-strong);
+  color: var(--ink-2);
+}
+body[data-page="tasks"] .sheet-opts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width:599.98px) {
+  body[data-page="tasks"] .pop-anchor {
+    flex: none;
+  }
+  /* The filter button sits beside the search field, so the header needs no row of actions. */
+  body[data-page="tasks"] .desk-actions {
+    display: none!important;
+  }
+  body[data-page="tasks"] .filter-bar {
+    flex-wrap: nowrap!important;
+  }
+  body[data-page="tasks"] .filter-bar #filter {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto!important;
+  }
+  body[data-page="tasks"] .t-chk {
+    display: none;
+  }
+  body[data-page="tasks"] #save-view {
+    display: none;
+  }
+  body[data-page="tasks"].v3 .task input[type="checkbox"] {
+    display: none;
+  }
+  body[data-page="tasks"].v3 .task-list.selecting .task input[type="checkbox"] {
+    display: inline-grid;
+  }
+  body[data-page="tasks"].v3 .task-list.selecting .task {
+    grid-template-columns: auto 22px minmax(0,1fr) auto;
+  }
+  body[data-page="tasks"] .task {
+    -webkit-touch-callout: none;
+  }
+  body[data-page="tasks"] dialog.sheet[open] {
+    display: block;
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 16px 16px 0 0;
+    animation: sheet-in var(--t-base) var(--ease-sheet);
+  }
+}
+@media (min-width:600px) {
+  body[data-page="tasks"] dialog.sheet:not(.peek-sheet) {
+    display: none!important;
+  }
+}
+/* Below 1200 px the peek is a sheet over the list (no column beside it); from 1200 px it is the side panel. */
+@media (max-width:1199.98px) {
+  body[data-page="tasks"] dialog.peek-sheet[open] {
+    display: block;
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0 auto;
+    width: min(100%, 640px);
+    max-width: 100%;
+    max-height: 85vh;
+    overflow: auto;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    animation: sheet-in var(--t-base) var(--ease-sheet);
+  }
+}
+body[data-page="tasks"] .peek-sheet .s-a3d12b9 {
+  align-items: center;
+}
+@media (min-width:1200px) {
+  body[data-page="tasks"] dialog.peek-sheet {
+    display: none!important;
+  }
+}
+@keyframes sheet-in {
+  from{transform:translateY(100%)}
+  to{transform:none}
+}
+@media (prefers-reduced-motion:reduce) {
+  body[data-page="tasks"] dialog.sheet[open] {
+    animation: none;
+  }
+}
+
+/* --- Item page (itempage.html): its rules apply only where body[data-page="item"] -------- */
+body[data-page="item"] .doc {
+  min-width: 0;
+}
+body[data-page="item"] .doc .body {
+  max-width: 72ch;
+}
+body[data-page="item"] .topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+body[data-page="item"] .titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+body[data-page="item"] .titlebar .st {
+  width: 22px;
+  height: 22px;
+}
+/* A note has no status ring; its empty slot would still take the gap and indent the title. */
+body[data-page="item"] #title-st:empty {
+  display: none;
+}
+body[data-page="item"].v3 .title-in {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-title);
+  border: 1px solid transparent;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  padding: 2px 6px;
+  margin-left: -6px;
+  color: var(--ink);
+}
+body[data-page="item"] .title-in {
+  resize: none;
+  overflow: hidden;
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width:599.98px) {
+  body[data-page="item"].v3 .title-in {
+    font: var(--type-title-phone);
+  }
+}
+@media (hover:hover) {
+  body[data-page="item"] .title-in:hover {
+    border-color: var(--line);
+  }
+}
+body[data-page="item"] .title-in:focus {
+  border-color: var(--line-ctl);
+  background: var(--surface);
+  outline: none;
+}
+/* The body is edited where it reads. The reading view and the editor share one box (the same inset, padding
+   and border), so the text stays where it was when one replaces the other; the insert tools sit below it. */
+body[data-page="item"] #body-view.editable,
+body[data-page="item"].v3 #body-edit textarea.edit {
+  margin: 0 -13px;
+  width: calc(100% + 26px);
+  padding: 12px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: var(--r-ctl);
+}
+body[data-page="item"] #body-view.editable {
+  cursor: text;
+  border-color: transparent;
+}
+body[data-page="item"] #body-view.editable a {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  body[data-page="item"] #body-view.editable:hover {
+    border-color: var(--line);
+  }
+}
+body[data-page="item"] #body-edit:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+body[data-page="item"] #body-edit #body-tools {
+  order: 1;
+  margin-top: 8px;
+}
+body[data-page="item"].v3 textarea.edit {
+  min-height: 120px;
+  resize: vertical;
+  font: var(--type-read);
+  border-color: var(--line-ctl);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+}
+body[data-page="item"] .metacard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(130px,1fr));
+  gap: 12px 20px;
+  padding: 14px 16px;
+  margin: 0 0 20px;
+}
+body[data-page="item"] .metacard dt {
+  font: var(--type-caption);
+  color: var(--ink-2);
+  margin-bottom: 2px;
+}
+body[data-page="item"] .metacard dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+body[data-page="item"] .metacard .meta-add {
+  align-self: end;
+}
+body[data-page="item"] .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body[data-page="item"] .sidegroup {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+body[data-page="item"] .sidegroup:last-child {
+  border-bottom: 0;
+}
+body[data-page="item"] .sidegroup h3 {
+  margin: 0 0 8px;
+  font: var(--type-caption-strong);
+  color: var(--ink-2);
+  display: flex;
+  justify-content: space-between;
+}
+body[data-page="item"] .rel {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 5px 0;
+}
+body[data-page="item"] .rel-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+body[data-page="item"] .rel .pill {
+  white-space: nowrap;
+}
+body[data-page="item"] .rel-title {
+  max-width: 100%;
+}
+body[data-page="item"] .rel-title>span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hist {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font: var(--type-caption);
+  color: var(--ink-2);
+}
+.hist b {
+  color: var(--ink);
+}
+.hist:last-child {
+  border-bottom: 0;
+}
+body[data-page="item"] .note-banner.warn {
+  background: var(--selected);
+  border-color: var(--wait);
+}
+body[data-page="item"] .note-banner {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--sidebar);
+}
+body[data-page="item"] .att-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(132px,1fr));
+  gap: 12px;
+}
+body[data-page="item"] .att {
+  min-width: 0;
+}
+body[data-page="item"] .att-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 92px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+}
+@media (hover:hover) {
+  body[data-page="item"] .att-open:hover {
+    border-color: var(--line-strong);
+  }
+}
+body[data-page="item"] .att-open img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+body[data-page="item"] .att-kind {
+  font: var(--type-mono-strong);
+  color: var(--ink-2);
+}
+body[data-page="item"] .att-name {
+  margin-top: 6px;
+  font: var(--type-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page="item"] .viewer {
+  --v-bg: #0f0f10;
+  --v-fg: #ededed;
+  --v-dim: #a1a1a6;
+  --v-line: #2a2a2d;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--v-bg);
+  color: var(--v-fg);
+  animation: v-in var(--t-base) var(--ease-out);
+}
+@keyframes v-in {
+  from{opacity:0}
+  to{opacity:1}
+}
+body[data-page="item"] .viewer.closing {
+  animation: v-out var(--t-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+@keyframes v-out {
+  to{opacity:0}
+}
+body[data-page="item"] .v-stage[data-anim] > :not(.v-nav) {
+  animation: var(--v-stage-anim,v-open) var(--t-base) var(--ease-out);
+}
+body[data-page="item"] .v-stage[data-anim="next"] {
+  --v-stage-anim: v-next;
+}
+body[data-page="item"] .v-stage[data-anim="prev"] {
+  --v-stage-anim: v-prev;
+}
+@keyframes v-open {
+  from{opacity:0;transform:scale(.97)}
+  to{opacity:1;transform:none}
+}
+@keyframes v-next {
+  from{opacity:0;transform:translateX(24px)}
+  to{opacity:1;transform:none}
+}
+@keyframes v-prev {
+  from{opacity:0;transform:translateX(-24px)}
+  to{opacity:1;transform:none}
+}
+body[data-page="item"] .v-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--v-line);
+  flex-wrap: wrap;
+}
+body[data-page="item"] .v-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body[data-page="item"] .v-dim {
+  color: var(--v-dim);
+  font: var(--type-small);
+}
+body[data-page="item"] .vbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--v-line);
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--v-fg);
+  font: var(--type-small-strong);
+  cursor: pointer;
+  text-decoration: none;
+}
+@media (hover:hover) {
+  body[data-page="item"] .vbtn:hover {
+    background: #232325;
+  }
+}
+body[data-page="item"] .vbtn:focus-visible,
+body[data-page="item"] .v-nav:focus-visible,
+body[data-page="item"] .v-thumb:focus-visible {
+  outline: 2px solid var(--v-fg);
+  outline-offset: 2px;
+}
+body[data-page="item"] .v-body {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 260px;
+  flex: 1;
+  min-height: 0;
+}
+body[data-page="item"] .v-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 24px;
+}
+body[data-page="item"] .v-stage img {
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  max-width: 100%;
+  max-height: 100%;
+  transition: transform var(--t-fast) var(--ease-out);
+  transform-origin: center;
+}
+body[data-page="item"] .v-file {
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+body[data-page="item"] .v-text {
+  align-self: stretch;
+  width: calc(100% - 112px);
+  margin: 0;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--v-line);
+  border-radius: var(--r-panel);
+  background: #19191b;
+  color: var(--v-fg);
+  font: var(--type-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+body[data-page="item"] .att-drop {
+  outline: 2px dashed var(--line-strong);
+  outline-offset: 4px;
+  border-radius: var(--r-panel);
+}
+body[data-page="item"] .v-nav {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border: 1px solid var(--v-line);
+  border-radius: 999px;
+  background: #19191b;
+  color: var(--v-fg);
+  font: var(--type-glyph);
+  cursor: pointer;
+}
+body[data-page="item"] .v-nav.prev {
+  left: 16px;
+}
+body[data-page="item"] .v-nav.next {
+  right: 16px;
+}
+body[data-page="item"] .v-side {
+  padding: 20px;
+  border-left: 1px solid var(--v-line);
+  overflow: auto;
+}
+body[data-page="item"] .v-side dt {
+  color: var(--v-dim);
+  font: var(--type-caption);
+  margin-top: 14px;
+}
+body[data-page="item"] .v-side dd {
+  margin: 2px 0 0;
+  font: var(--type-body);
+}
+body[data-page="item"] .v-strip {
+  display: flex;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--v-line);
+  overflow: auto;
+}
+body[data-page="item"] .v-thumb {
+  flex: none;
+  width: 112px;
+  height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--v-line);
+  border-radius: var(--r-ctl);
+  background: #19191b;
+  color: var(--v-fg);
+  font: var(--type-small-strong);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  text-align: left;
+}
+body[data-page="item"] .v-thumb.pic {
+  width: 72px;
+  padding: 0;
+}
+body[data-page="item"] .v-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+body[data-page="item"] .v-thumb-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page="item"] .v-thumb-kind {
+  font: var(--type-caption);
+  color: var(--v-dim);
+}
+body[data-page="item"] .v-thumb[aria-current="true"] {
+  border-color: var(--v-fg);
+}
+@media (max-width:839.98px) {
+  body[data-page="item"] .v-body {
+    grid-template-columns: minmax(0,1fr);
+  }
+  body[data-page="item"] .v-side {
+    display: none;
+  }
+  body[data-page="item"] .v-bar {
+    padding: 10px 12px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  body[data-page="item"] .viewer,
+  body[data-page="item"] .v-stage img,
+  body[data-page="item"] .v-stage[data-anim] > :not(.v-nav) {
+    animation: none;
+    transition: none;
+  }
+}
+@media (max-width:599.98px) {
+  body[data-page="item"] .topbar {
+    padding-right: 72px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  body[data-page="item"] #actions.action-bar {
+    position: fixed;
+    inset: auto 0 var(--bottom-chrome) 0;
+    z-index: 19;
+    padding: 8px 16px;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    gap: 8px;
+  }
+  body[data-page="item"] #actions.action-bar .btn {
+    flex: 1;
+  }
+  body[data-page="item"]:has(#actions.action-bar) .toast-stack {
+    bottom: calc(var(--bottom-chrome) + 76px);
+  }
+  body[data-page="item"] .main {
+    padding-bottom: 200px;
+  }
+}
+
+/* --- Notes (notespage.html): its rules apply only where body[data-page="notes"] -------- */
+/* The list gives way on a narrow desktop so the reader keeps a readable measure. */
+body[data-page="notes"] .notes-wrap {
+  display: grid;
+  grid-template-columns: minmax(240px,28%) minmax(0,1fr);
+  height: calc(100vh - 170px);
+  height: calc(100dvh - 170px);
+  min-height: 420px;
+  overflow: hidden;
+}
+body[data-page="notes"] .notes-side {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+body[data-page="notes"] .notes-side .filter {
+  padding: 12px;
+}
+body[data-page="notes"] #note-list {
+  overflow: auto;
+  flex: 1;
+}
+body[data-page="notes"] .note-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+@media (hover:hover) {
+  body[data-page="notes"] .note-row:hover {
+    background: var(--hover);
+  }
+}
+body[data-page="notes"] .note-row[aria-current="true"] {
+  background: var(--selected);
+  border-left-color: var(--ink);
+}
+body[data-page="notes"] .note-row .clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+body[data-page="notes"] #note-pane {
+  overflow: auto;
+  min-width: 0;
+}
+body[data-page="notes"] .note-bar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+body[data-page="notes"] .note-meta {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+body[data-page="notes"] #note-pane .doc {
+  padding: 24px 32px;
+  max-width: 78ch;
+}
+body[data-page="notes"] .note-title {
+  font: var(--type-title);
+  margin: 0 0 12px;
+}
+@media (max-width:599.98px) {
+  body[data-page="notes"] .note-title {
+    font: var(--type-title-phone);
+  }
+}
+body[data-page="notes"] .conf-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 6px 0 0;
+  font: var(--type-code);
+  max-height: 280px;
+  overflow: auto;
+}
+body[data-page="notes"] .note-title-in {
+  font: var(--type-title-phone);
+  height: auto;
+  padding: 4px 8px;
+  margin-bottom: 12px;
+}
+/* The note is edited in the font it is read in (Markdown source, but the same face and line height), and the box
+   grows with its text. */
+body[data-page="notes"] .note-body-in {
+  width: 100%;
+  min-height: 160px;
+  height: auto;
+  padding: 12px;
+  font: var(--type-read);
+  resize: vertical;
+}
+body[data-page="notes"] #note-pane article.doc.editable :is(.note-title, .body) {
+  cursor: text;
+}
+body[data-page="notes"] #note-pane article.doc.editable a {
+  cursor: pointer;
+}
+body[data-page="notes"] .note-saved {
+  display: block;
+  min-height: 20px;
+}
+body[data-page="notes"] .note-back {
+  display: none;
+}
+body[data-page="notes"] .note-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+@media (max-width:599.98px) {
+  body[data-page="notes"] .note-tools {
+    position: sticky;
+    bottom: var(--bottom-chrome);
+    background: var(--surface);
+    padding: 8px 0;
+  }
+}
+@media (max-width:839.98px) {
+  body[data-page="notes"] .notes-wrap {
+    grid-template-columns: minmax(0,1fr);
+    height: auto;
+  }
+  body[data-page="notes"] .notes-side {
+    border-right: 0;
+  }
+  body[data-page="notes"] #note-pane .doc {
+    padding: 16px;
+  }
+  body[data-page="notes"] .notes-wrap:not(.reading) #note-pane {
+    display: none;
+  }
+  body[data-page="notes"] .notes-wrap.reading .notes-side {
+    display: none;
+  }
+  body[data-page="notes"] .note-back {
+    display: inline-flex;
+  }
+  body[data-page="notes"] .note-bar {
+    padding: 10px 16px;
+    gap: 8px 12px;
+  }
+  /* Reading on a phone: the note, not the list's header; Back and the actions share one row, details below. */
+  body[data-page="notes"]:has(.notes-wrap.reading) .page-head {
+    display: none;
+  }
+  body[data-page="notes"] .note-bar .hstack {
+    margin-left: auto;
+  }
+  body[data-page="notes"] .note-meta {
+    order: 1;
+    flex-basis: 100%;
+    gap: 4px 12px;
+  }
+}
+
+/* Projects: a star per row puts the project in the sidebar and the phone Menu (C28). The hit area is
+   28px; the drawn star is 16px. */
+.proj-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.star-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.star-btn[aria-pressed="true"] {
+  color: var(--wait);
+}
+.star-btn[aria-pressed="true"] path {
+  fill: currentColor;
+}
+@media (hover: hover) {
+  .star-btn:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .star-btn[aria-pressed="true"]:hover {
+    color: var(--wait);
+  }
+}
+
+/* Sign-in and first-run setup (authbase.html): one centred card. */
+.auth {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px;
+}
+.auth-card {
+  width: min(420px, 100%);
+  min-width: 0;
+  padding: 28px;
+  overflow-wrap: anywhere;
+}
+.auth-card .brand {
+  margin: 0 0 20px;
+  padding: 0;
+}
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auth-card .field {
+  width: 100%;
+}
+.auth-card > form > .btn {
+  margin-top: 12px;
+  width: 100%;
+  justify-content: center;
+}
+.auth-title {
+  margin: 0 0 4px;
+  font: var(--type-heading);
+}
+.auth-lede {
+  margin: 0 0 16px;
+}
+.auth-note {
+  margin: 0 0 12px;
+}
+.auth-error {
+  margin: 6px 0 0;
+}
+.auth-foot {
+  margin: 16px 0 0;
+}
+.auth-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+/* A secret field with its Show button on the same line. */
+.reveal-field {
+  display: flex;
+  gap: 6px;
+}
+.reveal-field .field {
+  flex: 1;
+  min-width: 0;
+}
+.reveal-btn {
+  flex: none;
+  min-width: 64px;
+  justify-content: center;
+}
+
+.auth-card-wide {
+  width: min(640px, 100%);
+}
+.auth-choices {
+  border: 0;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.auth-choices legend {
+  padding: 0;
+}
+.auth-choice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.auth-choice input {
+  margin-top: 3px;
+}
+/* First-run setup's place among its steps: the current step is ink, the rest muted. */
+.setup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup-step;
+  font: var(--type-caption);
+  color: var(--ink-3);
+}
+.setup-steps li {
+  counter-increment: setup-step;
+}
+.setup-steps li::before {
+  content: counter(setup-step) ". ";
+}
+.setup-steps li[aria-current="step"] {
+  color: var(--ink);
+  font: var(--type-caption-strong);
+}
+.setup-step-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+/* Settings that are only stated here: name beside value, stacked on a phone. */
+.config-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.config-list dt {
+  font-weight: var(--fw-medium);
+}
+.config-list dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 599.98px) {
+  .config-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .config-list dd + dt {
+    margin-top: 8px;
+  }
+}
+.export-more {
+  margin: 8px 0 12px;
+}
+.export-more > summary {
+  cursor: pointer;
+  min-height: 24px;
+  color: var(--ink-2);
+}
+/* The automatic master key warning: one line, hidden for a week from the page head. */
+html[data-auto-key-hidden] .auto-key-banner {
+  display: none;
+}
+.auto-key-banner b {
+  font-weight: var(--fw-medium);
+}
+/* Agent chats: the mode chip opens a menu whose choices say what each does. */
+.ac-mode-chip > span {
+  white-space: nowrap;
+}
+.ac-mode-menu {
+  max-width: 320px;
+}
+.ac-mode-menu .menu-item > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+  text-align: left;
+}
+.ac-mode-menu .menu-item[aria-checked="true"] b::after {
+  content: " \2713" / "";
+}
+/* Full access is the one dangerous choice: red when picked, with its tick box under the warning. */
+.as-form [data-as-mode="full"][aria-pressed="true"] {
+  color: var(--signal);
+  box-shadow: inset 0 0 0 1px var(--signal);
+}
+.as-full-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: 6px;
+}
+.as-full-ok[hidden] {
+  display: none;
+}
+/* Agents page: Chats or Manage. Without chats the strip is hidden and Manage is all there is. */
+body[data-agents-tab="chats"] #agents-manage,
+body[data-agents-tab="manage"] #agent-chats {
+  display: none;
+}
+.agents-tabs {
+  margin-bottom: 12px;
 }

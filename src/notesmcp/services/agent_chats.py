@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
-from notesmcp.core.ulid import new_ulid
 from notesmcp.services.agent_sessions import STATE_TEXT
 
 if TYPE_CHECKING:
@@ -21,8 +21,11 @@ CHAT_MODES: Final = frozenset({"approve", "auto"})
 DIRECT_PREFIX: Final = "direct:"
 MAX_GROUP_NAME: Final = 80
 DECLINED_NOTICE: Final = "The person did not send your message to {name}."
+DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
+DECLINE_REASON_MAX: Final = 500
 PAUSED_REASON: Final = "Paused after replies in a row"
-_AGENT_DOWN: Final = frozenset({"stopped", "failed"})
+# States in which a managed agent does not answer now, whatever the message's turn.
+_AGENT_NOT_ANSWERING: Final = frozenset({"stopped", "failed", "limited"})
 _TURN_FAILED: Final = frozenset({"failed", "timed_out"})
 
 
@@ -36,11 +39,9 @@ class StatusView:
 
 async def member_names(cache: UnifiedCache, chat_id: str) -> dict[str, str]:
     """Each agent in the chat, prefix to display name (the prefix when it never registered)."""
-    names: dict[str, str] = {}
-    for member in await cache.list_chat_members(chat_id):
-        agent = await cache.get_agent(member.prefix)
-        names[member.prefix] = str(agent["display_name"]) if agent else member.prefix
-    return names
+    prefixes = [m.prefix for m in await cache.list_chat_members(chat_id)]
+    registered = await cache.list_agent_names(prefixes)
+    return {p: registered.get(p, p) for p in prefixes}
 
 
 async def post_from_owner(
@@ -52,21 +53,24 @@ async def post_from_owner(
     body: str,
     reply_to: str | None,
     publish_event: messaging.EventPublisher | None = None,
+    mentions: Sequence[str] | None = None,
 ) -> messaging.SentPost:
     """Post the owner's ``body`` in a chat: to the tagged agents, the replied-to agent, or all.
 
-    The owner's posts are never held, and posting lifts the chat's loop pause.
+    ``mentions`` are agents picked from the @ menu, by prefix: they count however the text now
+    names them (a rename since would otherwise send the message to everyone), together with
+    tags typed by hand. The owner's posts are never held, and posting lifts the chat's loop pause.
     """
     chat = await _chat_to_post_in(cache, chat_id)
     names = await member_names(cache, chat_id)
-    mentions = chat_routing.parse_mentions(body, names)
+    tagged = await _tagged(cache, body, names, picked=mentions or ())
     reply_author = await _reply_author(cache, chat_id, reply_to)
     # An untagged message skips agents whose key was revoked; a tag names one on purpose.
     reachable = list(names)
-    if not isinstance(mentions, list):
+    if not isinstance(tagged, list):
         reachable = [p for p in names if not await messaging.is_key_dead(cache, p)]
     recipients = chat_routing.resolve_recipients(
-        reachable, mentions=mentions, reply_to_author=reply_author
+        reachable, mentions=tagged, reply_to_author=reply_author
     )
     if not recipients:
         raise ValidationError(field="body", reason="nobody in this chat can read that message")
@@ -79,12 +83,26 @@ async def post_from_owner(
             body=body,
             reply_to=reply_to,
             chat_id=chat_id,
-            mentions=mentions,
+            mentions=tagged,
             publish_event=publish_event,
         )
         if chat.reply_count or chat.paused_at:
             await cache.update_chat(chat_id, reply_count=0, paused_at=None)
     return sent
+
+
+async def _tagged(
+    cache: UnifiedCache, body: str, names: dict[str, str], *, picked: Sequence[str]
+) -> chat_routing.Mentions:
+    """The agents ``body`` tags by name, with those picked from the @ menu; @all wins."""
+    for prefix in picked:
+        if prefix not in names:
+            name = (await cache.list_agent_names([prefix])).get(prefix, prefix)
+            raise ValidationError(field="mentions", reason=f"{name} is not in this chat.")
+    typed = chat_routing.parse_mentions(body, names)
+    if typed == "all" or not picked:
+        return typed
+    return list(dict.fromkeys([*(typed or []), *picked]))
 
 
 async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:
@@ -162,7 +180,7 @@ async def create_group(
     return chat
 
 
-async def change_group(
+async def change_chat(
     cache: UnifiedCache,
     chat_id: str,
     *,
@@ -171,14 +189,16 @@ async def change_group(
     archived: bool | None = None,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Rename a group, change who is in it, or archive and restore it."""
+    """Archive or restore any chat; rename a group or change who is in it."""
     async with cache.transaction():
         chat = await cache.get_chat(chat_id)
         if chat is None:
             raise NotFoundError(f"chat not found: {chat_id}")
-        if chat.kind != "group":
-            field = "name" if name is not None else "members" if members is not None else "archived"
-            raise ValidationError(field=field, reason="only a group can be changed this way")
+        if chat.kind != "group" and (name is not None or members is not None):
+            field = "name" if name is not None else "members"
+            raise ValidationError(
+                field=field, reason="only a group can be renamed or change members"
+            )
         fields: dict[str, object] = {}
         if name is not None:
             fields["name"] = _check_name(name)
@@ -189,6 +209,17 @@ async def change_group(
         if members is not None:
             await cache.set_chat_members(chat_id, await _check_members(cache, members))
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
+
+
+async def mark_read(
+    cache: UnifiedCache, chat_id: str, *, publish_event: messaging.EventPublisher | None = None
+) -> None:
+    """The person has seen everything in ``chat_id`` so far; their other devices drop the mark."""
+    async with cache.transaction():
+        if await cache.get_chat(chat_id) is None:
+            raise NotFoundError(f"chat not found: {chat_id}")
+        await cache.mark_chat_seen(chat_id)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="read")
 
 
 async def _reply_author(cache: UnifiedCache, chat_id: str, reply_to: str | None) -> str | None:
@@ -235,32 +266,32 @@ async def edit_and_send(
 
 
 async def decline(
-    cache: UnifiedCache, message_id: str, *, publish_event: messaging.EventPublisher | None = None
+    cache: UnifiedCache,
+    message_id: str,
+    *,
+    reason: str | None = None,
+    publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Keep a waiting message from its recipient and tell the sending agent, without waking it."""
+    """Keep a waiting message from its recipient and tell the sending agent why, without waking."""
+    why = (reason or "").strip()
+    if len(why) > DECLINE_REASON_MAX:
+        raise ValidationError(field="reason", reason=f"at most {DECLINE_REASON_MAX} characters")
     async with cache.transaction():
         row = await _held_row(cache, message_id)
         await cache.set_held([message_id], "declined")
         names = await member_names(cache, row.chat_id)
         name = names.get(row.to_prefix, row.to_prefix)
-        now = datetime.now(UTC).isoformat()
-        notice_id = new_ulid()
-        await cache.insert_post(
+        await messaging.post_notice(
+            cache,
+            publish_event,
             chat_id=row.chat_id,
-            post_id=notice_id,
-            message_ids=[notice_id],
-            to_prefixes=[row.from_prefix],
-            from_prefix=chat_routing.LOOPBACK_PREFIX,
-            body=DECLINED_NOTICE.format(name=name),
+            to_prefix=row.from_prefix,
+            body=DECLINED_WITH_REASON.format(name=name, reason=why)
+            if why
+            else DECLINED_NOTICE.format(name=name),
             reply_to=row.id,
-            mentions=None,
-            held=None,
-            notice=True,
-            created_at=now,
-            max_unacked=messaging.MAX_UNACKED_PER_PAIR,
-            prune_acked_before=(datetime.now(UTC) - messaging.ACKED_MESSAGE_RETENTION).isoformat(),
+            change="held",
         )
-        await messaging.announce_chat(cache, publish_event, chat_id=row.chat_id, change="held")
 
 
 async def set_paused(
@@ -368,9 +399,9 @@ def message_status(
         # Unread after a failed turn means another attempt is coming.
         if turn.outcome in _TURN_FAILED and row.acked_at is not None:
             return StatusView("failed", turn.error)
-    elif row.acked_at is not None:
+    elif row.acked_at is not None or row.delivered_at is not None:
         return StatusView("answered" if replied else "read", None)
-    if agent_state in _AGENT_DOWN:
+    if agent_state in _AGENT_NOT_ANSWERING:
         return StatusView("waiting", STATE_TEXT[agent_state])
     if chat_paused:
         return StatusView("waiting", PAUSED_REASON)
@@ -435,11 +466,12 @@ __all__ = [
     "DIRECT_PREFIX",
     "StatusView",
     "approve",
-    "change_group",
+    "change_chat",
     "create_group",
     "decline",
     "edit_and_send",
     "edit_queued",
+    "mark_read",
     "member_names",
     "message_status",
     "post_from_owner",

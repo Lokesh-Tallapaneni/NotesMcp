@@ -131,7 +131,8 @@ def _tree_icons(seeded: Seeded) -> dict[str, Any]:
             row = page.locator("table.tree-grid tr", has=page.locator("a.title", has_text=title))
             expect(row).to_be_visible()
             out[title] = row.locator("svg.st").first.get_attribute("aria-label")
-        out["legend"] = page.locator(".s-96dce40").inner_text()
+        page.get_by_role("button", name="Key").click()
+        out["legend"] = page.get_by_role("dialog", name="Key").inner_text()
         browser.close()
     return out
 
@@ -191,17 +192,12 @@ def _small_shell_items(seeded: Seeded, project_id: str) -> dict[str, Any]:
         out["archived_url"] = page.url
 
         page.goto(f"{seeded.base_url}/activity")
-        tab = page.locator("[data-act-tab=all]")
-        expect(tab.locator(".count")).not_to_have_text("")
-        out["activity_count"] = tab.locator(".count").inner_text()
+        expect(page.locator("#list .row").first).to_be_visible()
+        out["activity_counts"] = page.locator("[data-act-tab] .count").count()
 
         page.goto(f"{seeded.base_url}/search?q=Batch")
         expect(page.locator("[data-search-in=tasks] .count")).to_be_visible()
         out["search_tasks_count"] = page.locator("[data-search-in=tasks] .count").inner_text()
-
-        page.goto(f"{seeded.base_url}/tags")
-        page.locator("[data-tagconfirm=lonely]").first.click()
-        out["tag_delete_class"] = page.locator("[data-tagdel=lonely]").first.get_attribute("class")
 
         page.goto(f"{seeded.base_url}/agents")
         tiles = page.locator(".tile-strip")
@@ -242,8 +238,8 @@ async def test_the_small_shell_items(seeded: Seeded) -> None:
         "/projects?show=archived"
     )
     # SHELL-31: page sizes read as totals ("Everyone 50", "Tasks 41").
-    assert out["activity_count"].endswith("+")
+    # The feed loads 50 at a time, so its tabs carry no partial counts.
+    assert out["activity_counts"] == 0
     assert out["search_tasks_count"].endswith("+")
-    # SHELL-33: the destructive tag confirm was the accent "go" button; Agents showed an env var.
-    assert "danger" in out["tag_delete_class"] and "primary" not in out["tag_delete_class"]
+    # SHELL-33: Agents showed an env var (a tag delete no longer confirms: it has Undo).
     assert "NOTESMCP_" not in out["agents_tiles"] and "All tools" in out["agents_tiles"]

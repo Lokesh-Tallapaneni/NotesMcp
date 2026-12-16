@@ -20,8 +20,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,5 +119,21 @@ class DefaultSearchRepositoryTest {
         assertEquals("c2", first.recordsCursor)
         repo.moreRecords("filler", "c2")
         assertEquals(listOf(null, "c2"), asked)
+    }
+
+    @Test
+    fun `an empty search carries the spelling the server suggests and how many it finds`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().contains("find-items")) {
+                    MockResponse().setBody("""{"items":[],"did_you_mean":"osprey","did_you_mean_count":2}""")
+                } else {
+                    MockResponse().setBody("""{"items":[]}""")
+                }
+        }
+        val repo = repository(true) { _, _ -> AppResult.Success(RecordMatches(emptyList(), 0)) }
+        val found = (repo.search("ospray") as AppResult.Success).value
+        assertEquals("osprey", found.didYouMean)
+        assertEquals(2, found.didYouMeanCount)
     }
 }

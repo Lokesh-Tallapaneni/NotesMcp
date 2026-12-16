@@ -68,7 +68,7 @@ def _reader(seeded: Seeded, note_id: str) -> dict[str, Any]:  # noqa: F811
         title = page.locator("#note-pane .note-title")
         title.wait_for()
         tops = page.evaluate(
-            """() => ['[data-note-back]', '[data-note-pin]', '[data-note-edit]'].map(
+            """() => ['[data-note-back]', '[data-note-pin]'].map(
                  (s) => Math.round(document.querySelector(s).getBoundingClientRect().top))"""
         )
         out = {

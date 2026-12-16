@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from typing import Any
 
@@ -131,7 +132,7 @@ async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:
         gate.set()
         answer = chat.locator(".ac-agent", has_text="done:1")
         folded = answer.locator("details.ac-steps")
-        expect(folded.locator("summary")).to_have_text("2 steps")
+        expect(folded.locator("summary")).to_have_text(re.compile(r"^Took \d+:\d\d · 2 steps$"))
         closed = not folded.evaluate("d => d.open")
         folded.locator("summary").click()
         expect(folded.locator(".ac-step")).to_have_count(2)
@@ -242,16 +243,15 @@ async def test_reduced_motion_has_no_caret_animation(live: Live) -> None:
         chat = _start(page, live)
         caret = chat.locator("[data-progress] .ac-caret")
         expect(caret).to_have_count(1)
-        name = caret.evaluate("el => getComputedStyle(el).animationName")
+        # The progress line is redrawn as text streams in, so the style is awaited, not read once.
+        expect(caret).to_have_css("animation-name", "none")
         page.emulate_media(reduced_motion="no-preference")
-        blinking = caret.evaluate("el => getComputedStyle(el).animationName")
+        expect(caret).to_have_css("animation-name", "ac-caret")
         gate.set()
-        return {"reduced": name, "normal": blinking}
+        return {}
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["reduced"] == "none"
-    assert out["normal"] == "ac-caret"
 
 
 def _hear(page: Any, message: str) -> None:
@@ -316,3 +316,39 @@ async def test_an_answer_whose_end_was_missed_goes_after_a_resync(live: Live) ->
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
+
+
+async def test_finished_blocks_show_as_markdown_while_the_answer_streams(live: Live) -> None:
+    gate = _streaming(
+        live,
+        [
+            Progress("text", "## Plan\n\n| Step | Who |\n|---|---|\n| Read | Planner |\n\n"),
+            Progress("text", "```py\nprint(1)\n```\n\nNow writing **the res"),
+        ],
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        body = chat.locator("[data-progress] .ac-body")
+        expect(body.locator("table")).to_be_visible()
+        expect(body.locator(".ac-tail")).to_have_text("Now writing **the res")
+        live_shape = {
+            "heading": body.locator("h3").inner_text(),
+            "cells": _rows(body.locator("td")),
+            "copy": body.locator(".md-copy").count(),
+            "caret_in_tail": body.locator(".ac-tail .ac-caret").count(),
+        }
+        page.reload()
+        again = page.locator(".ac-chat [data-progress] .ac-body")
+        expect(again.locator("table")).to_be_visible()
+        expect(again.locator(".ac-tail")).to_have_text("Now writing **the res")
+        gate.set()
+        expect(page.locator(".ac-chat .ac-agent", has_text="done:1")).to_be_visible()
+        return live_shape
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["heading"] == "Plan"
+    assert out["cells"] == ["Read", "Planner"]
+    assert out["copy"] == 1
+    assert out["caret_in_tail"] == 1

@@ -145,6 +145,10 @@ data class MeDto(val name: String = "")
 @Serializable
 data class AppearanceDto(val palette: String)
 
+/** `settings/phone-tabs`: the phone bar's one to four tabs, in the Menu's order; Menu follows them. */
+@Serializable
+data class PhoneTabsDto(val tabs: List<String>)
+
 /** One person of a project; [id] is what an assignee write or an `@[Name](person:id)` mention takes. */
 @Serializable
 data class PersonDto(val id: String, val name: String, val detail: String? = null)
