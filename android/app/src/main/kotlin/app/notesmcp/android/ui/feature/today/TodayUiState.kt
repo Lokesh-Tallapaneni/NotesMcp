@@ -35,7 +35,9 @@ sealed interface TodayUiState {
         val fromEarlierDay: Boolean = false,
         val extras: TodayExtras? = null,
         /** Overdue tasks the server left out of [actNow]; a row leads to them on Tasks. */
-        val actNowHidden: Int = 0
+        val actNowHidden: Int = 0,
+        /** Open tasks due in the next seven days after today; See upcoming shows only when there are some. */
+        val upcomingCount: Int = 0
     ) : TodayUiState
 }
 

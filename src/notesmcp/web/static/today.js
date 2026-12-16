@@ -59,6 +59,10 @@
     var fresh = !d.act_now.length && !d.planned.length && !d.planned_evening.length && !d.rest_of_week.length && !d.by_project.length && !d.recent.length && !d.pinned_notes.length && !d.back_from_snooze.length;
     $("getstarted").hidden = !fresh;
     $("today-cols").hidden = fresh;
+    // Upcoming is offered only when something is due in the next seven days, with how much.
+    var soon = d.rest_of_week.length;
+    $("see-upcoming").hidden = !soon;
+    $("see-upcoming").textContent = soon ? "See upcoming: " + soon + " due in the next 7 days" : "";
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
     var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;

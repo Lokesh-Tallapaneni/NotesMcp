@@ -144,7 +144,8 @@ def test_the_item_page_has_no_add_button(client) -> None:  # noqa: F811
 def test_today_has_no_rest_of_the_week_section_but_links_to_upcoming(client) -> None:  # noqa: F811
     html = client.get("/today").text
     assert "Rest of this week" not in html and 'id="week"' not in html
-    assert '<a class="link" href="/upcoming" id="see-upcoming">See upcoming</a>' in html
+    # Drawn hidden: today.js shows it, with a count, only when something is due later this week.
+    assert '<a class="link" href="/upcoming" id="see-upcoming" hidden></a>' in html
 
 
 @pytest.mark.parametrize("section", ["hold-sec", "recent-sec", "snz-sec", "pin-sec"])

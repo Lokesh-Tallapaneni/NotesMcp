@@ -76,7 +76,8 @@ class TodayViewModel(
                 refreshError = refreshState.error?.inlineNoticeOrNull(),
                 fromEarlierDay = content.fromEarlierDay,
                 extras = content.extras,
-                actNowHidden = content.actNowHidden
+                actNowHidden = content.actNowHidden,
+                upcomingCount = content.restOfWeek.size
             )
         }
     }

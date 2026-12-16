@@ -27,7 +27,10 @@
     <string name="today_title">Today</string>
     <string name="today_act_now">Act now</string>
     <string name="today_holding">What\'s holding things up</string>
-    <string name="today_see_upcoming">See upcoming</string>
+    <plurals name="today_see_upcoming">
+        <item quantity="one">See upcoming: %1$d due in the next 7 days</item>
+        <item quantity="other">See upcoming: %1$d due in the next 7 days</item>
+    </plurals>
     <plurals name="today_see_more">
         <item quantity="one">See %1$d more in Tasks</item>
         <item quantity="other">See %1$d more in Tasks</item>
@@ -1055,8 +1058,6 @@
     <string name="today_load_waiting">%1$d waiting</string>
     <string name="today_load_done">%1$d done</string>
     <string name="today_see_insights">See insights</string>
-    <string name="today_pinned">Pinned notes</string>
-    <string name="today_recent">Recent changes</string>
     <string name="reminder_channel">Task reminders</string>
     <string name="agents_notice_channel">Agent chats</string>
     <string name="agents_notice_public">An agent needs you</string>

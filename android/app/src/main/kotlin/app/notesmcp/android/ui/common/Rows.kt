@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.common
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.divider
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -65,7 +67,13 @@ fun dateTime(iso: String?): String {
 
 /** A heading above a group of rows, with an optional muted count. */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? = null) {
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    count: String? = null,
+    /** A link at the end of the heading ("See insights"), as the web's section heads carry one. */
+    action: Pair<String, () -> Unit>? = null
+) {
     Row(
         modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xl, bottom = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -73,6 +81,12 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? =
     ) {
         AppText(title, style = AppTheme.type.bodyStrong)
         if (count != null) AppText(count, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+        if (action != null) {
+            Spacer(Modifier.weight(1f))
+            TouchTarget(onClick = action.second) {
+                AppText(action.first, style = AppTheme.type.secondary, color = AppTheme.colors.accent)
+            }
+        }
     }
 }
 

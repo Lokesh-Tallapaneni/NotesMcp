@@ -213,38 +213,35 @@ class ListKeysTest {
         )
         val selection = RowSelection(BatchUiState(), {}, {})
         val keys = listed { contentItems(state, {}, ANY, selection, null) }
-        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
-        val withExtras = listed { contentItems(state, {}, ANY, selection, extras) }
+        // Nothing due later this week: no See upcoming row.
+        assertUnique(keys, 2 + 3 + TRICKY.size * 3)
+        val withExtras = listed { contentItems(state, {}, ANY, selection, extras, onOpenProject = ANY) }
         assertEquals(withExtras.size, withExtras.toSet().size)
     }
 
     @Test
-    fun `the extras alone have unique keys even when a change repeats`() {
+    fun `Today keeps to its lists - pinned notes and recent changes stay on Notes and Activity`() {
         val extras = TodayExtras(
             byProject = emptyList(),
             days = emptyList(),
             week = WeekNumbers(0, 0, 0, 0),
             recent = List(3) { RecentChange("edited", "same", "same", "2026-11-23T10:00:00+00:00") },
-            pinned = emptyList()
+            pinned = listOf(PinnedNote("n", "Pinned"))
         )
-        val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
-        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(emptyList<Any>(), listed { todayExtraSections(extras, ANY, NOTHING) })
     }
 
     @Test
-    fun `Today shows at most three projects, then a way on to Insights`() {
+    fun `Today shows at most three projects under a heading that leads to Insights`() {
         val extras = TodayExtras(
-            byProject = List(5) { ProjectLoad("P$it", 1, 0, 0, 0) },
+            byProject = List(5) { ProjectLoad("P$it", 1, 0, 0, 0, projectId = "p$it") },
             days = emptyList(),
             week = WeekNumbers(0, 0, 0, 0),
             recent = emptyList(),
             pinned = emptyList()
         )
         val keys = listed { todayExtraSections(extras, ANY, NOTHING) }
-        assertEquals(
-            listOf("extras-load-title", "extras-load:0", "extras-load:1", "extras-load:2", "extras-load-more"),
-            keys
-        )
+        assertEquals(listOf("extras-load-title", "extras-load:0", "extras-load:1", "extras-load:2"), keys)
     }
 
     @Test

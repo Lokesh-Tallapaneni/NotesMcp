@@ -292,7 +292,8 @@ internal fun TopLevelScreen(
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
                 onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) },
                 onOpenInsights = { onJump(JumpTarget.Screen("/insights")) },
-                projects = rememberProjects(container)
+                projects = rememberProjects(container),
+                onOpenProject = { onOpen(DetailRoute.Project(it)) }
             )
         }
         Destination.TASKS -> {

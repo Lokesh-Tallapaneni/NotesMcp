@@ -78,7 +78,8 @@ fun TodayRoute(
     modifier: Modifier = Modifier,
     onOpenTasks: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
-    projects: List<ProjectSummary> = emptyList()
+    projects: List<ProjectSummary> = emptyList(),
+    onOpenProject: (String) -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
@@ -95,7 +96,8 @@ fun TodayRoute(
         onOpenUpcoming,
         onOpenTasks,
         onOpenInsights,
-        projects
+        projects,
+        onOpenProject
     )
 }
 
@@ -115,7 +117,8 @@ fun TodayScreen(
     onOpenUpcoming: () -> Unit = {},
     onOpenTasks: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
-    projects: List<ProjectSummary> = emptyList()
+    projects: List<ProjectSummary> = emptyList(),
+    onOpenProject: (String) -> Unit = {}
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -153,7 +156,8 @@ fun TodayScreen(
                         state.extras,
                         onOpenUpcoming,
                         onOpenTasks,
-                        onOpenInsights
+                        onOpenInsights,
+                        onOpenProject
                     )
                 }
             }
@@ -199,7 +203,8 @@ internal fun LazyListScope.contentItems(
     extras: TodayExtras?,
     onOpenUpcoming: () -> Unit = {},
     onOpenTasks: () -> Unit = {},
-    onOpenInsights: () -> Unit = {}
+    onOpenInsights: () -> Unit = {},
+    onOpenProject: (String) -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
         SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
@@ -217,11 +222,11 @@ internal fun LazyListScope.contentItems(
     }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
     sections(state, onOpenItem, selection, onOpenUpcoming, onOpenTasks)
-    extras?.let { todayExtraSections(it, onOpenItem, onOpenInsights) }
+    extras?.let { todayExtraSections(it, onOpenProject, onOpenInsights) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
-/** Each group is drawn only when it has rows; "See upcoming" always leads on to the rest of the week. */
+/** Each group is drawn only when it has rows; "See upcoming" shows, with a count, only when something is due. */
 private fun LazyListScope.sections(
     state: TodayUiState.Content,
     onOpenItem: (String) -> Unit,
@@ -237,8 +242,11 @@ private fun LazyListScope.sections(
     }
     section("hold", R.string.today_holding, state.holdingUp, onOpenItem, selection = selection)
     section("snooze", R.string.today_back_from_snooze, state.backFromSnooze, onOpenItem)
-    item(key = "see-upcoming", contentType = "link") {
-        LinkRow(stringResource(R.string.today_see_upcoming), onOpenUpcoming)
+    val soon = state.upcomingCount
+    if (soon > 0) {
+        item(key = "see-upcoming", contentType = "link") {
+            LinkRow(pluralStringResource(R.plurals.today_see_upcoming, soon, soon), onOpenUpcoming)
+        }
     }
 }
 

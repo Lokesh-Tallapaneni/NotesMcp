@@ -48,7 +48,11 @@ class TodayExtrasTest {
         pending = false
     )
 
-    private fun content(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = null) = TodayUiState.Content(
+    private fun content(
+        holdingUp: List<TaskSummary>,
+        withExtras: TodayExtras? = null,
+        upcoming: Int = 0
+    ) = TodayUiState.Content(
         date = LocalDate.of(2026, 11, 23),
         actNow = listOf(task("a", "Act now task")),
         holdingUp = holdingUp,
@@ -56,11 +60,14 @@ class TodayExtrasTest {
         freshness = Freshness.MinutesAgo(1),
         refreshing = false,
         refreshError = null,
-        extras = withExtras
+        extras = withExtras,
+        upcomingCount = upcoming
     )
 
     private val extras = TodayExtras(
-        byProject = listOf(ProjectLoad("Getting Started", open = 14, overdue = 14, waiting = 0, done = 0)),
+        byProject = listOf(
+            ProjectLoad("Getting Started", open = 14, overdue = 14, waiting = 0, done = 0, projectId = "p1")
+        ),
         days = listOf(DayCount("2026-11-22", created = 2, done = 1), DayCount("2026-11-23", created = 3, done = 0)),
         week = WeekNumbers(done = 1, doneLastWeek = 0, overdue = 14, open = 14),
         recent = listOf(RecentChange("edited", "x1", "Recent edit", "2026-11-23T10:00:00+00:00")),
@@ -69,15 +76,17 @@ class TodayExtrasTest {
 
     private var upcomingOpened = 0
     private var insightsOpened = 0
+    private val projectsOpened = mutableListOf<String>()
 
-    private fun show(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = extras) =
+    private fun show(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = extras, upcoming: Int = 0) =
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
                 TodayScreen(
-                    content(holdingUp, withExtras),
+                    content(holdingUp, withExtras, upcoming),
                     onEvent = {},
                     onOpenUpcoming = { upcomingOpened++ },
-                    onOpenInsights = { insightsOpened++ }
+                    onOpenInsights = { insightsOpened++ },
+                    onOpenProject = { projectsOpened += it }
                 )
             }
         }
@@ -91,11 +100,33 @@ class TodayExtrasTest {
 
     @Test
     fun anEmptyGroupIsNotDrawnAndTheWeekIsOneTapAway() {
-        show(emptyList())
+        show(emptyList(), upcoming = 3)
         rule.onNodeWithText("What's holding things up", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Rest of this week").assertDoesNotExist()
-        rule.onNodeWithText("See upcoming").performClick()
+        rule.onNodeWithText("See upcoming: 3 due in the next 7 days").performClick()
         assertEquals(1, upcomingOpened)
+    }
+
+    @Test
+    fun withNothingDueThisWeekThereIsNoSeeUpcoming() {
+        show(emptyList())
+        rule.onNodeWithText("See upcoming", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun pinnedNotesAndRecentChangesStayOnNotesAndActivity() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("See insights"))
+        rule.onNodeWithText("Pinned note").assertDoesNotExist()
+        rule.onNodeWithText("Recent edit").assertDoesNotExist()
+    }
+
+    @Test
+    fun aProjectRowOpensThatProject() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("14 open · 14 overdue"))
+        rule.onNodeWithText("14 open · 14 overdue").performClick()
+        assertEquals(listOf("p1"), projectsOpened)
     }
 
     @Test

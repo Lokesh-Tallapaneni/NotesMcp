@@ -91,6 +91,8 @@ class TodayViewModelTest {
         assertEquals(1, content.holdingUp.size)
         assertTrue(content.backFromSnooze.isEmpty())
         assertEquals(null, content.refreshError)
+        // The rest of the week is not a list on Today; only its count, on the way to Upcoming.
+        assertEquals(2, content.upcomingCount)
     }
 
     @Test

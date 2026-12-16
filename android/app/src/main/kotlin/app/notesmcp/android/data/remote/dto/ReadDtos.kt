@@ -355,6 +355,7 @@ data class TodayExtrasDto(
 @Serializable
 data class ProjectLoadDto(
     val project: String,
+    @SerialName("project_id") val projectId: String? = null,
     val open: Int = 0,
     val overdue: Int = 0,
     val waiting: Int = 0,

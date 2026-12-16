@@ -4653,6 +4653,9 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* Today ends its own list with one link to the rest of the week (Upcoming). */
 .see-upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
   margin: 16px 0 0;
 }
 
