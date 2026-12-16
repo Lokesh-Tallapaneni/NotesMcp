@@ -44,6 +44,8 @@ internal fun QuickAdd(
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
     val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    val tags by container.readRepository.tags().observe().collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(tags) { tags?.let { viewModel.setTags(it.value) } }
     LaunchedEffect(visible) { if (visible) viewModel.onEvent(QuickAddEvent.Opened(asTask)) }
     // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
     LaunchedEffect(shared, visible) {
@@ -59,11 +61,14 @@ private const val MAX_SHARED_TEXT = 2000
 
 /** Names what was captured and where it went ("Added to Inbox: Buy milk"), with Undo; offline it says not sent. */
 @Composable
-internal fun AddedToast(item: AddedItem?, session: Int, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
+internal fun AddedToast(item: AddedItem?, onUndo: (AddedItem) -> Unit, onDone: () -> Unit) {
     val text = item?.let { addedText(it) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ToastHost(
-            message = item?.let { ToastMessage(session.toLong(), text.orEmpty(), undo = { onUndo(it) }) },
+            // Keyed by the item, so each of several added from one sheet (Add another) gets its own toast.
+            message = item?.let { added ->
+                ToastMessage(added.localRef.hashCode().toLong(), text.orEmpty(), undo = { onUndo(added) })
+            },
             onDismiss = { onDone() }
         )
     }

@@ -360,7 +360,7 @@ private fun Shell(
                 quickAddSession++
                 container.sharedText.value = null
             }
-            AddedToast(added, quickAddSession, onUndo = { item ->
+            AddedToast(added, onUndo = { item ->
                 addScope.launch { undoAdded(container, item).errorOrNull()?.let { undoError = it } }
             }) {
                 added = null

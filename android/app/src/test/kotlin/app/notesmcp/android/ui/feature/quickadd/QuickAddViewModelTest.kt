@@ -2,10 +2,14 @@ package app.notesmcp.android.ui.feature.quickadd
 
 import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.data.outbox.NoOutbox
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.quickadd.AddedPlace
 import app.notesmcp.android.ui.feature.item.ClockContext
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
@@ -206,5 +210,92 @@ class QuickAddViewModelTest {
         runCurrent()
         assertTrue(model.state.value.isTask)
         assertEquals(null, model.state.value.openedAs)
+    }
+
+    @Test
+    fun `a picked day replaces the typed one and keeps the title`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Pay rent fri"))
+        vm.onEvent(QuickAddEvent.SetDue("2026-11-26T00:00Z"))
+        assertEquals(LocalDate.of(2026, 11, 26), vm.state.value.parsed.due)
+        assertEquals("Pay rent", vm.state.value.parsed.title)
+    }
+
+    @Test
+    fun `a picked day keeps its time and clearing it removes the typed words`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Call Sam tomorrow 4pm"))
+        vm.onEvent(QuickAddEvent.SetDue("2026-11-27T09:30Z"))
+        assertEquals(LocalDate.of(2026, 11, 27), vm.state.value.parsed.due)
+        assertEquals(LocalTime.of(9, 30), vm.state.value.parsed.dueTime)
+        vm.onEvent(QuickAddEvent.SetDue(null))
+        assertEquals(null, vm.state.value.parsed.due)
+        assertEquals("Call Sam", vm.state.value.parsed.title)
+    }
+
+    @Test
+    fun `a picked priority replaces a typed one`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Ship it p1"))
+        vm.onEvent(QuickAddEvent.SetPriority(Priority.LOW))
+        assertEquals(Priority.LOW, vm.state.value.parsed.priority)
+        assertEquals("Ship it", vm.state.value.parsed.title)
+        vm.onEvent(QuickAddEvent.SetPriority(null))
+        assertEquals(null, vm.state.value.parsed.priority)
+    }
+
+    @Test
+    fun `a picked tag is added as a typed one would be`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Pay rent"))
+        vm.onEvent(QuickAddEvent.AddTag("#big bills"))
+        assertEquals(listOf("big-bills"), vm.state.value.parsed.tags)
+        assertEquals("Pay rent", vm.state.value.parsed.title)
+    }
+
+    @Test
+    fun `details are saved as the body`() = runTest {
+        val outbox = NoOutbox()
+        val vm = viewModel(SavedStateHandle(), outbox)
+        vm.onEvent(QuickAddEvent.TextChanged("Trip plan"))
+        vm.onEvent(QuickAddEvent.DetailsChanged("  Book the train  "))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertEquals("Book the train", outbox.created?.body)
+    }
+
+    @Test
+    fun `add another saves and leaves an empty line for the next item`() = runTest {
+        val outbox = NoOutbox()
+        val vm = viewModel(SavedStateHandle(), outbox)
+        vm.onEvent(QuickAddEvent.TypeChanged(false))
+        vm.onEvent(QuickAddEvent.TextChanged("First #a"))
+        vm.onEvent(QuickAddEvent.DetailsChanged("notes"))
+        vm.onEvent(QuickAddEvent.SaveAndAddAnother)
+        runCurrent()
+        val state = vm.state.value
+        assertEquals("First", outbox.created?.title)
+        assertFalse(state.saved)
+        assertEquals(listOf("", ""), listOf(state.text, state.details))
+        assertFalse(state.isTask)
+        assertEquals(1, state.addedCount)
+        assertEquals("First", state.added?.title)
+    }
+
+    @Test
+    fun `add closes the sheet and counts the item`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        vm.onEvent(QuickAddEvent.TextChanged("Only one"))
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertTrue(vm.state.value.saved)
+        assertEquals(1, vm.state.value.addedCount)
+    }
+
+    @Test
+    fun `tag suggestions match what is typed, most used first, without the ones already on the line`() {
+        val known = listOf(TagSummary("bills", 3), TagSummary("big-bills", 9), TagSummary("calls", 20))
+        assertEquals(listOf("big-bills", "bills"), tagSuggestions(known, "#Bi", taken = emptyList()))
+        assertEquals(listOf("calls", "bills"), tagSuggestions(known, "", taken = listOf("big-bills")))
     }
 }
