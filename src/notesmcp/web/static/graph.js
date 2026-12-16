@@ -157,7 +157,7 @@
         }
       }
     }
-    var empty = treeQ ? "Nothing in the tree matches “" + NM.esc(treeQ) + "”." : filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.";
+    var empty = treeQ ? "Nothing in the tree matches “" + NM.esc(treeQ) + "”." + ' <a class="btn quiet" href="/search?q=' + encodeURIComponent(treeQ) + '">Search everything</a>' : filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.";
     host.innerHTML = body ? '<section class="panel s-a632715"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + "</tbody></table></section>" : '<div class="panel"><div class="empty">' + empty + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
     if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }

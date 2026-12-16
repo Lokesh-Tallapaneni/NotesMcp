@@ -39,6 +39,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
 
         page.get_by_role("searchbox", name="Find in tree").fill("zzz nothing")
         expect(page.get_by_text("Nothing in the tree matches “zzz nothing”.")).to_be_visible()
+        out["search_all"] = page.get_by_role("link", name="Search everything").get_attribute("href")
 
         key = page.get_by_role("button", name="Key")
         key.click()
@@ -77,5 +78,7 @@ async def test_find_in_tree_keeps_matches_in_place_and_the_key_opens_on_demand(
     assert not {"Payments story", "Groceries"} & shown
     assert all("login" in t.lower() or t in parents for t in shown)
     assert out["url"].endswith("/tree?q=login")
+    # The tree matches titles only; a miss offers the search that also reads bodies.
+    assert out["search_all"] == "/search?q=zzz%20nothing"
     assert "Overdue" in out["key"] and "Note" in out["key"] and "Progress counts" in out["key"]
     assert out["key_expanded"] == "true" and out["key_closed"] == "false"
