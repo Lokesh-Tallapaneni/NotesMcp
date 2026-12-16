@@ -45,7 +45,7 @@ internal fun LazyListScope.activityRows(lines: List<ChangeLine>, onOpen: (String
     ) { index ->
         when (val line = lines[index]) {
             is ChangeLine.Single -> ChangeRow(line.first, onClick = { onOpen(line.first.itemId) })
-            is ChangeLine.Repeated -> RepeatedChangeRow(line)
+            is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen)
         }
     }
 }

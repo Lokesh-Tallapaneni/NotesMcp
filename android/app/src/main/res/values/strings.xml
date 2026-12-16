@@ -428,6 +428,7 @@
     <string name="change_group_repeat">%1$d items set to repeat</string>
     <string name="change_group_plan">%1$d items planned</string>
     <string name="change_group_unpinned">%1$d items unpinned</string>
+    <string name="change_group_fold">Show fewer</string>
     <string name="change_repeated_more">%1$s and %2$d more</string>
     <string name="change_created">Created</string>
     <string name="change_edited">Edited</string>

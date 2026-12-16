@@ -169,7 +169,7 @@ private fun LazyListScope.changeLines(
         contentType = { index -> if (lines[index] is ChangeLine.Single) "change" else "changes" }
     ) { index ->
         when (val line = lines[index]) {
-            is ChangeLine.Repeated -> RepeatedChangeRow(line, LocalTabSlide.current)
+            is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen, LocalTabSlide.current)
             is ChangeLine.Single -> {
                 val change = line.first
                 val undoWord = stringResource(R.string.inbox_revert)
