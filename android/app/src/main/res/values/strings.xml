@@ -1147,6 +1147,12 @@
     <string name="notice_done_synced">Sync finished.</string>
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
+    <string name="sources_not_set_up">Not set up</string>
+    <string name="sources_state">State</string>
+    <string name="sources_account">Connected as</string>
+    <string name="sources_items_label">Items</string>
+    <string name="sources_error">Last error</string>
+    <string name="sources_show_items">Show its items</string>
     <string name="archive_empty_title">Empty the archive</string>
     <string name="archive_actions">Archive actions</string>
     <plurals name="archive_delete_question">

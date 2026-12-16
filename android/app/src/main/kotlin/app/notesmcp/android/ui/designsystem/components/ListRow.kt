@@ -62,7 +62,9 @@ data class RowContent(
     /** Short muted text at the end of the title line (a note's date): never the part that is cut. */
     val aside: String? = null,
     /** How many lines [meta] may take; a note keeps its tags and preview to one. */
-    val metaLines: Int = META_MAX_LINES
+    val metaLines: Int = META_MAX_LINES,
+    /** A source's own two-letter mark ("GH"), drawn instead of the status glyph on the Sources list. */
+    val mark: String? = null
 )
 
 /**
@@ -121,7 +123,9 @@ fun ListRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val icon = content.iconRes
+            val mark = content.mark
             when {
+                mark != null -> SourceMark(mark)
                 icon != null -> AppIcon(icon, tint = colors.ink2, size = Sizes.statusIcon)
                 taps && onComplete != null -> CompleteCircle(content.title, onComplete) {
                     StatusIcon(content.status, description = null)

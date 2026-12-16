@@ -1,12 +1,14 @@
 package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -15,10 +17,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalSearchFor
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
@@ -38,18 +46,33 @@ fun SourcesRoute(
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     val onCatalog = catalog::onEvent
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    val searchFor = LocalSearchFor.current
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.sources_title)) { sources ->
-            sourceRows(sources, catalogState, onCatalog)
+            sourceRows(sources, catalogState, onCatalog) { opened = it }
         }
         CatalogToast(catalogState.notice, onCatalog, Modifier.align(Alignment.BottomCenter))
     }
+    (resource as? ResourceState.Content)?.value?.firstOrNull { it.name == opened }?.let { source ->
+        SourceSheet(
+            source,
+            catalogState,
+            onSync = { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
+            onShowItems = searchFor?.let { search -> { query: String -> search(query) } },
+            close = { opened = null },
+            onAdminOnly = { onCatalog(CatalogEvent.TappedAdminOnly) }
+        )
+    }
 }
 
+/** Sources in use first, then those not set up under their own quiet heading. */
 internal fun LazyListScope.sourceRows(
     sources: List<SourceSummary>,
     catalogState: CatalogUiState,
-    onCatalog: (CatalogEvent) -> Unit
+    onCatalog: (CatalogEvent) -> Unit,
+    onOpen: (String) -> Unit = {}
 ) {
     val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
     item(key = "sync-all", contentType = "actions") {
@@ -62,38 +85,84 @@ internal fun LazyListScope.sourceRows(
             )
         }
     }
-    items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
-        SourceRow(sources[index], catalogState, onCatalog)
+    val (notSetUp, inUse) = sources.partition { it.unconfigured }
+    items(inUse.size, key = { "source:${inUse[it].name}" }, contentType = { "source" }) { index ->
+        SourceRow(inUse[index], onOpen)
+    }
+    if (notSetUp.isNotEmpty()) {
+        item(key = "not-set-up", contentType = "header") { SectionHeader(stringResource(R.string.sources_not_set_up)) }
+        items(notSetUp.size, key = { "source:${notSetUp[it].name}" }, contentType = { "source" }) { index ->
+            SourceRow(notSetUp[index], onOpen)
+        }
     }
 }
 
-/** A source and its Sync now on one line, so the action sits with the status it changes. */
+/** A source by its own mark ("GH") with its state in words; a tap opens it. */
 @Composable
-private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
+private fun SourceRow(source: SourceSummary, onOpen: (String) -> Unit) {
+    ListRow(
+        RowContent(
+            title = source.title,
+            status = ItemStatus.NOTE,
+            meta = sourceMeta(source),
+            statusSaid = false,
+            mark = source.shortCode
+        ),
+        onClick = { onOpen(source.name) },
+        modifier = Modifier.padding(horizontal = Spacing.md)
+    )
+}
+
+/** Its state in words, who it connects as, how many items, and the error when it fails. */
+@Composable
+private fun sourceMeta(source: SourceSummary): List<String> = listOfNotNull(
+    stateWords(source),
+    source.identity.ifBlank { null },
+    if (source.unconfigured) null else itemsLine(source),
+    source.error
+)
+
+@Composable
+private fun itemsLine(source: SourceSummary): String =
+    pluralStringResource(R.plurals.sources_items, source.itemsTotal, source.itemsTotal)
+
+@Composable
+private fun stateWords(source: SourceSummary): String {
     val state = sourceState(source)
-    Row(Modifier.fillMaxWidth().padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        ListRow(
-            RowContent(
-                title = source.title,
-                status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
-                meta = listOfNotNull(
-                    state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label),
-                    pluralStringResource(R.plurals.sources_items, source.itemsTotal, source.itemsTotal),
-                    source.error
-                )
-            ),
-            onClick = {},
-            modifier = Modifier.weight(1f).padding(start = Spacing.md)
-        )
-        if (source.isRemote) {
-            Guarded(catalogState.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
-                AppButton(
-                    stringResource(R.string.sources_sync_now),
-                    { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
-                    style = ButtonStyle.QUIET,
-                    enabled = catalogState.adminAvailable
-                )
+    return state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label)
+}
+
+/** One source: its state, counts and error, Sync now for a connected remote source, and a way to its items. */
+@Composable
+internal fun SourceSheet(
+    source: SourceSummary,
+    catalogState: CatalogUiState,
+    onSync: () -> Unit,
+    onShowItems: ((String) -> Unit)?,
+    close: () -> Unit,
+    onAdminOnly: () -> Unit = {}
+) {
+    BottomSheet(visible = true, onDismiss = close) {
+        SheetTitle(source.title)
+        FieldRow(stringResource(R.string.sources_state), stateWords(source))
+        if (source.identity.isNotBlank()) FieldRow(stringResource(R.string.sources_account), source.identity)
+        if (!source.unconfigured) {
+            FieldRow(stringResource(R.string.sources_items_label), itemsLine(source))
+        }
+        source.error?.let { FieldRow(stringResource(R.string.sources_error), it) }
+        if (source.isRemote && !source.unconfigured) {
+            Guarded(catalogState.adminAvailable, onAdminOnly) {
+                AppButton(stringResource(R.string.sources_sync_now), {
+                    close()
+                    onSync()
+                }, Modifier.fillMaxWidth(), enabled = catalogState.adminAvailable, fillWidth = true)
             }
+        }
+        if (onShowItems != null && source.itemsTotal > 0) {
+            AppButton(stringResource(R.string.sources_show_items), {
+                close()
+                onShowItems("source:${source.name}")
+            }, Modifier.fillMaxWidth(), style = ButtonStyle.QUIET, fillWidth = true)
         }
     }
 }
