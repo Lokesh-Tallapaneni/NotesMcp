@@ -54,7 +54,11 @@ class InlineEdits(
 internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
     var title by rememberSaveable(detail.id) { mutableStateOf(detail.title) }
     val save = { if (title.isNotBlank()) edits.finish(detail, title, detail.body) }
-    InPlaceEditor(edits, title.isNotBlank(), save) { focus ->
+    val cancel = {
+        title = detail.title
+        edits.onCancel()
+    }
+    InPlaceEditor(cancel, title.isNotBlank(), save) { focus ->
         AppTextField(
             title,
             { title = it },
@@ -70,7 +74,12 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
 @Composable
 internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
     var body by rememberSaveable(detail.id) { mutableStateOf(detail.body) }
-    InPlaceEditor(edits, canSave = true, onSave = { edits.finish(detail, detail.title, body) }) { focus ->
+    // The field is its own list item and a list keeps a gone item's saved state, so Cancel drops the draft itself.
+    val cancel = {
+        body = detail.body
+        edits.onCancel()
+    }
+    InPlaceEditor(cancel, canSave = true, onSave = { edits.finish(detail, detail.title, body) }) { focus ->
         AppTextField(
             body,
             { body = it },
@@ -85,21 +94,21 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
 /** A field with Cancel and Save under it; it takes the cursor on arrival, and Back cancels. */
 @Composable
 private fun InPlaceEditor(
-    edits: InlineEdits,
+    onCancel: () -> Unit,
     canSave: Boolean,
     onSave: () -> Unit,
     field: @Composable (FocusRequester) -> Unit
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler(onBack = edits.onCancel)
+    BackHandler(onBack = onCancel)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         field(focus)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppButton(stringResource(R.string.action_cancel), edits.onCancel, style = ButtonStyle.QUIET)
+            AppButton(stringResource(R.string.action_cancel), onCancel, style = ButtonStyle.QUIET)
             AppButton(stringResource(R.string.action_save), onSave, style = ButtonStyle.PRIMARY, enabled = canSave)
         }
     }

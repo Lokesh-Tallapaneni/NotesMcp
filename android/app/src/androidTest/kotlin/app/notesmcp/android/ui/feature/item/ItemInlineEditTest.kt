@@ -118,6 +118,19 @@ class ItemInlineEditTest {
     }
 
     @Test
+    fun reopeningTheNotesAfterCancelShowsTheStoredNotesNotTheDroppedDraft() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithContentDescription("Notes").performTextReplacement("Cash")
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithText("Save").performClick()
+        // Nothing changed, so Save only closes the field: the dropped "Cash" draft is gone.
+        assertEquals(emptyList<ItemAction>(), saved)
+        rule.onAllNodesWithText("Cash").assertCountEquals(0)
+    }
+
+    @Test
     fun emptyNotesOfferAPlaceToStart() {
         show(task.copy(body = ""))
         rule.onNodeWithText("Add notes…").performClick()
