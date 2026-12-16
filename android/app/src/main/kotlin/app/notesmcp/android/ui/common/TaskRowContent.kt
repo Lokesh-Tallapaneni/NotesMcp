@@ -118,13 +118,18 @@ fun dueWords(daysOverdue: Int, dueAt: String?, words: RowWords): String? {
     val res = words.resources
     if (daysOverdue > 0) return res.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     val day = dueDay(dueAt, words.zone) ?: return null
-    val said = when (day) {
+    return res.getString(R.string.row_due, dayWords(day, words))
+}
+
+/** "Today", "Tomorrow", "Yesterday" or "Fri 18 Dec" for [day], as the web's NM.day says it. */
+fun dayWords(day: LocalDate, words: RowWords): String {
+    val res = words.resources
+    return when (day) {
         words.today -> res.getString(R.string.row_day_today)
         words.today.plusDays(1) -> res.getString(R.string.row_day_tomorrow)
         words.today.minusDays(1) -> res.getString(R.string.row_day_yesterday)
         else -> words.dayFormat.format(day)
     }
-    return res.getString(R.string.row_due, said)
 }
 
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */

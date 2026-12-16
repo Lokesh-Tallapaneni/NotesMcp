@@ -61,6 +61,20 @@ internal fun shortDay(iso: String?, zone: ZoneId, locale: Locale): String {
     }
 }
 
+/** "18:38" (or "6:38 PM") for a server timestamp, in the server's zone: a row under a day heading. */
+@Composable
+fun shortTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return ""
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    val locale = currentLocale()
+    return try {
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+            .format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
+    } catch (_: DateTimeException) {
+        iso
+    }
+}
+
 /** "13 Nov 2026, 18:38" for a server timestamp, in the server's zone like the row dates. */
 @Composable
 fun dateTime(iso: String?): String {
@@ -151,9 +165,12 @@ fun ChangeRow(
     entry: ChangeEntry,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** Under a day heading the row gives its time, not its date again. */
+    timeOnly: Boolean = false
 ) {
     val sentences = changeSentences(entry)
+    val whenText = if (timeOnly) shortTime(entry.at) else shortDate(entry.at)
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
         Row(
             if (trailing != null) Modifier.divider(AppTheme.colors.line) else Modifier,
@@ -163,7 +180,7 @@ fun ChangeRow(
                 RowContent(
                     title = entry.itemTitle,
                     status = changeStatus(entry),
-                    meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
+                    meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), whenText)
                         .filter { it.isNotBlank() },
                     source = entry.source,
                     notes = sentences.drop(1).take(MAX_EXTRA_SENTENCES) +
@@ -183,7 +200,12 @@ fun ChangeRow(
  * A tap opens it in place to every item it covers, each opening like any change row, with "Show fewer" to fold it.
  */
 @Composable
-fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun RepeatedChangeRow(
+    group: ChangeLine.Repeated,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    timeOnly: Boolean = false
+) {
     var open by rememberSaveable(group.first.id) { mutableStateOf(false) }
     val first = group.first
     val count = group.entries.size
@@ -196,7 +218,7 @@ fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modi
                     meta = listOf(
                         if (open) "" else groupTitles(group),
                         actorName(first.actor, first.kind),
-                        shortDate(first.at)
+                        if (timeOnly) shortTime(first.at) else shortDate(first.at)
                     ).filter { it.isNotBlank() }
                 ),
                 onClick = { open = !open },
@@ -207,7 +229,12 @@ fun RepeatedChangeRow(group: ChangeLine.Repeated, onOpen: (String) -> Unit, modi
         }
         if (open) {
             group.entries.forEach { entry ->
-                ChangeRow(entry, onClick = { onOpen(entry.itemId) }, modifier = Modifier.padding(start = Spacing.lg))
+                ChangeRow(
+                    entry,
+                    onClick = { onOpen(entry.itemId) },
+                    modifier = Modifier.padding(start = Spacing.lg),
+                    timeOnly = timeOnly
+                )
             }
             AppButton(
                 stringResource(R.string.change_group_fold),

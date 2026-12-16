@@ -153,7 +153,8 @@ class ListKeysTest {
     @Test
     fun `activity events get keys of their own`() {
         val events = TRICKY.mapIndexed { index, id -> change(index.toLong(), id) }
-        assertUnique(framed { activityRows(events.map(ChangeLine::Single), ANY) }, TRICKY.size + 2)
+        // All on one day: one day heading above the rows.
+        assertUnique(framed { activityRows(events.map(ChangeLine::Single), onOpen = ANY) }, TRICKY.size + 3)
     }
 
     @Test
