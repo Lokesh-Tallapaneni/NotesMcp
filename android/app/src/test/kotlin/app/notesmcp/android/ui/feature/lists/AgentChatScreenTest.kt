@@ -125,6 +125,8 @@ class AgentChatScreenTest {
 
         override suspend fun removeQueued(messageId: String) = ok("remove $messageId")
 
+        override suspend fun sendNow(chatId: String) = ok("send now")
+
         /** While set, a read mark waits for it: a request still on its way to the server. */
         var markGate: CompletableDeferred<Unit>? = null
 
@@ -397,6 +399,16 @@ class AgentChatScreenTest {
         assertEquals(ChatNotice.Kind.REMOVED, notice.kind)
         notice.undo!!.invoke()
         assertEquals(listOf("remove m-q1", "post Also check the tests "), store.calls)
+    }
+
+    @Test
+    fun `stop and send now names the queued message it sends`() {
+        open(view(emptyList(), queued = listOf(queued)))
+        model.onEvent(ChatEvent.SendNow)
+        assertEquals(listOf("send now"), store.calls)
+        val notice = model.state.value.notice!!
+        assertEquals(ChatNotice.Kind.SENT_NOW, notice.kind)
+        assertEquals(listOf("Also check the tests"), notice.words)
     }
 
     @Test

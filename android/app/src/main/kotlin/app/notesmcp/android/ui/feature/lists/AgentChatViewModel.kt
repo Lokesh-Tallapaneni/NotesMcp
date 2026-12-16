@@ -74,6 +74,7 @@ data class ChatNotice(
         MODE_AUTO,
         MODE_APPROVE,
         RESUMED,
+        SENT_NOW,
         RENAMED,
         FAILED
     }
@@ -165,6 +166,9 @@ sealed interface ChatEvent {
 
     data object Resume : ChatEvent
 
+    /** Stop the answer being written here so the queued messages go next. */
+    data object SendNow : ChatEvent
+
     data class Rename(val name: String) : ChatEvent
 
     /** The chat was archived (through the catalog, whose toast offers Undo), so the screen closes. */
@@ -247,7 +251,7 @@ class AgentChatViewModel(
             is ChatEvent.NoticeShown ->
                 mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
-            is ChatEvent.Resume, is ChatEvent.Rename -> actOnChat(event)
+            is ChatEvent.Resume, is ChatEvent.SendNow, is ChatEvent.Rename -> actOnChat(event)
             else -> actOnPost(event)
         }
     }
@@ -279,6 +283,10 @@ class AgentChatViewModel(
         val chat = state.value.chat ?: return
         when (event) {
             ChatEvent.Resume -> perform(null, { store.resume(chat.id) }) { notice(ChatNotice.Kind.RESUMED, chat.title) }
+            ChatEvent.SendNow -> {
+                val first = state.value.queued.firstOrNull()?.body.orEmpty()
+                perform(null, { store.sendNow(chat.id) }) { notice(ChatNotice.Kind.SENT_NOW, preview(first)) }
+            }
             is ChatEvent.Rename -> perform(null, { store.rename(chat.id, event.name) }) {
                 notice(ChatNotice.Kind.RENAMED, event.name)
             }

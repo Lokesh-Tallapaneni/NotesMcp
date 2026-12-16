@@ -37,6 +37,7 @@ from notesmcp.web.schemas import (
     AgentChatResponse,
     AgentChatSearchHitResponse,
     AgentChatSearchResponse,
+    AgentChatSendNowResponse,
     AgentChatsResponse,
     AgentChatStepsResponse,
     AgentChatViewResponse,
@@ -159,6 +160,15 @@ async def agent_chats_post(
     )
     answer_created()
     return posted
+
+
+@router.post("/{chat_id}/send-now", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_send_now(request: Request, chat_id: str) -> AgentChatSendNowResponse:
+    """Stop the answer being written in this chat so your queued messages go next (409 when
+    no agent here is answering in this chat)."""
+    cache, _wake = get_cache_and_wake(request)
+    sup = app_state.agent_supervisor(request.app)
+    return AgentChatSendNowResponse(stopped=await service.send_queued_now(cache, sup, chat_id))
 
 
 @router.post("/{chat_id}/read", dependencies=[needs_scope("admin"), _PERSON])

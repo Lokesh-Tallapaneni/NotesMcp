@@ -487,6 +487,15 @@ def test_a_message_stopped_before_any_answer_is_stopped_not_failed(server: Serve
     assert [(r["status"], r["reason"]) for r in post["recipients"]] == [("stopped", None)]
 
 
+def test_send_now_names_what_it_cannot_do(server: Server) -> None:
+    r = server.client.post(f"{P}/direct:nobody/send-now", headers=H)
+    assert r.status_code == 404
+    server.agent("nmcp_plan", "Planner", managed=True)
+    server.post("direct:nmcp_plan", "go")
+    r = server.client.post(f"{P}/direct:nmcp_plan/send-now", headers=H)
+    assert r.status_code == 409, r.text
+
+
 def test_steps_of_an_unknown_post_are_not_found(server: Server) -> None:
     r = server.client.get(f"{UI}/posts/nope/steps", headers=H)
     assert r.status_code == 404

@@ -126,4 +126,11 @@ class AgentChatsRepositoryTest {
         assertEquals("DELETE /api/v1/agent-chats/messages/m3 ", request())
         assertEquals("""PATCH /api/v1/agent-chats/$chat {"mode":"auto","send_waiting":true}""", request())
     }
+
+    @Test
+    fun stopAndSendNowGoesToTheChatsOwnRoute() = runBlocking {
+        reply(200, """{"stopped":["Planner"]}""")
+        chats.sendNow(chat)
+        assertEquals("POST /api/v1/agent-chats/$chat/send-now {}", request())
+    }
 }

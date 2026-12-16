@@ -28,7 +28,7 @@ from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache import pair_chat_id
 from notesmcp.config import Settings
-from notesmcp.core.errors import ConflictError
+from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.services import agent_chats
 from notesmcp.sources.local.source import LocalSource
@@ -1060,6 +1060,46 @@ async def test_an_interrupt_that_is_not_honoured_stops_the_session(
     assert script.stopped >= 1
     turns = await _turns(env, agent)
     assert [(t.outcome, t.error) for t in turns] == [("failed", "stopped by you")]
+
+
+async def test_stop_and_send_now_makes_the_queued_message_the_next_turn(env: Env) -> None:
+    agent, script = await _stoppable(env, "Writer", progress=[Progress("text", text="Half")])
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_writer", "write the report")
+    await until(lambda: script.texts)
+    await env.send(LOOPBACK_PREFIX, "nmcp_writer", "no, the summary")
+    stopped = await agent_chats.send_queued_now(env.cache, sup, "direct:nmcp_writer")
+    assert stopped == ["Writer"]
+    await until(lambda: _done(env, agent, 2))
+    assert "no, the summary" in script.texts[1]
+    assert (len(script.configs), script.stopped) == (1, 0)
+
+
+async def test_stop_and_send_now_leaves_an_answer_in_another_chat_alone(env: Env) -> None:
+    agent, script = await _stoppable(env, "Writer", progress=[])
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_writer", "write the report")
+    await until(lambda: script.texts)
+    group = await agent_chats.create_group(
+        env.cache, name="Team", members=["nmcp_writer"], mode="auto"
+    )
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id, body="also this",
+        reply_to=None,
+    )  # fmt: skip
+    with pytest.raises(ConflictError):
+        await agent_chats.send_queued_now(env.cache, sup, group.id)
+    assert sup.state_of(agent) == "working"
+    await sup.stop_answer(agent)
+
+
+async def test_stop_and_send_now_needs_a_known_chat(env: Env) -> None:
+    sup = env.make_supervisor()
+    await sup.start()
+    with pytest.raises(NotFoundError):
+        await agent_chats.send_queued_now(env.cache, sup, "direct:nobody")
 
 
 async def test_start_and_restart_agent(env: Env) -> None:

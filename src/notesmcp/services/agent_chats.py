@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -311,6 +312,32 @@ async def set_paused(
     async with cache.transaction():
         await cache.update_chat(chat_id, reply_count=0, paused_at=None)
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+
+
+async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
+    """Stop and send now: stop each answer being written in this chat that has your messages
+    queued behind it, so they are the agent's next turn. Returns the names of the agents stopped.
+
+    An agent answering in another chat is left alone; your message waits for it there.
+    """
+    if await cache.get_chat(chat_id) is None:
+        raise NotFoundError(f"chat not found: {chat_id}")
+    if sup is None:
+        raise ConflictError("agents run only in the web server (notesmcp --web)")
+    agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
+    stopping = [
+        agents[m.prefix]
+        for m in await cache.list_chat_members(chat_id)
+        if m.prefix in agents
+        and await cache.get_current_turn_chat(m.prefix) == chat_id
+        and await cache.has_queued_in_chat(
+            chat_id, to_prefix=m.prefix, from_prefix=chat_routing.LOOPBACK_PREFIX
+        )
+    ]
+    if not stopping:
+        raise ConflictError("Nothing to send now: no agent here is answering in this chat")
+    await asyncio.gather(*(sup.stop_answer(a.id) for a in stopping))
+    return [a.name for a in stopping]
 
 
 async def set_mode(

@@ -572,7 +572,17 @@ internal fun QueuedStrip(state: AgentChatState, onEvent: (ChatEvent) -> Unit, on
             .padding(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs)
     ) {
-        RowDetail(stringResource(R.string.agents_chat_queued_title, who))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { RowDetail(stringResource(R.string.agents_chat_queued_title, who)) }
+            // Only an answer being written in this chat can be stopped from here.
+            if (state.answers.isNotEmpty()) {
+                AppButton(
+                    stringResource(R.string.agents_chat_send_now),
+                    { onEvent(ChatEvent.SendNow) },
+                    style = ButtonStyle.QUIET
+                )
+            }
+        }
         queued.forEachIndexed { index, post ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppText(

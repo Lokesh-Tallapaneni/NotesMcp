@@ -155,7 +155,7 @@
       if (openId) loadView();
     });
     var editingQueued = null, editingBody = "", sending = Promise.resolve();
-    var lists = null, openId = null, paintedId = null, view = null, progress = {}, replyTo = null, picked = {}, unseen = 0, ticker = null, pending = {};
+    var lists = null, openId = null, paintedId = null, view = null, progress = {}, paintedAnswering = false, replyTo = null, picked = {}, unseen = 0, ticker = null, pending = {};
     // The Archived shelf the person opened stays open when the list redraws.
     var archivedOpen = false;
 
@@ -322,7 +322,7 @@
     function open(id, o) {
       // Opening the chat already shown keeps it as it is, with whatever is being typed.
       if (openId === id && paintedId === id) { root.setAttribute("data-view", "chat"); markRead(); return Promise.resolve(); }
-      if (openId !== id) { replyTo = null; unseen = 0; progress = {}; view = null; paintedId = null; chatHost.innerHTML = '<div class="empty">Loading…</div>'; }
+      if (openId !== id) { replyTo = null; unseen = 0; progress = {}; paintedAnswering = false; view = null; paintedId = null; chatHost.innerHTML = '<div class="empty">Loading…</div>'; }
       openId = id;
       // The chat a link named is opened once; after that the list picks as it always does.
       start = null;
@@ -596,7 +596,10 @@
       NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
       tick();
+      // The strip's Stop and send now follows whether an answer is being written here.
+      if (answeringHere() !== paintedAnswering) { paintedAnswering = answeringHere(); paintQueued(); }
     }
+    function answeringHere() { return Object.keys(progress).length > 0; }
     function tick() {
       var agent = view && view.chat.kind === "direct" ? sessions.byId(view.chat.members[0].agent_id) : null;
       var any = Object.keys(progress).length > 0 || !!(agent && agent.state === "starting");
@@ -644,7 +647,9 @@
       strip.hidden = !view.queued.length;
       if (!view.queued.length) { strip.innerHTML = ""; return; }
       var who = working ? working.name : "The agent";
-      strip.innerHTML = '<div class="meta">Queued — ' + NM.esc(who) + " reads these after it finishes, together</div><ol>" + view.queued.map(function (q) {
+      // Stop and send now only stops an answer written in this chat, so it shows only then.
+      var now = answeringHere() ? '<button type="button" class="btn quiet" data-ac-send-now>Stop and send now</button>' : "";
+      strip.innerHTML = '<div class="ac-queued-head"><span class="meta">Queued — ' + NM.esc(who) + " reads these after it finishes, together</span>" + now + "</div><ol>" + view.queued.map(function (q) {
         var id = q.recipients[0].message_id;
         if (id === editingQueued) {
           return '<li class="ac-queued-row"><form class="ac-q-form" data-ac-q-form="' + NM.esc(id) + '"><textarea class="field ac-edit-box" rows="2" aria-label="Queued message">' + NM.esc(q.body) + "</textarea>" +
@@ -1036,7 +1041,10 @@
         btn.setAttribute("aria-expanded", String(!opened));
         list.hidden = opened;
       } else if (btn.hasAttribute("data-ac-stop")) sessions.act(btn, "stopAnswer", btn.getAttribute("data-ac-stop"), "Stopped the answer: ");
-      else if (btn.hasAttribute("data-ac-q-remove")) {
+      else if (btn.hasAttribute("data-ac-send-now")) {
+        var first = view.queued[0];
+        did(btn, NM.server.agentChats.sendNow(openId), "Stopped and sent now: " + NM.plainTitle(first ? first.body : "").slice(0, 60));
+      } else if (btn.hasAttribute("data-ac-q-remove")) {
         // Undo puts it back in the chat it was removed from, even if another chat is open by then.
         var rid = btn.getAttribute("data-ac-q-remove"), rp = postOf(rid), fromChat = openId;
         did(btn, NM.server.agentChats.removeQueued(rid), "Removed from queue: " + NM.plainTitle(rp.body).slice(0, 60), function () {

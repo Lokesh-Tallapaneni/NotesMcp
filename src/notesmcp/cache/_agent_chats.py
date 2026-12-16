@@ -224,6 +224,16 @@ class AgentChatsMixin(AgentMessagesMixin):
             row = await cur.fetchone()
         return str(row["chat_id"]) if row is not None else None
 
+    async def has_queued_in_chat(self, chat_id: str, *, to_prefix: str, from_prefix: str) -> bool:
+        """Whether ``from_prefix`` has messages in ``chat_id`` that ``to_prefix`` has not taken."""
+        async with self._db.query(
+            "SELECT 1 FROM agent_messages m JOIN agent_message_chat c ON c.message_id = m.id "
+            "WHERE c.chat_id = ? AND m.to_prefix = ? AND m.from_prefix = ? "
+            "AND m.acked_at IS NULL AND c.held IS NULL LIMIT 1",
+            (chat_id, to_prefix, from_prefix),
+        ) as cur:
+            return await cur.fetchone() is not None
+
     async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
         """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.
 

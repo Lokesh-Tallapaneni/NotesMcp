@@ -352,3 +352,30 @@ async def test_finished_blocks_show_as_markdown_while_the_answer_streams(live: L
     assert out["cells"] == ["Read", "Planner"]
     assert out["copy"] == 1
     assert out["caret_in_tail"] == 1
+
+
+@pytest.mark.parametrize("viewport", [WIDE, PHONE], ids=["wide", "phone"])
+async def test_stop_and_send_now_answers_the_queued_message_next(
+    live: Live, viewport: dict[str, int]
+) -> None:
+    gate = _streaming(live, [Progress("text", "Writing the report")])
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live, "write the report")
+        expect(chat.locator("[data-progress] .ac-body")).to_have_text("Writing the report")
+        _say(chat, "no, the summary")
+        now = chat.locator(".ac-queued [data-ac-send-now]")
+        expect(now).to_have_text("Stop and send now")
+        now.click()
+        toasts = page.locator(".toast-stack")
+        expect(toasts).to_contain_text("Stopped and sent now: no, the summary")
+        expect(chat.locator(".ac-agent", has_text="done:2")).to_be_visible()
+        expect(chat.locator(".ac-queued")).to_be_hidden()
+        first = chat.locator(".ac-mine", has_text="write the report").locator(".ac-status")
+        status = " ".join(first.inner_text().split())
+        gate.set()
+        return {"status": status}
+
+    out = await _browse(live, viewport, run)
+    assert out["errors"] == []
+    assert out["status"].startswith("■ Stopped by you")

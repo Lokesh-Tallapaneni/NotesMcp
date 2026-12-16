@@ -117,6 +117,10 @@ class AgentsApi(private val client: ApiClient) {
     suspend fun markRead(chatId: String): AppResult<Unit> =
         client.post(Endpoints.agentChatRead(chatId), strategy = JsonElement.serializer()).map { }
 
+    /** Stop the answer being written in [chatId] so your queued messages go next; 409 when none is. */
+    suspend fun sendNow(chatId: String): AppResult<Unit> =
+        client.post(Endpoints.agentChatSendNow(chatId), strategy = JsonElement.serializer()).map { }
+
     /** Don't send a held message; [reason], when given, reaches the agent that wrote it. */
     suspend fun decline(messageId: String, reason: String? = null): AppResult<Unit> = client.post(
         Endpoints.agentChatMessageDecline(messageId),

@@ -31,6 +31,7 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "agent_chats_read",
         "agent_chats_remove_queued",
         "agent_chats_send_edited",
+        "agent_chats_send_now",
         "agent_chats_update",
         "agent_sessions_create",
         "agent_sessions_delete",

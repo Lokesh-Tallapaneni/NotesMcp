@@ -693,6 +693,7 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.MODE_AUTO -> stringResource(R.string.agents_toast_auto, w[0])
         ChatNotice.Kind.MODE_APPROVE -> stringResource(R.string.agents_toast_approve, w[0])
         ChatNotice.Kind.RESUMED -> stringResource(R.string.agents_toast_resumed, w[0])
+        ChatNotice.Kind.SENT_NOW -> stringResource(R.string.agents_toast_sent_now, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()
     }
