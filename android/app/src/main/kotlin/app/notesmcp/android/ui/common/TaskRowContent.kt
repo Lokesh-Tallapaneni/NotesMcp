@@ -47,11 +47,15 @@ const val ROW_MAX_TAGS = 2
 /**
  * Builds the text a task row shows: overdue days or due day first (never cut), then project, waiting and holding
  * counts, priority and up to [maxTags] tags with "+n" for the rest, joined by the row with " · ". [showTags] false
- * drops tags (Today). The spoken description repeats the status in words (never colour alone).
+ * drops tags (Today); [showDue] false drops a due day the list heading already names (Upcoming's day groups), but
+ * the spoken description still says it. The spoken description repeats the status in words (never colour alone).
  */
 @Composable
-fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent =
-    rowContent(rowWords(), showTags, maxTags)
+fun TaskSummary.toRowContent(
+    showTags: Boolean = true,
+    maxTags: Int = ROW_MAX_TAGS,
+    showDue: Boolean = true
+): RowContent = rowContent(rowWords(), showTags, maxTags, showDue)
 
 /** What turns a task into row text outside composition: strings, the server's zone and the day format. */
 class RowWords(
@@ -63,7 +67,12 @@ class RowWords(
 )
 
 /** The same row text as [toRowContent], built without composition (the Tasks list measures rows ahead of time). */
-fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
+fun TaskSummary.rowContent(
+    words: RowWords,
+    showTags: Boolean = true,
+    maxTags: Int = ROW_MAX_TAGS,
+    showDue: Boolean = true
+): RowContent {
     val res = words.resources
     val statusLabel = res.getString(status.labelRes())
     val due = dueText(words)
@@ -84,7 +93,7 @@ fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: I
         title = title,
         status = status.toItemStatus(),
         meta = parts,
-        due = due,
+        due = due.takeIf { showDue },
         source = source,
         pending = pending,
         done = done,

@@ -51,7 +51,10 @@ internal fun LazyListScope.upcomingRows(
 ) {
     if (upcoming.isEmpty) item(key = "empty") { MutedText(stringResource(R.string.upcoming_empty)) }
     group("overdue", overdueLabel, upcoming.overdue, onOpen, selection, more = upcoming.overdueMore)
-    upcoming.days.forEach { (day, tasks) -> group("day-$day", dayLabel(day), tasks, onOpen, selection) }
+    // A day's heading already says the day, so its rows leave it out (overdue and later rows each differ).
+    upcoming.days.forEach { (day, tasks) ->
+        group("day-$day", dayLabel(day), tasks, onOpen, selection, showDue = false)
+    }
     group("later", laterLabel, upcoming.later, onOpen, selection)
 }
 
@@ -61,7 +64,8 @@ private fun LazyListScope.group(
     tasks: List<TaskSummary>,
     onOpen: (String) -> Unit,
     selection: RowSelection?,
-    more: Boolean = false
+    more: Boolean = false,
+    showDue: Boolean = true
 ) {
     if (tasks.isEmpty()) return
     // "500+" when the server holds more than were read, as on the web.
@@ -69,6 +73,6 @@ private fun LazyListScope.group(
     item(key = "$key-title", contentType = "section") { SectionHeader(title, count = count) }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         val task = tasks[index]
-        SelectableTaskRow(task, selection, onOpen)
+        SelectableTaskRow(task, selection, onOpen, showDue = showDue)
     }
 }
