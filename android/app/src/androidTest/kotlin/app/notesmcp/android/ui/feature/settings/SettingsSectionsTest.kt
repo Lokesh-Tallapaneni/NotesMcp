@@ -1,10 +1,12 @@
 package app.notesmcp.android.ui.feature.settings
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyScope
@@ -24,13 +26,15 @@ class SettingsSectionsTest {
     private val events = mutableListOf<LocalSettingsEvent>()
     private val account = Account("https://notes.example", "nm_abc", null, KeyScope.WRITE, null, "UTC")
 
-    private fun show() = rule.setContent {
+    private fun show(palette: PaletteChoice? = null, tabs: TabsChoice? = null) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             SettingsScreen(
                 SettingsUiState(account = account),
                 {},
                 local = LocalSettingsUiState(),
-                onLocal = { events += it }
+                onLocal = { events += it },
+                palette = palette,
+                tabs = tabs
             )
         }
     }
@@ -45,6 +49,28 @@ class SettingsSectionsTest {
         val lock = top("Security")
         val connection = top("Connection")
         assertTrue("$reminders < $lock < $connection", reminders < lock && lock < connection)
+    }
+
+    @Test
+    fun theServerZoneLinesUpWithTheRestOfTheConnectionCard() {
+        show()
+        val zone = rule.onNodeWithText("Server time zone").performScrollTo().fetchSemanticsNode().boundsInRoot.left
+        val title = rule.onNodeWithText("Connection").fetchSemanticsNode().boundsInRoot.left
+        assertEquals(title, zone, 1f)
+    }
+
+    @Test
+    fun aPaletteOrTabsThatCannotChangeNowLineUpWithTheirHeading() {
+        show(
+            palette = PaletteChoice(Palette.GRAPHITE, choose = null),
+            tabs = TabsChoice(listOf("today" to "Today"), listOf("today"), choose = null)
+        )
+        val heading = rule.onNodeWithText("Appearance").performScrollTo().fetchSemanticsNode().boundsInRoot.left
+        val palette = rule.onNodeWithText("Palette").fetchSemanticsNode().boundsInRoot.left
+        assertEquals(heading, palette, 1f)
+        val bar = rule.onAllNodesWithText("Bottom bar")
+        bar[1].performScrollTo()
+        assertEquals(bar[0].fetchSemanticsNode().boundsInRoot.left, bar[1].fetchSemanticsNode().boundsInRoot.left, 1f)
     }
 
     @Test

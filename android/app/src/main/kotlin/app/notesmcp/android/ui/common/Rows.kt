@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeLine
@@ -244,9 +245,16 @@ internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry))
 
 /** A label with its value on one line, for the item page's details; [problem] says a rule the value breaks. */
 @Composable
-fun FieldRow(label: String, value: String, modifier: Modifier = Modifier, problem: String? = null) {
+fun FieldRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    problem: String? = null,
+    /** The row's own side margin: a page's; none inside a card or section that already has one. */
+    inset: Dp = Spacing.lg
+) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        modifier.fillMaxWidth().padding(horizontal = inset, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         AppText(
