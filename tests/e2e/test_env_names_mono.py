@@ -43,6 +43,7 @@ def _plain_names(
         if pages:
             # Agents shows its tiles once a key exists.
             page.goto(f"{server.base_url}/settings?tab=keys")
+            page.get_by_role("button", name="New key").click()
             page.fill("#mint-form input[name=label]", "claude")
             page.get_by_role("button", name="Create key").click()
             expect(page.get_by_label("New API key")).to_be_visible()

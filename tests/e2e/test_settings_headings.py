@@ -30,7 +30,7 @@ def _flow(server: Server) -> dict[str, Any]:
             ("profile", "Sign-in password"),
             ("network", "Where can NotesMCP be reached from?"),
             ("signin", "Signed-in browsers"),
-            ("keys", "Create a key"),
+            ("keys", "Your keys"),
             ("master", "Master key"),
             ("webhooks", "Webhooks"),
         ):

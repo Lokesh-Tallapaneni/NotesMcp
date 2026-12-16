@@ -22,8 +22,8 @@ def _flow(server: Server) -> dict[str, object]:
         page.goto(f"{server.base_url}/settings/login?next=/settings?tab=keys")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.keyboard.press("Enter")
-        page.locator("#mint-form").wait_for()
         for label in ("ci-agent", "other"):
+            page.get_by_role("button", name="New key").click()
             page.fill("#mint-form input[name=label]", label)
             page.get_by_role("button", name="Create key").click()
             page.locator("tr", has_text=label).wait_for()

@@ -90,9 +90,9 @@ async def test_s05_config_snippet_scrolls_inside_its_box(locked: Server) -> None
 async def test_s06_radios_sit_inside_a_label_with_a_24px_hit_area(locked: Server) -> None:
     out = await _run(
         locked,
-        "/settings?tab=keys",
+        "/settings?tab=signin",
         "[...document.querySelectorAll('input[type=radio], input[type=checkbox]')].filter(i => i.offsetParent && i.getBoundingClientRect().width < 24).map(i => { const l = i.labels[0] || i.closest('label'); return [i.name + ':' + i.type + ':' + i.id, l ? Math.round(l.getBoundingClientRect().height) : 0]; })",
-        "input[name=kind]",
+        "input[name=gate]",
     )
     assert out and all(h >= 24 for _, h in out), out
 

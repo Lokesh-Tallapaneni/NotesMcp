@@ -162,6 +162,15 @@
     ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
+  // Scopes in the words of what a key may do; the table shows the same words.
+  var SCOPE_CHOICES = [
+    ["read", "Read only", "Finds and reads notes and tasks. Changes nothing."],
+    ["write", "Read and change", "Also adds, edits and completes items."],
+    ["admin", "Everything", "Also manages keys, sources and settings. It cannot be limited to projects."]
+  ];
+  function choiceCards(name, choices, picked) {
+    return choices.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="' + name + '" value="' + c[0] + '"' + (c[0] === picked ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("");
+  }
   function fetchKeys() {
     return Promise.all([NM.server.settings.apiKeys(), NM.server.projects.all()]).then(function (r) {
       return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
@@ -204,30 +213,37 @@
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
-  // Stored scopes stay lower case; the page shows them as the Expires choices read.
-  var SCOPE_WORDS = { read: "Read", write: "Write", admin: "Admin" };
+  var SCOPE_WORDS = SCOPE_CHOICES.reduce(function (m, c) { m[c[0]] = c[1]; return m; }, {});
+  // Asked in the order a person decides: what the key is for, what it may do, then its name and expiry.
+  function openMint() {
+    var dlg = $("mint-dialog");
+    dlg.innerHTML = '<form id="mint-form"><h2 class="h2 u-text-18" id="mint-h">New key</h2>' +
+      '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' + choiceCards("kind", KIND_CHOICES, "agent") + "</fieldset>" +
+      '<fieldset class="s-31706c9" id="mint-scope"><legend class="s-22f4c29">What may it do?</legend>' + choiceCards("scope", SCOPE_CHOICES, "write") + "</fieldset>" +
+      '<div class="mint-name-row">' + field("Name", '<input class="field" name="label" autocomplete="off" required placeholder="Claude on my laptop">') +
+      field("Expires", '<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select>') + "</div>" +
+      '<details class="mint-limits" data-limits-more><summary>Limit to some projects or actions</summary>' + limitsFields(keyData, null, false) + "</details>" +
+      '<p class="due-over" role="alert" data-form-err></p>' +
+      '<div class="s-b82508e"><button type="button" class="btn quiet" data-mint-cancel>Cancel</button><button type="submit" class="btn primary">Create key</button></div></form>';
+    dlg.showModal();
+    dlg.querySelector("input[name=kind]:checked").focus();
+  }
   function paintKeys(d) {
     keyData = d;
     var html = "";
     if (d.fence_notice) html += '<p class="status-chip" id="fence-notice" role="status" title="' + NM.esc(d.fence_notice) + '"><span>' + NM.esc(d.fence_notice) + "</span></p>";
     if (minted) html += '<div class="panel s-ec21eec"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><textarea class="field mono key-token" rows="2" readonly aria-label="New API key">' + NM.esc(minted.token) + '</textarea><button type="button" class="btn u-mt-8" data-key-copy data-label="' + NM.esc(minted.label) + '">Copy key</button></div>';
-    html += '<form id="mint-form" class="panel s-bfac220"><h2 class="h2">Create a key</h2>' +
-      '<label class="s-fae00db">Label<input class="field" name="label" autocomplete="off" required></label>' +
-      '<label class="s-fae00db">Scope<select class="field" name="scope"><option value="read">Read</option><option value="write" selected>Write</option><option value="admin">Admin</option></select></label>' +
-      '<label class="s-fae00db">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
-      '<fieldset class="s-31706c9" id="mint-kind"><legend class="s-22f4c29">What is it for?</legend>' +
-      KIND_CHOICES.map(function (c) { return '<label class="panel kind-card"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' class="s-c00d391"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
-      "</fieldset>" + limitsFields(d, null, true) + '<button class="btn primary" type="submit">Create key</button></form>';
+    html += '<div class="section-head head-tools"><h2 class="h2">Your keys</h2><button type="button" class="btn primary" data-mint-open>New key</button></div>';
     // Revoked and expired keys wait behind one button, so the keys that work are what the table shows.
     var dead = d.items.filter(function (k) { return k.revoked_at || k.expired; });
     var shown = showDead ? d.items : d.items.filter(function (k) { return !(k.revoked_at || k.expired); });
     var deadWord = dead.some(function (k) { return !k.revoked_at; }) ? "revoked and expired" : "revoked";
     var deadBtn = dead.length ? '<button type="button" class="btn quiet u-mt-8" data-show-dead aria-expanded="' + showDead + '">' + (showDead ? "Hide " + deadWord : "Show " + deadWord + " (" + dead.length + ")") + "</button>" : "";
-    html += shown.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + shown.map(function (k) {
+    html += shown.length ? '<div class="panel u-scroll-x"><table class="grid stack-grid"><thead><tr><th>Key</th><th>May do</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + shown.map(function (k) {
       var dead = k.revoked_at || k.expired;
       var reach = k.reach;
       return "<tr" + (dead ? ' class="s-7bdef09"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span>" + (reach ? '<div class="meta">' + NM.esc(reach) + "</div>" : "") + "</td><td>" + NM.esc(SCOPE_WORDS[k.scope] || k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + NM.cellLabel("Last used") + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">Never</span>') + "</td><td>" + NM.cellLabel("Expires") + (k.revoked_at ? "Revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "Never") + '</td><td class="s-54c2afb">' + (dead ? "" : '<div class="key-actions">' + (k.kind === "agent" ? '<button class="btn quiet" data-edit-limits="' + NM.esc(k.prefix) + '">Edit limits</button>' : "") + '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button></div>') + "</td></tr>";
-    }).join("") + "</tbody></table></div>" + deadBtn : (dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet.</div>');
+    }).join("") + "</tbody></table></div>" + deadBtn : (dead.length ? '<div class="empty">No keys in use.</div>' + deadBtn : '<div class="empty">No keys yet. Make one for each AI tool or app that connects from another computer.</div>');
     pane.innerHTML = html;
   }
 
@@ -339,10 +355,10 @@
   orient();
   if (vertical.addEventListener) vertical.addEventListener("change", orient);
 
-  // Limits are for agent keys; a person's app key reaches everything its scope allows.
+  // Limits are for agent keys below Everything; any other key reaches all its scope allows.
   document.addEventListener("change", function (e) {
-    var form = e.target.name === "kind" && e.target.closest("#mint-form");
-    if (form) form.querySelector("fieldset[data-limits]").hidden = e.target.value !== "agent";
+    var form = (e.target.name === "kind" || e.target.name === "scope") && e.target.closest("#mint-form");
+    if (form) form.querySelector("[data-limits-more]").hidden = form.elements.kind.value !== "agent" || form.elements.scope.value === "admin";
   });
 
   document.addEventListener("submit", function (e) {
@@ -427,6 +443,9 @@
     var acc = fs && e.target.closest("[data-access]");
     if (acc) { acc.parentNode.querySelectorAll("[data-access]").forEach(function (b) { b.setAttribute("aria-pressed", b === acc ? "true" : "false"); }); return; }
     if (fs && e.target.matches("[data-limit-actions]")) { fs.querySelector("[data-limit-groups]").hidden = !e.target.checked; return; }
+    if (e.target.closest("[data-mint-open]")) { openMint(); return; }
+    var mdlg = $("mint-dialog");
+    if (e.target.closest("[data-mint-cancel]") || e.target === mdlg) { mdlg.close(); return; }
     var ldlg = $("limits-dialog");
     if (e.target.closest("[data-limits-cancel]") || e.target === ldlg) { ldlg.close(); return; }
     var r = e.target.closest("[data-revoke]");
@@ -473,7 +492,9 @@
   function failIn(f) {
     return function (err) {
       var name = err && err.details && err.details.field, el = name && f.elements[name];
-      if (!el || !el.setAttribute) { fail(err); return; }
+      // A form in a dialog says it there: the page's own error line sits under the dialog.
+      var box = f.querySelector("[data-form-err]");
+      if (!el || !el.setAttribute) { if (box) box.textContent = err.message; else fail(err); return; }
       var id = f.id + "-" + name + "-err", p = document.getElementById(id);
       if (!p) { p = document.createElement("p"); p.id = id; p.className = "due-over field-err"; p.setAttribute("role", "alert"); (el.closest("label") || el).after(p); }
       p.textContent = err.message;
@@ -484,6 +505,8 @@
   }
   function clearFieldErrors(f) {
     f.querySelectorAll(".field-err").forEach(function (p) { p.remove(); });
+    var box = f.querySelector("[data-form-err]");
+    if (box) box.textContent = "";
     f.querySelectorAll("[aria-invalid]").forEach(function (el) { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); });
   }
   document.addEventListener("submit", function (e) {
@@ -506,8 +529,18 @@
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       var body = { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days };
-      if (body.kind === "agent") Object.assign(body, readLimits(f));
-      NM.server.settings.mintApiKey(body).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+      if (body.kind === "agent" && body.scope !== "admin") Object.assign(body, readLimits(f));
+      NM.server.settings.mintApiKey(body).then(function (m) {
+        // Closing gives focus back to New key, so Copy takes it once the dialog has gone.
+        var dlg = $("mint-dialog"), gone = new Promise(function (ok) { dlg.addEventListener("close", ok, { once: true }); });
+        dlg.close();
+        minted = m;
+        return Promise.all([keys(), gone]);
+      }).then(function () {
+        minted = null;
+        var copy = pane.querySelector("[data-key-copy]");
+        if (copy) copy.focus();
+      }).catch(fail);
     } else if (f.id === "limits-form") {
       var save = f.querySelector('[type="submit"]');
       save.disabled = true;

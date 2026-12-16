@@ -700,14 +700,6 @@
   padding: 24px !important;
   margin: 16px 0 !important;
 }
-.s-bfac220 {
-  padding: 16px !important;
-  margin-bottom: 16px !important;
-  display: flex !important;
-  gap: 8px !important;
-  flex-wrap: wrap !important;
-  align-items: end !important;
-}
 .s-bfd95d9 {
   padding: 14px !important;
   overflow: auto !important;
@@ -5097,9 +5089,20 @@ h2.palette-head {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-/* The key form lays its fields in a wrapping row; its title takes a line of its own. */
-#mint-form > h2 {
-  flex: 0 0 100%;
+/* A new key's name and expiry share a row; the optional limits fold under one line. */
+.mint-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+.mint-name-row > label {
+  flex: 1 1 180px;
+}
+.mint-limits > summary {
+  cursor: pointer;
+  min-height: 24px;
+  color: var(--ink-2);
 }
 /* What an agent key may reach: project rows, then the action groups, one per line. */
 .key-limits {

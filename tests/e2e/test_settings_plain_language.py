@@ -49,11 +49,12 @@ def _access_and_keys(server: Server) -> dict[str, Any]:
         page.reload()
         out["choice_kept"] = page.locator("input[name=gate][value=signed-in]").is_checked()
         page.get_by_role("tab", name="API keys").click()
+        page.get_by_role("button", name="New key").click()
         expect(page.locator("#mint-form")).to_be_visible()
         out["expiry_options"] = page.locator(
             "#mint-form select[name=days] option"
         ).all_inner_texts()
-        out["cards"] = page.locator("#mint-form .kind-card").count()
+        out["cards"] = page.locator("#mint-kind .kind-card").count()
         page.fill("#mint-form input[name=label]", "readable key")
         page.select_option("#mint-form select[name=days]", "30")
         page.get_by_role("button", name="Create key").click()
