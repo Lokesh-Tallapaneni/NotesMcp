@@ -7349,3 +7349,10 @@ body[data-page="notes"] .note-tools {
   min-height: 24px;
   color: var(--ink-2);
 }
+/* The automatic master key warning: one line, hidden for a week from the page head. */
+html[data-auto-key-hidden] .auto-key-banner {
+  display: none;
+}
+.auto-key-banner b {
+  font-weight: var(--fw-medium);
+}

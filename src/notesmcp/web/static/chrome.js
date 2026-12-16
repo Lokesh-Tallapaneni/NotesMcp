@@ -170,6 +170,13 @@
         if (e.key === "Escape") toggle(false);
       });
     }
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-auto-key-hide]")) return;
+      try { localStorage.setItem("nm-auto-key-hidden-until", String(Date.now() + 7 * 86400000)); } catch (x) {}
+      document.documentElement.setAttribute("data-auto-key-hidden", "");
+      var main = document.getElementById("main");
+      if (main) main.focus();
+    });
     var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
     if (dark && dark.addEventListener) dark.addEventListener("change", function () { if (NM.themeChoice() === "system") NM.setTheme("system"); });
     wireRailTips(side);

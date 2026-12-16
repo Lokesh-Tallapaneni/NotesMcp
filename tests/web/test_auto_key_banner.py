@@ -30,7 +30,11 @@ def test_auto_banner_renders_on_top_level_pages(tmp_path: Path, path: str) -> No
     assert "auto-key-banner" in r.text, (
         f"banner missing on {path} — operators on first boot would not see the warning"
     )
-    assert "Auto-generated master key in use" in r.text
+    assert "NotesMCP made its own master key" in r.text
+    # A lasting warning is a polite status that leads to the tab where it is fixed.
+    line = r.text.split("auto-key-banner", 1)[1][:300]
+    assert 'role="status"' in line and 'role="alert"' not in line
+    assert 'href="/settings?tab=master"' in r.text
 
 
 def test_no_banner_when_master_key_source_is_env() -> None:

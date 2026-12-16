@@ -12,6 +12,10 @@
   try { saved = localStorage.getItem('nm-theme'); } catch(e) {}
   var theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.setAttribute('data-theme', theme);
+  // Hidden before the first paint, so the page does not jump when the warning goes.
+  var until = 0;
+  try { until = Number(localStorage.getItem('nm-auto-key-hidden-until')) || 0; } catch(e) {}
+  if (until > Date.now()) document.documentElement.setAttribute('data-auto-key-hidden', '');
 })();
 </script>
 <link rel="stylesheet" href="/static/ds.css?v={{ asset_v }}">
