@@ -147,7 +147,7 @@ class ListKeysTest {
 
     @Test
     fun `archived items with ids like the fixed rows get keys of their own`() {
-        assertUnique(framed { archiveRows(TRICKY.map(::note), CatalogUiState(), {}, ANY, ANY) }, TRICKY.size + 3)
+        assertUnique(framed { archiveRows(TRICKY.map(::note), ANY, ANY) }, TRICKY.size + 2)
     }
 
     @Test

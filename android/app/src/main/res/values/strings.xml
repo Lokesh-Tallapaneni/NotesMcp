@@ -1138,6 +1138,7 @@
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
     <string name="archive_empty_title">Empty the archive</string>
+    <string name="archive_actions">Archive actions</string>
     <plurals name="archive_delete_question">
         <item quantity="one">Delete %1$d item for good?</item>
         <item quantity="other">Delete %1$d items for good?</item>

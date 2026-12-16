@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,6 +57,33 @@ class ArchiveDeleteTest {
         }
         rule.onNodeWithText("Delete for good").assertIsNotEnabled().performClick()
         assertEquals(0, deletes)
+        assertEquals(1, explained)
+    }
+
+    @Test
+    fun emptyTheArchiveIsInTheHeaderMenuNotAtopTheList() {
+        var asked = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { ArchiveMenu(adminAvailable = true, {}) { asked++ } }
+        }
+        rule.onNodeWithText("Empty the archive").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Archive actions").performClick()
+        rule.onNodeWithText("Empty the archive").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aKeyWithoutAdminIsToldInsteadOfEmptying() {
+        var asked = 0
+        var explained = 0
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                ArchiveMenu(adminAvailable = false, { explained++ }) { asked++ }
+            }
+        }
+        rule.onNodeWithContentDescription("Archive actions").performClick()
+        rule.onNodeWithText("Empty the archive").performClick()
+        assertEquals(0, asked)
         assertEquals(1, explained)
     }
 }
