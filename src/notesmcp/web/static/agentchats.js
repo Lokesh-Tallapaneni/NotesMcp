@@ -8,8 +8,8 @@
   var MARK = W.MARK, HOP_LIMIT = W.HOP_LIMIT, MODE_WORDS = W.MODE_WORDS, hasTag = W.hasTag, statusLine = W.statusLine;
   var noAnswer = W.noAnswer, worstStatus = W.worstStatus, folderName = W.folderName, previewText = W.previewText;
   var switchQuestion = W.switchQuestion, waitingText = W.waitingText, clock = W.clock, when = W.when, chipColours = W.chipColours;
-  var nameChip = W.nameChip, between = W.between, bodyHtml = W.bodyHtml, roleHtml = W.roleHtml, stepHtml = W.stepHtml;
-  var stepCount = W.stepCount, stepsLine = W.stepsLine;
+  var nameChip = W.nameChip, between = W.between, bodyHtml = W.bodyHtml, roleHtml = W.roleHtml;
+  var stepCount = W.stepCount, stepsLine = W.stepsLine, stepsHtml = W.stepsHtml;
   var AT_BOTTOM = 48;
   // Whether the last visit had chats, so the panel takes its place before the list loads.
   var SEEN_KEY = "nm.agentChats.any";
@@ -29,6 +29,26 @@
     var lists = null, openId = null, paintedId = null, view = null, progress = {}, paintedAnswering = false, replyTo = null, picked = {}, unseen = 0, ticker = null, pending = {};
     // The Archived shelf the person opened stays open when the list redraws.
     var archivedOpen = false;
+    // Helpers whose own steps you opened in a live answer, kept open as it is drawn again.
+    var helperOpen = {};
+    // The Agents | Groups lists, drawn into the list body; a conversation picked there opens here.
+    var dirTop = document.createElement("div"), dirAdd = document.createElement("span"), dirHost = document.createElement("div");
+    dirTop.className = "ac-dir-top"; dirAdd.className = "ac-dir-add"; dirHost.className = "ac-dir-body";
+    var searchBox = document.createElement("input");
+    searchBox.type = "search"; searchBox.className = "field"; searchBox.autocomplete = "off";
+    searchBox.setAttribute("data-ac-search", "");
+    var directory = NM.agentDirectory.create({ top: dirTop, add: dirAdd, search: searchBox, body: dirHost }, {
+      rowHtml: rowHtml,
+      openChat: openChat,
+      scopeChanged: function () { if (searching()) runSearch(); },
+      canAddAgent: canAddAgent,
+      newAgent: function () { sessions.newAgent(); },
+      newGroup: function () { newChat(); },
+      archivedRow: function (c) { return archivedRow(c); },
+      open: function (id) { open(id); },
+      archivedOpen: function () { return archivedOpen; },
+      changed: function () { loadList(); }
+    });
 
     function members() { return view ? view.chat.members : []; }
     function nameMap() {
@@ -36,12 +56,18 @@
       members().forEach(function (m) { out[m.prefix] = m.name; });
       return out;
     }
+    /* The chat open in the chat pane, as the list knows it, or null. */
+    function openChat() {
+      if (!openId) return null;
+      if (view && view.chat.id === openId) return view.chat;
+      return allChats().concat(lists ? lists.archived : []).filter(function (c) { return c.id === openId; })[0] || null;
+    }
     function allChats() { return lists ? lists.recent.concat(lists.older) : []; }
     function soon(key, fn) { clearTimeout(pending[key]); pending[key] = setTimeout(fn, 150); }
 
     /* ---------------- the chat list ---------------- */
     function loadList() {
-      return NM.server.agentChats.chats().then(function (d) { lists = d; paintList(); }, function (err) {
+      return Promise.all([NM.server.agentChats.chats(), directory.load()]).then(function (r) { lists = r[0]; paintList(); }, function (err) {
         if (err.status === 403) { root.hidden = true; return; }
         root.hidden = false;
         listHost.innerHTML = '<p class="status-chip" role="status"><span>Chats did not load: ' + NM.esc(err.message) + "</span></p>";
@@ -52,20 +78,25 @@
       var state = m && m.state ? m.state : chat.kind === "direct" ? "elsewhere" : "group";
       return '<span class="as-dot as-' + NM.esc(state) + '" aria-hidden="true">' + (state === "failed" ? "✕" : chat.kind === "direct" ? "" : chat.kind === "pair" ? "⇄" : "#") + "</span>";
     }
-    function rowHtml(chat) {
+    /* A chat's row. ``o.own`` draws a conversation on its agent's or group's page, where the page says
+       whose it is: its ``o.title``, no dot, and a last line only for ``o.note`` (Running or waiting) and
+       ``o.noteHtml`` (its live CPU and memory). */
+    function rowHtml(chat, o) {
+      o = o || {};
       var need = chat.asking ? "Asks you" : waitingText(chat.waiting);
       var badge = need ? '<span class="ac-badge">' + NM.esc(need) + "</span>" : "";
       var paused = chat.paused ? '<span class="meta"> · paused</span>' : "";
       var paths = chat.members.map(function (m) { return m.workdir; }).filter(Boolean).filter(function (w, i, all) { return all.indexOf(w) === i; }).sort().join(", ");
       // The state and the full folder in words: a dot's colour says nothing alone, and a phone has no hover.
-      var where = [rowState(chat), paths].filter(Boolean).join(" · ");
+      var where = o.own ? o.note || "" : [rowState(chat), paths].filter(Boolean).join(" · ");
+      var extraHtml = o.noteHtml || "";
       // Unread is a bold title and a dot, never a count: count badges mean "needs you" (approvals).
       var unread = chat.unread ? '<span class="ac-unread" aria-hidden="true"></span><span class="sr-only">Unread, </span>' : "";
-      return '<button type="button" class="ac-row' + (chat.unread ? " unread" : "") + '" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + dot(chat) +
-        '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(chat.title) + "</span>" + paused +
+      return '<button type="button" class="ac-row' + (chat.unread ? " unread" : "") + '" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + (o.own ? "" : dot(chat)) +
+        '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(o.title || chat.title) + "</span>" + paused +
         '<span class="meta ac-row-when">' + NM.esc(when(chat.last_activity_at)) + "</span></span>" +
         '<span class="ac-row-bottom"><span class="meta ac-row-preview">' + NM.esc(previewText(chat)) + "</span>" + badge + "</span>" +
-        (where ? '<span class="meta ac-row-where" title="' + NM.esc(where) + '">' + NM.esc(where) + "</span>" : "") + "</span></button>";
+        (where || extraHtml ? '<span class="meta ac-row-where"' + (o.own ? "" : ' title="' + NM.esc(where) + '"') + ">" + NM.esc(where) + extraHtml + "</span>" : "") + "</span></button>";
     }
     function rowState(chat) {
       if (chat.kind === "direct") return chat.members[0].state_text || "Runs outside this server";
@@ -74,32 +105,32 @@
       var running = managed.filter(function (m) { return m.state === "idle" || m.state === "working"; }).length;
       return running + " of " + managed.length + " running";
     }
+    // A signed-in person adds agents from any device; only Full access stays on the server's computer.
+    function canAddAgent() { return !!sessions.data(); }
     function canManage() { return !!(sessions.data() && sessions.data().can_manage); }
     function any() { return !!lists && (lists.recent.length + lists.older.length + lists.archived.length) > 0; }
-    /* The list's frame: head, search box, rows. Built once, so a refresh never drops what is typed. */
+    /* The list's frame: what waits for you, the tabs (or a page's header), the search box with the add
+       button beside it, then rows. Built once, so a refresh never drops what is typed. */
     function listShell() {
       if (listHost.querySelector("[data-ac-body]")) return;
-      listHost.innerHTML = "<div data-ac-head></div>" +
-        '<div class="ac-search"><input type="search" class="field" data-ac-search aria-label="Search chats" placeholder="Search chats" autocomplete="off">' +
-        '<button type="button" class="ac-search-scope" data-ac-unscope hidden></button></div><div data-ac-body></div>';
+      listHost.innerHTML = '<h2 class="sr-only" id="h-chats">Chats</h2><div data-ac-head></div><div data-ac-top></div>' +
+        '<div class="ac-search"><span data-ac-box></span><button type="button" class="ac-search-scope" data-ac-unscope hidden></button></div><div data-ac-body></div>';
+      listHost.querySelector("[data-ac-top]").appendChild(dirTop);
+      var row = listHost.querySelector("[data-ac-box]");
+      row.replaceWith(searchBox);
+      searchBox.after(dirAdd);
     }
     function paintList() {
-      var can = canManage();
-      var head = '<div class="ac-list-head"><h2 class="h2" id="h-chats">Chats</h2><span class="hstack">' +
-        (can ? '<button type="button" class="btn quiet" data-ac-new-agent>New agent</button>' : "") +
-        '<button type="button" class="btn" data-ac-new-chat>New chat</button></span></div>';
-      var recent = lists.recent.map(rowHtml).join("");
-      var olderOpen = lists.older.some(function (c) { return c.id === openId; }) ? " open" : "";
-      var older = lists.older.length ? '<details class="ac-older"' + olderOpen + '><summary class="meta">Older chats (' + lists.older.length + ")</summary>" + lists.older.map(rowHtml).join("") + "</details>" : "";
-      var archived = lists.archived.length ? '<details class="ac-older" data-ac-archived' + (archivedOpen ? " open" : "") + '><summary class="meta">Archived (' + lists.archived.length + ")</summary>" + lists.archived.map(archivedRow).join("") + "</details>" : "";
       // With no agent there is nothing to chat with: no panel (the page's empty state offers New agent).
       remember(any());
       root.hidden = !any();
       if (!any()) { listHost.innerHTML = ""; return; }
       listShell();
-      listHost.querySelector("[data-ac-head]").innerHTML = head + queueHtml();
-      if (!searching()) listHost.querySelector("[data-ac-body]").innerHTML = '<nav class="ac-rows" aria-label="Chats">' + recent + older + archived + "</nav>";
-      // The chat a link names wins over the newest one.
+      listHost.querySelector("[data-ac-head]").innerHTML = queueHtml();
+      var body = listHost.querySelector("[data-ac-body]");
+      if (!searching() && dirHost.parentNode !== body) { body.innerHTML = ""; body.appendChild(dirHost); }
+      directory.paint();
+      // The chat a link names wins over the newest one; the list stays on the cards beside it.
       var first = start || (lists.recent[0] || lists.older[0] || {}).id;
       if (!openId && first && NM.atLeast("panes").matches) open(first, { replace: true });
     }
@@ -115,12 +146,16 @@
       if (!searching()) { body.removeAttribute("aria-busy"); paintList(); return; }
       // The old rows dim in place while the server answers, so the list never jumps.
       body.setAttribute("aria-busy", "true");
-      NM.server.agentChats.search(search.q, search.chat && search.chat.id).then(function (d) {
+      var within = search.chat ? null : directory.within();
+      NM.server.agentChats.search(search.q, search.chat && search.chat.id, within).then(function (d) {
         if (mine !== search.seq || !searching()) return;
         body.removeAttribute("aria-busy");
-        body.innerHTML = d.items.length
-          ? '<nav class="ac-rows" aria-label="Search results">' + d.items.map(hitHtml).join("") + "</nav>"
-          : '<p class="empty">No messages match “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
+        // Names that match come first (the agents, groups or conversations of where you search), then messages.
+        var names = search.chat ? "" : directory.matchesHtml(search.q);
+        var hits = d.items.length ? '<p class="meta ac-dir-label">Messages · ' + d.items.length + "</p>" + d.items.map(hitHtml).join("") : "";
+        body.innerHTML = names || hits
+          ? '<nav class="ac-rows" aria-label="Search results">' + names + hits + "</nav>"
+          : '<p class="empty">Nothing matches “' + NM.esc(search.q) + "”" + (search.chat ? " in " + NM.esc(search.chat.title) : "") + ".</p>";
       }, function (err) {
         if (mine !== search.seq) return;
         body.removeAttribute("aria-busy");
@@ -206,6 +241,10 @@
         r.toggleAttribute("aria-current", here);
         if (here && r.closest(".ac-older")) r.closest(".ac-older").open = true;
       });
+      // The list stays where the person is; only a hit or a link moves it to the chat's agent or group.
+      var chat = openChat();
+      if (chat && o && o.reveal) directory.reveal(chat);
+      else if (directory.ready() && !searching()) directory.paint();
       return loadView(true);
     }
     function back() {
@@ -459,7 +498,7 @@
         var p = progress[agentId], secs = Math.round((Date.now() - p.since) / 1000);
         // While it runs the steps are open, so you see what it is doing; the answer folds them.
         var steps = p.order.length ? '<details class="ac-steps" open><summary class="meta">' + NM.esc(stepsLine(p)) + '</summary><ol class="ac-step-list">' +
-          p.order.map(function (id) { return stepHtml(p.steps[id]); }).join("") + (p.more ? '<li class="meta">and ' + p.more + " more</li>" : "") + "</ol></details>" : "";
+          stepsHtml(p.order.map(function (id) { return p.steps[id]; }), helperOpen) + (p.more ? '<li class="meta">and ' + p.more + " more</li>" : "") + "</ol></details>" : "";
         var thinking = p.thinking ? '<details class="ac-thinking"><summary class="meta">Thinking (as shared by the agent)</summary><div class="ac-thought">' + NM.esc(p.thinking) + "</div></details>" : "";
         return '<article class="ac-post ac-agent ac-live" data-progress="' + NM.esc(agentId) + '" aria-busy="true"><div class="ac-meta"><b>' + agentChip(agentId) +
           '</b> <span class="meta" data-ac-elapsed>is answering… ' + NM.agentSessions.elapsed(secs) + "</span>" + stopHtml(agentId) + "</div>" + thinking + steps +
@@ -554,7 +593,7 @@
       var working = members().filter(function (m) { return m.state === "working"; })[0];
       var reachable = members().filter(function (m) { return m.state !== "removed"; });
       if (box) {
-        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.title : "the chat") + " (@ to tag, [[ for a note)";
+        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.members[0].name : "the chat") + " (@ to tag, [[ for a note)";
         box.disabled = !reachable.length;
         chatHost.querySelector(".ac-compose [type=submit]").disabled = !reachable.length;
       }
@@ -626,9 +665,12 @@
     /* ---------------- dialogs: new chat, edit a message ---------------- */
     function newChat() {
       // Only agents that can still get messages; a removed agent's chat stays readable but is not offered.
-      var agents = allChats().filter(function (c) { return c.kind === "direct" && c.members[0].state !== "removed"; }).map(function (c) { return c.members[0]; });
-      newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-text-18">New chat</h2>' +
-        '<p class="meta">A chat with several agents. Tag one with @ to ask only that one; the others still read along.</p>' +
+      // One per agent: an agent with several conversations has several direct chats.
+      var seen = {};
+      var agents = allChats().filter(function (c) { return c.kind === "direct" && c.members[0].state !== "removed"; }).map(function (c) { return c.members[0]; })
+        .filter(function (m) { if (seen[m.prefix]) return false; seen[m.prefix] = true; return true; });
+      newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-text-18">New group</h2>' +
+        '<p class="meta">Several agents in one conversation. Tag one with @ to ask only that one; the others still read along. A group can have many conversations.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Launch plan"></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">Agents</legend>' + (agents.length ? agents.map(function (m) {
           return '<label class="ac-pick"><input type="checkbox" name="members" value="' + NM.esc(m.prefix) + '"> ' + NM.esc(m.name) + "</label>";
@@ -637,7 +679,7 @@
         '<button type="button" data-ac-new-mode="approve" aria-pressed="true">Approve each</button><button type="button" data-ac-new-mode="auto" aria-pressed="false">Auto</button></div>' +
         '<p class="meta" data-ac-new-note>You see each message one agent sends another before it is sent.</p></fieldset>' +
         '<p class="due-over" id="ac-new-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Start chat</button></div></form>';
+        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Make group</button></div></form>';
       newDialog.showModal();
       newDialog.querySelector("[name=name]").focus();
     }
@@ -715,7 +757,7 @@
       var err = document.getElementById("ac-new-err");
       if (!picked.length) { err.textContent = "Pick at least one agent."; return; }
       go.disabled = true;
-      NM.server.agentChats.create({ name: form.elements.name.value.trim(), members: picked, mode: mode }).then(function (chat) {
+      NM.server.agentGroups.create({ name: form.elements.name.value.trim(), members: picked, mode: mode }).then(function (chat) {
         newDialog.close();
         NM.toast("Started: " + chat.title);
         return loadList().then(function () { open(chat.id); });
@@ -1079,11 +1121,12 @@
     root.addEventListener("toggle", function (e) {
       var box = e.target;
       if (box.hasAttribute && box.hasAttribute("data-ac-archived")) { archivedOpen = box.open; return; }
+      if (box.hasAttribute && box.hasAttribute("data-ac-helper")) { helperOpen[box.getAttribute("data-ac-helper")] = box.open; return; }
       if (!box.open || !box.hasAttribute || !box.hasAttribute("data-ac-steps") || box.dataset.loaded) return;
       box.dataset.loaded = "1";
       var list = box.querySelector("ol");
       NM.server.agentChats.steps(box.getAttribute("data-ac-steps")).then(function (r) {
-        list.innerHTML = r.items.map(stepHtml).join("");
+        list.innerHTML = stepsHtml(r.items);
       }, function (err) { delete box.dataset.loaded; list.innerHTML = '<li class="due-over">' + NM.esc(err.message) + "</li>"; });
     }, true);
     root.addEventListener("input", function (e) {
@@ -1109,6 +1152,7 @@
     });
     NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", loadList); });
     NM.onLive("agent_progress", onProgress);
+    NM.onLive("agent_usage", function (ev) { directory.onUsage(ev); });
     // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
     NM.live.background.push(function () { soon("list", loadList); if (openId) soon("view", loadView); });
 
@@ -1131,7 +1175,7 @@
     window.addEventListener("resize", fitPhone);
     if (seenBefore()) { root.hidden = false; listHost.innerHTML = '<div class="empty">Loading…</div>'; }
     if (opts && opts.autoload !== false) load();
-    return { load: load, any: any, seenBefore: seenBefore, canManage: canManage, newAgent: function () { sessions.newAgent(); } };
+    return { load: load, any: any, seenBefore: seenBefore, canManage: canManage, canAddAgent: canAddAgent, newAgent: function () { sessions.newAgent(); } };
   }
 
   NM.agentChats = { hasTag: hasTag, switchQuestion: switchQuestion, statusLine: statusLine, noAnswer: noAnswer, previewText: previewText, waitingText: waitingText, worstStatus: worstStatus, mount: mount };

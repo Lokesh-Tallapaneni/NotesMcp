@@ -46,6 +46,10 @@ _READ_KINDS: Final = frozenset({"read", "search", "think"})
 _EDIT_KINDS: Final = frozenset({"edit", "delete", "move"})
 _OK_STOPS: Final = frozenset({"end_turn", "max_tokens", "max_turn_requests"})
 _ACP_OUTCOMES: Final[dict[str, StepOutcome]] = {"completed": "done", "failed": "failed"}
+# Hermes titles its helper call "delegate_task: 2 tasks: <first goal>".
+_DELEGATE_TITLE: Final = re.compile(
+    r"delegate_task\b:?\s*(?:(?P<count>\d+) tasks?:)?\s*(?P<about>.*)", re.S
+)
 # ACP tool kinds as the Claude Code tool names ``step_label`` knows.
 _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "Edit",
                      "execute": "Bash", "search": "Grep"}  # fmt: skip
@@ -111,8 +115,25 @@ def _models(result: dict[str, Any]) -> tuple[tuple[ModelChoice, ...], str | None
     return choices, str(current) if current else None
 
 
+def _helper_label(title: str) -> str | None:
+    """``Started a helper: <task>`` for Hermes' ``delegate_task`` title, else None.
+
+    Over ACP Hermes runs helpers in the background: the call ends once they are sent off, and their
+    results come back at the start of the agent's next turn, so the step says it started them.
+    """
+    match = _DELEGATE_TITLE.match(title)
+    if match is None:
+        return None
+    count, about = int(match["count"] or 1), " ".join(match["about"].split())
+    started = "Started a helper" if count == 1 else f"Started {count} helpers"
+    return f"{started}: {about}" if about else started
+
+
 def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
     """A step label from an ACP tool call's kind, location and input, never its output."""
+    helper = _helper_label(title)
+    if helper is not None:
+        return helper
     if MCP_SERVER_NAME in title.lower():
         name = title.lower().split(MCP_SERVER_NAME, 1)[1].strip("_-:. ")
         return f"NotesMCP: {name}" if name else "NotesMCP"
@@ -126,6 +147,14 @@ def _acp_label(update: dict[str, Any], title: str, raw: dict[str, Any]) -> str:
     return step_label(tool, args)
 
 
+def _chunk_text(update: dict[str, Any], kind: str) -> str:
+    """The text an ``agent_message_chunk`` carries, else empty."""
+    content = update.get("content") or {}
+    if kind != "agent_message_chunk" or content.get("type") != "text":
+        return ""
+    return str(content.get("text") or "")
+
+
 class AcpRuntime:
     """One ACP session; see ``runtime.Runtime``."""
 
@@ -137,6 +166,9 @@ class AcpRuntime:
         self._rpc: JsonRpc | None = None
         self._can_load = False
         self._turn_text: list[str] = []
+        self._earlier: list[str] = []
+        self._last_update = ""
+        self._turn_ended = False
         self._sent_to: set[str] = set()
         self._in_turn = False
         self._stopping = False
@@ -162,6 +194,10 @@ class AcpRuntime:
     @property
     def alive(self) -> bool:
         return self._child.alive
+
+    @property
+    def pid(self) -> int | None:
+        return self._child.pid
 
     def _program(self) -> tuple[str, ...]:
         return self._spec.require_program(self._config.program)
@@ -253,7 +289,9 @@ class AcpRuntime:
         if method != "session/update" or not self._in_turn:
             return
         update = params.get("update") or {}
-        kind = update.get("sessionUpdate")
+        kind = str(update.get("sessionUpdate") or "")
+        self._mark_turn_end(kind, update)
+        self._last_update = kind
         if kind in ("agent_message_chunk", "agent_thought_chunk"):
             content = update.get("content") or {}
             piece = str(content.get("text") or "") if content.get("type") == "text" else ""
@@ -270,6 +308,20 @@ class AcpRuntime:
                 self._sent_to.add(str(raw["to_prefix"]))
             self._step(update, title, raw)
 
+    def _mark_turn_end(self, kind: str, update: dict[str, Any]) -> None:
+        """Keep the answer of a turn Hermes ran on its own apart from the answer to this prompt.
+
+        ``hermes acp`` relays every turn of its session, and a background helper's result is a turn
+        of its own, run as the next prompt arrives. A turn ends with its usage, then its settings
+        (``usage_update`` then ``config_option_update``); text or a tool call after that belongs to
+        the next turn, so the text so far was an earlier answer.
+        """
+        if kind == "config_option_update" and self._last_update == "usage_update":
+            self._turn_ended = bool("".join(self._turn_text).strip())
+        elif self._turn_ended and (kind == "tool_call" or _chunk_text(update, kind)):
+            self._earlier.append("".join(self._turn_text).strip())
+            self._turn_text, self._turn_ended = [], False
+
     def _report(self, progress: Progress) -> None:
         if self._progress is not None:
             self._progress(progress)
@@ -280,7 +332,9 @@ class AcpRuntime:
             return
         if step_id not in self._step_labels:
             self._step_labels[step_id] = _acp_label(update, title, raw)
-            self._report(Progress("step", step_id=step_id, label=self._step_labels[step_id]))
+            helper = _DELEGATE_TITLE.match(title) is not None
+            self._report(Progress("step", step_id=step_id, label=self._step_labels[step_id],
+                                  helper=helper))  # fmt: skip
         outcome = _ACP_OUTCOMES.get(str(update.get("status") or ""))
         if outcome is not None:
             label = self._step_labels[step_id]
@@ -310,6 +364,7 @@ class AcpRuntime:
         if rpc is None or not self.alive:
             raise TurnError("crashed", f"{self._spec.label} is not running")
         self._turn_text, self._sent_to, self._in_turn = [], set(), True
+        self._earlier, self._last_update, self._turn_ended = [], "", False
         self._stopping = False
         self._progress, self._step_labels = on_progress, {}
         prompt = {"sessionId": self._session_ref, "prompt": [{"type": "text", "text": text}]}
@@ -332,6 +387,7 @@ class AcpRuntime:
             raise TurnError("refused", f"{self._spec.label} stopped: {stop}")
         return TurnResult(
             text="".join(self._turn_text).strip(),
+            earlier=tuple(self._earlier),
             session_ref=self._session_ref,
             sent_to=frozenset(self._sent_to),
         )

@@ -6,6 +6,14 @@ import app.notesmcp.android.domain.model.ChatMember
 /** The last part of an agent's folder ("TestC"), as the web's folderName() shows it; "" when there is none. */
 fun folderName(path: String?): String = path.orEmpty().split('/', '\\').lastOrNull { it.isNotEmpty() }.orEmpty()
 
+/** The last two parts of a folder ("…/work/api"), as the web's agent header and folder chips write it. */
+fun shortFolder(path: String?): String {
+    val parts = path.orEmpty().split('/', '\\').filter { it.isNotEmpty() }
+    return if (parts.size > SHORT_PARTS) "…/" + parts.takeLast(SHORT_PARTS).joinToString("/") else path.orEmpty()
+}
+
+private const val SHORT_PARTS = 2
+
 /** Each agent with a folder and that folder's whole path, for the chat's details: a phone has no tooltip. */
 fun folderPaths(members: List<ChatMember>): List<Pair<String, String>> =
     members.mapNotNull { member -> member.workdir?.takeIf { it.isNotBlank() }?.let { member.name to it } }

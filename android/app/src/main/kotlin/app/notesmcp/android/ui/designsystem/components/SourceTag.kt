@@ -36,6 +36,12 @@ fun sourceCode(source: String, sources: Map<String, SourceLabel>): String =
 /** The name people read ("GitHub", "Local notes"); the source's own name when the server did not list it. */
 fun sourceName(source: String, sources: Map<String, SourceLabel>): String = sources[source]?.title ?: source
 
+/** An item's id as people quote it ("#123", "repo#42"): quiet mono text that is never cut. */
+@Composable
+fun ItemRef(ref: String, modifier: Modifier = Modifier) {
+    AppText(ref, style = AppTheme.type.mono, color = AppTheme.colors.ink3, maxLines = 1, modifier = modifier)
+}
+
 /** Mono two-letter box that says where an item comes from. */
 @Composable
 fun SourceTag(source: String, modifier: Modifier = Modifier) {

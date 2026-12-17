@@ -37,6 +37,10 @@ class ItemResponse(WireModel):
     archived: bool
     source: str
     parent_id: str | None = None
+    # This server's short number, and how a person refers to the item: "#123", or the source's
+    # own number where it has one ("repo#42", "AB#1234"). Null only for an item not stored yet.
+    number: int | None = None
+    ref: str | None = None
     # When it was archived; left out while it is not.
     archived_at: IsoDatetimeOpt = Field(default=None, exclude_if=lambda value: value is None)
     # True when a compact listing cut the body down to a preview.
@@ -249,6 +253,8 @@ class ItemViewResponse(WireModel):
     mentioned_in: list[MentionResponse]
     created_by: CreatedByResponse | None
     rendered_body: str
+    # Each #123 the body quotes that names an item this key can see, to that item's id.
+    item_refs: dict[str, str]
     status: str
     can: ItemCanResponse
 

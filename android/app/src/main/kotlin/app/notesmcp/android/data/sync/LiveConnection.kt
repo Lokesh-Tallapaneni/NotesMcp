@@ -2,6 +2,7 @@ package app.notesmcp.android.data.sync
 
 import app.notesmcp.android.data.remote.LiveStream
 import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.UsageReadings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -39,6 +41,9 @@ class LiveConnection(private val stream: LiveStream, private val scope: Coroutin
 
     /** A chat, an agent or the badge may have changed: a chat event, an agent's state, or a gap. */
     fun chatChanges(): Flow<Unit> = events.filter { it.changesChats() }.map { }
+
+    /** Each running conversation's CPU and memory, as the server reads them. */
+    fun usage(): Flow<UsageReadings> = events.filterIsInstance<LiveEvent.AgentUsage>().map { it.readings }
 
     @Synchronized
     fun start() {
@@ -76,4 +81,9 @@ class LiveConnection(private val stream: LiveStream, private val scope: Coroutin
 }
 
 /** Progress only grows an answer on the open chat; everything else can change a list or a badge. */
-internal fun LiveEvent.changesChats(): Boolean = this !is LiveEvent.AgentProgress || done
+internal fun LiveEvent.changesChats(): Boolean = when (this) {
+    is LiveEvent.AgentProgress -> done
+    // Readings every two seconds change numbers only; the lists are not read again for them.
+    is LiveEvent.AgentUsage -> false
+    else -> true
+}

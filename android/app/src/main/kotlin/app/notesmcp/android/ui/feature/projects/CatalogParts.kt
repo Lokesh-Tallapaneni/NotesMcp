@@ -91,6 +91,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
             ?: notice.error.message()
         notice is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
+        notice is CatalogNotice.Said -> notice.text
         notice is CatalogNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
         else -> ""
@@ -125,6 +126,7 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
     is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
+    is CatalogAction.RestoreGroup -> R.string.notice_restored_named to listOf(name)
     is CatalogAction.SendHeld -> sentHeld(messageIds.size, to, preview)
     is CatalogAction.DeclineHeld -> R.string.agents_toast_not_sent to listOf(author, to)
     else -> null
@@ -168,7 +170,8 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.RunAgent -> action.doneNamed()
     is CatalogAction.ArchiveChat -> R.string.notice_done_archive
-    is CatalogAction.RestoreChat, is CatalogAction.SendHeld, is CatalogAction.DeclineHeld -> R.string.notice_done_saved
+    is CatalogAction.RestoreChat, is CatalogAction.RestoreGroup, is CatalogAction.SendHeld,
+    is CatalogAction.DeclineHeld -> R.string.notice_done_saved
 }
 
 /** "Started: Planner", as the web says it. */

@@ -9,7 +9,7 @@
     var meta = [];
     if (t.status === "overdue") meta.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
-    meta.push(NM.srcTag(t.source, t.ref, t.external_url));
+    meta.push(NM.refTag(t.ref), NM.srcTag(t.source, t.external_url));
     if (t.project_name) meta.push(NM.esc(t.project_name));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
@@ -84,7 +84,7 @@
     var shown = chain.slice(0, CHAIN_ROWS), hidden = chain.length - shown.length;
     $("hold").innerHTML = chain.length < 2 ? "" : '<ol class="chain">' + shown.map(function (n, i) {
       var last = i === chain.length - 1;
-      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span></a></li>";
+      return '<li><span class="chain-rel">' + (i ? "waits on" : "") + '</span><a class="chain-link" title="' + NM.esc(NM.plainTitle(n.title)) + '" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(last ? "overdue" : "waiting") + "<span>" + NM.title(n.title) + "</span>" + NM.refTag(n.ref) + "</a></li>";
     }).join("") + "</ol>" + '<p class="muted">' + (hidden ? hidden + " more in the chain · " : "") + '<a class="link" href="/map">Open map</a></p>';
 
     $("recent-sec").hidden = !d.recent.length;

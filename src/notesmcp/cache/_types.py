@@ -233,6 +233,15 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
     if filters.due_until is not None:
         clauses.append(f"{instant(p + 'due_at')} < julianday(?)")
         params.append(utc_iso(filters.due_until))
+    if filters.number is not None:
+        clauses.append(f"{outer_id} IN (SELECT item_id FROM item_numbers WHERE number = ?)")
+        params.append(filters.number)
+    if filters.ref_matches is not None:
+        matches = [f"({p}source = ? AND {p}external_id LIKE ? ESCAPE '!')"] * len(
+            filters.ref_matches
+        )
+        clauses.append(f"({' OR '.join(matches)})" if matches else "1 = 0")
+        params.extend(value for pair in filters.ref_matches for value in pair)
     if filters.no_due:
         clauses.append(f"{p}due_at IS NULL")
     if filters.snoozed_after is not None:

@@ -9,6 +9,7 @@ import app.notesmcp.android.core.result.meansStaleCopy
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentGroupUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
@@ -55,6 +56,7 @@ class DefaultCatalogEditor(
             action is CatalogAction.RunAgent ||
             action is CatalogAction.ArchiveChat ||
             action is CatalogAction.RestoreChat ||
+            action is CatalogAction.RestoreGroup ||
             action is CatalogAction.SendHeld ||
             action is CatalogAction.DeclineHeld
 
@@ -112,6 +114,10 @@ class DefaultCatalogEditor(
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))
+        is CatalogAction.RestoreGroup -> api.agents.updateGroup(
+            action.groupId,
+            AgentGroupUpdateRequestDto(archived = false)
+        )
         is CatalogAction.SendHeld -> api.agents.approve(action.messageIds)
         is CatalogAction.DeclineHeld -> api.agents.decline(action.messageId, action.reason)
     }

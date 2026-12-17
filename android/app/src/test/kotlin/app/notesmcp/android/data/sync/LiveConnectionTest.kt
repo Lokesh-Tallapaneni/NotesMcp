@@ -4,6 +4,7 @@ import app.notesmcp.android.data.remote.LiveFrame
 import app.notesmcp.android.data.remote.LiveStream
 import app.notesmcp.android.data.remote.StreamEnd
 import app.notesmcp.android.domain.model.LiveEvent
+import app.notesmcp.android.domain.model.UsageReadings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -166,5 +167,8 @@ class LiveConnectionTest {
         val piece = LiveEvent.AgentProgress("a1", "t1", "direct:a", "Hel", "", emptyList(), 0, part = 1, done = false)
         assertEquals(false, piece.changesChats())
         assertEquals(true, piece.copy(done = true).changesChats())
+        // CPU and memory every two seconds change numbers, not the lists.
+        val reading = LiveEvent.AgentUsage(UsageReadings(emptyMap(), emptyMap(), null))
+        assertEquals(false, reading.changesChats())
     }
 }

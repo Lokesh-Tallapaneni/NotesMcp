@@ -674,7 +674,10 @@
   NM.day = function (iso) {
     var when = typeof iso === "string" ? new Date(iso) : null;
     if (!when || isNaN(when.getTime())) return "";
-    var key = NM.dayKey(when);
+    return NM.dayOfKey(NM.dayKey(when));
+  };
+  /* A calendar day ("YYYY-MM-DD") in words: Today, Tomorrow, Yesterday or "Fri 19 Dec". */
+  NM.dayOfKey = function (key) {
     var diff = NM.daysBetween(NM.todayKey(), key);
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
@@ -774,17 +777,16 @@
     return raw == null ? null : raw.split(",").filter(Boolean);
   })();
   /* A row's source chip; given the item's address in its own app, the chip is a link that opens it there. */
-  NM.srcTag = function (name, ref, url) {
+  NM.srcTag = function (name, url) {
     // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
     // With one connected source a chip shows only on a row from elsewhere (a disconnected source's items).
     if (!NM.sourceNames || (NM.sourceNames.length < 2 && NM.sourceNames.indexOf(name) !== -1)) return "";
-    // Some providers' ids are internal numbers or uuids, not references a person uses.
-    var p = NM.provider(name);
-    if (p && p.hide_ref) ref = "";
-    var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
     var title = NM.esc(NM.srcName(name)), href = NM.safeUrl(url);
-    var chip = href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
-    return chip + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    return href ? '<a class="src-tag" href="' + NM.esc(href) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Open in ' + title + '" data-tip="Open in ' + title + '">' + title + "</a>" : '<span class="src-tag" role="img" aria-label="' + title + '" data-tip="' + title + '">' + title + "</span>";
+  };
+  /* An item's id as people quote it: "#123", or its source's own ("repo#42", "AB#1234"). */
+  NM.refTag = function (ref) {
+    return ref ? '<span class="item-ref mono" translate="no">' + NM.esc(ref) + "</span>" : "";
   };
 
   /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike

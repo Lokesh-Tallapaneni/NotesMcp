@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 private const val KEY_LOCK = "lock_enabled"
+private const val KEY_LOCK_REQUIRED = "lock_required"
 private const val KEY_REMINDERS = "reminders_enabled"
 private const val KEY_SWIPE_START = "swipe_start"
 private const val KEY_SWIPE_END = "swipe_end"
@@ -43,6 +44,9 @@ interface AppSettings :
     PaletteStore,
     PhoneTabsStore {
     val lockEnabled: StateFlow<Boolean>
+
+    /** The signed-in key can run agents, so the app lock is on whatever [lockEnabled] says. */
+    val lockRequired: StateFlow<Boolean>
     val remindersEnabled: StateFlow<Boolean>
 
     /** What swiping a task row to the right (start to end) and to the left does. */
@@ -64,6 +68,8 @@ interface AppSettings :
     fun setSwipeEnd(action: SwipeAction)
 
     fun setLockEnabled(enabled: Boolean)
+
+    fun setLockRequired(required: Boolean)
 
     fun setRemindersEnabled(enabled: Boolean)
 
@@ -93,6 +99,7 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     }
 
     private val lock = MutableStateFlow(prefs.getBoolean(KEY_LOCK, false))
+    private val lockNeeded = MutableStateFlow(prefs.getBoolean(KEY_LOCK_REQUIRED, false))
     private val reminders = MutableStateFlow(prefs.getBoolean(KEY_REMINDERS, false))
 
     private val start =
@@ -154,6 +161,13 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setLockEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LOCK, enabled).apply()
         lock.value = enabled
+    }
+
+    override val lockRequired: StateFlow<Boolean> = lockNeeded
+
+    override fun setLockRequired(required: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCK_REQUIRED, required).apply()
+        lockNeeded.value = required
     }
 
     override fun setRemindersEnabled(enabled: Boolean) {

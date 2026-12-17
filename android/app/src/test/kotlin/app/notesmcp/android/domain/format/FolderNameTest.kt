@@ -14,6 +14,14 @@ class FolderNameTest {
     }
 
     @Test
+    fun aLongFolderShowsItsLastTwoPartsAsTheWebDoes() {
+        assertEquals("…/projects/TestC", shortFolder("D:\\work\\projects\\TestC"))
+        assertEquals("…/work/api", shortFolder("/opt/data/work/api"))
+        assertEquals("/srv/api", shortFolder("/srv/api"))
+        assertEquals("", shortFolder(null))
+    }
+
+    @Test
     fun anAgentWithoutAFolderHasNoName() {
         assertEquals("", folderName(null))
         assertEquals("", folderName(""))

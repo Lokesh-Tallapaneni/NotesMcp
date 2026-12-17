@@ -35,8 +35,9 @@ METHODS = ("get", "post", "put", "patch", "delete")
 # Operations that do not go through NM.api (an upload with progress); their route is asserted elsewhere.
 NOT_THROUGH_NM_API = {"attachments.upload"}
 
-# Android paths that are served outside the versioned API (checked by the health probe tests).
-OUTSIDE_THE_API = {"healthz"}
+# Android paths served outside the versioned API: the health probe (its own tests) and the
+# password sign-in, a sign-in page route (tests/web/test_sign_in_codes.py).
+OUTSIDE_THE_API = {"healthz", "settings/login/phone"}
 
 ENUMERATE = """
 (async function () {

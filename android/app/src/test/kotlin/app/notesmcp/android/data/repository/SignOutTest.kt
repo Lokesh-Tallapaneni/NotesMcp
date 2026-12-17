@@ -16,6 +16,14 @@ import org.junit.Test
 
 class SignOutTest {
     private class Session : SessionRepository {
+        override suspend fun signIn(
+            addressInput: String,
+            password: String,
+            code: String,
+            admin: Boolean,
+            allowInsecure: Boolean
+        ): SignInOutcome = SignInOutcome.Failed(ConnectFailure.Unknown)
+
         val order = mutableListOf<String>()
         override val account = MutableStateFlow<Account?>(
             Account("https://notes.example.com", "abcd1234", "Phone", KeyScope.WRITE, KeyKind.PERSON, "UTC")

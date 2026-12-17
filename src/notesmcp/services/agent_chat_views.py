@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
@@ -43,6 +43,8 @@ PREVIEW_CHARS: Final = 120
 # Search: the shortest text worth a scan, how many posts one search lists, a snippet's length.
 SEARCH_MIN: Final = 2
 SEARCH_LIMIT: Final = 30
+FIRST_CONVERSATION: Final = "First conversation"
+NEW_CONVERSATION: Final = "New conversation"
 SNIPPET_CHARS: Final = 160
 YOU: Final = "You"
 # An agent whose key was revoked (deleted here, or removed in Settings) or has expired.
@@ -156,6 +158,8 @@ class ChatSummary:
     paused_by_you: bool = False
     # A tool call waiting for the person's Allow or Deny, which needs them like a held message.
     asking: ChatAsking | None = None
+    # The group this conversation belongs to; None for a chat with one agent or two agents.
+    group_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +257,7 @@ class _Agents:
 
 
 def _title(chat: StoredChat, members: Sequence[MemberView]) -> str:
-    if chat.kind == "group" and chat.name:
+    if chat.kind != "pair" and chat.name:
         return chat.name
     return " and ".join(m.name for m in members) or chat.id
 
@@ -293,6 +297,7 @@ async def _summary(
         unread=unread is not None,
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
         asking=_asking(sup, chat.id, members),
+        group_id=await cache.get_chat_group(chat.id) if chat.kind == "group" else None,
     )
 
 
@@ -301,7 +306,7 @@ def _asking(sup: Supervisor | None, chat_id: str, members: list[MemberView]) -> 
     if sup is None:
         return None
     for member in members:
-        view = sup.current_progress(member.agent_id) if member.agent_id else None
+        view = sup.current_progress(member.agent_id, chat_id) if member.agent_id else None
         if view is not None and view.chat_id == chat_id and view.asking:
             return ChatAsking(member.name, view.asking["label"], view.asking["at"])
     return None
@@ -399,6 +404,13 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
     titles = {c.id: c.title for c in [*recent, *older, *archived]}
     held = await _held_queue(cache, held_rows, titles)
     return ChatList(recent=recent, older=older, archived=archived, held=held)
+
+
+async def managed_members(cache: UnifiedCache) -> list[MemberView]:
+    """Each agent this server runs, as it shows in a chat's member list, by name."""
+    agents = await _Agents.load(cache)
+    rows = sorted(agents.managed.values(), key=lambda r: r.name.casefold())
+    return [agents.member(r.key_prefix, r.name) for r in rows]
 
 
 def _over_hop_limit(held: str | None, hop: int) -> bool:
@@ -618,8 +630,8 @@ def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, objec
         return []
     found: list[dict[str, object]] = []
     for member in chat.members:
-        view = sup.current_progress(member.agent_id) if member.agent_id else None
-        if view is not None and view.chat_id == chat.id:
+        view = sup.current_progress(member.agent_id, chat.id) if member.agent_id else None
+        if view is not None:
             found.append(asdict(view))
     return found
 
@@ -674,15 +686,86 @@ class SearchHit:
     snippet: str
 
 
+_ONE_AGENT_KINDS: Final = ("direct", "pair")
+
+
+class ChatRef(Protocol):
+    """What naming a conversation needs of a chat: its id and kind."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def kind(self) -> str: ...
+
+
+WITHIN_HELP: Final = "within is agents, groups, agent:<id> or group:<id>"
+
+
+async def _scope(cache: UnifiedCache, within: str | None) -> dict[str, Any]:
+    """The search filters for a tab ("agents", "groups") or a page ("agent:<id>", "group:<id>")."""
+    if within is None:
+        return {}
+    if within == "agents":
+        return {"kinds": _ONE_AGENT_KINDS}
+    if within == "groups":
+        return {"kinds": ("group",)}
+    kind, _, ref = within.partition(":")
+    if kind == "agent" and ref:
+        row = await cache.get_managed_agent(ref)
+        if row is None:
+            raise NotFoundError(f"managed agent not found: {ref}")
+        return {"kinds": _ONE_AGENT_KINDS, "member": row.key_prefix}
+    if kind == "group" and ref:
+        if await cache.get_agent_group(ref) is None:
+            raise NotFoundError(f"agent group not found: {ref}")
+        return {"group_id": ref}
+    raise ValidationError(field="within", reason=WITHIN_HELP)
+
+
+def conversation_title(chat: ChatRef, title: str, *, owner: str, untitled: str) -> str:
+    """A conversation's name in its agent's or group's list.
+
+    ``owner`` is the agent's or group's name and ``untitled`` what a chat without a name reads as
+    (its members). The chat a group or an agent had before conversations existed is "First
+    conversation"; a new one keeps "New conversation" until its first message names it.
+    """
+    if chat.kind == "pair":
+        return title
+    # A group's first chat carries the group's name; a later direct one has its own id part.
+    later_direct = chat.kind == "direct" and chat.id.count(":") > 1
+    if title == owner and not later_direct:
+        return FIRST_CONVERSATION
+    return NEW_CONVERSATION if title in (owner, untitled) else title
+
+
+async def _hit_title(
+    cache: UnifiedCache, chat: StoredChat, members: Sequence[MemberView], title: str
+) -> str:
+    """ "Planner · Release notes": the agent or group, then the conversation."""
+    untitled = " and ".join(m.name for m in members) or chat.id
+    group_id = await cache.get_chat_group(chat.id)
+    if group_id is not None:
+        group = await cache.get_agent_group(group_id)
+        owner = group.name if group is not None else untitled
+    elif chat.kind == "direct" and len(members) == 1:
+        owner = members[0].name
+    else:
+        return title
+    return f"{owner} · {conversation_title(chat, title, owner=owner, untitled=untitled)}"
+
+
 async def search_posts(
-    cache: UnifiedCache, text: str, *, chat_id: str | None = None
+    cache: UnifiedCache, text: str, *, chat_id: str | None = None, within: str | None = None
 ) -> list[SearchHit]:
-    """Posts in every chat (or in ``chat_id``) that contain ``text``, newest first."""
+    """Posts that contain ``text``, newest first: in every chat, in ``chat_id``, or ``within``
+    one tab or one agent's or group's conversations."""
     _require_sees_chats()
     text = " ".join(text.split())
     if len(text) < SEARCH_MIN:
         raise ValidationError(field="q", reason=f"Type at least {SEARCH_MIN} characters.")
-    posts = await cache.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT)
+    scope = await _scope(cache, within)
+    posts = await cache.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT, **scope)
     agents = await _Agents.load(cache)
     chats: dict[str, tuple[StoredChat, dict[str, str], str]] = {}
     hits: list[SearchHit] = []
@@ -693,7 +776,8 @@ async def search_posts(
                 continue
             names = await member_names(cache, chat.id)
             members = [agents.member(prefix, name) for prefix, name in names.items()]
-            chats[post.chat_id] = (chat, names, _title(chat, members))
+            title = await _hit_title(cache, chat, members, _title(chat, members))
+            chats[post.chat_id] = (chat, names, title)
         chat, names, title = chats[post.chat_id]
         hits.append(
             SearchHit(

@@ -148,11 +148,36 @@ class TurnProgress:
             self._more_steps += 1
             self._more_changed = True
             return
-        self._steps[step_id] = {
-            "id": step_id, "label": progress.label, "outcome": progress.outcome,
-        }  # fmt: skip
+        known = self._steps.get(step_id)
+        if known is not None:
+            # An update changes how the step reads, never whose step it is.
+            known.update(label=progress.label, outcome=progress.outcome)
+            self._mark_changed(step_id)
+            return
+        step = {"id": step_id, "label": progress.label, "outcome": progress.outcome}
+        if progress.helper:
+            step["kind"] = "helper"
+        if progress.parent:
+            step["parent"] = progress.parent
+        self._steps[step_id] = step
+        self._mark_changed(step_id)
+
+    def _mark_changed(self, step_id: str) -> None:
         if step_id not in self._changed:
             self._changed.append(step_id)
+
+    def end_running(self) -> None:
+        """The turn ended: a step still running never finished, so it is shown as stopped."""
+        with self._lock:
+            for step_id, step in self._steps.items():
+                if step["outcome"] == "running":
+                    step["outcome"] = "stopped"
+                    self._mark_changed(step_id)
+
+    def ran_helpers(self) -> bool:
+        """Whether the agent started a helper agent in this turn."""
+        with self._lock:
+            return any(s.get("kind") == "helper" for s in self._steps.values())
 
     def set_asking(self, asking: Step | None) -> None:
         """Show (or clear) the tool call waiting for the person; it is sent with the next event."""

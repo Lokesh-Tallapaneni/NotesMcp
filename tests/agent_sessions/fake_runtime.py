@@ -44,6 +44,8 @@ class Script:
     switches: list[tuple[str, str | None]] = field(default_factory=list)
     # The person's asker the worker gave a ``SwitchingRuntime``; a behaviour calls it to ask.
     asker: ToolAsker | None = None
+    # The process the fake's usage readings cover (a real one, such as the test's own).
+    pid: int | None = None
 
 
 class FakeRuntime:
@@ -60,6 +62,10 @@ class FakeRuntime:
     @property
     def alive(self) -> bool:
         return self._alive
+
+    @property
+    def pid(self) -> int | None:
+        return self._script.pid if self._alive else None
 
     def start(self) -> None:
         if self._script.start_error is not None:

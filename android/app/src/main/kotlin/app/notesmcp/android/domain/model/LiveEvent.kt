@@ -27,6 +27,9 @@ sealed interface LiveEvent {
 
     data class AgentSession(val id: String, val state: String) : LiveEvent
 
+    /** What each running conversation uses now, every two seconds while one runs, once more when none does. */
+    data class AgentUsage(val readings: UsageReadings) : LiveEvent
+
     /** Events were missed and cannot be replayed: what the screens show should be read again. */
     data object Gap : LiveEvent
 }

@@ -17,6 +17,15 @@ pytestmark = pytest.mark.e2e
 HDR = {"X-Requested-With": "NotesMCP"}
 
 
+def _visible(dlg: Any) -> list[str]:
+    fields = {
+        "Notes": dlg.get_by_label("Notes", exact=True),
+        "Project": dlg.get_by_label("Project", exact=True),
+        "Due": dlg.locator("[data-ni-due-pick]"),
+    }
+    return [name for name, field in fields.items() if field.is_visible()]
+
+
 def _dialog(seeded: Seeded) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
@@ -29,11 +38,7 @@ def _dialog(seeded: Seeded) -> dict[str, Any]:
         expect(dlg).to_be_visible()
         title = dlg.get_by_role("textbox", name="Title")
         out["focused"] = title.evaluate("el => el === document.activeElement")
-        out["shown"] = [
-            name
-            for name in ("Notes", "Project", "Due")
-            if dlg.get_by_label(name, exact=True).is_visible()
-        ]
+        out["shown"] = _visible(dlg)
         kind = dlg.get_by_role("radio", name="Task")
         out["kind_first"] = kind.bounding_box()["y"] < title.bounding_box()["y"]
         out["hint"] = title.get_attribute("placeholder")
@@ -42,15 +47,20 @@ def _dialog(seeded: Seeded) -> dict[str, Any]:
         expect(chips).to_have_count(2)
         out["chips"] = chips.all_inner_texts()
         dlg.get_by_role("button", name="Add details").click()
-        out["details"] = [
-            name
-            for name in ("Notes", "Project", "Due")
-            if dlg.get_by_label(name, exact=True).is_visible()
-        ]
+        out["details"] = _visible(dlg)
         dlg.get_by_label("Notes", exact=True).fill("Landlord's account")
-        dlg.get_by_label("Due", exact=True).fill("2026-12-31")
+        due = dlg.get_by_role("button", name="Due No date")
+        due.click()
+        # The app's own date picker, styled like the rest of the page, not the browser's.
+        picker = page.get_by_role("dialog", name="Due date")
+        out["picker_in_dialog"] = picker.evaluate("el => !!el.closest('#new-item')")
+        picker.get_by_label("Type a date").fill("2026-12-31")
+        picker.locator("#dp-preview", has_text="in").wait_for()
+        page.keyboard.press("Enter")
+        expect(picker).to_be_hidden()
+        out["due_shown"] = dlg.locator("[data-ni-due-pick]").inner_text()
         dlg.get_by_role("radio", name="Note").check()
-        out["due_for_note"] = dlg.get_by_label("Due", exact=True).is_visible()
+        out["due_for_note"] = dlg.locator("[data-ni-due-pick]").is_visible()
         dlg.get_by_role("radio", name="Task").check()
         dlg.get_by_role("button", name="Create", exact=True).click()
         expect(dlg).to_be_hidden()
@@ -76,6 +86,8 @@ async def test_new_item_is_one_line_with_details_behind_a_link(seeded: Seeded) -
     assert "#" in out["hint"]
     assert sorted(c.rsplit(" ", 1)[0] for c in out["chips"]) == ["Due Tomorrow", "Tag home"]
     assert out["details"] == ["Notes", "Project", "Due"]
+    assert out["picker_in_dialog"] is True
+    assert out["due_shown"] == "Thu 31 Dec"
     assert out["due_for_note"] is False
     assert out["made"] == {
         "is_task": True,

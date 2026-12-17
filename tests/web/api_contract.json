@@ -193,7 +193,8 @@
   "GET /api/ui/agent-chats/search": {
    "params": [
     "query:chat_id",
-    "query:q*"
+    "query:q*",
+    "query:within"
    ],
    "body": [],
    "response": [
@@ -223,6 +224,47 @@
     "queued"
    ]
   },
+  "GET /api/ui/agent-groups/view": {
+   "params": [],
+   "body": [],
+   "response": [
+    "archived",
+    "groups"
+   ]
+  },
+  "GET /api/ui/agent-groups/{group_id}/view": {
+   "params": [
+    "path:group_id*"
+   ],
+   "body": [],
+   "response": [
+    "archived",
+    "conversations",
+    "group"
+   ]
+  },
+  "GET /api/ui/agents/view": {
+   "params": [],
+   "body": [],
+   "response": [
+    "agents",
+    "held",
+    "limits",
+    "others",
+    "usage"
+   ]
+  },
+  "GET /api/ui/agents/{agent_id}/view": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [],
+   "response": [
+    "agent",
+    "archived",
+    "conversations"
+   ]
+  },
   "GET /api/ui/items/{item_id}/view": {
    "params": [
     "path:item_id*"
@@ -235,6 +277,7 @@
     "external_id",
     "external_url",
     "item",
+    "item_refs",
     "last_changed",
     "links",
     "mentioned_in",
@@ -441,11 +484,27 @@
     "total"
    ]
   },
+  "GET /api/v1/agent-conversation-limits": {
+   "params": [],
+   "body": [],
+   "response": [
+    "at_once",
+    "idle_minutes"
+   ]
+  },
+  "GET /api/v1/agent-groups": {
+   "params": [
+    "query:archived"
+   ],
+   "body": [],
+   "response": []
+  },
   "GET /api/v1/agent-sessions": {
    "params": [],
    "body": [],
    "response": [
     "can_manage",
+    "full_here",
     "items",
     "limit",
     "next_cursor",
@@ -453,7 +512,8 @@
     "running",
     "runtimes",
     "total",
-    "workdir_example"
+    "workdir_example",
+    "workdirs"
    ]
   },
   "GET /api/v1/agent-sessions/runtimes": {
@@ -492,6 +552,13 @@
     "switches_live",
     "workdir",
     "working_since"
+   ]
+  },
+  "GET /api/v1/agent-usage": {
+   "params": [],
+   "body": [],
+   "response": [
+    "agents"
    ]
   },
   "GET /api/v1/agents/connected-keys": {
@@ -1177,6 +1244,14 @@
     "trust_proxy_headers"
    ]
   },
+  "GET /api/v1/settings/sign-in-codes": {
+   "params": [],
+   "body": [],
+   "response": [
+    "on",
+    "recovery_left"
+   ]
+  },
   "GET /api/v1/settings/sign-in-password": {
    "params": [],
    "body": [],
@@ -1546,6 +1621,7 @@
    "response": [
     "archived",
     "asking",
+    "group_id",
     "id",
     "kind",
     "last_activity_at",
@@ -1559,6 +1635,35 @@
     "unread",
     "unread_answer",
     "waiting"
+   ]
+  },
+  "PATCH /api/v1/agent-conversation-limits": {
+   "params": [],
+   "body": [
+    "at_once",
+    "idle_minutes"
+   ],
+   "response": [
+    "at_once",
+    "idle_minutes"
+   ]
+  },
+  "PATCH /api/v1/agent-groups/{group_id}": {
+   "params": [
+    "path:group_id*"
+   ],
+   "body": [
+    "archived",
+    "members",
+    "mode",
+    "name"
+   ],
+   "response": [
+    "archived",
+    "id",
+    "members",
+    "mode",
+    "name"
    ]
   },
   "PATCH /api/v1/agent-sessions/{agent_id}": {
@@ -1644,6 +1749,7 @@
     "due_at",
     "id",
     "is_task",
+    "number",
     "parent_id",
     "pinned",
     "pinned_at",
@@ -1651,6 +1757,7 @@
     "plan_evening",
     "priority",
     "project_id",
+    "ref",
     "repeat",
     "snippet",
     "snoozed_until",
@@ -1817,31 +1924,6 @@
     "name"
    ]
   },
-  "POST /api/v1/agent-chats": {
-   "params": [],
-   "body": [
-    "members*",
-    "mode",
-    "name*"
-   ],
-   "response": [
-    "archived",
-    "asking",
-    "id",
-    "kind",
-    "last_activity_at",
-    "members",
-    "mode",
-    "paused",
-    "paused_by_you",
-    "preview",
-    "preview_author",
-    "title",
-    "unread",
-    "unread_answer",
-    "waiting"
-   ]
-  },
   "POST /api/v1/agent-chats/messages/approve": {
    "params": [],
    "body": [
@@ -1945,6 +2027,45 @@
     "stopped"
    ]
   },
+  "POST /api/v1/agent-groups": {
+   "params": [],
+   "body": [
+    "members*",
+    "mode",
+    "name*"
+   ],
+   "response": [
+    "archived",
+    "asking",
+    "group_id",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "paused_by_you",
+    "preview",
+    "preview_author",
+    "title",
+    "unread",
+    "unread_answer",
+    "waiting"
+   ]
+  },
+  "POST /api/v1/agent-groups/{group_id}/conversations": {
+   "params": [
+    "path:group_id*"
+   ],
+   "body": [
+    "start",
+    "title"
+   ],
+   "response": [
+    "chat",
+    "fresh"
+   ]
+  },
   "POST /api/v1/agent-sessions": {
    "params": [],
    "body": [
@@ -1991,6 +2112,7 @@
    ],
    "response": [
     "can_manage",
+    "full_here",
     "items",
     "limit",
     "next_cursor",
@@ -1998,7 +2120,21 @@
     "running",
     "runtimes",
     "total",
-    "workdir_example"
+    "workdir_example",
+    "workdirs"
+   ]
+  },
+  "POST /api/v1/agent-sessions/{agent_id}/conversations": {
+   "params": [
+    "path:agent_id*"
+   ],
+   "body": [
+    "start",
+    "title"
+   ],
+   "response": [
+    "chat",
+    "fresh"
    ]
   },
   "POST /api/v1/agent-sessions/{agent_id}/restart": {
@@ -2351,6 +2487,7 @@
     "due_at",
     "id",
     "is_task",
+    "number",
     "parent_id",
     "pinned",
     "pinned_at",
@@ -2358,6 +2495,7 @@
     "plan_evening",
     "priority",
     "project_id",
+    "ref",
     "repeat",
     "snippet",
     "snoozed_until",
@@ -2397,6 +2535,7 @@
     "due_at",
     "id",
     "is_task",
+    "number",
     "parent_id",
     "pinned",
     "pinned_at",
@@ -2404,6 +2543,7 @@
     "plan_evening",
     "priority",
     "project_id",
+    "ref",
     "repeat",
     "snippet",
     "snoozed_until",
@@ -2460,6 +2600,7 @@
     "due_at",
     "id",
     "is_task",
+    "number",
     "parent_id",
     "pinned",
     "pinned_at",
@@ -2467,6 +2608,7 @@
     "plan_evening",
     "priority",
     "project_id",
+    "ref",
     "repeat",
     "snippet",
     "snoozed_until",
@@ -2534,6 +2676,7 @@
     "due_at",
     "id",
     "is_task",
+    "number",
     "parent_id",
     "pinned",
     "pinned_at",
@@ -2541,6 +2684,7 @@
     "plan_evening",
     "priority",
     "project_id",
+    "ref",
     "repeat",
     "snippet",
     "snoozed_until",
@@ -2878,6 +3022,7 @@
   "POST /api/v1/settings/connect-phone": {
    "params": [],
    "body": [
+    "admin",
     "existing",
     "replaces"
    ],
@@ -2908,6 +3053,34 @@
    "params": [],
    "body": [],
    "response": []
+  },
+  "POST /api/v1/settings/sign-in-codes/confirm": {
+   "params": [],
+   "body": [
+    "code*"
+   ],
+   "response": [
+    "recovery_codes"
+   ]
+  },
+  "POST /api/v1/settings/sign-in-codes/off": {
+   "params": [],
+   "body": [
+    "code*"
+   ],
+   "response": [
+    "on",
+    "recovery_left"
+   ]
+  },
+  "POST /api/v1/settings/sign-in-codes/setup": {
+   "params": [],
+   "body": [],
+   "response": [
+    "qr_svg",
+    "secret",
+    "uri"
+   ]
   },
   "POST /api/v1/settings/sources/{name}": {
    "params": [
@@ -3023,6 +3196,11 @@
    ]
   },
   "POST /settings/login": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "POST /settings/login/phone": {
    "params": [],
    "body": [],
    "response": []

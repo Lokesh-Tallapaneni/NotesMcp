@@ -37,9 +37,9 @@
     // The chats load with the rest, so the page draws once.
     return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules(), chats ? chats.load() : null]);
   }
-  // On this computer an agent can be added here even before any chat exists.
+  // An agent can be added here even before any chat exists.
   function newAgentButton() {
-    return chats && chats.canManage() && !chats.any() ? '<button type="button" class="link" data-new-agent>New agent</button>' : "";
+    return chats && chats.canAddAgent() && !chats.any() ? '<button type="button" class="link" data-new-agent>New agent</button>' : "";
   }
   var TOOLSETS = { full: "All tools", core: "Core tools", search: "Search tools" };
   /* A key's last change, with no item named, as a sentence: "Edited an item", "Renamed a tag" (an op that

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry.spec import (
     REMOTE_EDITS,
@@ -20,7 +22,24 @@ def load_github() -> type[ProviderClass]:
     return GitHubSource
 
 
+_REF = re.compile(r"([\w.-]+)#(\d+)")
+
+
+def _issue_ref(external_id: str) -> str | None:
+    """``owner/repo#42`` reads as ``repo#42``, as GitHub shows it inside an organisation."""
+    repo, number = external_id.rsplit("/", 1)[-1].partition("#")[::2]
+    return f"{repo}#{number}" if repo and number.isdigit() else None
+
+
+def _issue_pattern(ref: str) -> str | None:
+    """``repo#42`` names issue 42 of a repo with that name, whoever owns it."""
+    found = _REF.fullmatch(ref)
+    return f"%/{found.group(1).replace('_', '!_')}#{found.group(2)}" if found else None
+
+
 GITHUB_SPEC = ProviderSpec(
+    item_ref=_issue_ref,
+    item_ref_pattern=_issue_pattern,
     order=10,
     name="github",
     title="GitHub",

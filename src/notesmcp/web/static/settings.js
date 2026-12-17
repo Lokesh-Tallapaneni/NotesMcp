@@ -29,7 +29,7 @@
     pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. A tool keeps its key: pressing its button again makes no new one. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
       [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
       '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
-      '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
+      '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><label class="hstack u-mb-12"><input type="checkbox" id="phone-admin"> Let this phone run agents <span class="meta">(the app then always asks for your screen lock or an app PIN)</span></label><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with <span class="mono">NOTESMCP_MCP_TOOLSET</span> and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
       '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
       '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
@@ -97,7 +97,7 @@
   /* ---------------- profile ---------------- */
   // Who you are here: the name "Assigned to me" counts, and the password you sign in with.
   function fetchProfile() {
-    return Promise.all([NM.server.settings.me(), NM.server.settings.signInPassword()]);
+    return Promise.all([NM.server.settings.me(), NM.server.settings.signInPassword(), NM.server.settings.signInCodes()]);
   }
   function paintProfile(r) {
     var pw = r[1];
@@ -109,8 +109,48 @@
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
       field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
       '<p class="meta" id="password-relogin">Saving signs out every browser, this one included. Sign in again with the new password.</p>' +
-      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>";
+      '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>" +
+      '<form id="codes-form" class="panel s-fa21ad4" aria-labelledby="h-codes"></form>';
     $("me-name").value = r[0].name;
+    paintCodes($("codes-form"), r[2]);
+  }
+  // Sign-in codes: after the password, a code from an authenticator app (or a recovery code).
+  var CODE_INPUT = '<input class="field mono s-f3407a8" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="20" required>';
+  function paintCodes(f, st) {
+    f.setAttribute("data-step", st.on ? "off" : "start");
+    f.innerHTML = '<h2 class="h2" id="h-codes">Sign-in codes</h2>' + (st.on
+      ? '<p class="meta s-c8ccf97">On: after the password, signing in asks for the code your authenticator app shows. ' + st.recovery_left + (st.recovery_left === 1 ? " recovery code" : " recovery codes") + " left.</p>" +
+        field("Code from your app, or a recovery code", CODE_INPUT, "Turning codes off needs one, so someone at an open browser cannot.") +
+        '<button class="btn danger" type="submit">Turn off sign-in codes</button>'
+      : '<p class="meta s-c8ccf97">Off. Turn them on and signing in, on the web and on a phone, also asks for a six-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), so a password alone is not enough.</p>' +
+        '<button class="btn" type="submit">Set up sign-in codes</button>');
+  }
+  function paintCodesSetup(f, s) {
+    f.setAttribute("data-step", "confirm");
+    f.innerHTML = '<h2 class="h2" id="h-codes">Sign-in codes</h2>' +
+      '<p class="meta s-c8ccf97">In your authenticator app, add an account and scan this code.</p>' +
+      '<div class="u-mb-12">' + s.qr_svg + "</div>" +
+      '<p class="meta s-c8ccf97">Cannot scan? Type this key instead: <span class="mono" translate="no">' + NM.esc(s.secret.replace(/(.{4})/g, "$1 ").trim()) + "</span></p>" +
+      field("The six-digit code the app shows now", CODE_INPUT) +
+      '<button class="btn primary" type="submit">Turn on sign-in codes</button>';
+    f.elements.code.focus();
+  }
+  function paintRecovery(f, codes) {
+    f.setAttribute("data-step", "done");
+    f.innerHTML = '<h2 class="h2" id="h-codes">Sign-in codes are on</h2>' +
+      '<p class="meta s-c8ccf97"><b>Save these recovery codes now; they are not shown again.</b> Each one signs in once instead of an app code, if you lose your phone.</p>' +
+      '<ul class="mono u-mb-12" translate="no">' + codes.map(function (c) { return "<li>" + NM.esc(c) + "</li>"; }).join("") + "</ul>" +
+      '<div class="hstack wrap"><button class="btn" type="button" data-copy-codes>Copy codes</button><button class="btn primary" type="submit">I saved them</button></div>';
+    f.querySelector("[data-copy-codes]").addEventListener("click", function () { NM.copyText(codes.join("\n"), "Copied " + codes.length + " recovery codes"); });
+  }
+  function codesStep(f, fail) {
+    var step = f.getAttribute("data-step");
+    var code = f.elements.code ? f.elements.code.value : "";
+    var codes = NM.server.settings;
+    if (step === "start") codes.setupSignInCodes().then(function (s) { paintCodesSetup(f, s); }).catch(fail);
+    else if (step === "confirm") codes.confirmSignInCodes(code).then(function (r) { paintRecovery(f, r.recovery_codes); }).catch(fail);
+    else if (step === "off") codes.signInCodesOff(code).then(function (st) { NM.toast("Turned off: sign-in codes"); paintCodes(f, st); }).catch(fail);
+    else codes.signInCodes().then(function (st) { NM.toast("Turned on: sign-in codes"); paintCodes(f, st); }).catch(fail);
   }
 
   /* ---------------- network and sign-in ---------------- */
@@ -318,6 +358,15 @@
       '</div><p class="meta u-mt-12" id="rem-state" role="status">' + NM.esc(state) + "</p></section>";
     return Promise.resolve();
   }
+  /* ---------------- agents: how many conversations run, how long an idle one stays ---------------- */
+  function fetchAgentLimits() { return NM.server.agentConversations.limits(); }
+  function paintAgentLimits(l) {
+    pane.innerHTML = '<form id="agent-limits-form" class="panel u-pad-16"><h2 class="h2 u-mb-8">Agent conversations</h2>' +
+      '<p class="meta u-mb-12">Each conversation with an agent runs its own copy of the agent, so it keeps its own memory. These limits apply to every agent at once, here and in the Android app.</p>' +
+      field("Conversations at once", '<input class="field" name="at_once" type="number" inputmode="numeric" min="1" max="10" required value="' + l.at_once + '">', "Per agent, 1 to 10. A message in another conversation waits until one finishes.") +
+      field("Stop an idle conversation after", '<span class="hstack"><input class="field" name="idle_minutes" type="number" inputmode="numeric" min="1" max="1440" required value="' + l.idle_minutes + '"><span>minutes</span></span>', "1 to 1440. It picks up where it left off on its next message.") +
+      '<button class="btn primary" type="submit">Save</button></form>';
+  }
   var refresh = NM.page({
     host: function () { return $("err"); },
     load: function () { return FETCH[tab] ? FETCH[tab]() : Promise.resolve(); },
@@ -327,8 +376,8 @@
     every: 30000,
   });
   var load = refresh.load;
-  var FETCH = { profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
-  var PAINT = { profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
+  var FETCH = { agents: fetchAgentLimits, profile: fetchProfile, mcp: fetchMcp, sources: fetchSources, signin: fetchAccess, keys: fetchKeys, master: fetchMaster, data: fetchData, webhooks: NM.webhooksTab.load };
+  var PAINT = { agents: paintAgentLimits, profile: paintProfile, mcp: paintMcp, sources: paintSources, network: paintNetwork, signin: paintSignIn, keys: paintKeys, master: paintMaster, data: paintData, reminders: remindersTab, appearance: appearance, webhooks: function (d) { NM.webhooksTab.paint(pane, d, load); } };
   function show(t) {
     if (tab === "webhooks" && t !== "webhooks") NM.webhooksTab.leave();
     tab = t; clearMessages();
@@ -423,7 +472,7 @@
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
-      NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces")).then(function (r) {
+      NM.server.settings.connectPhone(ph.getAttribute("data-existing"), ph.getAttribute("data-replaces"), $("phone-admin").checked).then(function (r) {
         if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + ' <a class="link" href="/settings?tab=network">Open Network</a></p>'; return; }
         if (r.kept) {
           $("phone-out").innerHTML = NM.keptKey(r, [
@@ -518,7 +567,7 @@
   document.addEventListener("submit", function (e) {
     var f = e.target;
     // Other forms (Sign out in the shell) must still submit.
-    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "limits-form", "password-form", "master-form"].indexOf(f.id) >= 0)) return;
+    if (!(f.hasAttribute("data-source") || ["access-form", "mint-form", "limits-form", "password-form", "master-form", "codes-form", "agent-limits-form"].indexOf(f.id) >= 0)) return;
     e.preventDefault();
     clearMessages();
     clearFieldErrors(f);
@@ -551,10 +600,17 @@
       var save = f.querySelector('[type="submit"]');
       save.disabled = true;
       NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), readLimits(f)).then(function (k) { $("limits-dialog").close(); NM.toast("Limits saved: " + k.label); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
+    } else if (f.id === "codes-form") {
+      codesStep(f, fail);
     } else if (f.id === "password-form") {
       var current = f.elements.current ? f.elements.current.value : "";
       NM.server.settings.setSignInPassword({ current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value })
         .then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
+    } else if (f.id === "agent-limits-form") {
+      var limits = { at_once: parseInt(f.elements.at_once.value, 10), idle_minutes: parseInt(f.elements.idle_minutes.value, 10) };
+      NM.server.agentConversations.setLimits(limits).then(function (l) {
+        NM.toast("Saved: " + l.at_once + " conversations at once, idle ones stop after " + l.idle_minutes + " min");
+      }).catch(fail);
     } else if (f.id === "master-form") {
       NM.server.settings.changeMasterKey({ current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     }

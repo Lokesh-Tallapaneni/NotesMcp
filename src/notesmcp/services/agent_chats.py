@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,9 +21,13 @@ if TYPE_CHECKING:
     from notesmcp.cache import StoredChat, StoredChatMessage, StoredManagedAgent, StoredTurn
     from notesmcp.cache.unified import UnifiedCache
 
+logger = logging.getLogger(__name__)
+
 CHAT_MODES: Final = frozenset({"approve", "auto"})
 DIRECT_PREFIX: Final = "direct:"
 MAX_GROUP_NAME: Final = 80
+# A conversation named from its first message keeps a title short enough for one row.
+NAME_FROM_MESSAGE: Final = 60
 DECLINED_NOTICE: Final = "The person did not send your message to {name}."
 DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
 DECLINE_REASON_MAX: Final = 500
@@ -89,6 +95,8 @@ async def post_from_owner(
             mentions=tagged,
             publish_event=publish_event,
         )
+        if chat.name is None and _named_by_first_message(chat):
+            await cache.update_chat(chat_id, name=name_from_message(body))
         # Writing in a chat the reply limit paused lets it run again; a pause by you stays.
         if chat.reply_count or chat.paused_at:
             paused_by_you = await cache.is_chat_paused_by_you(chat_id)
@@ -96,6 +104,27 @@ async def post_from_owner(
                 chat_id, reply_count=0, paused_at=chat.paused_at if paused_by_you else None
             )
     return sent
+
+
+async def start_recipients(
+    cache: UnifiedCache, sup: Supervisor | None, sent: messaging.SentPost
+) -> list[str]:
+    """Start the stopped agents the person's ``sent`` message went to; their names.
+
+    Writing to an agent you stopped is asking it to answer, so it starts as Start would. Only
+    the person's posts do this: an agent's message to a stopped agent waits until you start it.
+    """
+    if sup is None:
+        return []
+    to = {m.to_prefix for m in sent.messages}
+    started: list[str] = []
+    for row in await cache.list_managed_agents():
+        if row.key_prefix in to and not row.enabled:
+            await sup.start_agent(row.id)
+            started.append(row.name)
+    if started:
+        logger.info("agents_started_by_message", extra={"chat_id": sent.chat_id, "agents": started})
+    return started
 
 
 async def _tagged(
@@ -139,7 +168,7 @@ async def _is_agent(cache: UnifiedCache, prefix: str) -> bool:
     return not await chat_routing.is_owner(cache, prefix)
 
 
-async def _check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
+async def check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
     unique = list(dict.fromkeys(members))
     if not unique:
         raise ValidationError(field="members", reason="a group needs at least one agent")
@@ -155,7 +184,7 @@ async def _check_members(cache: UnifiedCache, members: list[str]) -> list[str]:
     return unique
 
 
-def _check_name(name: str) -> str:
+def check_name(name: str) -> str:
     cleaned = name.strip()
     if not cleaned or len(cleaned) > MAX_GROUP_NAME:
         raise ValidationError(
@@ -172,19 +201,37 @@ async def create_group(
     mode: str = "approve",
     publish_event: messaging.EventPublisher | None = None,
 ) -> StoredChat:
-    """A chat the person starts with some agents; it starts in Approve each unless told."""
+    """A group the person makes of some agents, and its first conversation (which it answers);
+    it starts in Approve each unless told."""
     if mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
-    cleaned = _check_name(name)
+    cleaned = check_name(name)
+    now = datetime.now(UTC).isoformat()
     async with cache.transaction():
-        chat = await cache.create_group_chat(
-            cleaned,
-            await _check_members(cache, members),
-            mode=mode,
-            now=datetime.now(UTC).isoformat(),
+        group = await cache.create_agent_group(
+            cleaned, await check_members(cache, members), mode=mode, now=now
         )
+        chat = await cache.create_group_conversation(group.id, title=cleaned, now=now)
+        if chat is None:
+            raise NotFoundError(f"agent group not found: {group.id}")
         await messaging.announce_chat(cache, publish_event, chat_id=chat.id, change="created")
     return chat
+
+
+def _named_by_first_message(chat: StoredChat) -> bool:
+    """A conversation started without a title (a later direct one, or a group's)."""
+    if chat.kind == "group":
+        return True
+    return chat.kind == "direct" and chat.id.count(":") > 1
+
+
+def name_from_message(body: str) -> str:
+    """A conversation's name from its first message: the first line, cut to fit a name."""
+    line = next((ln for ln in body.splitlines() if ln.strip()), "")
+    # An @[Name](person:id) or @Name tag reads as the name alone.
+    line = re.sub(r"@\[([^\]]+)\]\([^)]*\)", r"\1", line)
+    line = " ".join(line.split()) or "New conversation"
+    return line if len(line) <= NAME_FROM_MESSAGE else line[: NAME_FROM_MESSAGE - 1] + "…"
 
 
 async def change_chat(
@@ -196,25 +243,27 @@ async def change_chat(
     archived: bool | None = None,
     publish_event: messaging.EventPublisher | None = None,
 ) -> None:
-    """Archive or restore any chat; rename a group or change who is in it."""
+    """Archive or restore any chat; rename a conversation; change who is in a group (every
+    conversation of the group follows)."""
     async with cache.transaction():
         chat = await cache.get_chat(chat_id)
         if chat is None:
             raise NotFoundError(f"chat not found: {chat_id}")
-        if chat.kind != "group" and (name is not None or members is not None):
-            field = "name" if name is not None else "members"
-            raise ValidationError(
-                field=field, reason="only a group can be renamed or change members"
-            )
+        if chat.kind == "pair" and name is not None:
+            raise ValidationError(field="name", reason="a chat between two agents has no name")
+        group_id = await cache.get_chat_group(chat_id)
+        if members is not None and group_id is None:
+            raise ValidationError(field="members", reason="only a group changes members")
         fields: dict[str, object] = {}
         if name is not None:
-            fields["name"] = _check_name(name)
+            fields["name"] = check_name(name)
         if archived is not None:
             fields["archived_at"] = datetime.now(UTC).isoformat() if archived else None
         if fields:
             await cache.update_chat(chat_id, **fields)
-        if members is not None:
-            await cache.set_chat_members(chat_id, await _check_members(cache, members))
+        if members is not None and group_id is not None:
+            checked = await check_members(cache, members)
+            await cache.update_agent_group(group_id, members=checked)
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
 
 

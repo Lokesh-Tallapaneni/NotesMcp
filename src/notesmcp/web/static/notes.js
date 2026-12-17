@@ -57,7 +57,7 @@
     // A phone keeps the bar to the actions plus one line, so tags stop at two then "+n" as on rows.
     var narrow = NM.below("panes").matches;
     var i = v.item, tags = NM.tagLine(v.tag_names, narrow ? 2 : v.tag_names.length);
-    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.srcTag(v.source, ""), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="note-meta"><span class="meta">' + [NM.refTag(i.ref), NM.srcTag(v.source), "Edited " + NM.esc(NM.ago(i.updated_at))].filter(Boolean).join(" · ") + '</span><span class="meta">' + tags + '</span></span><span class="hstack">' +
       '<button type="button" class="btn quiet" data-note-pin="' + NM.esc(id) + '" aria-pressed="' + !!i.pinned + '">' + (i.pinned ? "Unpin" : "Pin") + "</button>" +
       (v.can.body ? "" : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';

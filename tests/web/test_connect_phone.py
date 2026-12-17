@@ -150,3 +150,35 @@ def test_n3_showing_the_code_again_replaces_an_unused_key_instead_of_piling_up(
     assert len(set(prefixes)) == 3
     live = _phone_keys(authed_client)
     assert [k["prefix"] for k in live] == [prefixes[-1]]
+
+
+def _connect(client: TestClient, **body: object) -> dict[str, object]:
+    out: dict[str, object] = client.post(API, json=body, headers={"Host": "127.0.0.1:8765"}).json()
+    return out
+
+
+def test_a_phone_may_be_given_an_admin_key_to_run_agents(
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
+    authed_client.app.state.settings.web_host = "0.0.0.0"
+    _connect(authed_client, admin=True)
+    (key,) = _phone_keys(authed_client)
+    assert key["scope"] == "admin"
+
+
+def test_asking_for_admin_replaces_a_write_key_in_use_instead_of_keeping_it(
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cp, "local_addresses", _found(["192.0.2.55"]))
+    authed_client.app.state.settings.web_host = "0.0.0.0"
+    first = _connect(authed_client)
+    token = parse_qs(urlsplit(str(first["link"])).query)["key"][0]
+    fresh = TestClient(authed_client.app)
+    auth = {"Authorization": f"Bearer {token}"}
+    assert fresh.get("/api/ui/nav/counts", headers=auth).status_code == 200  # the phone uses it
+    again = _connect(authed_client, admin=True)
+    assert again["kept"] is None and again["link"]  # a new code, not "already connected"
+    scopes = sorted(str(k["scope"]) for k in _phone_keys(authed_client))
+    assert scopes == ["admin", "write"]  # the old phone works until the new code is scanned
+    assert fresh.get("/api/ui/nav/counts", headers=auth).status_code == 200

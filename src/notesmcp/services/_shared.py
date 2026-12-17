@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator._row import iso_to_dt, row_assignee
+from notesmcp.aggregator._row import item_ref as item_ref  # graph reads refs through here
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 from notesmcp.security import scope
@@ -118,7 +119,7 @@ def task_row(
         "project_id": row["project_id"],
         "project_name": projects.get(str(row["project_id"])) if row["project_id"] else None,
         "source": row["source"],
-        "ref": row["external_id"],
+        "ref": item_ref(str(row["source"]), row["external_id"], row.get("number")),
         "external_url": row["external_url"] or None,
         "waiting_on": waiting,
         "holds_up": holds_up,

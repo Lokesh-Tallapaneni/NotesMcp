@@ -90,7 +90,8 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     archived = archived,
     pinned = pinned,
     pinnedAt = pinnedAt,
-    tags = tagNames.orEmpty()
+    tags = tagNames.orEmpty(),
+    ref = ref
 )
 
 fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
@@ -130,6 +131,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     projectName = projectName,
     tags = tagNames,
     source = source,
+    ref = item.ref,
+    itemRefs = itemRefs,
     externalUrl = externalUrl,
     createdAt = item.createdAt,
     updatedAt = item.updatedAt,

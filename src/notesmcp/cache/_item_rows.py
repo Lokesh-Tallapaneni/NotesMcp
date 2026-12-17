@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from notesmcp.cache._item_columns import ROW_EXTRAS, SUMMARY_COLUMNS
+from notesmcp.cache._item_numbers import number_item
 from notesmcp.cache._project_people import index_mentions
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._purge import ARCHIVED_AT, mark_archiving
+from notesmcp.cache._purge import mark_archiving
 from notesmcp.cache._types import (
-    SYNCED_ASSIGNEE_ID_SQL,
-    SYNCED_ASSIGNEE_SQL,
     contains_pattern,
     fold_function,
     instant,
@@ -29,22 +29,6 @@ else:
     CacheHost = object
 
 Projection = Literal["row", "summary", "title", "count", "count_by_project"]
-# "summary" is every column but body and raw_payload: list read models never show them, and
-# loading thousands of bodies is most of a list's cost.
-# A local item's free-text assignee lives beside it (item_assignees); one primary-key lookup a row.
-LOCAL_ASSIGNEE = (
-    "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
-)
-ASSIGNEES = (
-    f"{LOCAL_ASSIGNEE}, {SYNCED_ASSIGNEE_SQL.format(p='items.')} AS synced_assignee, "
-    f"{SYNCED_ASSIGNEE_ID_SQL.format(p='items.')} AS synced_assignee_id"
-)
-ROW_EXTRAS = f"{ASSIGNEES}, {ARCHIVED_AT}"  # what every item read adds to the row's columns
-SUMMARY_COLUMNS = (
-    "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
-    "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder, " + ROW_EXTRAS
-)
 _PROJECTIONS: dict[Projection, str] = {
     "row": "*, " + ROW_EXTRAS,
     "summary": SUMMARY_COLUMNS,
@@ -237,6 +221,8 @@ class ItemRowsMixin(CacheHost):
         if row is None:
             raise RuntimeError(f"upsert stored no row for {key[0]}:{key[1]}")
         item_id = str(row[0])
+        if before is None:
+            await number_item(db, item_id)
         if written and (before is None or before.get("body") != body):
             await index_mentions(db, item_id, body)
         if written:
@@ -285,6 +271,8 @@ class ItemRowsMixin(CacheHost):
         due_until: datetime | None = None,
         no_due: bool = False,
         snoozed_after: datetime | None = None,
+        number: int | None = None,
+        ref_matches: tuple[tuple[str, str], ...] | None = None,
         text_match: str | None = None,
         order_by: OrderBy = "updated",
         order: Order = "desc",
@@ -362,6 +350,8 @@ class ItemRowsMixin(CacheHost):
             due_until=due_until,
             no_due=no_due,
             snoozed_after=snoozed_after,
+            number=number,
+            ref_matches=ref_matches,
         )
         if text_match:
             # The Tasks search: part of the title, a tag, the project name or a local assignee.

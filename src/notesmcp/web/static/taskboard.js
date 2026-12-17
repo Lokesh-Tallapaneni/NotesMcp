@@ -49,7 +49,7 @@
       hrefOf: function (t) { return "/item/" + encodeURIComponent(t.id); },
       title: plain,
       card: function (t) {
-        var src = NM.srcTag(t.source, t.ref, t.external_url);
+        var src = [NM.refTag(t.ref), NM.srcTag(t.source, t.external_url)].filter(Boolean).join(" ");
         // The column already says Doing, so its tag is not repeated on the card.
         var rest = Object.assign({}, t, { tag_names: (t.tag_names || []).filter(function (n) { return String(n).toLowerCase() !== DOING; }) });
         var line = [ctx.subline(rest), src].filter(Boolean).join(" · ");

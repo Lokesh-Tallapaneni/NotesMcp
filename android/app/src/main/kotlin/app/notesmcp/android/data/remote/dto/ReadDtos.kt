@@ -25,7 +25,9 @@ data class ItemViewDto(
     val placeholder: Boolean = false,
     val priority: String? = null,
     val status: String? = null,
-    val repeat: RepeatDto? = null
+    val repeat: RepeatDto? = null,
+    /** Each "#123" the body quotes that names an item, to its id; other numbers are not links. */
+    @SerialName("item_refs") val itemRefs: Map<String, String> = emptyMap()
 )
 
 /** How a task repeats: [label] is the server's phrase ("Weekly"); [managedBy] names a source that repeats it. */

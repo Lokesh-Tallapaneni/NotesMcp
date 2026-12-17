@@ -232,18 +232,17 @@ class AgentChatsMixin(AgentMessagesMixin):
             (message_id, chat_id, prefix),
         )
 
-    async def get_current_turn_chat(self, prefix: str) -> str | None:
-        """The chat of the message the managed agent with key ``prefix`` is answering now."""
+    async def get_current_turn_chats(self, prefix: str) -> list[str]:
+        """The chats the managed agent with key ``prefix`` is answering in now, one per running
+        conversation."""
         async with self._db.query(
-            "SELECT c.chat_id FROM agent_turns t "
+            "SELECT DISTINCT c.chat_id FROM agent_turns t "
             "JOIN managed_agents a ON a.id = t.agent_id "
             "JOIN agent_message_chat c ON c.message_id = t.message_id "
-            "WHERE a.key_prefix = ? AND t.outcome = 'working' "
-            "ORDER BY t.started_at DESC LIMIT 1",
+            "WHERE a.key_prefix = ? AND t.outcome = 'working' ORDER BY c.chat_id",
             (prefix,),
         ) as cur:
-            row = await cur.fetchone()
-        return str(row["chat_id"]) if row is not None else None
+            return [str(r["chat_id"]) async for r in cur]
 
     async def get_current_turn(self, prefix: str) -> tuple[str, str] | None:
         """The id and chat of the turn the managed agent with key ``prefix`` is running now."""

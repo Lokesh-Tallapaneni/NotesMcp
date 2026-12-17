@@ -141,7 +141,7 @@ fun rowText(
     sources: Map<String, SourceLabel>
 ): RowText = RowText(
     content.title,
-    (listOfNotNull(content.due) + content.meta).joinToString(SEPARATOR),
+    (listOfNotNull(content.due) + metaParts(content).map { it.text }).joinToString(SEPARATOR),
     pendingLabel.takeIf { content.pending },
     content.source?.takeIf { sourceShown }?.let { sourceCode(it, sources) }
 )

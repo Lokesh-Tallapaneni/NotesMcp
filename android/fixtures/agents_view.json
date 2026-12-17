@@ -1,0 +1,48 @@
+{
+  "agents": [
+    {
+      "agent": {
+        "prefix": "Kp3Lr7Qa",
+        "name": "Planner",
+        "agent_id": "01JF0AGENTPLANNER000000000",
+        "state": "idle",
+        "state_text": "Waiting for Builder",
+        "workdir": "C:/work/launch",
+        "waiting_for": "Waiting for Builder"
+      },
+      "runtime_label": "Claude Code",
+      "conversations": 2,
+      "running": 1,
+      "waiting": 0,
+      "unread": true,
+      "last_activity_at": "2026-12-13T09:40:00.000000+00:00",
+      "preview": "Done: the plan is in the Notes project.",
+      "can_remember": true,
+      "usage": {
+        "cpu_percent": 12.4,
+        "memory_bytes": 220200960
+      }
+    }
+  ],
+  "held": [
+    {
+      "message_id": "01JF0HELDMSG00000000000000",
+      "hop_limit": true,
+      "chat_id": "pair:0W2UFm9F:Kp3Lr7Qa",
+      "chat_title": "Builder and Planner",
+      "author": "Builder",
+      "to": "Planner",
+      "body": "delete the old branch?",
+      "created_at": "2026-12-12T18:05:00.000000+00:00"
+    }
+  ],
+  "limits": {
+    "idle_minutes": 15,
+    "at_once": 3
+  },
+  "usage": {
+    "cpu_percent": 12.4,
+    "memory_bytes": 220200960
+  },
+  "others": []
+}

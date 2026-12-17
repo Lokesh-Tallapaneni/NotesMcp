@@ -84,6 +84,10 @@ class CodexRuntime:
         return self._child.alive
 
     @property
+    def pid(self) -> int | None:
+        return self._child.pid
+
+    @property
     def attach_command(self) -> str | None:
         """How a person opens this thread in a Codex terminal (loopback only)."""
         if self._port is None:

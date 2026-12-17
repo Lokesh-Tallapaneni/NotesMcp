@@ -137,13 +137,13 @@
     var id = NM.esc(i.id), name = NM.esc(NM.plainTitle(i.title));
     var tick = '<button type="button" class="status-btn" data-act="done" data-id="' + id + '" aria-label="Complete: ' + name + '">' + NM.completeGlyph(i.status === "waiting" ? "waiting" : "open") + "</button>";
     var move = movable(i) ? '<span class="row-actions"><button type="button" class="btn quiet" data-resched="' + id + '" aria-label="Reschedule: ' + name + '">Reschedule</button></span>' : "";
-    return '<div class="row s-3877ff1">' + tick + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + move + "</div>";
+    return '<div class="row s-3877ff1">' + tick + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + '</a><div class="meta">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + move + "</div>";
   }
 
   // The side panel is narrow: the due day goes under the title, which may take two lines.
   function sideRow(i) {
     var due = NM.esc(NM.day(dueKey(i) + "T12:00:00"));
-    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.srcTag(i.source, "")].filter(Boolean).join(" · ") + "</div></div></div>";
+    return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div></div>";
   }
 
   // Agenda already lists these days, so the side list is drawn only beside the calendar grids.

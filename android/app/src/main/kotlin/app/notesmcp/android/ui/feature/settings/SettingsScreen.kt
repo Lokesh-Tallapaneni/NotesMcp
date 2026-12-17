@@ -65,6 +65,7 @@ import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.lock.PinSetup
 import app.notesmcp.android.widget.requestPinTodayWidget
 import kotlinx.coroutines.launch
 
@@ -76,7 +77,8 @@ fun SettingsRoute(
     modifier: Modifier = Modifier,
     myName: MyName? = null,
     palette: PaletteChoice? = null,
-    tabs: TabsChoice? = null
+    tabs: TabsChoice? = null,
+    agentLimits: AgentLimitsChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -106,7 +108,8 @@ fun SettingsRoute(
         remindersDenied,
         myName,
         palette,
-        tabs
+        tabs,
+        agentLimits
     )
 }
 
@@ -136,7 +139,8 @@ fun SettingsScreen(
     remindersDenied: Boolean = false,
     myName: MyName? = null,
     palette: PaletteChoice? = null,
-    tabs: TabsChoice? = null
+    tabs: TabsChoice? = null,
+    agentLimits: AgentLimitsChoice? = null
 ) {
     var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -159,6 +163,7 @@ fun SettingsScreen(
                     ValueRow(stringResource(R.string.settings_add_widget), { onLocal(LocalSettingsEvent.AddWidget) })
                 }
             }
+            agentLimits?.let { AgentLimitsSection(it) }
             ConnectionSection(state, onOpenQueue, myName)
             AppButton(
                 label = stringResource(R.string.settings_sign_out),
@@ -266,12 +271,17 @@ private fun PhoneSections(
         SwitchRow(
             label = stringResource(R.string.settings_lock),
             hint = stringResource(
-                if (state.lockAvailable) R.string.settings_lock_hint else R.string.settings_lock_unavailable
+                when {
+                    state.lockRequired -> R.string.settings_lock_required
+                    state.lockAvailable -> R.string.settings_lock_hint
+                    else -> R.string.settings_lock_unavailable
+                }
             ),
-            checked = state.lockEnabled,
-            enabled = state.lockAvailable || state.lockEnabled,
+            checked = state.lockEnabled || state.lockRequired,
+            enabled = !state.lockRequired && (state.lockAvailable || state.lockEnabled),
             onCheckedChange = { onEvent(LocalSettingsEvent.SetLock(it)) }
         )
+        if (state.pinOffered) AppPinRow(state, onEvent)
     }
     SettingsSection(stringResource(R.string.settings_swipe), stringResource(R.string.settings_swipe_hint)) {
         SwipeSide.entries.forEach { side ->
@@ -415,6 +425,32 @@ private fun Palette.hint(): Int = when (this) {
     Palette.GRAPHITE -> R.string.palette_graphite_hint
     Palette.PAPER -> R.string.palette_paper_hint
     Palette.CONSOLE -> R.string.palette_console_hint
+}
+
+/** The app's own PIN, offered when the phone has no screen lock; required to stay while the key runs agents. */
+@Composable
+private fun AppPinRow(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    ValueRow(
+        stringResource(R.string.settings_app_pin),
+        { editing = true },
+        value = stringResource(if (state.pinSet) R.string.settings_app_pin_set else R.string.settings_app_pin_unset)
+    )
+    if (!editing) return
+    val close = { editing = false }
+    AppDialog(stringResource(R.string.settings_app_pin), close) {
+        MutedText(stringResource(R.string.settings_app_pin_hint))
+        PinSetup(onSave = {
+            onEvent(LocalSettingsEvent.SetPin(it))
+            close()
+        })
+        if (state.pinSet && !state.lockRequired) {
+            AppButton(stringResource(R.string.settings_app_pin_remove), {
+                onEvent(LocalSettingsEvent.RemovePin)
+                close()
+            }, style = ButtonStyle.QUIET)
+        }
+    }
 }
 
 /** Local tasks assigned to this name count as mine ("Assigned to me"), on the web and here. */

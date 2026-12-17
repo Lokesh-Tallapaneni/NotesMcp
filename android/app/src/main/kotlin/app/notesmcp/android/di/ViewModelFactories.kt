@@ -215,7 +215,8 @@ fun AppContainer.localSettingsFactory(context: android.content.Context): ViewMod
             settings = settings,
             appLock = appLock,
             applyReminders = reminderScheduler::apply,
-            canAuthenticate = { BiometricGate.canAuthenticate(context) }
+            canAuthenticate = { BiometricGate.canAuthenticate(context) },
+            appPin = appPin
         )
     }
 }

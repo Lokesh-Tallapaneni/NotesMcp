@@ -37,6 +37,9 @@ sealed interface CatalogNotice {
 
     /** The key can write but not administer. */
     data class NeedsAdmin(override val id: Long) : CatalogNotice
+
+    /** Something done on another screen's dialog, already in words ("Created: Planner"). */
+    data class Said(override val id: Long, val text: String) : CatalogNotice
 }
 
 data class CatalogUiState(
@@ -61,6 +64,9 @@ sealed interface CatalogEvent {
     data object TappedAdminOnly : CatalogEvent
 
     data class DismissNotice(val id: Long) : CatalogEvent
+
+    /** Shows [text] as the toast: an agent created or a conversation started in a dialog. */
+    data class Say(val text: String) : CatalogEvent
 }
 
 /** Rename, archive and merge on projects and tags. */
@@ -82,6 +88,7 @@ class CatalogActionsViewModel(
             is CatalogEvent.Run -> run(event.action)
             CatalogEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             CatalogEvent.TappedAdminOnly -> local.update { it.copy(notice = adminOrUnavailable(state.value)) }
+            is CatalogEvent.Say -> local.update { it.copy(notice = CatalogNotice.Said(nextNoticeId++, event.text)) }
             is CatalogEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
         }

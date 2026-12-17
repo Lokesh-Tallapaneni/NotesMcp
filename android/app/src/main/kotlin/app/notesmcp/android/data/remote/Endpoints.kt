@@ -9,6 +9,9 @@ private const val UI = "api/ui"
 internal object Endpoints {
     const val HEALTH = "healthz"
     const val API_HEALTH = "$API/health"
+
+    /** Sign in with the password and a code from an authenticator app; answers a key. */
+    const val PHONE_SIGN_IN = "settings/login/phone"
     const val NAV_COUNTS = "$UI/nav/counts"
     const val TODAY = "$UI/today/view"
     const val PALETTE = "$UI/palette"
@@ -43,6 +46,10 @@ internal object Endpoints {
     const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
     const val AGENT_CHAT_SEARCH = "$UI/agent-chats/search"
     const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
+    const val AGENT_GROUPS = "$API/agent-groups"
+    const val AGENT_CONVERSATION_LIMITS = "$API/agent-conversation-limits"
+    const val AGENTS_VIEW = "$UI/agents/view"
+    const val AGENT_GROUPS_VIEW = "$UI/agent-groups/view"
 
     const val INBOX_CHANGES = "$API/inbox/changes"
     const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
@@ -67,6 +74,16 @@ internal object Endpoints {
     fun agentSessionStopAnswer(id: String) = "$AGENT_SESSIONS/$id/stop-answer"
 
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
+
+    fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
+
+    fun agentGroup(groupId: String) = "$AGENT_GROUPS/$groupId"
+
+    fun agentGroupConversations(groupId: String) = "$AGENT_GROUPS/$groupId/conversations"
+
+    fun agentView(id: String) = "$UI/agents/$id/view"
+
+    fun agentGroupView(groupId: String) = "$UI/agent-groups/$groupId/view"
 
     fun agentChatView(chatId: String) = "$UI/agent-chats/$chatId/view"
 

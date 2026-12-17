@@ -9,6 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 private const val DATABASE_NAME = "notesmcp.db"
 
+/** Version 10 keeps each item's short id (#123), which rows and the item page show. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `items` ADD COLUMN `ref` TEXT")
+    }
+}
+
 /** Version 9 keeps the sidebar's projects (starred, else the busiest), which the Menu lists under Projects. */
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -85,7 +92,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         SnapshotEntity::class,
         OutboxEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -110,7 +117,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .build()
     }

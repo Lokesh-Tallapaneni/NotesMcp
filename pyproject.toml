@@ -28,6 +28,7 @@ dependencies = [
     "tomlkit>=0.12",
     # Talks to a Codex app-server over its WebSocket (agent_sessions); uvicorn[standard] has it too.
     "websockets>=13",
+    "psutil>=6",
 ]
 
 [project.optional-dependencies]
@@ -49,6 +50,7 @@ dev = [
     "ruff>=0.4.10",
     "mypy>=1.10",
     "types-dateparser",
+    "types-psutil",
     "pre-commit>=3.7",
     "testcontainers[postgres]>=4.0",
     "playwright>=1.45",

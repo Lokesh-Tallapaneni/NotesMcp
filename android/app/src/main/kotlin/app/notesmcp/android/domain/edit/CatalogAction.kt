@@ -73,6 +73,9 @@ sealed interface CatalogAction {
     /** Admin only: bring an archived chat back to the list. */
     data class RestoreChat(val chatId: String, val title: String) : CatalogAction
 
+    /** Admin only: bring an archived group of agents back, with its conversations. */
+    data class RestoreGroup(val groupId: String, val name: String) : CatalogAction
+
     /** Admin only: send agents' held messages; [to] and [preview] name a single one in the toast. */
     data class SendHeld(val messageIds: List<String>, val to: String, val preview: String) : CatalogAction
 

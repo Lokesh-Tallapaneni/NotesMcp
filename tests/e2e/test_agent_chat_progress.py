@@ -18,7 +18,9 @@ from tests.e2e.test_agent_chats import (
     H,
     Live,
     _agent,
+    _back_to_cards,
     _browse,
+    _card,
     _open_chat,
     _say,
     live,
@@ -104,7 +106,9 @@ async def test_the_header_time_counts_while_the_agent_answers(live: Live) -> Non
         expect(chat.locator("[data-progress] .ac-body")).to_have_text("Working on it")
         head = chat.locator("[data-ac-state]")
         expect(head).to_contain_text("Answering a message 0:02", timeout=5000)
-        dot = page.locator(".ac-list [data-chat] .as-working").first
+        # The agent's card beside the chat says it works, with a pulsing dot.
+        _back_to_cards(page)
+        dot = _card(page, "agent", "Planner").locator(".as-working")
         pulse = dot.evaluate("el => getComputedStyle(el, '::before').animationName")
         gate.set()
         return {"pulse": pulse}
@@ -148,7 +152,52 @@ async def test_steps_show_while_running_and_collapse_after(live: Live) -> None:
     assert out["live_rows"] == ["✓ Read the notes (done)", "⟳ Search items (running)"]
     assert out["live_open"] is True
     assert out["closed"] is True
-    assert out["stored"] == out["live_rows"]
+    # A step still running when the answer ended is kept as stopped, not left spinning.
+    assert out["stored"] == ["✓ Read the notes (done)", "■ Search items (stopped)"]
+
+
+async def test_a_helper_shows_what_it_is_doing_and_its_own_steps_fold_under_it(
+    live: Live,
+) -> None:
+    gate = _streaming(
+        live,
+        [
+            Progress("step", step_id="s1", label="Read the notes", outcome="done"),
+            Progress("step", step_id="h1", label="Helper: Check the app", helper=True),
+            Progress("step", step_id="c1", label="Read app.kt", outcome="done", parent="h1"),
+            Progress("step", step_id="c2", label="Ran gradle test", parent="h1"),
+        ],
+    )
+
+    def run(page: Any) -> dict[str, Any]:
+        chat = _start(page, live)
+        steps = chat.locator("[data-progress] .ac-steps")
+        expect(steps.locator("summary").first).to_have_text("4 steps, 1 helper working")
+        helper = steps.locator(".ac-helper")
+        helper_line = " ".join(helper.inner_text().split())
+        folded = helper.locator("details.ac-helper-steps")
+        was_open = folded.evaluate("d => d.open")
+        folded.locator("summary").click()
+        own = _rows(folded.locator(".ac-step"))
+        gate.set()
+        answer = chat.locator(".ac-agent", has_text="done:1")
+        stored = answer.locator("details.ac-steps")
+        stored.locator("summary").click()
+        expect(stored.locator(".ac-helper")).to_have_count(1)
+        return {
+            "helper_line": helper_line,
+            "was_open": was_open,
+            "own": own,
+            "stored_helper": " ".join(stored.locator(".ac-helper").inner_text().split()),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["helper_line"].startswith("⟳ Helper: Check the app (running) · Ran gradle test")
+    assert out["was_open"] is False
+    assert out["own"] == ["✓ Read app.kt (done)", "⟳ Ran gradle test (running)"]
+    # It never reported an end, so once the answer is in it reads stopped, not running forever.
+    assert out["stored_helper"].startswith("■ Helper: Check the app (stopped)")
 
 
 async def test_thinking_is_folded(live: Live) -> None:
@@ -395,7 +444,7 @@ async def test_stop_all_shows_while_two_agents_answer_and_stops_both(live: Live)
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={
                 "name": "Launch",
                 "members": [planner["key_prefix"], builder["key_prefix"]],

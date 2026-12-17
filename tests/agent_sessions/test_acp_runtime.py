@@ -227,6 +227,31 @@ def test_tool_call_reports_a_running_then_done_step(tmp_path: Path) -> None:
     ]
 
 
+def test_helpers_sent_off_show_as_a_started_helper_step(tmp_path: Path) -> None:
+    _, seen = _streamed(tmp_path, "DELEGATE")
+    steps = [(p.label, p.outcome, p.helper) for p in seen if p.kind == "step"]
+    # Hermes runs them in the background, so the step says they were started, not that they ran.
+    assert steps == [
+        ("Started 2 helpers: Check the web pages", "running", True),
+        ("Started 2 helpers: Check the web pages", "done", False),
+    ]
+
+
+def test_a_turn_the_agent_ran_on_its_own_is_kept_apart_from_the_answer(tmp_path: Path) -> None:
+    result, _ = _streamed(tmp_path, "LATE")
+    # Hermes reports a background helper's result as a turn of its own, as the next prompt arrives.
+    assert (result.earlier, result.text) == (("Helper says: alpha-done",), "Your answer")
+
+
+@pytest.mark.parametrize(
+    ("prompt", "answer"),
+    [("STEPS", "Checking. It printed x."), ("TITLED", "Half and the rest")],
+)
+def test_one_turns_answer_stays_one_answer(tmp_path: Path, prompt: str, answer: str) -> None:
+    result, _ = _streamed(tmp_path, prompt)
+    assert (result.earlier, result.text) == ((), answer)
+
+
 def test_step_label_never_contains_tool_output(tmp_path: Path) -> None:
     _, seen = _streamed(tmp_path, "STREAM")
     assert not any("SECRET" in p.label or "SECRET" in p.text for p in seen)

@@ -28,7 +28,9 @@ data class NoteSummary(
     /** When it was pinned: the newest pin is listed first. */
     val pinnedAt: String? = null,
     /** Empty when the server does not send names (older servers) or the note has none. */
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    /** How people quote it: "#123", or its source's own number; null until the server says. */
+    val ref: String? = null
 )
 
 /** Who made a change: a person (shown as "You"), an agent (by its key's label) or the server itself. */
@@ -119,6 +121,10 @@ data class ItemDetail(
     val projectName: String?,
     val tags: List<String>,
     val source: String,
+    /** How people quote the item: "#123", or its source's own number ("repo#42"). */
+    val ref: String? = null,
+    /** The "#123"s the body quotes that are items, to their ids (from the server, which knows them all). */
+    val itemRefs: Map<String, String> = emptyMap(),
     val externalUrl: String,
     val createdAt: String,
     val updatedAt: String,

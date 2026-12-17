@@ -15,6 +15,7 @@ from notesmcp.core.views import BUCKET_ORDER, REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     TaskRow,
+    item_ref,
     parse_time,
     project_path,
     tag_names,
@@ -76,6 +77,11 @@ class TodayView(TypedDict):
 def _position(bucket: str, item: Item) -> tuple[str, str]:
     """Where ``item`` sits in ``bucket``'s order: what its cursor resumes after."""
     return sort_value(item, BUCKET_ORDER[bucket][0]), str(item.id)
+
+
+def _ref(row: dict[str, Any] | None) -> str | None:
+    """The id people quote for a chain task (#123), when its row is stored."""
+    return item_ref(str(row["source"]), row["external_id"], row.get("number")) if row else None
 
 
 async def today_buckets(
@@ -228,8 +234,10 @@ async def today_view(agg: AggregatorService) -> TodayView:
         order_by="due",
         order="asc",
     )
+    chain = longest_waiting_chain(graph)
     listed_ids = list(dict.fromkeys(act_ids + planned_ids + [str(r["id"]) for r in week_raw]))
-    rows = {str(r["id"]): r for r in await agg.cache.get_item_rows_by_ids(listed_ids)}
+    chain_ids = [n.id for n in chain if n.id not in listed_ids]
+    rows = {str(r["id"]): r for r in await agg.cache.get_item_rows_by_ids(listed_ids + chain_ids)}
     tags = await tag_names(agg, listed_ids)
     priorities = await agg.cache.get_priorities(listed_ids)
 
@@ -249,8 +257,9 @@ async def today_view(agg: AggregatorService) -> TodayView:
     planned_today = [r for r in planned if r not in planned_evening]
     rest_of_week = [shape(r) for r in week_raw]
 
-    chain = longest_waiting_chain(graph)
-    holding_up = [{"id": n.id, "title": n.title, "done": n.done} for n in chain]
+    holding_up = [
+        {"id": n.id, "title": n.title, "done": n.done, "ref": _ref(rows.get(n.id))} for n in chain
+    ]
 
     monday = today - timedelta(days=today.weekday())
     week_start = day.start_of(monday)

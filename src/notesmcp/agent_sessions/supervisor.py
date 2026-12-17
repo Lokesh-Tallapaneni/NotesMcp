@@ -36,7 +36,8 @@ from notesmcp.agent_sessions.managed import (
 )
 from notesmcp.agent_sessions.process import pid_alive
 from notesmcp.agent_sessions.progress import ProgressView
-from notesmcp.agent_sessions.runtime import ModelChoice, RuntimeFactory
+from notesmcp.agent_sessions.runtime import ModelChoice, Runtime, RuntimeFactory
+from notesmcp.agent_sessions.usage import Reading, UsageSampler, usage_payload
 from notesmcp.core.errors import ConfigError, NotFoundError
 from notesmcp.core.ulid import new_ulid
 
@@ -45,6 +46,9 @@ if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService
 
 logger = logging.getLogger(__name__)
+
+# How often the running conversations' CPU and memory are read.
+USAGE_EVERY_S: Final = 2.0
 
 CLAIM_KEY: Final = "agent_supervisor"
 # The running server renews its claim this often; one not renewed for CLAIM_LEASE has lapsed.
@@ -126,6 +130,9 @@ class Supervisor:
         self._renewer: asyncio.Task[None] | None = None
         # Ending sessions taken out of the map (a lost or unrenewable claim); stop() awaits them.
         self._cleanups: set[asyncio.Task[None]] = set()
+        self._sampler = UsageSampler()
+        self._usage: dict[str, dict[str, Reading]] = {}
+        self._usage_task: asyncio.Task[None] | None = None
 
     @property
     def pair_limit(self) -> int:
@@ -137,6 +144,7 @@ class Supervisor:
         if not await self._claim():
             return
         await self._launch_enabled()
+        self._usage_task = asyncio.create_task(self._sample_usage(), name="agent-usage")
 
     async def _launch_enabled(self) -> None:
         for row in await self._host.cache.list_managed_agents():
@@ -148,6 +156,11 @@ class Supervisor:
 
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
+        sampling, self._usage_task = self._usage_task, None
+        if sampling is not None:
+            sampling.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sampling
         renewer, self._renewer = self._renewer, None
         if renewer is not None:
             renewer.cancel()
@@ -162,6 +175,41 @@ class Supervisor:
             if stored is not None and stored.token == self._token:
                 await self._host.cache.delete_app_setting(CLAIM_KEY)
 
+    def wake_all(self) -> None:
+        """Let every agent look again at its waiting messages, as after a limit changed."""
+        for worker, _task in self._workers.values():
+            self._host.wake.wake(worker.prefix)
+
+    def usage(self) -> dict[str, dict[str, Reading]]:
+        """The last CPU and memory reading of each running conversation, by agent then chat."""
+        return self._usage
+
+    async def _sample_usage(self) -> None:
+        """Read every running conversation's process tree each ``USAGE_EVERY_S`` and publish the
+        readings while any runs (and once more when the last one stops)."""
+        while True:
+            await asyncio.sleep(USAGE_EVERY_S)
+            roots: dict[str, int] = {}
+            for agent_id, (worker, task) in list(self._workers.items()):
+                if task.done():
+                    continue
+                for chat_id, runtime in worker.running():
+                    if runtime.pid is not None:
+                        roots[f"{agent_id}\n{chat_id}"] = runtime.pid
+            try:
+                found = await asyncio.to_thread(self._sampler.read_all, roots)
+            except Exception:
+                # A reading must never stop the agents; the next tick tries again.
+                logger.exception("agent_usage_read_failed")
+                continue
+            usage: dict[str, dict[str, Reading]] = {}
+            for key, reading in found.items():
+                agent_id, chat_id = key.split("\n", 1)
+                usage.setdefault(agent_id, {})[chat_id] = reading
+            if usage or self._usage:
+                self._usage = usage
+                await self._host.publish({"type": "agent_usage", "agents": usage_payload(usage)})
+
     async def _halt_all(self) -> None:
         for agent_id in list(self._workers):
             await self._halt(agent_id, INTERRUPTED)
@@ -170,10 +218,21 @@ class Supervisor:
         worker = self._workers.get(agent_id)
         return worker[0].state if worker is not None else "stopped"
 
-    def current_progress(self, agent_id: str) -> ProgressView | None:
-        """What the agent's running turn has shown so far, or None when it is not in a turn."""
+    def current_progress(self, agent_id: str, chat_id: str | None = None) -> ProgressView | None:
+        """What the agent's running turn in ``chat_id`` has shown so far (its first running turn
+        without a chat), or None when it is not answering there."""
         worker = self._workers.get(agent_id)
-        return worker[0].current_progress() if worker is not None else None
+        return worker[0].current_progress(chat_id) if worker is not None else None
+
+    def held_back(self, agent_id: str) -> frozenset[str]:
+        """The agent's conversations with a message waiting for one of its running ones."""
+        worker = self._workers.get(agent_id)
+        return worker[0].held_back if worker is not None else frozenset()
+
+    def running_conversations(self, agent_id: str) -> list[tuple[str, Runtime]]:
+        """The chat and runtime of each of the agent's running conversations."""
+        worker = self._workers.get(agent_id)
+        return worker[0].running() if worker is not None and not worker[1].done() else []
 
     def models_of(self, agent_id: str) -> tuple[ModelChoice, ...] | None:
         """The models a running agent's provider offers; None when it is not running or its
@@ -186,19 +245,16 @@ class Supervisor:
         return sum(
             1
             for worker, task in self._workers.values()
-            if not task.done() and (p := worker.current_progress()) is not None and p.asking
+            if not task.done()
+            for p in worker.progresses()
+            if p.asking
         )
 
     def answer_ask(self, chat_id: str, ask_id: str, *, allow: bool) -> bool:
         """Settle a tool call waiting for the person in ``chat_id``; False when none waits."""
         for worker, task in self._workers.values():
-            progress = worker.current_progress()
-            if (
-                not task.done()
-                and progress is not None
-                and progress.chat_id == chat_id
-                and worker.answer_ask(ask_id, allow=allow)
-            ):
+            progress = worker.current_progress(chat_id)
+            if not task.done() and progress is not None and worker.answer_ask(ask_id, allow=allow):
                 return True
         return False
 
@@ -258,19 +314,18 @@ class Supervisor:
         """End the answer the agent is writing for good; it takes the next message.
 
         A runtime that can interrupt a turn stops just the turn and keeps its session (what was
-        written is kept); otherwise, or when the turn does not end within ``SOFT_STOP_S``, the
-        session is stopped and started again and the turn's messages show as stopped. With
-        ``turn_id`` only that turn is stopped: when it has ended, a later one goes on.
+        written is kept); otherwise, or when the turn does not end within ``SOFT_STOP_S``, that
+        conversation's session is stopped (it resumes on the next message) and the turn's
+        messages show as stopped. Without ``turn_id`` every answer the agent is writing stops;
+        with it only that turn, and when it has ended a later one goes on.
         """
         await self._require(agent_id)
         entry = self._workers.get(agent_id)
-        if entry is not None and await entry[0].stop_turn(SOFT_STOP_S, turn_id):
+        if entry is None or await entry[0].stop_turn(SOFT_STOP_S, turn_id):
             return
-        if entry is not None and turn_id is not None and entry[0].current_turn_id != turn_id:
+        if turn_id is not None and turn_id not in entry[0].turn_ids():
             return
-        await self._halt(agent_id, STOPPED_BY_YOU, settle=True)
-        await self._host.cache.update_managed_agent(agent_id, enabled=True)
-        await self._launch(agent_id)
+        await entry[0].end_conversation(turn_id, STOPPED_BY_YOU)
 
     async def resume_chat(self, chat_id: str) -> None:
         """Let a chat paused by the reply limit run again, its reply count back at zero."""

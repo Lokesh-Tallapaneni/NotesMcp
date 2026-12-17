@@ -119,12 +119,11 @@ def test_missing_folder_is_422_on_workdir(server: Server) -> None:
 @pytest.mark.parametrize(
     ("method", "suffix", "body"),
     [
-        ("POST", "", {"name": "B", "runtime": "claude", "workdir": "/tmp"}),
         ("PATCH", "/{id}", {"name": "Renamed"}),
         ("DELETE", "/{id}", None),
     ],
 )
-def test_remote_caller_cannot_create_change_or_delete(
+def test_remote_caller_cannot_change_or_delete(
     server: Server, method: str, suffix: str, body: object
 ) -> None:
     made = server.create()
@@ -133,6 +132,40 @@ def test_remote_caller_cannot_create_change_or_delete(
     )
     assert (r.status_code, r.json()["code"]) == (403, "local_only")
     assert "only on the computer NotesMCP runs on" in r.json()["message"]
+
+
+@pytest.mark.parametrize("mode", ["read-only", "edit", "ask"])
+def test_a_signed_in_phone_may_add_an_agent_without_full_access(server: Server, mode: str) -> None:
+    body = {
+        "name": "Phone",
+        "runtime": "claude",
+        "workdir": str(server.folder),
+        "permission_mode": mode,
+    }
+    r = server.remote.post(P, json=body, headers=server.token())
+    assert r.status_code == 201, r.text
+    assert r.json()["permission_mode"] == mode
+
+
+def test_full_access_is_given_only_on_this_computer(server: Server) -> None:
+    body = {
+        "name": "Phone",
+        "runtime": "claude",
+        "workdir": str(server.folder),
+        "permission_mode": "full",
+    }
+    r = server.remote.post(P, json=body, headers=server.token())
+    assert (r.status_code, r.json()["code"]) == (403, "local_only")
+    assert "give an agent full access" in r.json()["message"]
+    assert server.local.get(P, headers=H).json()["items"] == []
+
+
+def test_the_list_says_where_full_access_can_be_given_and_offers_folders(server: Server) -> None:
+    made = server.create()
+    local = server.local.get(P, headers=H).json()
+    remote = server.remote.get(P, headers=server.token()).json()
+    assert (local["full_here"], remote["full_here"]) == (True, False)
+    assert local["workdirs"] == remote["workdirs"] == [made["workdir"]]
 
 
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])

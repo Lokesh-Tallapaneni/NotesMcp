@@ -23,6 +23,12 @@ class ChatReachTest {
     }
 
     @Test
+    fun anAgentWithSeveralConversationsIsOfferedOnce() {
+        val chats = listOf(chat(ChatKind.DIRECT, planner), chat(ChatKind.DIRECT, planner))
+        assertEquals(listOf(planner), newChatAgents(chats))
+    }
+
+    @Test
     fun aChatOfRemovedAgentsOrNoneReachesNobody() {
         assertEquals(listOf(planner), reachableMembers(chat(ChatKind.GROUP, planner, gone)))
         assertTrue(reachableMembers(chat(ChatKind.DIRECT, gone)).isEmpty())

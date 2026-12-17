@@ -88,3 +88,7 @@ class AgentSessionsResponse(PageFields):
     pair_limit: int
     # A working-folder hint in the server's own path style (the form's placeholder).
     workdir_example: str
+    # Whether the caller may give an agent full access (only on the server's computer).
+    full_here: bool
+    # The folders agents already work in, most recently changed first (New agent offers them).
+    workdirs: list[str]

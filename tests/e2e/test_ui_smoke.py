@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import re
 import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -1727,7 +1728,9 @@ async def test_tree_rows_mark_tasks_and_notes_by_icon_alone(seeded: Seeded) -> N
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
     # The icon names the kind for a screen reader; the row no longer repeats it in words.
     assert out["Kind task"] == "Open" and out["Kind note"] == "Note"
-    assert out["Kind task words"] == "Kind task" and out["Kind note words"] == "Kind note"
+    # The words are the title and the item's id, never "Task" or "Note".
+    assert re.fullmatch(r"Kind task\s+#\d+", out["Kind task words"]), out
+    assert re.fullmatch(r"Kind note\s+#\d+", out["Kind note words"]), out
 
 
 def _map_controls(seeded: Seeded) -> dict[str, object]:

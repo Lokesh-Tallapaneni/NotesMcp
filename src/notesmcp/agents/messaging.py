@@ -353,7 +353,7 @@ async def send_post(
         await _touch_last_seen(cache, from_prefix)
 
     chat = await chat_routing.chat_for_send(
-        cache, sender=from_prefix, recipient=recipients[0], chat_id=chat_id
+        cache, sender=from_prefix, recipient=recipients[0], chat_id=chat_id, reply_to=reply_to
     )
     answered = None
     if reply_to is not None:

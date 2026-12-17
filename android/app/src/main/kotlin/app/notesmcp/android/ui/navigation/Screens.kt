@@ -57,9 +57,14 @@ import app.notesmcp.android.ui.feature.item.ItemRoute
 import app.notesmcp.android.ui.feature.lists.ActivityRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatsInput
+import app.notesmcp.android.ui.feature.lists.AgentConversationsRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
 import app.notesmcp.android.ui.feature.lists.ChatSearchInput
+import app.notesmcp.android.ui.feature.lists.ConversationsInput
+import app.notesmcp.android.ui.feature.lists.DirectoryInput
+import app.notesmcp.android.ui.feature.lists.GroupConversationsRoute
+import app.notesmcp.android.ui.feature.lists.NewAgentInput
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
 import app.notesmcp.android.ui.feature.lists.TagsRoute
 import app.notesmcp.android.ui.feature.map.MapClusterRoute
@@ -77,6 +82,7 @@ import app.notesmcp.android.ui.feature.records.RecordTypeRoute
 import app.notesmcp.android.ui.feature.records.RecordsRoute
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
+import app.notesmcp.android.ui.feature.settings.AgentLimitsChoice
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.PaletteChoice
@@ -130,6 +136,32 @@ internal fun DetailScreen(
             focusPost = route.postId,
             exportChat = container::exportChat
         )
+        is DetailRoute.Conversations -> {
+            val input = ConversationsInput(
+                changes = container.live.chatChanges(),
+                usage = container.live.usage(),
+                onOpen = { onOpen(DetailRoute.AgentChat(it)) },
+                onBack = onBack,
+                search = ChatSearchInput(container.agentSessions::searchChats) { chat, post ->
+                    onOpen(DetailRoute.AgentChat(chat, post))
+                }
+            )
+            val catalog = catalogModel(container, scope, "catalog-admin")
+            val agents = container.agentSessions
+            if (route.group) {
+                GroupConversationsRoute(
+                    resourceModel("group-page:${route.id}", scope, container, agents.groupPage(route.id)),
+                    catalog,
+                    input
+                ) { title, start -> agents.startGroupConversation(route.id, title, start) }
+            } else {
+                AgentConversationsRoute(
+                    resourceModel("agent-page:${route.id}", scope, container, agents.agentPage(route.id)),
+                    catalog,
+                    input
+                ) { title, start -> agents.startAgentConversation(route.id, title, start) }
+            }
+        }
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
             onBack = onBack
@@ -340,7 +372,11 @@ internal fun TopLevelScreen(
                     account.canAdmin,
                     chooseTabs.takeIf { writable },
                     unavailable
-                )
+                ),
+                agentLimits = AgentLimitsChoice(
+                    container.agentSessions::limits,
+                    container.agentSessions::setLimits
+                ).takeIf { online && account.canAdmin }
             )
         }
         Destination.SEARCH -> {
@@ -422,9 +458,17 @@ internal fun TopLevelScreen(
                 changes = container.live.chatChanges(),
                 createGroup = container.agentSessions::createGroup,
                 onOpen = { onOpen(DetailRoute.AgentChat(it)) },
+                directory = DirectoryInput(
+                    agents = resourceModel("agents-view", scope, container, container.agentSessions.agentsView()),
+                    groups = resourceModel("groups-view", scope, container, container.agentSessions.groupsView()),
+                    usage = container.live.usage(),
+                    onOpenAgent = { onOpen(DetailRoute.Conversations(it, group = false)) },
+                    onOpenGroup = { onOpen(DetailRoute.Conversations(it, group = true)) }
+                ),
                 search = ChatSearchInput(container.agentSessions::searchChats) { chat, post ->
                     onOpen(DetailRoute.AgentChat(chat, post))
-                }
+                },
+                newAgent = NewAgentInput(container.agentSessions::newAgentForm, container.agentSessions::createAgent)
             )
         )
         Destination.SOURCES -> SourcesRoute(

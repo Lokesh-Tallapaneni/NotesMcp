@@ -26,6 +26,7 @@ internal class CatalogRefresh(
 
     private fun CatalogAction.isChatOnly() = this is CatalogAction.ArchiveChat ||
         this is CatalogAction.RestoreChat ||
+        this is CatalogAction.RestoreGroup ||
         this is CatalogAction.SendHeld ||
         this is CatalogAction.DeclineHeld
 

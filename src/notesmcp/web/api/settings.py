@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import logging
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from veloce import APIRouter, Body, Request
 
@@ -22,7 +23,7 @@ from notesmcp.security.scope import require_person
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import appearance as appearance_service
-from notesmcp.services import connect, connect_phone
+from notesmcp.services import connect, connect_phone, two_step
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
 from notesmcp.services.api_keys import ExistingKey, LabelledKey
@@ -63,6 +64,9 @@ from notesmcp.web.schemas import (
     SaveSourceResponse,
     SecuritySettingsResponse,
     SettingsSourcesResponse,
+    TwoStepCodesResponse,
+    TwoStepSetupResponse,
+    TwoStepStateResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -324,8 +328,11 @@ async def settings_connect_phone(
     svc: Agg,
     existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
     replaces: Annotated[str | None, Body(None, embed=True)] = None,
+    admin: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
+
+    ``admin`` makes a key that also runs this server's agents; the app then always locks.
 
     No key is made when a phone cannot reach the server (it listens on this computer only). A key
     from an earlier click that was never used is replaced, so clicking again does not pile up keys.
@@ -351,7 +358,7 @@ async def settings_connect_phone(
             ),
         )
     others = [connect_phone.with_host(base, a) for a in candidates]
-    got = await connect_phone.phone_key(svc, existing, replaces)
+    got = await connect_phone.phone_key(svc, existing, replaces, admin=admin)
     if got.minted is None:
         return ConnectPhoneResponse(
             link=None,
@@ -659,6 +666,43 @@ async def settings_password_set(
     )
     await store.set_password_hash(encoded)
     return ReloginResponse(ok=True, relogin=True)
+
+
+@router.get("/sign-in-codes")
+async def settings_two_step_state(request: Request, svc: Agg) -> TwoStepStateResponse:
+    """Whether sign-in asks for a code from an authenticator app, and the recovery codes left."""
+    state = await two_step.get_two_step(svc, resolve_master_key(request))
+    return TwoStepStateResponse(on=state.on, recovery_left=state.recovery_left)
+
+
+@router.post("/sign-in-codes/setup", dependencies=[needs_person("set up sign-in codes")])
+async def settings_two_step_setup(request: Request, svc: Agg) -> TwoStepSetupResponse:
+    """A new authenticator secret to scan; sign-in codes start once a code from it is confirmed."""
+    account = urlsplit(str(request.base_url)).hostname or "NotesMCP"
+    setup = await two_step.begin_two_step(svc, resolve_master_key(request), account)
+    return TwoStepSetupResponse(
+        secret=setup.secret,
+        uri=setup.uri,
+        qr_svg=connect_phone.qr_svg(setup.uri, title="QR code for your authenticator app"),
+    )
+
+
+@router.post("/sign-in-codes/confirm", dependencies=[needs_person("turn on sign-in codes")])
+async def settings_two_step_confirm(
+    request: Request, svc: Agg, code: Annotated[str, Body(embed=True)]
+) -> TwoStepCodesResponse:
+    """Turn sign-in codes on with a code from the app; answers the recovery codes, shown once."""
+    codes = await two_step.confirm_two_step(svc, resolve_master_key(request), code)
+    return TwoStepCodesResponse(recovery_codes=codes)
+
+
+@router.post("/sign-in-codes/off", dependencies=[needs_person("turn off sign-in codes")])
+async def settings_two_step_off(
+    request: Request, svc: Agg, code: Annotated[str, Body(embed=True)]
+) -> TwoStepStateResponse:
+    """Turn sign-in codes off; a current code (or a recovery code) proves you still have them."""
+    await two_step.turn_off_two_step(svc, resolve_master_key(request), code)
+    return TwoStepStateResponse(on=False, recovery_left=0)
 
 
 # --- database ---------------------------------------------------------------------------------

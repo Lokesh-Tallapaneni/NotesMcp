@@ -103,6 +103,7 @@
       if (isSet || (revealed[key] && canSet)) rows.push(html);
       else if (canSet) missing.push([key, label]);
     }
+    if (it.ref) rows.push('<div><dt>ID</dt><dd>' + NM.refTag(it.ref) + ' <button type="button" class="btn quiet" data-copy-ref="' + NM.esc(it.ref) + '" aria-label="Copy ' + NM.esc(it.ref) + '">Copy</button></dd></div>');
     var statusText = { overdue: NM.overdueLabel(v.days_overdue), waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     if (it.is_task) rows.push("<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>");
     if (it.is_task) prop("due", "Due date", !!it.due_at, can.due && open, "<div><dt>Due</dt><dd>" + (can.due ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(NM.day(it.due_at))) + "</dd></div>");
@@ -114,7 +115,7 @@
     if (it.is_task) prop("assignee", "Assignee", !!it.assignee, can.assignee && open, can.assignee && open ? '<div><dt id="assignee-h">Assignee</dt><dd id="assignee-dd"><button type="button" class="btn" id="assignee-btn" aria-haspopup="listbox" aria-labelledby="assignee-h assignee-btn">' + NM.esc(it.assignee || "Nobody") + "</button></dd></div>" : "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>");
     // Project is set here, in the open; Source only shows when there is more than one.
     prop("project", "Project", !!v.project_name, can.move && open, "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (can.move && open ? ' <button type="button" class="btn quiet s-3a8bc58" data-pal="move">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>");
-    if (NM.srcTag(v.source, v.external_id)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id, v.external_url) + "</dd></div>");
+    if (NM.srcTag(v.source)) rows.push("<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_url) + "</dd></div>");
     if (open) missing.push(["file", "File"]);
     addable = missing;
     $("meta").innerHTML = rows.join("") + (missing.length ? '<div class="meta-add"><dt class="sr-only">More properties</dt><dd><button type="button" class="btn quiet" id="add-prop" aria-haspopup="menu">Add property</button></dd></div>' : "");
@@ -634,6 +635,8 @@
       });
       return;
     }
+    var copyRef = e.target.closest("[data-copy-ref]");
+    if (copyRef) { NM.copyText(copyRef.getAttribute("data-copy-ref"), "Copied " + copyRef.getAttribute("data-copy-ref")); return; }
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");

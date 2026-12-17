@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from os import sep
+from os import getpid
 from pathlib import Path
 from typing import Any
 
@@ -149,8 +149,73 @@ def _sign_in(page: Any, live: Live) -> None:
     page.wait_for_load_state()
 
 
+def _card(page: Any, kind: str, title: str) -> Any:
+    """An agent's or group's card by its exact name (a group's card also lists its members)."""
+    name = page.locator(".ac-row-title", has_text=re.compile(rf"^{re.escape(title)}$"))
+    return page.locator(f".ac-list [data-dir-{kind}]").filter(has=name)
+
+
+def _show_row(page: Any, title: str) -> Any:
+    """The conversations of the agent or group named ``title``, or the chat row named ``title``
+    (a chat between two agents), opening the page it is on first.
+
+    The list starts on Agents or Groups; an agent's or a group's conversations are one tap in."""
+    tabs = page.locator(".ac-list [data-dir-tab]")
+    expect(tabs.first.or_(page.locator(".ac-list [data-dir-back]"))).to_be_visible()
+    expect(page.locator(".ac-list [aria-busy='true']")).to_have_count(0)
+    on_page = _conversations(page)
+    heading = page.locator(".ac-list .ac-dir-title")
+    if heading.count() and heading.inner_text() == title:
+        return on_page
+    named = page.locator(".ac-list [data-chat]", has_text=title)
+    if named.count():
+        return named
+    if page.locator(".ac-list [data-dir-back]").count():
+        page.locator(".ac-list [data-dir-back]").click()
+    agent = _card(page, "agent", title)
+    if agent.count():
+        agent.click()
+        expect(heading).to_have_text(title)
+        _settled(page)
+        return on_page
+    page.locator('.ac-list [data-dir-tab="groups"]').click()
+    group = _card(page, "group", title)
+    if group.count():
+        group.click()
+        expect(heading).to_have_text(title)
+        _settled(page)
+        return on_page
+    # A chat between two agents ("Builder and Reviewer") is on each one's page.
+    page.locator('.ac-list [data-dir-tab="agents"]').click()
+    _card(page, "agent", title.split(" and ")[0]).click()
+    expect(named.first).to_be_visible()
+    return named
+
+
+def _settled(page: Any) -> None:
+    """Waits until a page that slid in has stopped: a click on a moving row scrolls the window."""
+    expect(page.locator(".ac-list .swap-l, .ac-list .swap-r")).to_have_count(0)
+
+
+def _conversations(page: Any) -> Any:
+    """The conversation rows of the agent's or group's page the list shows."""
+    return page.locator(".ac-list nav[aria-label='Conversations'] [data-chat]")
+
+
+def _chat_id(page: Any, live: Live, title: str) -> str:
+    """A chat's id by its title, from the server: its row may be behind another agent's card."""
+    lists = page.request.get(f"{live.base_url}/api/ui/agent-chats/list", headers=H).json()
+    return next(c["id"] for c in lists["recent"] + lists["older"] if c["title"] == title)
+
+
+def _back_to_cards(page: Any) -> None:
+    back = page.locator(".ac-list [data-dir-back]")
+    if back.count():
+        back.click()
+
+
 def _open_chat(page: Any, title: str) -> Any:
-    page.locator(".ac-list [data-chat]", has_text=title).first.click()
+    _show_row(page, title).first.click()
     chat = page.locator(".ac-chat")
     expect(chat.locator(".ac-head h2")).to_have_text(title)
     return chat
@@ -172,7 +237,7 @@ async def test_send_to_an_agent_and_see_the_answer(live: Live) -> None:
         expect(answer).to_be_visible()
         mine = chat.locator(".ac-mine", has_text="status?")
         expect(mine.locator(".ac-status")).to_contain_text("Answered")
-        row = page.locator(".ac-list [data-chat]", has_text="Planner")
+        row = _conversations(page)
         expect(row).to_contain_text("re:")
         return {
             "box": chat.get_by_role("textbox", name="Message").input_value(),
@@ -187,6 +252,32 @@ async def test_send_to_an_agent_and_see_the_answer(live: Live) -> None:
     assert "?chat=direct%3A" in out["url"]
     assert out["author"] == "Planner"
     assert "re:" in out["preview"]
+
+
+async def test_a_running_conversation_shows_its_cpu_and_memory_live(live: Live) -> None:
+    # The fake agent's process is this test's own, so there is something real to measure.
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "ok", pid=getpid())
+
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        _say(chat, "hi")
+        expect(chat.locator(".ac-agent", has_text="ok")).to_be_visible()
+        row = _conversations(page)
+        expect(row).to_contain_text("Running")
+        usage = row.locator("[data-usage]")
+        expect(usage).to_have_text(re.compile(r"^CPU \d+% · \d+(\.\d)? [MG]B$"), timeout=15000)
+        # Readings come every two seconds and change the number in place: the row stays the same.
+        page.evaluate("() => { window.heard = 0; NM.onLive('agent_usage', () => window.heard++); }")
+        row.evaluate("el => { el.dataset.kept = '1'; }")
+        page.wait_for_function("() => window.heard >= 2", timeout=10000)
+        return {"kept": row.get_attribute("data-kept"), "text": usage.inner_text()}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["kept"] == "1"
+    assert out["text"].startswith("CPU ")
 
 
 async def test_an_answer_in_markdown_reads_as_formatted_text(live: Live) -> None:
@@ -219,7 +310,7 @@ async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> 
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={
                 "name": "Launch",
                 "members": [planner["key_prefix"], builder["key_prefix"]],
@@ -263,7 +354,7 @@ async def test_an_agent_picked_from_the_menu_gets_it_after_a_rename(live: Live) 
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={
                 "name": "Launch",
                 "members": [planner["key_prefix"], builder["key_prefix"]],
@@ -363,7 +454,8 @@ async def test_a_deleted_agent_is_not_offered_and_its_chat_says_so(live: Live) -
             "send": chat.get_by_role("button", name="Send").is_disabled(),
             "older_open": page.locator(".ac-older").evaluate("el => el.open"),
         }
-        page.get_by_role("button", name="New chat").click()
+        page.locator('.ac-list [data-dir-tab="groups"]').click()
+        page.get_by_role("button", name="New group").click()
         dialog = page.locator("#agent-chat-dialog")
         out["offered"] = [" ".join(t.split()) for t in dialog.locator(".ac-pick").all_inner_texts()]
         return out
@@ -383,15 +475,16 @@ async def test_new_group_chat_dialog(live: Live) -> None:
         _agent(page, live, "Planner")
         _agent(page, live, "Builder")
         page.goto(f"{live.base_url}/agents")
-        expect(page.locator(".ac-list [data-chat]")).to_have_count(2)
-        page.get_by_role("button", name="New chat").click()
+        expect(page.locator(".ac-list [data-dir-agent]")).to_have_count(2)
+        page.locator('.ac-list [data-dir-tab="groups"]').click()
+        page.get_by_role("button", name="New group").click()
         dialog = page.locator("#agent-chat-dialog")
         dialog.get_by_label("Name").fill("Launch")
-        dialog.get_by_role("button", name="Start chat").click()
+        dialog.get_by_role("button", name="Make group").click()
         empty = dialog.locator("#ac-new-err").inner_text()
         dialog.get_by_label("Planner").check()
         dialog.get_by_label("Builder").check()
-        dialog.get_by_role("button", name="Start chat").click()
+        dialog.get_by_role("button", name="Make group").click()
         chat = page.locator(".ac-chat")
         expect(chat.locator(".ac-head h2")).to_have_text("Launch")
         mode = chat.locator("[data-ac-mode-menu]")
@@ -408,8 +501,8 @@ async def test_new_group_chat_dialog(live: Live) -> None:
             "pulse": chat.locator(".ac-member .as-dot").first.evaluate(
                 "el => getComputedStyle(el, '::before').animationName"
             ),
-            "rows": page.locator(".ac-list [data-chat]").count(),
-            "wheres": page.locator(".ac-list .ac-row-where").all_inner_texts(),
+            "card": _card(page, "group", "Launch").get_attribute("aria-current"),
+            "wheres": _card(page, "group", "Launch").locator(".ac-row-where").all_inner_texts(),
             "folder_tip": chat.locator(".ac-member .ac-folder").first.get_attribute("title"),
             "chips": chat.locator(".ac-member").evaluate_all(
                 "els => els.map(e => [e.querySelector('.ac-name').textContent,"
@@ -431,17 +524,10 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     # Each member says in words whether it runs, not only by the colour of its dot.
     assert sorted(out["members"]) == ["Builder builder Running", "Planner planner Running"]
     assert out["pulse"] == "none"
-    assert out["rows"] == 3
-    # Each row says in words whether its agents run and the full folder they work in: a phone has no
-    # hover to read a tooltip, and a dot's colour alone says nothing.
-    root = str(live.root)
-    assert sorted(w.replace(root, "~") for w in out["wheres"]) == sorted(
-        [
-            f"Running · ~{sep}builder",
-            f"Running · ~{sep}planner",
-            f"2 of 2 running · ~{sep}builder, ~{sep}planner",
-        ]
-    ), out["wheres"]
+    # The new group's card is marked beside its first conversation, and names its members once.
+    assert out["card"] == "true"
+    assert len(out["wheres"]) == 1 and "1 conversation" in out["wheres"][0], out["wheres"]
+    assert sorted(out["wheres"][0].split(" · ")[0].split(", ")) == ["Builder", "Planner"]
     assert out["folder_tip"] is not None and out["folder_tip"].endswith(("builder", "planner"))
     # Each agent has its own chip colour, so a glance tells who is who.
     colours = dict(out["chips"])
@@ -490,8 +576,10 @@ async def test_phone_width_list_then_chat_with_back(live: Live) -> None:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
         rows = page.locator(".ac-list [data-chat]")
-        expect(rows).to_have_count(1)
         chat_hidden_first = page.locator(".ac-chat").is_hidden()
+        # The agent's card first, then its one conversation; back returns to that conversation list.
+        _card(page, "agent", "Planner").click()
+        expect(rows).to_have_count(1)
         rows.first.click()
         chat = page.locator(".ac-chat")
         expect(chat.locator(".ac-head h2")).to_have_text("Planner")
@@ -528,6 +616,7 @@ async def test_on_a_phone_chats_are_the_page_and_the_rest_is_under_manage(live: 
         url = page.url
         page.reload()
         expect(tabs.get_by_role("tab", name="Manage")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#agent-rules")).to_be_visible()
         return {
             "rules_hidden": rules_hidden,
             "page_scrolls": page_scrolls,
@@ -544,26 +633,31 @@ async def test_on_a_phone_chats_are_the_page_and_the_rest_is_under_manage(live: 
     assert out["manage_after_reload"] is True
 
 
-async def test_another_device_cannot_add_agents(live: Live) -> None:
+async def test_another_device_adds_agents_but_never_with_full_access(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         def as_remote(route: Any) -> None:
             answer = route.fetch()
             body = answer.json()
             body["can_manage"] = False
+            body["full_here"] = False
             route.fulfill(response=answer, body=json.dumps(body))
 
         page.route("**/api/v1/agent-sessions", as_remote)
         page.goto(f"{live.base_url}/agents")
-        expect(page.locator("#list .empty")).to_contain_text("No AI tool is connected yet")
+        empty = page.locator("#list .empty")
+        expect(empty).to_contain_text("No AI tool is connected yet")
+        empty.get_by_role("button", name="New agent").click()
+        dialog = page.locator("#agent-session-dialog")
+        expect(dialog).to_be_visible()
         return {
-            "new_agent": page.get_by_role("button", name="New agent").count(),
-            "chats_hidden": page.locator("#agent-chats").is_hidden(),
+            "full_disabled": dialog.get_by_role("button", name="Full access").is_disabled(),
+            "why": dialog.inner_text(),
         }
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert out["new_agent"] == 0
-    assert out["chats_hidden"] is True
+    assert out["full_disabled"] is True
+    assert "can be given only on the server's computer" in out["why"]
 
 
 async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Live) -> None:
@@ -592,7 +686,7 @@ async def test_no_agents_means_no_chat_panel_and_new_agent_in_the_page(live: Liv
         dialog.get_by_label("Working folder").fill(str(folder))
         dialog.get_by_label("Role (optional)").fill("Plans the work")
         dialog.get_by_role("button", name="Create agent").click()
-        expect(page.locator(".ac-list [data-chat]", has_text="Planner")).to_be_visible()
+        expect(_card(page, "agent", "Planner")).to_be_visible()
         chat = _open_chat(page, "Planner")
         return {
             "hidden": hidden,
@@ -622,7 +716,7 @@ async def test_with_agents_this_computer_signs_in_and_comes_back(live: Live) -> 
         login_url = guest.url
         guest.locator("#passphrase").fill(MASTER)
         guest.get_by_role("button", name="Sign in").click()
-        expect(guest.locator(".ac-list [data-chat]", has_text="Planner")).to_be_visible()
+        expect(_card(guest, "agent", "Planner")).to_be_visible()
         return {"login": login_url, "note": note, "back": guest.url}
 
     out = await _browse(live, WIDE, run)
@@ -636,7 +730,7 @@ async def test_a_failed_send_keeps_the_picked_agent_for_the_retry(live: Live) ->
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
         page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
             headers=H,
         )
@@ -713,8 +807,8 @@ async def test_an_opened_archived_shelf_stays_open_when_the_list_redraws(live: L
         shelf.locator("summary").click()
         # A change made elsewhere redraws the list while the shelf is open.
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
-            data={"name": "Launch", "members": [planner["key_prefix"]]},
+            f"{live.base_url}/api/v1/agent-sessions/{planner['id']}/conversations",
+            data={"title": "Launch", "start": "fresh"},
             headers=H,
         )
         assert made.status == 201, made.text()
@@ -735,13 +829,13 @@ async def test_archiving_the_chat_a_link_opened_does_not_reopen_it(live: Live) -
         chat = _open_chat(page, "Planner")
         _say(chat, "hello")
         expect(chat.locator(".ac-agent", has_text="noted")).to_be_visible()
-        chat_id = page.locator(".ac-list [data-chat]", has_text="Planner").get_attribute(
-            "data-chat"
-        )
+        chat_id = _conversations(page).first.get_attribute("data-chat")
         page.goto(f"{live.base_url}/agents?chat={chat_id}")
         expect(page.locator(".ac-chat .ac-head h2")).to_have_text("Planner")
         page.get_by_role("button", name="More actions for Planner").click()
         page.get_by_role("menuitem", name="Archive").click()
+        # A link opens the chat beside the cards; the archived one is on its agent's page.
+        _card(page, "agent", "Planner").click()
         expect(page.locator("[data-ac-archived] summary")).to_have_text("Archived (1)")
         page.wait_for_timeout(500)
         return {"head": page.locator(".ac-chat .ac-head h2").count(), "url": page.url}
@@ -764,7 +858,7 @@ async def test_archive_any_chat_with_undo_and_restore_from_archived(live: Live) 
             page.get_by_role("button", name="More actions for Planner").click()
             page.get_by_role("menuitem", name="Archive").click()
 
-        rows = page.locator(".ac-list [data-chat]", has_text="Planner")
+        rows = _conversations(page)
         archive()
         toast = page.locator(".toast.show", has_text="Archived: Planner")
         expect(toast).to_be_visible()
@@ -781,6 +875,7 @@ async def test_archive_any_chat_with_undo_and_restore_from_archived(live: Live) 
         shelf.click()
         page.get_by_role("button", name="Restore Planner").click()
         expect(page.locator(".toast.show", has_text="Restored: Planner")).to_be_visible()
+        expect(rows).to_have_count(1)
         expect(page.locator(".ac-chat .ac-head h2")).to_have_text("Planner")
         return {"rows": rows.count()}
 
@@ -837,21 +932,27 @@ async def test_an_unread_answer_marks_the_row_until_the_chat_is_opened(live: Liv
         chat = _open_chat(page, "Planner")
         _say(chat, "status?")
         expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible()
-        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        planner = _conversations(page)
         # Read while it was open: no mark.
         expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
         _open_chat(page, "Builder")
-        planner_id = planner.get_attribute("data-chat")
         page.request.post(
-            f"{live.base_url}/api/v1/agent-chats/{planner_id}/posts",
+            f"{live.base_url}/api/v1/agent-chats/{_chat_id(page, live, 'Planner')}/posts",
             data={"body": "and now?"},
             headers=H,
         )
+        # Behind Builder's page the mark shows on Planner's card, then on the conversation.
+        _back_to_cards(page)
+        card = _card(page, "agent", "Planner")
+        expect(card).to_have_class(re.compile(r"\bunread\b"))
+        card_label = card.inner_text()
+        card.click()
         expect(planner).to_have_class(re.compile(r"\bunread\b"))
         label = planner.inner_text()
         planner.click()
         expect(planner).not_to_have_class(re.compile(r"\bunread\b"))
         return {
+            "card": card_label,
             "label": label,
             "weight": planner.locator(".ac-row-title").evaluate(
                 "el => getComputedStyle(el).fontWeight"
@@ -860,7 +961,7 @@ async def test_an_unread_answer_marks_the_row_until_the_chat_is_opened(live: Liv
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
-    assert "Unread" in out["label"]
+    assert "Unread" in out["label"] and "Unread" in out["card"]
     assert out["weight"] == "500"
 
 
@@ -877,12 +978,14 @@ async def test_a_failed_read_mark_is_tried_again_when_the_chat_is_opened(live: L
         _agent(page, live, "Builder")
         page.goto(f"{live.base_url}/agents")
         _open_chat(page, "Builder")
-        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        planner = _conversations(page)
         page.request.post(
-            f"{live.base_url}/api/v1/agent-chats/{planner.get_attribute('data-chat')}/posts",
+            f"{live.base_url}/api/v1/agent-chats/{_chat_id(page, live, 'Planner')}/posts",
             data={"body": "status?"},
             headers=H,
         )
+        _back_to_cards(page)
+        _card(page, "agent", "Planner").click()
         expect(planner).to_have_class(re.compile(r"\bunread\b"))
         refused: list[str] = []
 
@@ -915,7 +1018,7 @@ async def test_a_chat_behind_the_phone_search_is_not_marked_read(live: Live) -> 
         expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible()
         chat.get_by_role("button", name="More actions for Planner").click()
         page.get_by_role("menuitem", name="Search this chat").click()
-        planner = page.locator(".ac-list [data-chat]", has_text="Planner")
+        planner = _conversations(page).first
         expect(planner).to_be_visible()
         page.request.post(
             f"{live.base_url}/api/v1/agent-chats/{planner.get_attribute('data-chat')}/posts",
@@ -1126,7 +1229,7 @@ async def test_a_role_is_set_from_the_chat_menu_and_shown_in_a_group(live: Live)
         change = page.get_by_role("menuitem", name="Change role").count()
         page.keyboard.press("Escape")
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
             headers=H,
         )
@@ -1200,7 +1303,9 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
             chat = _open_chat(page, name)
             _say(chat, "status?")
             expect(chat.locator(".ac-agent")).to_have_count(1)
-        search = page.get_by_role("searchbox", name="Search chats")
+        # From the cards the search looks in every agent's conversations.
+        _back_to_cards(page)
+        search = page.locator(".ac-list [data-ac-search]")
         search.fill("release")
         hits = page.get_by_role("navigation", name="Search results").locator("[data-ac-hit]")
         expect(hits).to_have_count(2)
@@ -1219,7 +1324,8 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
         search.fill("release")
         expect(hits).to_have_count(1)
         search.press("Escape")
-        expect(page.locator(".ac-rows[aria-label='Chats']")).to_be_visible()
+        back = page.locator(".ac-list [data-dir-back], .ac-list [data-dir-tab]")
+        expect(back.first).to_be_visible()
         return {
             "found": found,
             "marked": marked,
@@ -1243,16 +1349,17 @@ async def test_a_search_answered_after_its_text_was_cleared_is_ignored(live: Liv
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
-        expect(page.locator(".ac-rows[aria-label='Chats']")).to_be_visible()
+        # A wide screen opens the newest chat beside the list, which stays on the cards.
+        rows = _card(page, "agent", "Planner")
+        expect(rows).to_be_visible()
         held: list[Any] = []
         page.route("**/agent-chats/search**", lambda route: held.append(route))
-        search = page.get_by_role("searchbox", name="Search chats")
+        search = page.locator(".ac-list [data-ac-search]")
         search.fill("release")
         page.wait_for_function("() => document.querySelector('[data-ac-body][aria-busy]')")
         search.fill("")
-        # The cleared box puts the chat list back (and stops dimming it) before the answer comes.
+        # The cleared box puts the list back (and stops dimming it) before the answer comes.
         page.wait_for_function("() => !document.querySelector('[data-ac-body][aria-busy]')")
-        rows = page.locator(".ac-rows[aria-label='Chats']")
         expect(rows).to_be_visible()
         held[0].fulfill(status=503, content_type="application/json", body="{}")
         page.wait_for_timeout(300)
@@ -1275,7 +1382,7 @@ async def test_a_search_hit_far_back_in_a_long_chat_still_opens_at_it(live: Live
     def run(page: Any) -> dict[str, Any]:
         live.call(fill(_agent(page, live, "Planner")["key_prefix"]))
         page.goto(f"{live.base_url}/agents")
-        page.get_by_role("searchbox", name="Search chats").fill("lighthouse")
+        page.locator(".ac-list [data-ac-search]").fill("lighthouse")
         hits = page.get_by_role("navigation", name="Search results").locator("[data-ac-hit]")
         expect(hits).to_have_count(1)
         hits.first.click()
@@ -1329,7 +1436,7 @@ async def test_a_group_is_paused_from_its_menu_and_resumed(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         planner, builder = _agent(page, live, "Planner"), _agent(page, live, "Builder")
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-chats",
+            f"{live.base_url}/api/v1/agent-groups",
             data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
             headers=H,
         )
@@ -1416,9 +1523,8 @@ async def test_ask_me_puts_a_tool_call_to_you_in_the_answer(
         expect(ask).to_contain_text("Planner asks to: Run npm test")
         expect(ask.locator(".ac-ask-detail")).to_have_text("npm test")
         if viewport is WIDE:
-            # The list beside the chat says it waits on you, like a message to approve.
-            row = page.locator(".ac-row", has_text="Planner asks to: Run npm test")
-            expect(row.locator(".ac-badge")).to_have_text("Asks you")
+            # The row beside the chat says it waits on you, like a message to approve.
+            expect(_conversations(page).first.locator(".ac-badge")).to_have_text("Asks you")
         allow = ask.get_by_role("button", name="Allow")
         box = allow.bounding_box()
         allow.click()
@@ -1436,3 +1542,82 @@ async def test_ask_me_puts_a_tool_call_to_you_in_the_answer(
     out = await _browse(live, viewport, run)
     assert out["errors"] == []
     assert out["allow_h"] >= 24 and out["allow_w"] >= 24
+
+
+async def test_the_list_keeps_its_tabs_beside_an_open_chat_and_each_tab_adds_its_own(
+    live: Live,
+) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: "Drafting the release notes")
+
+    def run(page: Any) -> dict[str, Any]:
+        planner = _agent(page, live, "Planner")
+        builder = _agent(page, live, "Builder")
+        made = page.request.post(
+            f"{live.base_url}/api/v1/agent-groups",
+            data={"name": "Launch", "members": [planner["key_prefix"], builder["key_prefix"]]},
+            headers=H,
+        )
+        assert made.status == 201, made.text()
+        page.goto(f"{live.base_url}/agents")
+        tabs = page.locator(".ac-list [data-dir-tab]")
+        expect(tabs).to_have_count(2)
+        # The newest chat opens beside the list; the list stays on the cards and leads to it.
+        expect(page.locator(".ac-chat .ac-head h2")).to_be_visible()
+        search = page.locator(".ac-list [data-ac-search]")
+        out: dict[str, Any] = {
+            "tabs": [" ".join(t.split()) for t in tabs.all_inner_texts()],
+            "open_line": page.locator(".ac-open-line").count(),
+            "agents_add": page.locator(".ac-dir-add").inner_text(),
+            "agents_search": search.get_attribute("placeholder"),
+        }
+        page.locator('.ac-list [data-dir-tab="groups"]').click()
+        expect(_card(page, "group", "Launch")).to_be_visible()
+        out["groups_add"] = page.locator(".ac-dir-add").inner_text()
+        out["groups_search"] = search.get_attribute("placeholder")
+        page.screenshot(path=str(live.root / "agents-groups-wide.png"))
+        page.locator('.ac-list [data-dir-tab="agents"]').click()
+        _card(page, "agent", "Planner").click()
+        expect(page.locator(".ac-dir-title")).to_have_text("Planner")
+        rows = page.locator(".ac-list [data-chat]")
+        expect(rows).to_have_count(1)
+        out["page_add"] = page.locator(".ac-dir-add").inner_text()
+        out["page_search"] = search.get_attribute("placeholder")
+        out["row"] = rows.first.locator(".ac-row-title").inner_text()
+        out["row_dot"] = rows.first.locator(".as-dot").count()
+        page.get_by_role("button", name="New conversation").click()
+        dialog = page.get_by_role("dialog", name="New conversation")
+        out["title_hint"] = dialog.get_by_label("Title").get_attribute("placeholder")
+        out["remember"] = dialog.locator(".ac-pick").nth(1).inner_text()
+        dialog.get_by_role("button", name="Start conversation").click()
+        expect(rows).to_have_count(2)
+        chat = page.locator(".ac-chat")
+        # The new conversation opens beside its row, which is marked as the open one.
+        # The dialog leaves with a short exit; until it has, the page behind it takes no typing.
+        expect(dialog).to_be_hidden()
+        expect(rows.filter(has_text="New conversation")).to_have_attribute("aria-current", "true")
+        expect(chat.locator(".ac-head h2")).to_have_text("Planner")
+        _say(chat, "Write the release notes")
+        expect(chat.locator(".ac-agent")).to_have_count(1)
+        expect(rows.filter(has_text="Write the release notes")).to_have_count(1)
+        search.fill("release")
+        results = page.get_by_role("navigation", name="Search results")
+        expect(results.locator("[data-ac-hit]").first).to_be_visible()
+        out["labels"] = results.locator(".ac-dir-label").all_inner_texts()
+        out["hits"] = results.locator("[data-ac-hit] .ac-row-title").all_inner_texts()
+        page.screenshot(path=str(live.root / "agents-search-wide.png"))
+        return out
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["tabs"] == ["Agents 2", "Groups 1"]
+    assert out["open_line"] == 1
+    assert (out["agents_add"], out["agents_search"]) == ("+ New agent", "Search agents")
+    assert (out["groups_add"], out["groups_search"]) == ("+ New group", "Search groups")
+    assert out["page_add"] == "+ New conversation"
+    assert out["page_search"] == "Search Planner's conversations"
+    assert (out["row"], out["row_dot"]) == ("First conversation", 0)
+    assert out["title_hint"] == "Optional"
+    assert "Remembering “First conversation”" in out["remember"]
+    # The conversations whose names match come first, then the messages.
+    assert out["labels"] == ["Conversations · 1", "Messages · 2"]
+    assert set(out["hits"]) == {"Planner · Write the release notes"}

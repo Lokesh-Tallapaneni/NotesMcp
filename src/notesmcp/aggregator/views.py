@@ -42,6 +42,7 @@ from notesmcp.core.views import (
     classify_activity,
 )
 from notesmcp.core.wikilinks import normalize_title
+from notesmcp.registry import lookup
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -327,6 +328,8 @@ class ViewsCollaborator(CallerCache):
         if not parsed.has_filters:
             return text, source, filters
         syntax = parsed.to_filters(self._day, stale_days=STALE_DAYS)
+        if parsed.ref is not None and parsed.number is None:
+            syntax = replace(syntax, ref_matches=_ref_matches(parsed.ref))
         merged = syntax.merge(filters) if filters is not None else syntax
         return parsed.text, source or parsed.source, merged
 
@@ -572,6 +575,16 @@ class ViewsCollaborator(CallerCache):
                 **ItemQuery(is_task=True, done=False, updated_before=cutoff).row_filters()
             ),
         }
+
+
+def _ref_matches(ref: str) -> tuple[tuple[str, str], ...]:
+    """The (source, external id pattern) pairs a source's own reference ("repo#42") names."""
+    found = ((spec.name, spec.item_ref_pattern) for spec in lookup.specs())
+    return tuple(
+        (name, pattern)
+        for name, to_pattern in found
+        if to_pattern is not None and (pattern := to_pattern(ref))
+    )
 
 
 __all__ = [

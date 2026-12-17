@@ -5,8 +5,12 @@ JSON-RPC error, ``ASK:<kind>:<path>`` asks permission and answers with the optio
 ``SEND:<prefix>`` reports a send_message tool call, ``STREAM`` reports a read that succeeds and a
 command that fails, ``SLOW`` streams words for 30 s unless ``session/cancel`` ends it with
 ``stopReason: cancelled`` (as Hermes does), ``MODEL`` answers with the model in use (``fake:one``
-or ``fake:two``, set by ``session/set_model``), anything else is echoed as ``<n>:<text>`` in two
-chunks. ``FAKE_ARGV_FILE`` records every request the client sends.
+or ``fake:two``, set by ``session/set_model``), ``DELEGATE`` sends two helpers off the way
+Hermes' ``delegate_task`` does over ACP (the call completes at once), ``LATE`` first relays a
+turn the agent ran on its own (a helper's result) and then answers, ``STEPS`` answers in two
+messages around a tool call, ``TITLED`` gets a new title part way through its answer, anything
+else is echoed as ``<n>:<text>`` in two chunks. ``FAKE_ARGV_FILE`` records every request the
+client sends.
 """
 
 from __future__ import annotations
@@ -59,6 +63,38 @@ def stream(session: str) -> None:
                      "rawInput": {"command": "npm test"}})  # fmt: skip
     update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "c2", "status": "failed",
                      "rawOutput": {"output": "SECRET OUTPUT"}})  # fmt: skip
+
+
+def say(session: str, text: str) -> None:
+    update(
+        session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}
+    )
+
+
+def turn_end(session: str) -> None:
+    """How ``hermes acp`` ends each turn of its session: the usage, then the settings."""
+    update(session, {"sessionUpdate": "usage_update", "size": 1000, "used": 10})
+    update(session, {"sessionUpdate": "config_option_update", "configOptions": []})
+
+
+def relay(session: str, text: str) -> None:
+    if text == "LATE":
+        say(session, "Helper says: ")
+        say(session, "alpha-done")
+        turn_end(session)
+        say(session, "Your answer")
+    elif text == "STEPS":
+        say(session, "Checking.")
+        update(session, {"sessionUpdate": "usage_update", "size": 1000, "used": 5})
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "echo x",
+                         "kind": "execute", "rawInput": {"command": "echo x"}})  # fmt: skip
+        say(session, " It printed x.")
+    else:
+        say(session, "Half ")
+        update(session, {"sessionUpdate": "session_info_update", "title": "A title"})
+        update(session, {"sessionUpdate": "config_option_update", "configOptions": []})
+        say(session, "and the rest")
+    turn_end(session)
 
 
 def slow(session: str, mid: object) -> None:
@@ -195,6 +231,16 @@ def main() -> None:
             if text == "SLOW":
                 slow(session, mid)
                 continue
+            if text in ("LATE", "STEPS", "TITLED"):
+                relay(session, text)
+                out({"id": mid, "result": {"stopReason": "end_turn"}})
+                continue
+            if text == "DELEGATE":
+                update(session, {"sessionUpdate": "tool_call", "toolCallId": "d1", "kind": "other",
+                                 "title": "delegate_task: 2 tasks: Check the web pages",
+                                 "rawInput": {"tasks": [{"goal": "Check"}]}})  # fmt: skip
+                update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "d1",
+                                 "status": "completed"})  # fmt: skip
             if text == "STREAM":
                 stream(session)
             update(session, {"sessionUpdate": "agent_thought_chunk",

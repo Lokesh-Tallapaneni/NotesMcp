@@ -5,6 +5,7 @@
 <h1 class="h2 auth-title">Sign in to NotesMCP</h1>
 <p class="meta auth-lede">{% if password_set %}The password you set for NotesMCP.{% else %}The master key. It also opens the credential vault and access control; you can set your own password after you sign in.{% endif %}</p>
 {% if agents_here %}<p class="meta auth-note" role="note">Agents run on this computer and can run commands here, so NotesMCP asks you to sign in on this computer too.</p>{% endif %}
+{% if expired %}<p class="meta auth-note" role="status">That sign-in took too long or had too many wrong codes. Start again.</p>{% endif %}
 {% if signed_out %}<p class="meta auth-note" role="status"><b>You are signed out.</b> Other browsers stay signed in.</p>{% endif %}
 <form method="post" action="/settings/login">
   <input type="hidden" name="next" value="{{ next_path }}">

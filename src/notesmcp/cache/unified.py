@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, ClassVar, cast
 
 from notesmcp.cache._agent_chat_posts import AgentChatPostsMixin
+from notesmcp.cache._agent_groups import AgentGroupsMixin
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._agent_sessions import AgentSessionsMixin
@@ -31,7 +32,8 @@ from notesmcp.cache._comments import CommentsMixin
 from notesmcp.cache._credentials import CredentialsMixin
 from notesmcp.cache._host import CacheBase
 from notesmcp.cache._idempotency import IdempotencyMixin
-from notesmcp.cache._item_rows import ROW_EXTRAS, ItemRowsMixin
+from notesmcp.cache._item_columns import ROW_EXTRAS
+from notesmcp.cache._item_rows import ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
@@ -84,6 +86,7 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
+    AgentGroupsMixin,
     AgentChatPostsMixin,
     AgentMessagesMixin,
     AgentSessionsMixin,
@@ -408,7 +411,7 @@ class UnifiedCache(
         """
         db = self._db
         async with db.query(
-            "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1",
+            f"SELECT *, {ROW_EXTRAS} FROM items WHERE source = ? AND external_id = ? LIMIT 1",
             (source, external_id),
         ) as cur:
             async for row in cur:

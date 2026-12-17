@@ -7,9 +7,14 @@ text pieces and two tool calls (one failing) the way ``--include-partial-message
 ``SLOW`` streams words for 30 s unless an ``interrupt`` control request ends it the way Claude
 Code does (an error result), ``MODEL`` answers with the model in use (``initialize`` lists
 ``fake-one`` and ``fake-two``; ``set_model`` refuses any other), ``ASK:<tool>:<path>`` asks
-``can_use_tool`` and answers with the behaviour it was given, anything else is echoed as
-``<turn>:<text>``. ``FAKE_ARGV_FILE``
-records the arguments; ``FAKE_GARBAGE`` prints junk first.
+``can_use_tool`` and answers with the behaviour it was given, ``HELPERS`` runs two helper agents
+inside the turn the way Claude Code 2.1.349 reports them (one finishes, one fails),
+``HELPER_ASK`` has a helper ask ``can_use_tool`` (naming itself by ``agent_id``),
+``HELPER_SLOW`` keeps a helper working until an interrupt stops it, ``LEFTOVER`` answers and
+then prints a stale result and a stale ``can_use_tool`` after its turn (what a helper moved to
+the background would do), ``STALE?`` answers with how that stale question was answered,
+``ENV`` answers with ``CLAUDE_CODE_DISABLE_BACKGROUND_TASKS``, anything else is echoed as
+``<turn>:<text>``. ``FAKE_ARGV_FILE`` records the arguments; ``FAKE_GARBAGE`` prints junk first.
 """
 
 from __future__ import annotations
@@ -66,6 +71,79 @@ def stream() -> None:
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hello there"}]}})
 
 
+def helper_started(tool_id: str, task: str, description: str) -> None:
+    """The agent starts a helper (the Agent tool); Claude Code reports it as a task."""
+    tool(tool_id, "Agent", {"description": description, "prompt": "do it"})
+    emit({"type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": tool_id,
+          "description": description, "task_type": "local_agent"})  # fmt: skip
+
+
+def helper_tool(parent: str, tool_id: str, command: str) -> None:
+    """A tool call of the helper's own: it carries the helper's Agent call as its parent."""
+    block = {"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}
+    emit({"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [block]}})
+
+
+def helper_tool_done(parent: str, tool_id: str) -> None:
+    block = {"type": "tool_result", "tool_use_id": tool_id, "content": "ok", "is_error": False}
+    emit({"type": "user", "parent_tool_use_id": parent, "message": {"content": [block]}})
+
+
+def helper_ended(tool_id: str, task: str, status: str) -> None:
+    emit({"type": "system", "subtype": "task_notification", "task_id": task,
+          "tool_use_id": tool_id, "status": status, "summary": "finished"})  # fmt: skip
+    tool_result(tool_id, "helper report", error=status != "completed")
+
+
+def helpers() -> None:
+    helper_started("tu-h1", "task-1", "Check the web pages")
+    helper_started("tu-h2", "task-2", "Check the app")
+    helper_tool("tu-h1", "tu-c1", "npm test")
+    helper_tool("tu-h2", "tu-c2", "gradle test")
+    helper_tool_done("tu-h1", "tu-c1")
+    helper_tool_done("tu-h2", "tu-c2")
+    helper_ended("tu-h1", "task-1", "completed")
+    helper_ended("tu-h2", "task-2", "failed")
+    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Both done"}]}})
+
+
+def helper_ask() -> str:
+    helper_started("tu-h1", "task-1", "Check the web pages")
+    helper_tool("tu-h1", "tu-c1", "rm -rf build")
+    emit({"type": "control_request", "request_id": "ask-h", "request": {
+        "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "rm -rf build"},
+        "tool_use_id": "tu-c1", "agent_id": "task-1"}})  # fmt: skip
+    answer = wait_answer()
+    helper_tool_done("tu-h1", "tu-c1")
+    helper_ended("tu-h1", "task-1", "completed")
+    return answer
+
+
+def helper_slow(session: str) -> None:
+    helper_started("tu-h1", "task-1", "Run the long tests")
+    helper_tool("tu-h1", "tu-c1", "sleep 60")
+    while True:
+        message = inbox.get()
+        if message.get("type") == "control_request":
+            control_response(message)
+            helper_ended("tu-h1", "task-1", "stopped")
+            emit({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                  "session_id": session})  # fmt: skip
+            return
+        inbox.put(message)
+        time.sleep(0.01)
+
+
+def wait_answer() -> str:
+    while True:
+        message = inbox.get()
+        if message.get("type") == "control_response":
+            response = message["response"]  # type: ignore[index]
+            return str(response["response"]["behavior"])  # type: ignore[index]
+        inbox.put(message)
+        time.sleep(0.01)
+
+
 def read_stdin() -> None:
     for line in sys.stdin:
         inbox.put(json.loads(line))
@@ -104,13 +182,7 @@ def ask(tool: str, path: str) -> str:
     emit({"type": "control_request", "request_id": "ask-1", "request": {
         "subtype": "can_use_tool", "tool_name": tool, "input": args,
         "tool_use_id": "tu-ask"}})  # fmt: skip
-    while True:
-        message = inbox.get()
-        if message.get("type") == "control_response":
-            response = message["response"]  # type: ignore[index]
-            return str(response["response"]["behavior"])  # type: ignore[index]
-        inbox.put(message)
-        time.sleep(0.01)
+    return wait_answer()
 
 
 def slow(session: str) -> None:
@@ -159,6 +231,10 @@ def main() -> None:
         if message["type"] == "control_request":
             control_response(message)  # an interrupt between turns has nothing to stop
             continue
+        if message["type"] == "control_response":
+            # The answer to a question asked after a turn ended (``LEFTOVER``).
+            state["stale"] = message["response"]["response"]["behavior"]  # type: ignore[index]
+            continue
         text = message["message"]["content"]  # type: ignore[index]
         turn += 1
         if text == "SILENT":
@@ -205,6 +281,36 @@ def main() -> None:
             continue
         if text == "SLOW":
             slow(session)
+            continue
+        if text == "HELPERS":
+            helpers()
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": "Both done", "session_id": session})  # fmt: skip
+            continue
+        if text == "HELPER_ASK":
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": helper_ask(), "session_id": session})  # fmt: skip
+            continue
+        if text == "HELPER_SLOW":
+            helper_slow(session)
+            continue
+        if text == "LEFTOVER":
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": "first", "session_id": session})  # fmt: skip
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": "stale answer", "session_id": session})  # fmt: skip
+            emit({"type": "control_request", "request_id": "ask-stale", "request": {
+                "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"},
+                "tool_use_id": "tu-stale"}})  # fmt: skip
+            continue
+        if text in ("STALE?", "ENV"):
+            answer = (
+                str(state.get("stale"))
+                if text == "STALE?"
+                else os.environ.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "unset")
+            )
+            emit({"type": "result", "subtype": "success", "is_error": False,
+                  "result": answer, "session_id": session})  # fmt: skip
             continue
         if text == "STREAM":
             stream()

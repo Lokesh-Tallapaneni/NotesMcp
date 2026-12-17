@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -309,7 +310,8 @@ async def test_the_reader_meta_with_one_source_does_not_start_with_a_separator(
 ) -> None:
     note = await seeded.svc.add_item(title="Raft summary", body="text", is_task=False)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _row_and_reader(seeded, str(note.id)))
-    assert out["meta"].startswith("Edited "), out
+    # The note's id comes first, then when it was edited; never a bare separator.
+    assert re.fullmatch(r"#\d+ · Edited .+", out["meta"]), out
 
 
 def _missing_note(seeded: Seeded) -> dict[str, Any]:

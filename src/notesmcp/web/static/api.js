@@ -49,7 +49,6 @@
     },
     agentChats: {
       list: function (params) { return withQuery("/agent-chats", params); },
-      create: function (body) { return post("/agent-chats", body); },
       update: function (id, body) { return send("PATCH", "/agent-chats/" + enc(id), body); },
       post: function (id, body) { return post("/agent-chats/" + enc(id) + "/posts", body); },
       approve: function (ids) { return post("/agent-chats/messages/approve", { ids: ids }); },
@@ -64,7 +63,22 @@
       chats: function () { return ui("/agent-chats/list"); },
       view: function (id, params) { return uiQuery("/agent-chats/" + enc(id) + "/view", params); },
       steps: function (postId) { return ui("/agent-chats/posts/" + enc(postId) + "/steps"); },
-      search: function (q, chatId) { return uiQuery("/agent-chats/search", chatId ? { q: q, chat_id: chatId } : { q: q }); }
+      search: function (q, chatId, within) { return uiQuery("/agent-chats/search", chatId ? { q: q, chat_id: chatId } : within ? { q: q, within: within } : { q: q }); }
+    },
+    agentGroups: {
+      create: function (body) { return post("/agent-groups", body); },
+      update: function (id, body) { return send("PATCH", "/agent-groups/" + enc(id), body); },
+      startConversation: function (id, body) { return post("/agent-groups/" + enc(id) + "/conversations", body); },
+      view: function () { return ui("/agent-groups/view"); },
+      page: function (id) { return ui("/agent-groups/" + enc(id) + "/view"); }
+    },
+    agentConversations: {
+      start: function (agentId, body) { return post("/agent-sessions/" + enc(agentId) + "/conversations", body); },
+      agents: function () { return ui("/agents/view"); },
+      agent: function (agentId) { return ui("/agents/" + enc(agentId) + "/view"); },
+      usage: function () { return get("/agent-usage"); },
+      limits: function () { return get("/agent-conversation-limits"); },
+      setLimits: function (body) { return send("PATCH", "/agent-conversation-limits", body); }
     },
     agentSessions: {
       list: function () { return get("/agent-sessions"); },
@@ -214,6 +228,10 @@
       saveSecurity: function (body) { return send("PUT", "/settings/security", body); },
       signInPassword: function () { return get("/settings/sign-in-password"); },
       setSignInPassword: function (body) { return send("PUT", "/settings/sign-in-password", body); },
+      signInCodes: function () { return get("/settings/sign-in-codes"); },
+      setupSignInCodes: function () { return send("POST", "/settings/sign-in-codes/setup", {}); },
+      confirmSignInCodes: function (code) { return send("POST", "/settings/sign-in-codes/confirm", { code: code }); },
+      signInCodesOff: function (code) { return send("POST", "/settings/sign-in-codes/off", { code: code }); },
       apiKeys: function () { return allPages("/settings/api-keys", {}, 500); },
       mintApiKey: function (body) { return post("/settings/api-keys", body); },
       revokeApiKey: function (prefix) { return send("DELETE", "/settings/api-keys/" + enc(prefix)); },
@@ -238,7 +256,7 @@
       installUpdate: function () { return post("/settings/update/install", {}); },
       uninstall: function (deleteData, confirm) { return post("/settings/uninstall", { delete_data: deleteData, confirm: confirm }); },
       setStartAtSignIn: function (enabled) { return send("PUT", "/settings/start-at-sign-in", { enabled: enabled }); },
-      connectPhone: function (existing, replaces) { return post("/settings/connect-phone", { existing: existing || "keep", replaces: replaces || null }); },
+      connectPhone: function (existing, replaces, admin) { return post("/settings/connect-phone", { existing: existing || "keep", replaces: replaces || null, admin: !!admin }); },
       webhooks: function () { return get("/settings/webhooks"); },
       addWebhook: function (body) { return post("/settings/webhooks", body); },
       updateWebhook: function (id, body) { return send("PATCH", "/settings/webhooks/" + enc(id), body); },

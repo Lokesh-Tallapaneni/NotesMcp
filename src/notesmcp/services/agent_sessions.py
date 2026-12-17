@@ -249,6 +249,12 @@ async def list_agents(
     return [await _view(agg, r, sup, local=local) for r in await agg.cache.list_managed_agents()]
 
 
+async def recent_workdirs(agg: AggregatorService, *, limit: int = 5) -> list[str]:
+    """The folders agents work in, the most recently changed agent's first, each once."""
+    rows = sorted(await agg.cache.list_managed_agents(), key=lambda r: r.updated_at, reverse=True)
+    return list(dict.fromkeys(r.workdir for r in rows))[:limit]
+
+
 async def get_agent(
     agg: AggregatorService, sup: Supervisor | None, agent_id: str, *, local: bool
 ) -> AgentView:
@@ -460,6 +466,9 @@ async def update_agent(
                 update["settings"] = settings
             if update:
                 await agg.cache.update_managed_agent(agent_id, **update)
+            if switch:
+                # Another provider cannot resume these sessions; each conversation starts anew.
+                await agg.cache.delete_chat_sessions(agent_id)
 
     if not (_needs_restart(row, fields) and sup is not None and row.enabled):
         await apply()

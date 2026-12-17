@@ -11,6 +11,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.core.errors import LocalOnlyError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.actions import all_action_names
 from notesmcp.services import agent_sessions as service
@@ -61,6 +62,8 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
         can_manage=local,
         pair_limit=sup.pair_limit if sup is not None else service.DEFAULT_PAIR_LIMIT,
         workdir_example=service.workdir_example(),
+        full_here=local,
+        workdirs=await service.recent_workdirs(agg),
     )
 
 
@@ -75,7 +78,6 @@ async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
     dependencies=[
         needs_scope("admin"),
         _PERSON,
-        needs_local("create agents"),
         needs_sign_in("add an agent"),
     ],
 )
@@ -90,7 +92,13 @@ async def agent_sessions_create(
     model: Annotated[str | None, Body(None, embed=True)] = None,
     role: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AgentSessionResponse:
-    """Add an agent with its own key, and start it."""
+    """Add an agent with its own key, and start it.
+
+    A phone signed in with an admin key may add one too, but only this computer may give an agent
+    full access (any command on it).
+    """
+    if permission_mode == "full" and not is_local_caller(request):
+        raise LocalOnlyError("give an agent full access")
     require_text(name, "name")
     require_text(runtime, "runtime")
     require_text(workdir, "workdir")
@@ -198,7 +206,8 @@ async def agent_sessions_start(request: Request, agg: Agg, agent_id: str) -> Age
 
 @router.post("/{agent_id}/stop", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_sessions_stop(request: Request, agg: Agg, agent_id: str) -> AgentSessionResponse:
-    """Stop the agent until someone starts it; its messages wait unread."""
+    """Stop the agent until someone starts it or sends it a message in a chat; until then
+    messages from other agents wait unread."""
     sup = app_state.agent_supervisor(request.app)
     return _agent(await service.stop_agent(agg, sup, agent_id))
 

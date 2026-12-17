@@ -20,8 +20,8 @@
     approve: ["Approve each", "You see each message one agent sends another before it is sent."],
     auto: ["Auto", "Agents' messages to each other go straight through; after 20 in a row the chat pauses."]
   };
-  var STEP_MARK = { done: "✓", running: "⟳", failed: "✕" };
-  var STEP_WORD = { done: "done", running: "running", failed: "failed" };
+  var STEP_MARK = { done: "✓", running: "⟳", failed: "✕", stopped: "■" };
+  var STEP_WORD = { done: "done", running: "running", failed: "failed", stopped: "stopped" };
 
   /* Whether ``body`` holds ``tag`` ("@Name") as a whole agent tag, read as the server's parse_mentions
      reads one: any case, at the start or after a space or bracket, and no letter, digit or _ after it. */
@@ -131,20 +131,61 @@
     var title = m.role ? m.role : "In its own words: " + m.about;
     return ' <span class="ac-role" title="' + NM.esc(title) + '">' + NM.esc(text) + "</span>";
   }
-  function stepHtml(s) {
-    return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + '"><span class="ac-step-mark" aria-hidden="true">' + (STEP_MARK[s.outcome] || "·") + "</span>" +
-      NM.esc(s.label) + '<span class="sr-only"> (' + (STEP_WORD[s.outcome] || NM.esc(s.outcome)) + ")</span></li>";
+  function stepHtml(s, inner) {
+    return '<li class="ac-step ac-step-' + NM.esc(s.outcome) + (s.kind === "helper" ? " ac-helper" : "") + '"><span class="ac-step-mark" aria-hidden="true">' + (STEP_MARK[s.outcome] || "·") + "</span>" +
+      NM.esc(s.label) + '<span class="sr-only"> (' + (STEP_WORD[s.outcome] || NM.esc(s.outcome)) + ")</span>" + (inner || "") + "</li>";
+  }
+  /* A turn's steps in order, each helper agent's own tool calls folded under it; while a helper
+     runs its line says what it is doing now, so you can tell it is still working. ``opened`` holds
+     the helpers whose steps you opened, kept open when the live answer is drawn again. */
+  function stepsHtml(list, opened) {
+    var helpers = {};
+    list.forEach(function (s) { if (s.kind === "helper") helpers[s.id] = []; });
+    list.forEach(function (s) { if (s.parent && helpers[s.parent]) helpers[s.parent].push(s); });
+    return list.filter(function (s) { return !(s.parent && helpers[s.parent]); }).map(function (s) {
+      var own = helpers[s.id];
+      if (!own || !own.length) return stepHtml(s);
+      var now = s.outcome === "running" ? ' <span class="meta">· ' + NM.esc(own[own.length - 1].label) + "</span>" : "";
+      var open = opened && opened[s.id] ? " open" : "";
+      return stepHtml(s, now + '<details class="ac-helper-steps" data-ac-helper="' + NM.esc(s.id) + '"' + open + '><summary class="meta">' + stepCount(own.length) + '</summary><ol class="ac-step-list">' +
+        own.map(function (c) { return stepHtml(c); }).join("") + "</ol></details>");
+    }).join("");
   }
   function stepCount(n) { return n === 1 ? "1 step" : n + " steps"; }
   function stepsLine(p) {
-    var running = p.order.filter(function (id) { return p.steps[id].outcome === "running"; }).length;
-    return p.order.length + (p.order.length === 1 ? " step" : " steps") + (running ? ", " + running + " running" : "");
+    var steps = p.order.map(function (id) { return p.steps[id]; });
+    var helpers = steps.filter(function (s) { return s.kind === "helper" && s.outcome === "running"; }).length;
+    var running = steps.filter(function (s) { return s.kind !== "helper" && !s.parent && s.outcome === "running"; }).length;
+    var line = stepCount(steps.length);
+    if (helpers) line += ", " + helpers + (helpers === 1 ? " helper working" : " helpers working");
+    if (running) line += ", " + running + " running";
+    return line;
   }
+
+  /* A running copy's CPU and memory, as Android words them: "CPU 12% · 210 MB". CPU is of one core, so
+     several busy processes read above 100%. Memory under 1 GB in MB, above it in GB with one decimal. */
+  function usageText(u) {
+    if (!u) return "";
+    var mb = u.memory_bytes / (1024 * 1024);
+    var memory = mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.max(1, Math.round(mb)) + " MB";
+    return "CPU " + Math.round(u.cpu_percent) + "% · " + memory;
+  }
+  // An agent's conversations in a row: "3 conversations · 1 running".
+  function conversationsLine(total, running) {
+    var line = total === 1 ? "1 conversation" : total + " conversations";
+    return running ? line + " · " + running + " running" : line;
+  }
+  var WAITS_FOR_ROOM = "Waits for another conversation to finish";
+  var NEW_CONVERSATION = {
+    fresh: ["Fresh", "No memory of other conversations."],
+    remember: ["Remembering the last one", "Starts with a copy of it; that conversation stays as it is."]
+  };
 
   NM.agentChatWords = {
     MARK: MARK, HOP_LIMIT: HOP_LIMIT, MODE_WORDS: MODE_WORDS, hasTag: hasTag, statusLine: statusLine, noAnswer: noAnswer,
     worstStatus: worstStatus, folderName: folderName, previewText: previewText, switchQuestion: switchQuestion,
     waitingText: waitingText, clock: clock, when: when, chipColours: chipColours, nameChip: nameChip, between: between,
-    bodyHtml: bodyHtml, roleHtml: roleHtml, stepHtml: stepHtml, stepCount: stepCount, stepsLine: stepsLine
+    bodyHtml: bodyHtml, roleHtml: roleHtml, stepHtml: stepHtml, stepsHtml: stepsHtml, stepCount: stepCount, stepsLine: stepsLine,
+    usageText: usageText, conversationsLine: conversationsLine, WAITS_FOR_ROOM: WAITS_FOR_ROOM, NEW_CONVERSATION: NEW_CONVERSATION
   };
 })();

@@ -38,7 +38,7 @@
   function hitRow(i) {
     var info = hitInfo(i), late = info && info.status === "overdue";
     var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
-    return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row s-7f1630a">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta s-7a21c6a">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + right + "</div>";
   }
   /* A group's heading counts every hit of its kind, as its tab does, the top result included. */
   function section(label, list, total, row) {
@@ -80,7 +80,7 @@
       body += '<div class="search-plain">' + shown.map(hitRow).join("") + "</div>";
     } else if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source, ""), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
+      body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       // The item pages step through the results as listed here; records have their own pages and stay out.
       NM.listContext.remember([top].concat(t, n).map(function (i) { return i.id; }));

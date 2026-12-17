@@ -83,14 +83,36 @@ def resolve_recipients(
     return list(members)
 
 
+async def _chat_answered(
+    cache: UnifiedCache, reply_to: str, sender: str, recipient: str
+) -> str | None:
+    """The chat of the message being answered when both writers are in it; a message from a
+    chat the sender never saw is refused later as not found."""
+    answered = await cache.get_chat_row(reply_to)
+    if answered is None or answered.chat_id is None:
+        return None
+    members = await _member_prefixes(cache, answered.chat_id)
+    owners = await owners_among(cache, [sender, recipient])
+    if all(p in members or p in owners for p in (sender, recipient)):
+        return answered.chat_id
+    return None
+
+
 async def chat_for_send(
-    cache: UnifiedCache, *, sender: str, recipient: str, chat_id: str | None
+    cache: UnifiedCache,
+    *,
+    sender: str,
+    recipient: str,
+    chat_id: str | None,
+    reply_to: str | None = None,
 ) -> StoredChat | None:
     """The chat a message from ``sender`` to ``recipient`` belongs to; None between two people.
 
     A named chat must hold both (the owner is in every chat). Without one: the chat of the
-    sender's current turn when the recipient is in it, else the owner's direct chat with the
-    agent, else the two agents' pair chat (created in Approve each).
+    message it answers, else the chat of the sender's running turn when the recipient is in it
+    (an agent answering in several conversations at once must name one), else the agent's
+    latest direct conversation with the owner, else the two agents' pair chat (created in
+    Approve each).
     """
     sender_owner = await is_owner(cache, sender)
     recipient_owner = await is_owner(cache, recipient)
@@ -98,21 +120,37 @@ async def chat_for_send(
         if chat_id is not None:
             raise ValidationError(field="chat", reason="messages between people have no chat")
         return None
+    if chat_id is None and reply_to is not None:
+        chat_id = await _chat_answered(cache, reply_to, sender, recipient)
     if chat_id is not None:
         return await _named_chat(cache, chat_id, sender, recipient)
-    now = datetime.now(UTC).isoformat()
     if sender_owner:
-        return await cache.ensure_direct_chat(recipient, now=now)
-    turn_chat = await cache.get_current_turn_chat(sender)
-    if turn_chat is not None and (
-        recipient_owner or recipient in await _member_prefixes(cache, turn_chat)
-    ):
-        chat = await cache.get_chat(turn_chat)
+        return await _direct(cache, recipient)
+    turn_chats = [
+        c for c in await cache.get_current_turn_chats(sender)
+        if recipient_owner or recipient in await _member_prefixes(cache, c)
+    ]  # fmt: skip
+    if len(turn_chats) > 1:
+        raise ValidationError(
+            field="chat",
+            reason="you are answering in several conversations; name the chat to send to",
+        )
+    if turn_chats:
+        chat = await cache.get_chat(turn_chats[0])
         if chat is not None:
             return chat
     if recipient_owner:
-        return await cache.ensure_direct_chat(sender, now=now)
+        return await _direct(cache, sender)
+    now = datetime.now(UTC).isoformat()
     return await cache.ensure_pair_chat(sender, recipient, mode=NEW_PAIR_CHAT_MODE, now=now)
+
+
+async def _direct(cache: UnifiedCache, agent: str) -> StoredChat:
+    """The agent's latest conversation with the owner, its first one made on first use."""
+    latest = await cache.get_latest_direct_conversation(agent)
+    if latest is not None:
+        return latest
+    return await cache.ensure_direct_chat(agent, now=datetime.now(UTC).isoformat())
 
 
 async def _named_chat(cache: UnifiedCache, chat_id: str, sender: str, recipient: str) -> StoredChat:

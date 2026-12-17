@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -78,75 +77,67 @@ internal class ChatListActions(
 /** Which folded groups of the chat list are open. */
 internal data class ChatFolds(val older: Boolean = false, val archived: Boolean = false)
 
-/** The chats with agents, first on the Agents screen: recent ones, then the older and the archived ones folded. */
+/**
+ * The chats with agents, first on the Agents screen: what waits for approval, then the agents' and the groups'
+ * cards ([directory]); each card opens that agent's or group's conversations.
+ */
 internal fun LazyListScope.chatList(
     state: ResourceState<ChatList>,
     folds: ChatFolds,
     actions: ChatListActions,
+    directory: DirectoryContent,
     search: ChatSearchState? = null
 ) {
     if (state is ResourceState.Content && !state.value.allowed) return
-    item(key = "chats-title") { ChatsHeader(actions.onNewChat) }
     when (state) {
         ResourceState.Loading -> item(key = "chats-loading") { LoadingRows(rows = LOADING_CHATS) }
         is ResourceState.Error -> item(key = "chats-error") { ErrorState(state.error, actions.onRetry) }
-        is ResourceState.Content -> {
-            val list = state.value
-            val any = list.recent.isNotEmpty() || list.older.isNotEmpty() || list.archived.isNotEmpty()
-            if (search != null && any) item(key = "chats-search") { ChatSearchField(search) }
-            if (search?.active == true) chatSearchResults(search, actions.onOpenHit) else chatRows(list, folds, actions)
-        }
-    }
-}
-
-/** The approvals queue, recent chats, then the older and the archived ones folded. */
-private fun LazyListScope.chatRows(list: ChatList, folds: ChatFolds, actions: ChatListActions) {
-    actions.held?.let { heldQueue(list.held, it) }
-    items(list.recent.size, key = { "chat:${list.recent[it].id}" }, contentType = { "chat" }) { index ->
-        ChatRow(list.recent[index]) { actions.onOpen(list.recent[index].id) }
-    }
-    if (list.older.isNotEmpty()) {
-        item(key = "chats-older") {
-            FoldToggle(R.string.agents_chats_older, list.older.size, folds.older, actions.onToggleOlder)
-        }
-    }
-    if (folds.older) {
-        items(list.older.size, key = { "chat:${list.older[it].id}" }, contentType = { "chat" }) { index ->
-            ChatRow(list.older[index]) { actions.onOpen(list.older[index].id) }
-        }
-    }
-    archivedChats(list.archived, folds.archived, actions)
-}
-
-@Composable
-private fun ChatsHeader(onNewChat: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppText(
-            stringResource(R.string.agents_chats),
-            modifier = Modifier.weight(1f).semantics { heading() },
-            style = AppTheme.type.sectionTitle
-        )
-        AppButton(
-            stringResource(R.string.agents_chat_new),
-            onNewChat,
-            style = ButtonStyle.QUIET,
-            iconRes = R.drawable.ic_plus
-        )
+        is ResourceState.Content -> chatListContent(state.value, folds, actions, directory, search)
     }
 }
 
 /**
+ * What waits for approval, the Agents | Groups tabs, the search box with that tab's add button, then the
+ * matches while searching (names first, then messages), else the cards.
+ */
+private fun LazyListScope.chatListContent(
+    list: ChatList,
+    folds: ChatFolds,
+    actions: ChatListActions,
+    directory: DirectoryContent,
+    search: ChatSearchState?
+) {
+    actions.held?.let { heldQueue(list.held, it) }
+    directoryTabs(directory, search)
+    if (search?.active == true) {
+        chatSearchResults(search, { directoryMatches(directory, search.text) }, actions.onOpenHit)
+        return
+    }
+    directory(directory, folds, actions)
+}
+
+/**
  * Name, the last message, each agent with its mark and state in words, its time, and what waits for approval.
- * TalkBack hears the row as one sentence in that order, not as loose bits.
+ * TalkBack hears the row as one sentence in that order, not as loose bits. [note] is a line a conversation
+ * page adds (its CPU and memory, or that it waits for a free slot).
  */
 @Composable
-private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
-    val spoken = chatSentence(chat)
+internal fun ChatRow(
+    chat: Chat,
+    note: String? = null,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    onOpen: () -> Unit
+) {
+    // A conversation on its agent's or group's page has its own [title] and says only what is its own.
+    val own = title != null
+    val spoken = if (own) {
+        listOfNotNull(title, previewText(chat), note).joinToString(". ")
+    } else {
+        listOfNotNull(chatSentence(chat), note).joinToString(". ")
+    }
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
             .clickable(onClick = onOpen)
             // One sentence for TalkBack, as ListRow does; the words stay in the tree for search and tests.
@@ -168,7 +159,7 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                     Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
                 }
                 AppText(
-                    chat.title,
+                    title ?: chat.title,
                     Modifier.weight(1f, fill = false),
                     style = if (chat.unread) unreadTitle() else AppTheme.type.bodyStrong,
                     maxLines = 1
@@ -176,9 +167,12 @@ private fun ChatRow(chat: Chat, onOpen: () -> Unit) {
                 if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
             }
             RowDetail(previewText(chat), maxLines = 1)
-            AgentStates(chat)
-            // The whole folder they work in, in words: a phone has no tooltip.
-            chatFolders(chat.members).takeIf { it.isNotEmpty() }?.let { RowDetail(it) }
+            if (!own) {
+                AgentStates(chat)
+                // The whole folder they work in, in words: a phone has no tooltip.
+                chatFolders(chat.members).takeIf { it.isNotEmpty() }?.let { RowDetail(it) }
+            }
+            note?.let { RowDetail(it) }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             chat.lastActivityAt?.let { RowDetail(postTime(it)) }
@@ -281,7 +275,7 @@ internal const val YOU = "You"
 internal fun WaitingBadge(count: Int) = NeedsYouBadge(stringResource(R.string.agents_chat_to_approve, count))
 
 @Composable
-private fun NeedsYouBadge(text: String) {
+internal fun NeedsYouBadge(text: String) {
     AppText(
         text,
         Modifier.background(AppTheme.colors.waitSoft, Radii.full)
@@ -292,7 +286,7 @@ private fun NeedsYouBadge(text: String) {
 }
 
 /** Archived chats under their own fold, each with Restore, as on the web. */
-private fun LazyListScope.archivedChats(archived: List<Chat>, open: Boolean, actions: ChatListActions) {
+internal fun LazyListScope.archivedChats(archived: List<Chat>, open: Boolean, actions: ChatListActions) {
     if (archived.isEmpty()) return
     item(key = "chats-archived") {
         FoldToggle(R.string.agents_chats_archived, archived.size, open, actions.onToggleArchived)
@@ -322,7 +316,7 @@ private fun ArchivedRow(chat: Chat, onRestore: () -> Unit) {
 }
 
 @Composable
-private fun FoldToggle(label: Int, count: Int, open: Boolean, onToggle: () -> Unit) {
+internal fun FoldToggle(label: Int, count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = Sizes.touchTarget)
@@ -427,4 +421,4 @@ internal fun ModeChoice(mode: ChatMode, onPick: (ChatMode) -> Unit) {
 }
 
 @Composable
-private fun unreadTitle() = AppTheme.type.bodyStrong.copy(fontWeight = FontWeight.SemiBold)
+internal fun unreadTitle() = AppTheme.type.bodyStrong.copy(fontWeight = FontWeight.SemiBold)

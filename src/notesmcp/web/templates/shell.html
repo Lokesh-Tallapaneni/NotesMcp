@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="icon" href="data:,">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <title>{% block title %}{{ view_title }} · NotesMCP{% endblock %}</title>
 <link rel="preload" href="/static/fonts/inter-latin-v20.woff2" as="font" type="font/woff2" crossorigin>
 <script nonce="{{ csp_nonce }}">
@@ -144,7 +144,7 @@
     <div id="ni-details" class="s-6788b49" hidden>
       <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
       <label>Project<select class="field s-f5f02e3" name="project" aria-label="Project"><option value="">No project</option></select></label>
-      <label data-ni-due>Due<input class="field" type="date" name="due"></label>
+      <div data-ni-due class="ni-due"><span id="ni-due-l">Due</span><input type="hidden" name="due"><button type="button" class="btn ni-due-btn" data-ni-due-pick aria-haspopup="dialog" aria-labelledby="ni-due-l ni-due-v"><span id="ni-due-v">No date</span></button></div>
     </div>
     <div data-err class="due-over" role="alert"></div>
     <div class="s-309cf47">

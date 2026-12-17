@@ -192,7 +192,7 @@ def _dispatch(args: argparse.Namespace) -> None:
         )
     elif args.reset_password:
         _run_with_cache(_clear_password)
-        print("sign-in password cleared; the master key signs in again")
+        print("sign-in password and sign-in codes cleared; the master key signs in again")
     elif args.reindex:
         _run_with_cache(_reindex)
         print("search index rebuilt")
@@ -592,8 +592,10 @@ async def _print_welcome(app: Any, service: Any, settings: Settings, master_key:
 
 async def _clear_password(cache: Any) -> None:
     from notesmcp.security.settings_store import AppSettingsStore
+    from notesmcp.security.two_step import turn_off_two_step
 
     await AppSettingsStore(cache=cache).set_password_hash(None)
+    await turn_off_two_step(cache)
 
 
 # --- key minting ------------------------------------------------------------

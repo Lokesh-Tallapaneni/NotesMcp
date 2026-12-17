@@ -36,6 +36,7 @@ VIEW = {
     "mentioned_in",
     "created_by",
     "rendered_body",
+    "item_refs",
     "status",
     "can",
 }

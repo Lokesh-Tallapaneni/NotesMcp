@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
+import app.notesmcp.android.data.remote.dto.AgentChatStepDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatKind
@@ -103,7 +104,21 @@ class AgentChatMapperTest {
         assertEquals("Also add the Android changes", chat.queued.single().body)
         val progress = chat.progress.single()
         assertEquals("Looking at the changes", progress.text)
-        assertEquals(listOf(StepOutcome.DONE, StepOutcome.RUNNING), progress.steps.map { it.outcome })
+        assertEquals(
+            listOf(StepOutcome.DONE, StepOutcome.RUNNING, StepOutcome.RUNNING),
+            progress.steps.map { it.outcome }
+        )
+        // A helper agent, and a tool call of its own that names it.
+        assertEquals(listOf(false, true, false), progress.steps.map { it.helper })
+        assertEquals(listOf("", "", "s2"), progress.steps.map { it.parent })
+    }
+
+    @Test
+    fun `a step still running when its turn ended reads as stopped`() {
+        val step = AgentChatStepDto("s1", "Ran npm test", "stopped").toStep()
+        assertEquals(StepOutcome.STOPPED, step.outcome)
+        // Stored before helpers had a kind: an ordinary tool call of the agent's own.
+        assertEquals(false to "", step.helper to step.parent)
     }
 
     @Test

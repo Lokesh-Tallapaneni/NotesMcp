@@ -16,6 +16,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.agent_sessions.progress import ProgressView
+from notesmcp.agent_sessions.usage import Reading
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.security import api_keys as ak
@@ -27,6 +28,7 @@ from tests.web.conftest import _build_aggregator, sign_in
 
 P = "/api/v1/agent-chats"
 UI = "/api/ui/agent-chats"
+GROUPS = "/api/v1/agent-groups"
 H = {"X-Requested-With": "NotesMCP"}
 LOCAL = messaging.LOOPBACK_PREFIX
 
@@ -40,6 +42,13 @@ class FakeSupervisor:
         # (chat, ask id) of the tool calls waiting for the person, and what each was answered.
         self.asks: set[tuple[str, str]] = set()
         self.answered: list[tuple[str, str, bool]] = []
+        self.started: list[str] = []
+        # Readings of running conversations, by agent then chat.
+        self.readings: dict[str, dict[str, Reading]] = {}
+        self.woken = 0
+
+    async def start_agent(self, agent_id: str) -> None:
+        self.started.append(agent_id)
 
     def answer_ask(self, chat_id: str, ask_id: str, *, allow: bool) -> bool:
         if (chat_id, ask_id) not in self.asks:
@@ -48,8 +57,12 @@ class FakeSupervisor:
         self.answered.append((chat_id, ask_id, allow))
         return True
 
-    def current_progress(self, agent_id: str) -> ProgressView | None:
-        return self.progress.get(agent_id)
+    def current_progress(self, agent_id: str, chat_id: str | None = None) -> ProgressView | None:
+        view = self.progress.get(agent_id)
+        return view if view is not None and chat_id in (None, view.chat_id) else None
+
+    def held_back(self, agent_id: str) -> frozenset[str]:
+        return frozenset()
 
     def count_asks(self) -> int:
         return sum(1 for p in self.progress.values() if p.asking)
@@ -59,6 +72,15 @@ class FakeSupervisor:
 
     async def resume_chat(self, chat_id: str) -> None:
         self.resumed.append(chat_id)
+
+    def usage(self) -> dict[str, dict[str, Reading]]:
+        return self.readings
+
+    def running_conversations(self, agent_id: str) -> list[tuple[str, object]]:
+        return [(chat, None) for chat in self.readings.get(agent_id, {})]
+
+    def wake_all(self) -> None:
+        self.woken += 1
 
 
 MASTER = "agent-chats-api-key"
@@ -149,6 +171,18 @@ def test_post_and_view_round_trip(server: Server) -> None:
     assert view["queued"] == [] and view["progress"] == [] and view["held"] == []
 
 
+def test_posting_starts_the_stopped_agents_it_goes_to(server: Server) -> None:
+    stopped = server.agent("nmcp_plan", "Planner", managed=True, state="stopped")
+    server.run(server.cache.update_managed_agent(stopped, enabled=False))
+    server.agent("nmcp_build", "Builder", managed=True)
+    group = server.client.post(
+        GROUPS, json={"name": "Team", "members": ["nmcp_plan", "nmcp_build"]}, headers=H
+    )
+    assert group.status_code == 201, group.text
+    server.post(group.json()["id"], "Hii")
+    assert server.sup.started == [stopped]
+
+
 def test_a_post_carries_its_markdown_rendered_safely(server: Server) -> None:
     server.agent("nmcp_plan", "Planner", managed=True)
     body = "**Done**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>x()</script>"
@@ -204,7 +238,8 @@ def test_view_shows_progress_so_far_mid_turn(server: Server) -> None:
     assert progress == [
         {
             "agent_id": agent_id, "turn_id": "t1", "chat_id": "direct:nmcp_plan", "text": "Hel",
-            "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running"}],
+            "thinking": "hmm", "steps": [{"id": "s1", "label": "Read a.py", "outcome": "running",
+                                          "kind": "tool", "parent": ""}],
             "more_steps": 0, "part": 3, "html": "", "stable_lines": 0, "asking": None,
         }
     ]  # fmt: skip
@@ -329,9 +364,8 @@ def test_mode_switch_and_resume(server: Server) -> None:
 def test_pause_by_you_holds_the_chat_and_says_so(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     server.agent("nmcp_zed", "Reviewer")
-    made = server.client.post(
-        P, json={"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"], "mode": "auto"}, headers=H
-    )
+    launch = {"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"], "mode": "auto"}
+    made = server.client.post(GROUPS, json=launch, headers=H)
     chat = made.json()["id"]
     r = server.client.patch(f"{P}/{chat}", json={"paused": True}, headers=H)
     assert r.status_code == 200, r.text
@@ -353,7 +387,7 @@ def test_group_chat_create_and_post_to_a_tagged_member(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     server.agent("nmcp_zed", "Reviewer")
     r = server.client.post(
-        P, json={"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"]}, headers=H
+        GROUPS, json={"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"]}, headers=H
     )
     assert r.status_code == 201, r.text
     chat = r.json()
@@ -410,7 +444,8 @@ async def test_routes_are_not_mcp_tools() -> None:
 
 def test_an_archived_group_refuses_posts_until_restored(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
-    made = server.client.post(P, json={"name": "Old", "members": ["nmcp_amy"]}, headers=H).json()
+    old = {"name": "Old", "members": ["nmcp_amy"]}
+    made = server.client.post(GROUPS, json=old, headers=H).json()
     chat = made["id"]
     assert server.client.patch(f"{P}/{chat}", json={"archived": True}, headers=H).json()["archived"]
     assert [
@@ -425,9 +460,9 @@ def test_an_archived_group_refuses_posts_until_restored(server: Server) -> None:
 
 def test_a_group_needs_real_agents_and_a_name(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
-    no_name = server.client.post(P, json={"name": " ", "members": ["nmcp_amy"]}, headers=H)
+    no_name = server.client.post(GROUPS, json={"name": " ", "members": ["nmcp_amy"]}, headers=H)
     assert no_name.status_code == 422
-    stranger = server.client.post(P, json={"name": "G", "members": ["nobody"]}, headers=H)
+    stranger = server.client.post(GROUPS, json={"name": "G", "members": ["nobody"]}, headers=H)
     assert (stranger.status_code, stranger.json()["details"]["field"]) == (422, "members")
 
 
@@ -442,7 +477,7 @@ def test_a_removed_agent_says_so_and_cannot_join_a_new_group(server: Server) -> 
     lists = server.client.get(f"{UI}/list", headers=H).json()
     listed = next(c for c in lists["older"] if c["id"] == f"direct:{prefix}")
     assert listed["members"][0]["state"] == "removed"
-    refused = server.client.post(P, json={"name": "G", "members": [prefix]}, headers=H)
+    refused = server.client.post(GROUPS, json={"name": "G", "members": [prefix]}, headers=H)
     assert refused.status_code == 422
     reason = refused.json()["details"]["reason"]
     assert reason == "Testing was removed and can no longer get messages"
@@ -471,7 +506,8 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
     )
     steps = [
         {"id": "s1", "label": "Read a.py", "outcome": "done"},
-        {"id": "s2", "label": "Run tests", "outcome": "failed"},
+        {"id": "h1", "label": "Helper: Check", "outcome": "stopped", "kind": "helper"},
+        {"id": "s2", "label": "Run tests", "outcome": "failed", "parent": "h1"},
     ]
     server.run(server.cache.set_turn_steps(turn.id, steps))
     server.run(
@@ -480,10 +516,11 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
         )
     )
     posts = server.view("direct:nmcp_plan")["posts"]
-    assert [(p["body"], p["steps"]) for p in posts] == [("go", 0), ("done", 2)]
+    assert [(p["body"], p["steps"]) for p in posts] == [("go", 0), ("done", 3)]
     r = server.client.get(f"{UI}/posts/{answer.messages[0].id}/steps", headers=H)
     assert r.status_code == 200, r.text
-    assert r.json() == {"items": steps}
+    # Steps stored before helpers existed read as the agent's own tool calls.
+    assert r.json() == {"items": [{"kind": "tool", "parent": "", **step} for step in steps]}
 
 
 def test_an_answer_given_after_a_restart_says_so(server: Server) -> None:
@@ -638,13 +675,14 @@ def test_search_finds_posts_across_chats_newest_first(server: Server) -> None:
     r = server.client.get(f"{UI}/search", params={"q": "release"}, headers=H)
     assert r.status_code == 200, r.text
     found = r.json()["items"]
+    # A hit names the agent and the conversation, as the lists do.
     assert [(f["chat_title"], f["author"], f["snippet"]) for f in found] == [
-        ("Planner", "Planner", "The release is Friday. Tag it first."),
-        ("Planner", "You", "When is the RELEASE?"),
+        ("Planner · First conversation", "Planner", "The release is Friday. Tag it first."),
+        ("Planner · First conversation", "You", "When is the RELEASE?"),
     ]
     assert found[0]["chat_id"] == "direct:nmcp_plan" and found[0]["post_id"]
     odd = server.client.get(f"{UI}/search", params={"q": "50%_"}, headers=H).json()["items"]
-    assert [f["chat_title"] for f in odd] == ["Tester"]
+    assert [f["chat_title"] for f in odd] == ["Tester · First conversation"]
     assert server.client.get(f"{UI}/search", params={"q": "50%x"}, headers=H).json()["items"] == []
 
 
@@ -659,6 +697,67 @@ def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) 
     (only,) = r.json()["items"]
     assert only["snippet"].startswith("…") and only["snippet"].endswith("…")
     assert "needle" in only["snippet"] and len(only["snippet"]) <= 162
+
+
+def _group(server: Server, name: str, members: list[str]) -> dict[str, Any]:
+    r = server.client.post(GROUPS, json={"name": name, "members": members}, headers=H)
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def _search(server: Server, q: str, within: str) -> list[str]:
+    r = server.client.get(f"{UI}/search", params={"q": q, "within": within}, headers=H)
+    assert r.status_code == 200, r.text
+    return [f["chat_title"] for f in r.json()["items"]]
+
+
+def test_search_looks_only_where_the_list_is(server: Server) -> None:
+    plan = server.agent("nmcp_plan", "Planner", managed=True)
+    test = server.agent("nmcp_test", "Tester", managed=True)
+    server.post("direct:nmcp_plan", "deploy plan for one")
+    server.post("direct:nmcp_test", "deploy plan for two")
+    group = _group(server, "Launch", ["nmcp_plan", "nmcp_test"])
+    server.post(group["id"], "deploy plan for all")
+    assert _search(server, "deploy", "agents") == [
+        "Tester · First conversation",
+        "Planner · First conversation",
+    ]
+    assert _search(server, "deploy", "groups") == ["Launch · First conversation"]
+    assert _search(server, "deploy", f"agent:{plan}") == ["Planner · First conversation"]
+    assert _search(server, "deploy", f"agent:{test}") == ["Tester · First conversation"]
+    assert _search(server, "deploy", f"group:{group['group_id']}") == [
+        "Launch · First conversation"
+    ]
+
+
+@pytest.mark.parametrize("within", ["chats", "agent:", "agent:nobody", "group:nobody"])
+def test_search_names_a_wrong_place(server: Server, within: str) -> None:
+    r = server.client.get(f"{UI}/search", params={"q": "deploy", "within": within}, headers=H)
+    assert r.status_code in (404, 422), r.text
+
+
+def test_a_new_conversation_is_named_after_its_first_message(server: Server) -> None:
+    plan = server.agent("nmcp_plan", "Planner", managed=True)
+    made = server.client.post(f"/api/v1/agent-sessions/{plan}/conversations", json={}, headers=H)
+    assert made.status_code == 201, made.text
+    chat_id = made.json()["chat"]["id"]
+    page = server.client.get(f"/api/ui/agents/{plan}/view", headers=H).json()
+    assert {r["chat"]["id"]: r["title"] for r in page["conversations"]}[chat_id] == (
+        "New conversation"
+    )
+    server.post(chat_id, "\n  Write the @[Planner](person:nmcp_plan) release notes for 2.0  \nmore")
+    server.post(chat_id, "a second message keeps the name")
+    page = server.client.get(f"/api/ui/agents/{plan}/view", headers=H).json()
+    assert {r["chat"]["id"]: r["title"] for r in page["conversations"]}[chat_id] == (
+        "Write the Planner release notes for 2.0"
+    )
+
+
+def test_a_long_first_message_names_a_conversation_in_one_row() -> None:
+    from notesmcp.services.agent_chats import NAME_FROM_MESSAGE, name_from_message
+
+    name = name_from_message("word " * 40)
+    assert len(name) == NAME_FROM_MESSAGE and name.endswith("…")
 
 
 def test_search_needs_two_characters(server: Server) -> None:

@@ -226,7 +226,7 @@
       '<div class="s-3922d32"><a class="t-title" href="/item/' + encodeURIComponent(t.id) + '" tabindex="-1" draggable="false">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project_name || "") + "</div>" +
       '<div class="t-due">' + dueCell(t) + "</div>" +
-      '<div class="t-src">' + NM.srcTag(t.source, t.ref, t.external_url) + "</div></div>"
+      '<div class="t-src">' + NM.refTag(t.ref) + NM.srcTag(t.source, t.external_url) + "</div></div>"
     );
   }
 
@@ -396,7 +396,8 @@
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project_name || "—") + "</dd>" +
-      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      (t.ref ? "<dt>ID</dt><dd>" + NM.refTag(t.ref) + "</dd>" : "") +
+      (NM.srcTag(t.source) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.external_url) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div class="s-ab6fd1c"><button class="btn" data-act="done" data-id="' + NM.esc(t.id) + '">Complete</button><button class="btn" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>';
     // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
     clearTimeout(peekTimer);

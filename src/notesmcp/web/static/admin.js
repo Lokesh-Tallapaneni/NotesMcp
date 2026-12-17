@@ -92,7 +92,7 @@
         var name = state.editing === p.id
           ? '<form data-rename="' + NM.esc(p.id) + '" class="s-49cd092"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
           : state.moving === p.id ? moveForm(p, active)
-          : '<div class="title u-weight-500 proj-title">' + (p.archived ? "" : starButton(p, !!starred[p.id])) + '<a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
+          : '<div class="title u-weight-500 proj-title">' + (p.archived ? "" : starButton(p, !!starred[p.id])) + '<a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source) ? NM.srcTag(p.source) + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
         // Archiving asks once, naming the project and its open work; archived rows offer Restore.
         var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
           ? '<span class="meta s-db2f629">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -180,7 +180,7 @@
     var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
     // A source chip says something only with two or more connected sources (NM.srcTag decides); otherwise the column goes.
     var fromOf = {};
-    rows.forEach(function (t) { fromOf[t.name] = (src[t.name] || []).map(function (x) { return NM.srcTag(x, ""); }).join(" "); });
+    rows.forEach(function (t) { fromOf[t.name] = (src[t.name] || []).map(function (x) { return NM.srcTag(x); }).join(" "); });
     var showFrom = rows.some(function (t) { return fromOf[t.name]; });
     var table = rows.length ? '<table class="grid stack-grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th>' + (showFrom ? "<th>Comes from</th>" : "") + '<th></th></tr></thead><tbody>' + rows.map(function (t) {
       var c = by[t.name] || { open: 0, overdue: 0, done: 0 };

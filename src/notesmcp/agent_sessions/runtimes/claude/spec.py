@@ -24,7 +24,12 @@ SPEC = RuntimeSpec(
     program=ProgramSearch(commands=(("claude", ()),)),
     load=load_claude,
     capabilities=frozenset(
-        {RuntimeCapability.INTERRUPT, RuntimeCapability.SWITCH, RuntimeCapability.ASK}
+        {
+            RuntimeCapability.INTERRUPT,
+            RuntimeCapability.SWITCH,
+            RuntimeCapability.ASK,
+            RuntimeCapability.FORK,
+        }
     ),
 )
 

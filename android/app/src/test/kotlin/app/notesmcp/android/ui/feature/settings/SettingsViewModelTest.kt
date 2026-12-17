@@ -1,8 +1,10 @@
 package app.notesmcp.android.ui.feature.settings
 
+import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectOutcome
 import app.notesmcp.android.data.repository.ConnectProgress
 import app.notesmcp.android.data.repository.SessionRepository
+import app.notesmcp.android.data.repository.SignInOutcome
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyKind
@@ -34,6 +36,14 @@ class SettingsViewModelTest {
         private val mutable = MutableStateFlow(initial)
         override val account: StateFlow<Account?> = mutable
         override val keyRejected: StateFlow<Boolean> = MutableStateFlow(false)
+
+        override suspend fun signIn(
+            addressInput: String,
+            password: String,
+            code: String,
+            admin: Boolean,
+            allowInsecure: Boolean
+        ): SignInOutcome = SignInOutcome.Failed(ConnectFailure.Unknown)
         val order = mutableListOf<String>()
 
         override fun markKeyRejected() = Unit

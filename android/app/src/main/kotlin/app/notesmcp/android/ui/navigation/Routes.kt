@@ -65,6 +65,9 @@ sealed interface DetailRoute {
     /** One chat with agents, opened from the Agents screen; at [postId] when a search found it. */
     data class AgentChat(val id: String, val postId: String? = null) : DetailRoute
 
+    /** One agent's conversations ([group] false) or one group's, opened from its card on the Agents screen. */
+    data class Conversations(val id: String, val group: Boolean) : DetailRoute
+
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
@@ -80,6 +83,7 @@ sealed interface DetailRoute {
         is Project -> "project:$id"
         Queue -> "queue"
         is AgentChat -> postId?.let { listOf("agentchatpost", it, id).joinToString(FIELD) } ?: "agentchat:$id"
+        is Conversations -> (if (group) "groupconversations:" else "agentconversations:") + id
         is Record -> "record:$id"
         is RecordType -> listOf("recordtype", projectId, typeName).joinToString(FIELD)
         is RecordForm -> listOf("recordform", recordId.orEmpty(), projectId, typeName).joinToString(FIELD)
@@ -95,6 +99,8 @@ sealed interface DetailRoute {
             text == "queue" -> Queue
             text.startsWith("agentchat:") -> AgentChat(text.removePrefix("agentchat:"))
             text.startsWith("agentchatpost$FIELD") -> text.split(FIELD, limit = 3).let { AgentChat(it[2], it[1]) }
+            text.startsWith("agentconversations:") -> Conversations(text.removePrefix("agentconversations:"), false)
+            text.startsWith("groupconversations:") -> Conversations(text.removePrefix("groupconversations:"), true)
             text.startsWith("record:") -> Record(text.removePrefix("record:"))
             text.startsWith("recordtype$FIELD") -> recordTypeOf(text)
             text.startsWith("recordform$FIELD") -> recordFormOf(text)

@@ -23,6 +23,12 @@ sealed interface ConnectFailure {
 
     data object KeyRejected : ConnectFailure
 
+    /** The password or the sign-in code was wrong; the server does not say which. */
+    data object SignInRefused : ConnectFailure
+
+    /** The server has no sign-in password or no sign-in codes, so a password cannot make a key. */
+    data object SignInNotSetUp : ConnectFailure
+
     data object AgentKey : ConnectFailure
 
     data class RateLimited(val seconds: Long) : ConnectFailure
@@ -119,6 +125,13 @@ class ConnectionTest(private val api: NotesApi) {
         (this as? AppResult.Failure)?.let { stopped(it.error) }
 
     private fun stopped(error: AppError) = ConnectionTestResult.Stopped(error.toConnectFailure())
+}
+
+/** A password sign-in's error: a refusal names the password or code, not the key. */
+internal fun AppError.toSignInFailure(): ConnectFailure = when (this) {
+    AppError.Unauthorized -> ConnectFailure.SignInRefused
+    is AppError.Conflict -> ConnectFailure.SignInNotSetUp
+    else -> toConnectFailure()
 }
 
 private fun AppError.toConnectFailure(): ConnectFailure = when (this) {

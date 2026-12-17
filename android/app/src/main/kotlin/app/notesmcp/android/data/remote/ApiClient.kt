@@ -63,9 +63,11 @@ class ApiClient(
         path: String,
         bodyJson: String = "{}",
         query: Map<String, String> = emptyMap(),
-        strategy: DeserializationStrategy<T>
-    ): AppResult<T> = execute(strategy) { base ->
-        Request.Builder().url(url(base, path, query)).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+        strategy: DeserializationStrategy<T>,
+        authenticated: Boolean = true
+    ): AppResult<T> = execute(strategy, exemptFromLimit = !authenticated) { base ->
+        val body = bodyJson.toRequestBody(JSON_MEDIA)
+        Request.Builder().url(url(base, path, query)).post(body).auth(authenticated).build()
     }
 
     suspend fun <T> patch(

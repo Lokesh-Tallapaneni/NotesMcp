@@ -13,8 +13,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # Raised by 200 when agents gained a one-line card (about) on register_agent and list_agents, and
 # by 50 when send_message named the waiting_for_usage_limit status, and by 350 when the tag rename,
 # merge and delete answers gained change_id (the change that undoes them), and to 102,600 when
-# item answers gained archived_at (when the item was archived, which the purge countdown runs from).
-LISTING_MAX_CHARS = 102_600
+# item answers gained archived_at (when the item was archived, which the purge countdown runs from),
+# and to 103,850 when item answers gained number and ref (the short id people quote, #123).
+LISTING_MAX_CHARS = 103_850
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -56,6 +57,8 @@ NEW_TOOL_MAX_CHARS = 3_000
 # 1,787, the full listing 100,835.
 # Item answers say when an item was archived (archived_at): create_item 3,212, import_item 2,508,
 # get_today 3,716, get_review 3,601, the full listing 102,541.
+# Item answers carry their short id (number, ref): get_item 5,553, update_item 4,950,
+# duplicate_item 2,785, find_items 7,558, get_agent_context 5,313, the full listing 103,783.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
     "archive_project": 1_200,
@@ -74,15 +77,15 @@ TOOL_MAX_CHARS = {
     "delete_link": 550,
     "delete_tag": 700,
     "drain_messages": 1_550,
-    "duplicate_item": 2_650,
+    "duplicate_item": 2_950,
     "edit_comment": 1_000,
-    "find_items": 7_550,
+    "find_items": 7_950,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
-    "get_agent_context": 5_200,
+    "get_agent_context": 5_600,
     "get_current_agent": 900,
     "get_health": 1_100,
-    "get_item": 5_550,
+    "get_item": 5_850,
     "get_item_relationships": 2_700,
     "get_project": 1_050,
     "get_record_type": 1_650,
@@ -110,7 +113,7 @@ TOOL_MAX_CHARS = {
     "summarize_items": 1_550,
     "sync_sources": 1_450,
     "unlink_record": 500,
-    "update_item": 4_850,
+    "update_item": 5_200,
     "update_project": 1_650,
     "write_record": 1_850,
 }

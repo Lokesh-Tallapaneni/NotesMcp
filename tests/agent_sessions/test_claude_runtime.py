@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -381,5 +382,97 @@ def test_a_model_change_while_one_is_being_set_is_sent_next_turn(tmp_path: Path)
         rt.switch(permission_mode="read-only", model="fake-two")
         assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake-two"
         assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake-one"
+    finally:
+        rt.stop()
+
+
+def test_helpers_run_inside_the_turn(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        # Without it Claude Code moves helpers to the background, where they outlive the turn.
+        assert rt.run_turn("ENV", idle_s=10, cap_s=30).text == "1"
+    finally:
+        rt.stop()
+
+
+def test_a_helper_and_its_own_steps_are_reported(tmp_path: Path) -> None:
+    seen: list[Progress] = []
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        result = rt.run_turn("HELPERS", idle_s=10, cap_s=30, on_progress=seen.append)
+    finally:
+        rt.stop()
+    steps = [(p.step_id, p.label, p.outcome, p.helper, p.parent) for p in seen if p.kind == "step"]
+    assert steps == [
+        ("tu-h1", "Helper: Check the web pages", "running", True, ""),
+        ("tu-h2", "Helper: Check the app", "running", True, ""),
+        ("tu-c1", "Ran npm test", "running", False, "tu-h1"),
+        ("tu-c2", "Ran gradle test", "running", False, "tu-h2"),
+        ("tu-c1", "Ran npm test", "done", False, ""),
+        ("tu-c2", "Ran gradle test", "done", False, ""),
+        ("tu-h1", "Helper: Check the web pages", "done", False, ""),
+        ("tu-h2", "Helper: Check the app", "failed", False, ""),
+    ]
+    # Only the agent's own answer is the reply, never a helper's report.
+    assert result.text == "Both done"
+
+
+def test_a_helpers_tool_question_names_the_helper(tmp_path: Path) -> None:
+    asked: list[ToolAsk] = []
+
+    def person(ask: ToolAsk) -> ToolAnswer:
+        asked.append(ask)
+        return ToolAnswer(True)
+
+    rt = ClaudeRuntime(_config(tmp_path, permission_mode="ask"))
+    rt.start()
+    try:
+        rt.set_asker(person)
+        assert rt.run_turn("HELPER_ASK", idle_s=10, cap_s=30).text == "allow"
+    finally:
+        rt.stop()
+    assert [a.label for a in asked] == ["Run rm -rf build (helper: Check the web pages)"]
+
+
+def test_stopping_a_turn_stops_its_helper(tmp_path: Path) -> None:
+    seen: list[Progress] = []
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    errors: list[TurnError] = []
+
+    def turn() -> None:
+        try:
+            rt.run_turn("HELPER_SLOW", idle_s=10, cap_s=60, on_progress=seen.append)
+        except TurnError as e:
+            errors.append(e)
+
+    thread = threading.Thread(target=turn, daemon=True)
+    try:
+        thread.start()
+        deadline = time.monotonic() + 10
+        while not any(p.parent for p in seen) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        rt.interrupt()
+        thread.join(10)
+        assert [e.kind for e in errors] == ["stopped"]
+        ends = [(p.step_id, p.outcome) for p in seen if p.kind == "step" and p.helper is False]
+        assert ("tu-h1", "stopped") in ends
+        assert rt.run_turn("after", idle_s=10, cap_s=30).text == "2:after"
+    finally:
+        rt.stop()
+
+
+def test_output_after_a_turn_never_answers_the_next_one(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    try:
+        assert rt.run_turn("LEFTOVER", idle_s=10, cap_s=30).text == "first"
+        time.sleep(0.5)
+        # The stale result is dropped, not taken as this turn's answer.
+        assert rt.run_turn("hello", idle_s=10, cap_s=30).text == "2:hello"
+        # Its question was refused: nobody would see an answer to it.
+        assert rt.run_turn("STALE?", idle_s=10, cap_s=30).text == "deny"
     finally:
         rt.stop()

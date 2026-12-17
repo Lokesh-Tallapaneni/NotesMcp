@@ -10,8 +10,9 @@ import hmac
 import logging
 from typing import Any
 
-from veloce import APIRouter, RedirectResponse, Request, Response
+from veloce import APIRouter, JSONResponse, RedirectResponse, Request, Response
 
+from notesmcp.security.errors import error_response
 from notesmcp.security.middleware import is_https_request, resolve_master_key, session_epoch
 from notesmcp.security.password import verify_password
 from notesmcp.security.session import COOKIE_NAME, REMEMBER_MAX_AGE, issue, verify
@@ -22,6 +23,7 @@ from notesmcp.security.settings_auth import (
     login_retry_after,
     record_login_failure,
 )
+from notesmcp.services import connect_phone, two_step
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -93,6 +95,7 @@ async def login_get(request: Request) -> Any:
             "next_path": next_path,
             "error": None,
             "signed_out": request.query_params.get("signed_out") == "1",
+            "expired": request.query_params.get("expired") == "1",
             "password_set": store is not None and await store.password_hash() is not None,
             "agents_here": await _agents_here(request),
         },
@@ -136,6 +139,8 @@ async def login_post(request: Request) -> Any:
                 headers={"Retry-After": str(int(remaining) + 1)},
             )
     mk = resolve_master_key(request)
+    if form.get("step") == "code":
+        return await _check_code(request, form, ip=ip, throttled=throttled_client, mk=mk)
     # With a sign-in password set, that is the only secret the page takes; until then, the master
     # key. Both checks are constant-time so the field leaks nothing per character.
     if password_hash is not None:
@@ -162,11 +167,101 @@ async def login_post(request: Request) -> Any:
             },
             status_code=401,
         )
+    remember = form.get("remember") == "1"
+    if await two_step.is_two_step_on(app_state.service(request.app), mk):
+        token = app_state.pending_sign_ins(request.app).add(
+            remember=remember, next_path=next_path, now=_time.monotonic()
+        )
+        return templates.TemplateResponse(
+            "settings/login_code.html", {"request": request, "token": token, "error": None}
+        )
     if throttled_client:
         clear_login_failures(ip)
     resp = RedirectResponse(url=next_path, status_code=303)
-    await start_session(request, resp, mk, remember=form.get("remember") == "1")
+    await start_session(request, resp, mk, remember=remember)
     return resp
+
+
+async def _check_code(
+    request: Request, form: Any, *, ip: str, throttled: bool, mk: str | None
+) -> Any:
+    """The second step: a code from the authenticator app, or a recovery code."""
+    import time as _time
+
+    templates = app_state.templates(request)
+    pending = app_state.pending_sign_ins(request.app)
+    token = str(form.get("token", ""))
+    waiting = pending.get(token, _time.monotonic())
+    if waiting is None or not mk:
+        return RedirectResponse(url="/settings/login?expired=1", status_code=303)
+    agg = app_state.service(request.app)
+    if not await two_step.check_sign_in_code(agg, mk, str(form.get("code", ""))):
+        if throttled:
+            record_login_failure(ip, _time.monotonic())
+        if not pending.failed(token):
+            return RedirectResponse(url="/settings/login?expired=1", status_code=303)
+        return templates.TemplateResponse(
+            "settings/login_code.html",
+            {"request": request, "token": token, "error": "That code does not match."},
+            status_code=401,
+        )
+    pending.finish(token)
+    if throttled:
+        clear_login_failures(ip)
+    resp = RedirectResponse(url=waiting.next_path, status_code=303)
+    await start_session(request, resp, mk, remember=waiting.remember)
+    return resp
+
+
+@router.post("/settings/login/phone")
+async def phone_sign_in(request: Request) -> Response:
+    """The app's Sign in with password: the password and a sign-in code give the phone a key.
+
+    Only with a password and sign-in codes both set up, so a password alone never makes a key.
+    One answer for a wrong password or a wrong code, so a guess learns nothing about either.
+    """
+    import time as _time
+
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not all(
+        isinstance(body.get(k), str) for k in ("password", "code")
+    ):
+        return error_response("invalid_body", "Send password and code as text.", 400)
+    admin = body.get("admin", False)
+    if not isinstance(admin, bool):
+        return error_response("invalid_body", "admin is true or false.", 400)
+    ip = await login_client_ip(request)
+    throttled = not login_is_loopback(request)
+    if throttled and (remaining := login_retry_after(ip, _time.monotonic())) > 0:
+        refusal = error_response("too_many_attempts", "Too many attempts. Try again shortly.", 429)
+        refusal.headers["Retry-After"] = str(int(remaining) + 1)
+        return refusal
+    store = app_state.settings_store(request)
+    password_hash = await store.password_hash() if store is not None else None
+    agg = app_state.service(request.app)
+    mk = resolve_master_key(request)
+    if password_hash is None or not await two_step.is_two_step_on(agg, mk):
+        return error_response(
+            "sign_in_codes_needed",
+            "Signing in with a password needs a sign-in password and sign-in codes. Set both up "
+            "in Settings, Profile, on the web, or connect this phone with a QR code.",
+            409,
+        )
+    accepted = await asyncio.to_thread(
+        verify_password, body["password"], password_hash
+    ) and await two_step.check_sign_in_code(agg, mk, body["code"])
+    if not accepted:
+        if throttled:
+            record_login_failure(ip, _time.monotonic())
+        return error_response("sign_in_failed", "Wrong password or code.", 401)
+    if throttled:
+        clear_login_failures(ip)
+    key = await connect_phone.signed_in_phone_key(agg, admin=admin)
+    logger.info("phone_signed_in", extra={"key_prefix": key.prefix, "admin": admin})
+    return JSONResponse({"key": key.token, "scope": "admin" if admin else "write"})
 
 
 @router.post("/settings/logout")

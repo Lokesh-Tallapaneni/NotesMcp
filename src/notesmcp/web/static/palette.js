@@ -193,7 +193,7 @@
       if (current !== a) return;
       var i = v.item, r = v.relationships || {}, bits = [];
       if (v.project_name) bits.push(NM.esc(v.project_name));
-      bits.push(NM.srcTag(v.source, v.external_id || ""));
+      bits.push(NM.refTag(i.ref), NM.srcTag(v.source));
       var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
       var waits = (r.waits_on || []).length ? '<div class="s-132aa5b">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }

@@ -97,7 +97,7 @@ def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
         for f in _web_modules()
         if f.name != "deps.py" and "get_cache_and_wake" in f.read_text(encoding="utf-8")
     }
-    assert users == {"agents.py", "agent_chats.py"}
+    assert users == {"agents.py", "agent_chats.py", "agent_conversations.py"}
 
 
 def test_the_cache_class_is_only_imported_for_typing_outside_deps() -> None:

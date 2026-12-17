@@ -16,6 +16,7 @@ class HoldingUpResponse(WireModel):
     id: str
     title: str
     done: bool
+    ref: str | None = None
 
 
 class TodayWeekResponse(WireModel):

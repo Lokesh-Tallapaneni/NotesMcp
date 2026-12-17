@@ -5,6 +5,7 @@
   "use strict";
   var NM = window.NM;
   var MODES = { "read-only": "Read only", edit: "Can edit files", ask: "Ask me", full: "Full access" };
+  var FULL_HERE_ONLY = "Full access (run any command) can be given only on the server's computer.";
   var MODE_NOTES = {
     "read-only": "It reads files and answers; it changes nothing in the folder.",
     edit: "It may edit files in the working folder, without asking.",
@@ -92,10 +93,11 @@
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Planner"><span class="meta">You and other agents send messages to this name.</span></label>' +
         '<label class="s-fae00db"><span>Role (optional)</span><input class="field" name="role" maxlength="120" autocomplete="off" placeholder="Writes and runs tests"><span class="meta">Sent with every message, so it knows its job in a group.</span></label>' +
         '<label class="s-fae00db"><span>Runtime</span><select class="field" name="runtime">' + choices + "</select>" + (missing ? '<span class="meta">' + missing + ".</span>" : "") + "</label>" +
-        '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="' + NM.esc(data.workdir_example) + '"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' +
+        '<label class="s-fae00db"><span>Working folder</span><input class="field mono" name="workdir" required autocomplete="off" placeholder="' + NM.esc(data.workdir_example) + '"><span class="meta">A folder on the server\'s computer; the agent works there.</span></label>' + folderChips() +
         '<fieldset class="as-field"><legend class="s-22f4c29">What it may do</legend><div class="seg" role="group" aria-label="What it may do">' +
         Object.keys(MODES).map(function (m) { return '<button type="button" data-as-mode="' + m + '" aria-pressed="' + (m === "read-only") + '">' + MODES[m] + "</button>"; }).join("") +
         '</div><p class="meta" data-as-mode-note>' + MODE_NOTES["read-only"] + "</p>" +
+        (data.full_here ? "" : '<p class="meta">' + FULL_HERE_ONLY + "</p>") +
         '<label class="as-full-ok" hidden><input type="checkbox" name="full_ok"> I trust it to run any command on this computer</label></fieldset>' +
         '<label class="s-fae00db"><span>Projects it can reach</span><select class="field" name="project"><option value="">Every project</option></select></label>' +
         '<label class="s-fae00db"><span>Model (optional)</span><input class="field" name="model" autocomplete="off" placeholder="The runtime\'s default"></label>' +
@@ -112,6 +114,14 @@
         if (select) select.insertAdjacentHTML("beforeend", NM.projectOptions(r.items.filter(function (p) { return !p.archived; }), ""));
       }, function () { /* every project stays the choice */ });
     }
+    /* The folders other agents work in, one tap each; typing another stays open. */
+    function folderChips() {
+      var dirs = data.workdirs || [];
+      if (!dirs.length) return "";
+      return '<div class="as-chips" role="group" aria-label="Folders other agents use">' + dirs.map(function (d) {
+        return '<button type="button" class="chip mono" data-as-workdir="' + NM.esc(d) + '" title="' + NM.esc(d) + '">' + NM.esc(NM.agentDirectory ? NM.agentDirectory.shortPath(d) : d) + "</button>";
+      }).join("") + "</div>";
+    }
     /* Ask me only for a runtime that can put a tool call to you; picking another falls back to Read only. */
     function fitModes() {
       var form = document.getElementById("agent-session-form");
@@ -121,6 +131,8 @@
       form.querySelectorAll("[data-as-mode]").forEach(function (b) {
         var ok = allowed.indexOf(b.getAttribute("data-as-mode")) >= 0;
         b.hidden = !ok;
+        // Full access is given only on the server's computer: elsewhere it shows, switched off.
+        b.disabled = b.getAttribute("data-as-mode") === "full" && !data.full_here;
         if (!ok && b.getAttribute("aria-pressed") === "true") form.querySelector('[data-as-mode="read-only"]').click();
       });
     }
@@ -147,6 +159,13 @@
       var btn = e.target.closest("button");
       if (!btn) return;
       if (btn.hasAttribute("data-as-cancel")) { dialog.close(); return; }
+      if (btn.hasAttribute("data-as-workdir")) {
+        var box = dialog.querySelector("[name=workdir]");
+        box.value = btn.getAttribute("data-as-workdir");
+        dialog.querySelectorAll("[data-as-workdir]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+        box.focus();
+        return;
+      }
       if (btn.hasAttribute("data-as-mode")) {
         var mode = btn.getAttribute("data-as-mode");
         dialog.querySelectorAll("[data-as-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });

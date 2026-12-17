@@ -446,7 +446,7 @@ def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
 def test_a_source_chip_shows_only_when_it_tells_rows_apart(
     source: str, body: dict[str, str], shown: bool
 ) -> None:
-    out = run_ds(f'NM.srcTag("{source}", "#12")', body)
+    out = run_ds(f'NM.srcTag("{source}")', body)
     assert ("src-tag" in out) is shown
 
 
@@ -889,18 +889,28 @@ def test_the_local_source_reads_as_local_notes() -> None:
     assert run_ds("NM.srcName('local')") == "Local notes"
 
 
-def test_a_ref_is_hidden_exactly_for_the_providers_the_catalog_says() -> None:
-    names = [entry.name for entry in lookup.catalog()]
+def test_the_source_chip_no_longer_carries_the_id_which_shows_on_its_own() -> None:
     tags = run_ds(
-        f"{json.dumps(names)}.map(function (n) {{ return NM.srcTag(n, 'R-12'); }})",
+        "[NM.srcTag('github'), NM.srcTag('github', 'https://github.com/o/r/issues/4')]",
         {"data-sources": "local,github"},
     )
-    assert [("R-12" not in tag) for tag in tags] == [entry.hide_ref for entry in lookup.catalog()]
+    assert all("#" not in tag.split(">", 1)[1] for tag in tags)
+    assert 'href="https://github.com/o/r/issues/4"' in tags[1]
+
+
+@pytest.mark.parametrize("ref", ["#123", "repo#42", "AB#1234"])
+def test_an_item_id_reads_as_people_quote_it_and_is_never_translated(ref: str) -> None:
+    out = run_ds(f"NM.refTag({json.dumps(ref)})")
+    assert out == f'<span class="item-ref mono" translate="no">{ref}</span>'
+
+
+def test_an_item_without_an_id_shows_nothing() -> None:
+    assert run_ds("[NM.refTag(null), NM.refTag('')]") == ["", ""]
 
 
 def test_without_the_catalog_a_source_is_its_raw_name_and_nothing_throws() -> None:
     out = run_ds(
-        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github', '#1'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
+        "[NM.srcName('github'), NM.srcCode('github'), NM.srcTag('github'), NM.sourceState({ name: 'github', state: 'ok', is_remote: true }).label]",
         {"data-sources": "local,github"},
         meta={},
     )
@@ -1956,3 +1966,71 @@ def test_a_picked_agent_stays_tagged_only_while_its_whole_tag_is_there(
     # longer name the person typed over it.
     expression = f"NM.agentChats.hasTag({json.dumps(body)}, '@Ann')"
     assert run_ds(expression, extra=("agentchatwords.js", "agentchats.js")) is kept
+
+
+_HELPER_STEPS = [
+    {"id": "s1", "label": "Read CLAUDE.md", "outcome": "done"},
+    {"id": "h1", "label": "Helper: Web pages", "outcome": "running", "kind": "helper"},
+    {"id": "c1", "label": "Read login.html", "outcome": "done", "parent": "h1"},
+    {"id": "c2", "label": "Ran npm test", "outcome": "running", "parent": "h1"},
+    {"id": "h2", "label": "Helper: Android", "outcome": "stopped", "kind": "helper"},
+]
+
+
+def test_a_helpers_own_steps_fold_under_it_and_say_what_it_is_doing() -> None:
+    html = run_ds(
+        f"NM.agentChatWords.stepsHtml({json.dumps(_HELPER_STEPS)}, {{h1: true}})",
+        extra=("agentchatwords.js",),
+    )
+    # The agent's own step, then each helper with its own steps inside it, not beside it.
+    assert (
+        html.index("Read CLAUDE.md")
+        < html.index("Helper: Web pages")
+        < html.index("Read login.html")
+    )
+    assert html.count('class="ac-step ') == 5
+    assert '<details class="ac-helper-steps" data-ac-helper="h1" open>' in html
+    assert "2 steps" in html
+    # A running helper says what it is doing now; a stopped one reads stopped.
+    assert '<span class="meta">· Ran npm test</span>' in html
+    assert "ac-step-stopped" in html and "(stopped)" in html
+
+
+def test_the_steps_line_counts_helpers_still_working() -> None:
+    progress = {
+        "order": [s["id"] for s in _HELPER_STEPS],
+        "steps": {s["id"]: s for s in _HELPER_STEPS},
+    }
+    line = run_ds(
+        f"NM.agentChatWords.stepsLine({json.dumps(progress)})", extra=("agentchatwords.js",)
+    )
+    assert line == "5 steps, 1 helper working"
+
+
+def test_cpu_and_memory_read_as_android_words_them() -> None:
+    mb = 1024 * 1024
+    words = run_ds(
+        f"[NM.agentChatWords.usageText({{cpu_percent: 12.4, memory_bytes: {210 * mb}}}),"
+        f" NM.agentChatWords.usageText({{cpu_percent: 180.6, memory_bytes: {1536 * mb}}}),"
+        " NM.agentChatWords.usageText({cpu_percent: 0, memory_bytes: 1000}),"
+        " NM.agentChatWords.usageText(null)]",
+        extra=("agentchatwords.js",),
+    )
+    # Several busy cores read above 100%; memory is never "0 MB".
+    assert words == ["CPU 12% · 210 MB", "CPU 181% · 1.5 GB", "CPU 0% · 1 MB", ""]
+
+
+def test_an_agents_conversations_are_counted_in_words() -> None:
+    lines = run_ds(
+        "[NM.agentChatWords.conversationsLine(1, 0), NM.agentChatWords.conversationsLine(3, 1)]",
+        extra=("agentchatwords.js",),
+    )
+    assert lines == ["1 conversation", "3 conversations · 1 running"]
+
+
+def test_a_calendar_day_reads_as_words() -> None:
+    days = run_ds(
+        "[NM.todayKey(), NM.addDays(NM.todayKey(), 1), NM.addDays(NM.todayKey(), -1),"
+        " NM.dayOfKey('2031-03-14')].map(function (k, i) { return i < 3 ? NM.dayOfKey(k) : k; })"
+    )
+    assert days == ["Today", "Tomorrow", "Yesterday", "Fri 14 Mar"]

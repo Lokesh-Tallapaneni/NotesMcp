@@ -6,21 +6,27 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.notesmcp.android.core.lock.BiometricGate
+import app.notesmcp.android.core.lock.PinCheck
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.lock.LockGate
+import app.notesmcp.android.ui.lock.LockMode
 import app.notesmcp.android.ui.lock.LockScreen
 import app.notesmcp.android.ui.navigation.AppRoot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val MAX_SHARED_TEXT = 2000
 
@@ -41,7 +47,10 @@ class MainActivity : FragmentActivity() {
             val black by container.settings.blackWhenDark.collectAsStateWithLifecycle()
             AppTheme(palette = palette, wallpaperColors = wallpaper, blackWhenDark = black) {
                 val locked by container.appLock.locked.collectAsStateWithLifecycle()
-                LockGate(locked, lockScreen = { LockScreen(onUnlock = ::askToUnlock) }, app = { AppRoot(container) })
+                LockGate(locked, lockScreen = {
+                    val mode = remember(locked) { lockMode() }
+                    LockScreen(mode, onUnlock = ::askToUnlock, onCheckPin = ::checkPin, onSetPin = ::setPin)
+                }, app = { AppRoot(container) })
             }
         }
     }
@@ -76,7 +85,9 @@ class MainActivity : FragmentActivity() {
             }
         }
         lifecycleScope.launch {
-            container.settings.lockEnabled.collect { on ->
+            combine(container.settings.lockEnabled, container.settings.lockRequired) { on, required ->
+                on || required
+            }.collect { on ->
                 if (on) {
                     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
@@ -86,14 +97,34 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun lockMode(): LockMode = when {
+        BiometricGate.canAuthenticate(this) -> LockMode.SCREEN_LOCK
+        container.appPin.isSet -> LockMode.ENTER_PIN
+        else -> LockMode.SET_PIN
+    }
+
     private fun askToUnlock() {
-        if (!BiometricGate.canAuthenticate(this)) {
-            // The phone no longer has a screen lock: open the app and turn the lock off rather than lock the user out.
-            container.settings.setLockEnabled(false)
-            container.appLock.onSettingChanged()
+        if (BiometricGate.canAuthenticate(this)) {
+            BiometricGate.authenticate(this, getString(R.string.lock_prompt_title)) { container.appLock.unlock() }
             return
         }
-        BiometricGate.authenticate(this, getString(R.string.lock_prompt_title)) { container.appLock.unlock() }
+        // No screen lock: the lock screen asks for the app PIN, or asks to choose one when the key runs agents.
+        if (container.appPin.isSet || container.settings.lockRequired.value) return
+        // Otherwise the phone lost its screen lock: open the app and turn the lock off rather than lock the user out.
+        container.settings.setLockEnabled(false)
+        container.appLock.onSettingChanged()
+    }
+
+    /** Hashing the PIN takes a moment, so it runs off the main thread. */
+    private suspend fun checkPin(pin: String): PinCheck {
+        val check = withContext(Dispatchers.Default) { container.appPin.check(pin) }
+        if (check == PinCheck.Right) container.appLock.unlock()
+        return check
+    }
+
+    private fun setPin(pin: String) {
+        container.appPin.set(pin)
+        container.appLock.unlock()
     }
 
     /**

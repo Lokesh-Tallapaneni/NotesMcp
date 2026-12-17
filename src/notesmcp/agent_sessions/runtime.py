@@ -27,12 +27,15 @@ MCP_SERVER_NAME: Final[str] = "notesmcp"
 # ``stopped``: the person stopped the turn and the session lives on.
 TurnErrorKind = Literal["idle", "cap", "crashed", "refused", "limited", "stopped"]
 ProgressKind = Literal["text", "thinking", "step"]
-StepOutcome = Literal["running", "done", "failed"]
+# ``stopped``: still running when its turn ended (the person stopped it, or a limit did).
+StepOutcome = Literal["running", "done", "failed", "stopped"]
 
 _COMMAND_CHARS: Final = 60
 _PATH_KEYS: Final = ("file_path", "notebook_path", "path")
 _EDIT_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _SEARCH_TOOLS: Final = frozenset({"Grep", "Glob"})
+# Claude Code's tool that starts a helper agent (a subagent); "Task" before 2.1.
+HELPER_TOOLS: Final = frozenset({"Agent", "Task"})
 _MCP_PREFIX: Final = f"mcp__{MCP_SERVER_NAME}__"
 
 
@@ -45,6 +48,8 @@ class RuntimeConfig:
     mcp_token: str
     model: str | None = None
     session_ref: str | None = None
+    # Start as a new session holding a copy of ``session_ref`` (needs ``RuntimeCapability.FORK``).
+    fork_session: bool = False
     # argv prefix that starts the runtime; None means the installed program.
     program: tuple[str, ...] | None = None
 
@@ -55,17 +60,26 @@ class TurnResult:
     session_ref: str | None
     # Prefixes the agent messaged itself during the turn, through this server's send_message.
     sent_to: frozenset[str] = frozenset()
+    # Answers to turns the agent ran on its own before this one (Hermes reports a background
+    # helper's result that way), oldest first; each is posted as a message of its own.
+    earlier: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class Progress:
-    """One piece of a running turn: answer text, thinking, or a step starting or ending."""
+    """One piece of a running turn: answer text, thinking, or a step starting or ending.
+
+    A step is one of the agent's tool calls, or a helper agent it started (``helper``); a
+    helper's own tool calls name it as their ``parent``.
+    """
 
     kind: ProgressKind
     text: str = ""
     step_id: str = ""
     label: str = ""
     outcome: StepOutcome = "running"
+    helper: bool = False
+    parent: str = ""
 
 
 # Called on the runtime's own thread while ``run_turn`` blocks.
@@ -80,6 +94,9 @@ def step_label(tool: str, args: Mapping[str, Any]) -> str:
     """
     if tool.startswith(_MCP_PREFIX):
         return f"NotesMCP: {tool[len(_MCP_PREFIX) :]}"
+    if tool in HELPER_TOOLS:
+        about = " ".join(str(args.get("description") or "").split())
+        return f"Helper: {about}" if about else "Helper"
     path = next((str(args[k]) for k in _PATH_KEYS if args.get(k)), "")
     if tool == "Read":
         return f"Read {path}" if path else "Read"
@@ -121,11 +138,14 @@ class TurnError(Exception):
         *,
         resume_at: datetime | None = None,
         partial: str = "",
+        final: bool = False,
     ) -> None:
         self.kind: TurnErrorKind = kind
         self.message = message
         self.resume_at = resume_at
         self.partial = partial
+        # True when trying the turn again would only repeat it (its helpers' work is lost).
+        self.final = final
         super().__init__(f"{kind}: {message}")
 
 
@@ -154,6 +174,10 @@ class Runtime(Protocol):
     @property
     def alive(self) -> bool: ...
 
+    @property
+    def pid(self) -> int | None:
+        """The session's process, whose tree its CPU and memory readings cover."""
+
     def start(self) -> None:
         """Start (or resume) the session; raises ``TurnError('crashed')`` if it cannot."""
 
@@ -175,6 +199,8 @@ class RuntimeCapability(StrEnum):
     SWITCH = "switch"
     # Put a tool call the mode does not settle to the person, in "ask" mode (``AsksPerson``).
     ASK = "ask"
+    # Start a new session from a copy of a saved one, so a conversation remembers (``Forkable``).
+    FORK = "fork"
 
 
 @runtime_checkable
@@ -229,11 +255,18 @@ class AsksPerson(Protocol):
         """Who answers the tool calls "ask" mode does not settle; None refuses them."""
 
 
+@runtime_checkable
+class Forkable(Protocol):
+    def forks_on_start(self) -> bool:
+        """Whether ``start`` makes a copy of the configured session instead of resuming it."""
+
+
 # Each capability and the protocol a runtime implements for it.
 CAPABILITY_PROTOCOLS: Final[dict[RuntimeCapability, type]] = {
     RuntimeCapability.INTERRUPT: Interruptible,
     RuntimeCapability.SWITCH: Switchable,
     RuntimeCapability.ASK: AsksPerson,
+    RuntimeCapability.FORK: Forkable,
 }
 
 RuntimeFactory = Callable[[RuntimeConfig], Runtime]
@@ -310,9 +343,11 @@ class RuntimeSpec:
 __all__ = [
     "ASK_MODE",
     "CAPABILITY_PROTOCOLS",
+    "HELPER_TOOLS",
     "MCP_SERVER_NAME",
     "PERMISSION_MODES",
     "AsksPerson",
+    "Forkable",
     "Interruptible",
     "ModelChoice",
     "ProgramSearch",

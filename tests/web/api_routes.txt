@@ -25,6 +25,10 @@ GET /api/ui/agent-chats/posts/{post_id}/steps
 GET /api/ui/agent-chats/search
 GET /api/ui/agent-chats/{chat_id}/export
 GET /api/ui/agent-chats/{chat_id}/view
+GET /api/ui/agent-groups/view
+GET /api/ui/agent-groups/{group_id}/view
+GET /api/ui/agents/view
+GET /api/ui/agents/{agent_id}/view
 GET /api/ui/items/{item_id}/view
 GET /api/ui/map
 GET /api/ui/map/clusters
@@ -39,9 +43,12 @@ GET /api/ui/today/view
 GET /api/ui/tree
 GET /api/v1/activity/feed
 GET /api/v1/agent-chats
+GET /api/v1/agent-conversation-limits
+GET /api/v1/agent-groups
 GET /api/v1/agent-sessions
 GET /api/v1/agent-sessions/runtimes
 GET /api/v1/agent-sessions/{agent_id}
+GET /api/v1/agent-usage
 GET /api/v1/agents/connected-keys
 GET /api/v1/agents/list
 GET /api/v1/agents/messages
@@ -92,6 +99,7 @@ GET /api/v1/settings/me
 GET /api/v1/settings/phone-tabs
 GET /api/v1/settings/reach
 GET /api/v1/settings/security
+GET /api/v1/settings/sign-in-codes
 GET /api/v1/settings/sign-in-password
 GET /api/v1/settings/sources
 GET /api/v1/settings/update
@@ -144,6 +152,8 @@ GET /upcoming
 GET /welcome
 PATCH /api/v1/agent-chats/messages/{message_id}
 PATCH /api/v1/agent-chats/{chat_id}
+PATCH /api/v1/agent-conversation-limits
+PATCH /api/v1/agent-groups/{group_id}
 PATCH /api/v1/agent-sessions/{agent_id}
 PATCH /api/v1/items/{item_id}
 PATCH /api/v1/items/{item_id}/comments/{comment_id}
@@ -154,7 +164,6 @@ PATCH /api/v1/saved-views/{view_id}
 PATCH /api/v1/settings/api-keys/{prefix}/fence
 PATCH /api/v1/settings/webhooks/{webhook_id}
 PATCH /api/v1/tags/{tag_id}
-POST /api/v1/agent-chats
 POST /api/v1/agent-chats/messages/approve
 POST /api/v1/agent-chats/messages/{message_id}/decline
 POST /api/v1/agent-chats/messages/{message_id}/send-edited
@@ -163,8 +172,11 @@ POST /api/v1/agent-chats/{chat_id}/posts
 POST /api/v1/agent-chats/{chat_id}/read
 POST /api/v1/agent-chats/{chat_id}/send-now
 POST /api/v1/agent-chats/{chat_id}/stop-answers
+POST /api/v1/agent-groups
+POST /api/v1/agent-groups/{group_id}/conversations
 POST /api/v1/agent-sessions
 POST /api/v1/agent-sessions/pairs/resume
+POST /api/v1/agent-sessions/{agent_id}/conversations
 POST /api/v1/agent-sessions/{agent_id}/restart
 POST /api/v1/agent-sessions/{agent_id}/start
 POST /api/v1/agent-sessions/{agent_id}/stop
@@ -214,6 +226,9 @@ POST /api/v1/settings/connect-ai
 POST /api/v1/settings/connect-phone
 POST /api/v1/settings/master-key
 POST /api/v1/settings/restart
+POST /api/v1/settings/sign-in-codes/confirm
+POST /api/v1/settings/sign-in-codes/off
+POST /api/v1/settings/sign-in-codes/setup
 POST /api/v1/settings/sources/{name}
 POST /api/v1/settings/uninstall
 POST /api/v1/settings/update/check
@@ -225,6 +240,7 @@ POST /api/v1/sources/sync
 POST /api/v1/tags
 POST /api/v1/tags/{tag_id}/merge
 POST /settings/login
+POST /settings/login/phone
 POST /settings/logout
 POST /setup
 POST /webhooks/{source}

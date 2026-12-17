@@ -318,6 +318,19 @@ class CatalogMixin(CacheHost):
                     grouped.setdefault(str(row["item_id"]), []).append(str(row["name"]))
         return grouped
 
+    async def find_item_ids_by_number(self, numbers: list[int]) -> dict[int, str]:
+        """Map each item number (#123) to its live item's id; a missing or fenced one is absent."""
+        if not numbers:
+            return {}
+        fence, fence_params = fenced_items_sql(self._fence, "id")
+        wanted = sorted(set(numbers))[:500]
+        async with self._db.query(
+            "SELECT n.number, n.item_id FROM item_numbers n JOIN items ON items.id = n.item_id "
+            f"WHERE items.archived = 0 AND n.number IN ({','.join('?' * len(wanted))}){fence}",
+            (*wanted, *fence_params),
+        ) as cur:
+            return {int(row["number"]): str(row["item_id"]) async for row in cur}
+
     async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
         """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
 

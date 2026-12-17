@@ -146,8 +146,10 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
             meta,
             source = note.source,
             done = note.done,
-            speakable = (listOf(note.title, date) + meta).filter { it.isNotBlank() }.joinToString(", "),
-            aside = date.takeIf { it.isNotBlank() },
+            speakable = (listOf(note.title, date, note.ref.orEmpty()) + meta).filter { it.isNotBlank() }
+                .joinToString(", "),
+            // The id sits by the date, away from the tags it would otherwise read as.
+            aside = listOfNotNull(note.ref, date.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { null },
             metaLines = 1
         ),
         onClick,

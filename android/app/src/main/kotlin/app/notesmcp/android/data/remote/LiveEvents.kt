@@ -2,9 +2,11 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.data.mapper.toAsk
+import app.notesmcp.android.data.mapper.toReadings
 import app.notesmcp.android.data.mapper.toStep
 import app.notesmcp.android.data.remote.dto.AgentChatAskDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
+import app.notesmcp.android.data.remote.dto.AgentUsageEventDto
 import app.notesmcp.android.domain.model.LiveEvent
 import java.io.IOException
 import java.time.Duration
@@ -114,6 +116,7 @@ class LiveEvents(
         "agent_session" -> json.decodeFromString(SessionEventDto.serializer(), data).let {
             LiveEvent.AgentSession(it.id, it.state)
         }
+        "agent_usage" -> LiveEvent.AgentUsage(json.decodeFromString(AgentUsageEventDto.serializer(), data).toReadings())
         // The server's word for "you missed more than it kept": everything is read again.
         "item_changed" -> LiveEvent.Gap.takeIf {
             json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync"

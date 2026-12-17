@@ -22,6 +22,9 @@ data class ItemDto(
     @SerialName("updated_at") val updatedAt: String,
     val archived: Boolean = false,
     val source: String = "local",
+    /** This server's number for the item, and how people quote it ("#123", "repo#42"). */
+    val number: Int? = null,
+    val ref: String? = null,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("body_truncated") val bodyTruncated: Boolean = false,
     /** Local free text, or the synced source's assignee name; newer servers. */
@@ -58,7 +61,8 @@ data class TaskRowDto(
     @SerialName("project_id") val projectId: String? = null,
     @SerialName("project_name") val projectName: String? = null,
     val source: String = "local",
-    val ref: String = "",
+    /** How people quote the task: "#123", or its source's own number ("repo#42", "AB#1234"). */
+    val ref: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
     @SerialName("holds_up") val holdsUp: Int = 0,
     @SerialName("tag_names") val tagNames: List<String> = emptyList(),
@@ -83,7 +87,7 @@ data class TaskListDto(
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */
 @Serializable
-data class SlimTaskDto(val id: String, val title: String, val done: Boolean = false)
+data class SlimTaskDto(val id: String, val title: String, val done: Boolean = false, val ref: String? = null)
 
 /** The Today screen: groups of task rows for one local day. */
 @Serializable

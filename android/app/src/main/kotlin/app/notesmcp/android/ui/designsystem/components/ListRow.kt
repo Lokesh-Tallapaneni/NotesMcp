@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,7 +26,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -48,6 +53,8 @@ data class RowContent(
     /** Due or overdue text, drawn before [meta] and never the part that is cut ("5 days overdue"). */
     val due: String? = null,
     val source: String? = null,
+    /** The item's id as people quote it ("#123"), in mono so it never reads as a tag; last on the meta line. */
+    val ref: String? = null,
     val pending: Boolean = false,
     val done: Boolean = false,
     val speakable: String = title,
@@ -168,7 +175,7 @@ fun ListRow(
                         )
                     }
                 }
-                MetaLines(content.due, content.meta, colors.ink3, content.metaLines)
+                MetaLines(content.due, metaParts(content), colors.ink3, content.metaLines)
                 content.notes.forEach { AppText(it, style = AppTheme.type.caption, color = colors.ink3) }
             }
             if (content.pending) PendingBadge()
@@ -182,24 +189,39 @@ fun ListRow(
  * text gets its own line with no limit, so it can never be the part that is cut.
  */
 @Composable
-private fun MetaLines(due: String?, meta: List<String>, color: Color, maxLines: Int) {
+private fun MetaLines(due: String?, meta: List<MetaPart>, color: Color, maxLines: Int) {
     val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     if (due != null && large) {
         AppText(due, style = AppTheme.type.caption, color = color)
-        if (meta.isNotEmpty()) {
-            AppText(meta.joinToString(META_SEPARATOR), style = AppTheme.type.caption, color = color, maxLines = 1)
-        }
+        if (meta.isNotEmpty()) MetaText(meta, color, maxLines = 1)
         return
     }
-    val line = listOfNotNull(due) + meta
-    if (line.isNotEmpty()) {
-        AppText(
-            line.joinToString(META_SEPARATOR),
-            style = AppTheme.type.caption,
-            color = color,
-            maxLines = maxLines
-        )
+    val line = listOfNotNull(due?.let { MetaPart(it) }) + meta
+    if (line.isNotEmpty()) MetaText(line, color, maxLines)
+}
+
+/** One piece of a row's meta line; the item's id is drawn in mono. */
+internal data class MetaPart(val text: String, val mono: Boolean = false)
+
+/** The meta line after the due text: the row's facts, then its id. */
+internal fun metaParts(content: RowContent): List<MetaPart> =
+    content.meta.map { MetaPart(it) } + listOfNotNull(content.ref?.let { MetaPart(it, mono = true) })
+
+@Composable
+private fun MetaText(parts: List<MetaPart>, color: Color, maxLines: Int) {
+    val mono = AppTheme.type.mono.fontFamily
+    val text = buildAnnotatedString {
+        parts.forEachIndexed { index, part ->
+            if (index > 0) append(META_SEPARATOR)
+            if (part.mono) withStyle(SpanStyle(fontFamily = mono)) { append(part.text) } else append(part.text)
+        }
     }
+    BasicText(
+        text,
+        style = AppTheme.type.caption.copy(color = color),
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 private const val PRESSED_ALPHA = 0.4f

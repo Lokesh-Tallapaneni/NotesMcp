@@ -20,7 +20,17 @@ data class ConnectUiState(
     val keyMissing: Boolean = false,
     val allowInsecure: Boolean = false,
     /** Unsent actions that connecting to this address would wipe; non-null while the user is asked to agree. */
-    val confirmDiscard: Int? = null
+    val confirmDiscard: Int? = null,
+    /** Sign in with the password and a code from an authenticator app instead of pasting a key. */
+    val usePassword: Boolean = false,
+    val password: String = "",
+    val code: String = "",
+    /** Ask for a key that also runs this server's agents (the app then always locks). */
+    val runAgents: Boolean = false,
+    val passwordMissing: Boolean = false,
+    val codeMissing: Boolean = false,
+    /** The key a password sign-in made, kept so connecting again does not spend another code. */
+    val signedInKey: String? = null
 ) {
     /** The "accept the risk" switch only appears after plain http to a public address was refused. */
     val offerInsecureOverride: Boolean
@@ -28,6 +38,16 @@ data class ConnectUiState(
             AddressResult.Reason.PLAIN_HTTP_PUBLIC
 
     val showSteps: Boolean get() = working || steps.any { it.status != StepStatus.PENDING }
+
+    /** Everything Connect needs is typed, so Connect, not Scan, is the main button. */
+    val ready: Boolean
+        get() {
+            val secret = if (usePassword) password.isNotEmpty() && code.isNotBlank() else key.isNotBlank()
+            return address.isNotBlank() && secret
+        }
+
+    override fun toString(): String =
+        "ConnectUiState(address=$address, usePassword=$usePassword, working=$working, failure=$failure)"
 }
 
 sealed interface ConnectUiEvent {
@@ -36,6 +56,16 @@ sealed interface ConnectUiEvent {
     data class KeyChanged(val value: String) : ConnectUiEvent
 
     data object ToggleKeyVisible : ConnectUiEvent
+
+    data class UsePassword(val value: Boolean) : ConnectUiEvent
+
+    data class PasswordChanged(val value: String) : ConnectUiEvent {
+        override fun toString(): String = "PasswordChanged(***)"
+    }
+
+    data class CodeChanged(val value: String) : ConnectUiEvent
+
+    data class RunAgentsChanged(val value: Boolean) : ConnectUiEvent
 
     data class AllowInsecureChanged(val value: Boolean) : ConnectUiEvent
 

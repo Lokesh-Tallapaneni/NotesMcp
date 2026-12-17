@@ -27,7 +27,7 @@
     var undoLabel = NM.REVIEW.undo + ": " + NM.plainTitle(c.item_title || "");
     // Review by exception: a change stays unless you undo it, so each row has one quiet Undo and
     // Keep all is the only primary button. A keeps the focused row (data-change) from the keyboard.
-    return '<div class="row s-c8a0128" tabindex="-1" data-change="' + NM.esc(c.id) + '"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn quiet" data-revert="' + NM.esc(c.id) + '" aria-label="' + NM.esc(undoLabel) + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row s-c8a0128" tabindex="-1" data-change="' + NM.esc(c.id) + '"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local") ? " · " + NM.srcTag(c.source || "local") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn quiet" data-revert="' + NM.esc(c.id) + '" aria-label="' + NM.esc(undoLabel) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -91,7 +91,7 @@
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
     return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" +
-      '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
+      '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + [NM.refTag(t.ref), "captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source)].filter(Boolean).join(" · ") + "</div></div>" +
       '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-date="' + id + '">Date</button><button type="button" class="btn quiet" data-due-today="' + id + '">Today</button><button type="button" class="btn quiet" data-someday="' + id + '">Someday</button></div>' +
       '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }

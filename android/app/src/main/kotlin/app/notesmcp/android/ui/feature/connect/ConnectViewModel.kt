@@ -7,6 +7,7 @@ import app.notesmcp.android.data.repository.ConnectOutcome
 import app.notesmcp.android.data.repository.ConnectProgress
 import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.data.repository.SessionRepository
+import app.notesmcp.android.data.repository.SignInOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -22,8 +23,15 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
 
     fun onEvent(event: ConnectUiEvent) {
         when (event) {
-            is ConnectUiEvent.AddressChanged ->
-                mutableState.update { it.copy(address = event.value, addressMissing = false, failure = null) }
+            is ConnectUiEvent.AddressChanged -> mutableState.update {
+                it.copy(address = event.value, addressMissing = false, failure = null, signedInKey = null)
+            }
+            is ConnectUiEvent.UsePassword -> mutableState.update { it.copy(usePassword = event.value, failure = null) }
+            is ConnectUiEvent.PasswordChanged ->
+                mutableState.update { it.copy(password = event.value, passwordMissing = false, failure = null) }
+            is ConnectUiEvent.CodeChanged ->
+                mutableState.update { it.copy(code = event.value, codeMissing = false, failure = null) }
+            is ConnectUiEvent.RunAgentsChanged -> mutableState.update { it.copy(runAgents = event.value) }
             is ConnectUiEvent.KeyChanged ->
                 mutableState.update { it.copy(key = event.value, keyMissing = false, failure = null) }
             ConnectUiEvent.ToggleKeyVisible -> mutableState.update { it.copy(keyVisible = !it.keyVisible) }
@@ -33,7 +41,12 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
                 if (it.working) {
                     it
                 } else {
-                    it.copy(address = event.address ?: it.address, key = event.key ?: it.key, failure = null)
+                    it.copy(
+                        address = event.address ?: it.address,
+                        key = event.key ?: it.key,
+                        failure = null,
+                        usePassword = false
+                    )
                 }
             }
             ConnectUiEvent.ConfirmDiscard -> {
@@ -47,16 +60,54 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
     private fun submit(discardUnsent: Boolean) {
         val current = mutableState.value
         if (current.working) return
+        if (current.usePassword) {
+            val signedIn = current.signedInKey
+            if (signedIn == null) signInThenConnect(current) else connectWith(current, signedIn, discardUnsent)
+            return
+        }
         val addressMissing = current.address.isBlank()
         val keyMissing = current.key.isBlank()
         if (addressMissing || keyMissing) {
             mutableState.update { it.copy(addressMissing = addressMissing, keyMissing = keyMissing) }
             return
         }
+        connectWith(current, current.key, discardUnsent)
+    }
+
+    private fun signInThenConnect(current: ConnectUiState) {
+        val addressMissing = current.address.isBlank()
+        val passwordMissing = current.password.isEmpty()
+        val codeMissing = current.code.isBlank()
+        if (addressMissing || passwordMissing || codeMissing) {
+            mutableState.update {
+                it.copy(addressMissing = addressMissing, passwordMissing = passwordMissing, codeMissing = codeMissing)
+            }
+            return
+        }
+        mutableState.update { freshRun(it) }
+        viewModelScope.launch {
+            val outcome = session.signIn(
+                current.address,
+                current.password,
+                current.code,
+                current.runAgents,
+                current.allowInsecure
+            )
+            when (outcome) {
+                is SignInOutcome.Failed -> mutableState.update { it.withFailure(outcome.failure) }
+                is SignInOutcome.Key -> {
+                    mutableState.update { it.copy(signedInKey = outcome.key, code = "", working = false) }
+                    connectWith(current, outcome.key, discardUnsent = false)
+                }
+            }
+        }
+    }
+
+    private fun connectWith(current: ConnectUiState, key: String, discardUnsent: Boolean) {
         mutableState.update { freshRun(it) }
         viewModelScope.launch {
             val progress = ConnectProgress { step -> mutableState.update { it.withStepDone(step) } }
-            val outcome = session.connect(current.address, current.key, current.allowInsecure, discardUnsent, progress)
+            val outcome = session.connect(current.address, key, current.allowInsecure, discardUnsent, progress)
             when (outcome) {
                 is ConnectOutcome.Failed -> mutableState.update { it.withFailure(outcome.failure) }
                 is ConnectOutcome.Connected -> mutableState.update { it.copy(working = false) }
@@ -90,10 +141,15 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
     private fun ConnectUiState.withFailure(failure: ConnectFailure) = copy(
         working = false,
         failure = failure,
-        steps = if (failure is ConnectFailure.BadAddress) {
+        // The step list follows a key being checked; a bad address or a refused sign-in never got that far.
+        steps = if (failure.beforeTheKey()) {
             ConnectStep.entries.map { StepState(it, StepStatus.PENDING) }
         } else {
             steps.map { if (it.status == StepStatus.RUNNING) it.copy(status = StepStatus.FAILED) else it }
         }
     )
+
+    private fun ConnectFailure.beforeTheKey(): Boolean = this is ConnectFailure.BadAddress ||
+        this is ConnectFailure.SignInRefused ||
+        this is ConnectFailure.SignInNotSetUp
 }

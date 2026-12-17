@@ -4,24 +4,47 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.mapper.toAgentPage
+import app.notesmcp.android.data.mapper.toAgentsView
 import app.notesmcp.android.data.mapper.toChat
 import app.notesmcp.android.data.mapper.toChatList
 import app.notesmcp.android.data.mapper.toChatView
+import app.notesmcp.android.data.mapper.toForm
+import app.notesmcp.android.data.mapper.toGroupPage
+import app.notesmcp.android.data.mapper.toGroupsView
 import app.notesmcp.android.data.mapper.toHits
+import app.notesmcp.android.data.mapper.toLimits
+import app.notesmcp.android.data.mapper.toNewConversation
+import app.notesmcp.android.data.mapper.toRequest
 import app.notesmcp.android.data.mapper.toStep
 import app.notesmcp.android.data.outbox.AgentPostQueue
 import app.notesmcp.android.data.remote.AgentsApi
-import app.notesmcp.android.data.remote.dto.AgentChatCreateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
+import app.notesmcp.android.data.remote.dto.AgentConversationLimitsDto
+import app.notesmcp.android.data.remote.dto.AgentGroupCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentGroupPageDto
+import app.notesmcp.android.data.remote.dto.AgentGroupsViewDto
+import app.notesmcp.android.data.remote.dto.AgentNewConversationRequestDto
+import app.notesmcp.android.data.remote.dto.AgentPageDto
+import app.notesmcp.android.data.remote.dto.AgentsViewDto
 import app.notesmcp.android.domain.format.chatExportName
+import app.notesmcp.android.domain.model.AgentPage
+import app.notesmcp.android.domain.model.AgentsView
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatPost
 import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.domain.model.ChatView
+import app.notesmcp.android.domain.model.ConversationLimits
+import app.notesmcp.android.domain.model.ConversationStart
+import app.notesmcp.android.domain.model.GroupPage
+import app.notesmcp.android.domain.model.GroupsView
+import app.notesmcp.android.domain.model.NewAgent
+import app.notesmcp.android.domain.model.NewAgentForm
+import app.notesmcp.android.domain.model.NewConversation
 import app.notesmcp.android.domain.model.TurnStep
 import java.io.File
 import java.time.ZoneId
@@ -113,8 +136,18 @@ class AgentSessionsRepository(
         return result
     }
 
-    /** Posts that contain [text], read from the server each time: the phone saves no message text to search. */
-    suspend fun searchChats(text: String): AppResult<List<ChatSearchHit>> = api.search(text).map { it.toHits() }
+    /**
+     * Posts that contain [text] [within] one tab or one agent's or group's conversations, read from the server
+     * each time: the phone saves no message text to search.
+     */
+    suspend fun searchChats(text: String, within: String?): AppResult<List<ChatSearchHit>> =
+        api.search(text, within).map { it.toHits() }
+
+    /** What New agent offers, read when it opens: runtimes and folders change on the server's computer. */
+    suspend fun newAgentForm(): AppResult<NewAgentForm> = api.newAgentForm().map { it.toForm() }
+
+    /** Adds an agent and starts it; answers its name as the server stored it. */
+    suspend fun createAgent(agent: NewAgent): AppResult<String> = api.createAgent(agent.toRequest()).map { it.name }
 
     /** One chat, dropped when the server no longer has it (a group deleted elsewhere). */
     override fun chatView(chatId: String): Resource<ChatView> = DispatchedResource(
@@ -156,9 +189,84 @@ class AgentSessionsRepository(
     override suspend fun earlier(chatId: String, before: String): AppResult<ChatView> =
         api.chatView(chatId, before).map { it.toChatView() }
 
-    /** A group chat with [members] (agents' key prefixes); it opens at once, so the answer is the new chat. */
+    /** A group of [members] (agents' key prefixes); the answer is its first conversation, opened at once. */
     suspend fun createGroup(name: String, members: List<String>, mode: ChatMode): AppResult<Chat> =
-        api.create(AgentChatCreateRequestDto(name, members, mode.name.lowercase())).map { it.toChat() }
+        api.createGroup(AgentGroupCreateRequestDto(name, members, mode.name.lowercase())).map { it.toChat() }
+
+    /** The agents this server runs, each with its conversations counted, saved to draw offline. */
+    fun agentsView(): Resource<AgentsView> = DispatchedResource(
+        CachedResource(
+            "agents-view",
+            AgentsViewDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.agentsView() },
+            toDomain = { it.toAgentsView() }
+        ),
+        work
+    )
+
+    fun groupsView(): Resource<GroupsView> = DispatchedResource(
+        CachedResource(
+            "agent-groups-view",
+            AgentGroupsViewDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.groupsView() },
+            toDomain = { it.toGroupsView() }
+        ),
+        work
+    )
+
+    /** One agent's conversations, dropped when the agent is removed elsewhere. */
+    fun agentPage(agentId: String): Resource<AgentPage> = DispatchedResource(
+        CachedResource(
+            "agent-page-$agentId",
+            AgentPageDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.agentView(agentId) },
+            toDomain = { it.toAgentPage() },
+            forgetWhenGone = true
+        ),
+        work
+    )
+
+    fun groupPage(groupId: String): Resource<GroupPage> = DispatchedResource(
+        CachedResource(
+            "agent-group-page-$groupId",
+            AgentGroupPageDto.serializer(),
+            snapshots,
+            json,
+            clock,
+            { api.groupView(groupId) },
+            toDomain = { it.toGroupPage() },
+            forgetWhenGone = true
+        ),
+        work
+    )
+
+    suspend fun startAgentConversation(
+        agentId: String,
+        title: String?,
+        start: ConversationStart
+    ): AppResult<NewConversation> =
+        api.startAgentConversation(agentId, newConversation(title, start)).map { it.toNewConversation() }
+
+    suspend fun startGroupConversation(
+        groupId: String,
+        title: String?,
+        start: ConversationStart
+    ): AppResult<NewConversation> =
+        api.startGroupConversation(groupId, newConversation(title, start)).map { it.toNewConversation() }
+
+    suspend fun limits(): AppResult<ConversationLimits> = api.limits().map { it.toLimits() }
+
+    suspend fun setLimits(limits: ConversationLimits): AppResult<ConversationLimits> =
+        api.setLimits(AgentConversationLimitsDto(limits.idleMinutes, limits.atOnce)).map { it.toLimits() }
 
     override suspend fun approve(messageIds: List<String>): AppResult<Unit> = api.approve(messageIds)
 
@@ -181,3 +289,6 @@ class AgentSessionsRepository(
 }
 
 private const val EXPORT_MAX_BYTES = 20L * 1024 * 1024
+
+private fun newConversation(title: String?, start: ConversationStart) =
+    AgentNewConversationRequestDto(title?.trim()?.ifEmpty { null }, start.name.lowercase())

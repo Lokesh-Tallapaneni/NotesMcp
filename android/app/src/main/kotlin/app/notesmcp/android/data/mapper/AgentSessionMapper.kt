@@ -3,6 +3,7 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.dto.AgentChatAskDto
 import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
+import app.notesmcp.android.data.remote.dto.AgentChatMemberDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
 import app.notesmcp.android.data.remote.dto.AgentChatSearchDto
 import app.notesmcp.android.data.remote.dto.AgentChatStepDto
@@ -41,6 +42,20 @@ fun AgentChatSearchDto.toHits() = items.map {
     ChatSearchHit(it.chatId, it.chatTitle, it.archived, it.postId, it.author, instantOf(it.createdAt), it.snippet)
 }
 
+fun AgentChatMemberDto.toMember() = ChatMember(
+    prefix,
+    name,
+    agentId,
+    state?.let(::stateOf),
+    stateText,
+    workdir,
+    waitingFor,
+    stateSince?.let(::instantOf),
+    resumeAt?.let(::instantOf),
+    role,
+    about
+)
+
 fun AgentChatDto.toChat() = Chat(
     id = id,
     kind = when (kind) {
@@ -55,21 +70,7 @@ fun AgentChatDto.toChat() = Chat(
     paused = paused,
     pausedByYou = pausedByYou,
     archived = archived,
-    members = members.map {
-        ChatMember(
-            it.prefix,
-            it.name,
-            it.agentId,
-            it.state?.let(::stateOf),
-            it.stateText,
-            it.workdir,
-            it.waitingFor,
-            it.stateSince?.let(::instantOf),
-            it.resumeAt?.let(::instantOf),
-            it.role,
-            it.about
-        )
-    },
+    members = members.map { it.toMember() },
     lastActivityAt = lastActivityAt?.let(::instantOf),
     preview = preview,
     previewAuthor = previewAuthor,
@@ -114,8 +115,11 @@ fun AgentChatStepDto.toStep() = TurnStep(
         "running" -> StepOutcome.RUNNING
         "done" -> StepOutcome.DONE
         "failed" -> StepOutcome.FAILED
+        "stopped" -> StepOutcome.STOPPED
         else -> StepOutcome.UNKNOWN
-    }
+    },
+    helper = kind == "helper",
+    parent = parent
 )
 
 fun AgentChatViewDto.toChatView() = ChatView(
@@ -154,7 +158,7 @@ fun messageStatusOf(value: String) = when (value) {
     else -> MessageStatus.UNKNOWN
 }
 
-private fun instantOf(iso: String): Instant = OffsetDateTime.parse(iso).toInstant()
+internal fun instantOf(iso: String): Instant = OffsetDateTime.parse(iso).toInstant()
 
 private fun stateOf(value: String) = when (value) {
     "starting" -> AgentState.STARTING

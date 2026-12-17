@@ -1,0 +1,177 @@
+"""Groups, new conversations, the Agents and Groups pages, usage and the conversation limits."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+
+import pytest
+
+from notesmcp.agent_sessions.usage import Reading
+from tests.web.test_agent_chats_api import GROUPS, MASTER, H, Server
+
+V1 = "/api/v1"
+UIV = "/api/ui"
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", MASTER)
+    s = Server()
+    yield s
+    s.run(s.cache.close())
+
+
+def _group(server: Server, name: str, members: list[str], mode: str = "auto") -> str:
+    r = server.client.post(GROUPS, json={"name": name, "members": members, "mode": mode}, headers=H)
+    assert r.status_code == 201, r.text
+    return str(r.json()["group_id"])
+
+
+def test_a_new_group_opens_its_first_conversation_and_lists_it(server: Server) -> None:
+    server.agent("nmcp_amy", "Builder", managed=True)
+    server.agent("nmcp_bo", "Planner", managed=True)
+    made = server.client.post(
+        GROUPS, json={"name": "Team", "members": ["nmcp_amy", "nmcp_bo"]}, headers=H
+    )
+    chat = made.json()
+    assert (chat["title"], chat["kind"], chat["mode"]) == ("Team", "group", "approve")
+    groups = server.client.get(f"{UIV}/agent-groups/view", headers=H).json()
+    [row] = groups["groups"]
+    assert (row["id"], row["name"], row["conversations"]) == (chat["group_id"], "Team", 1)
+    assert [m["name"] for m in row["members"]] == ["Builder", "Planner"]
+
+
+def test_a_group_conversation_starts_beside_the_first_with_the_same_members(
+    server: Server,
+) -> None:
+    server.agent("nmcp_amy", "Builder", managed=True)
+    group = _group(server, "Team", ["nmcp_amy"])
+    r = server.client.post(f"{GROUPS}/{group}/conversations", json={"title": "Release"}, headers=H)
+    assert r.status_code == 201, r.text
+    new = r.json()["chat"]
+    assert (new["title"], new["group_id"], new["mode"]) == ("Release", group, "auto")
+    page = server.client.get(f"{UIV}/agent-groups/{group}/view", headers=H).json()
+    assert sorted(c["chat"]["title"] for c in page["conversations"]) == ["Release", "Team"]
+
+
+def test_changing_a_groups_members_and_mode_reaches_every_conversation(server: Server) -> None:
+    server.agent("nmcp_amy", "Builder", managed=True)
+    server.agent("nmcp_bo", "Planner", managed=True)
+    group = _group(server, "Team", ["nmcp_amy"])
+    server.client.post(f"{GROUPS}/{group}/conversations", json={}, headers=H)
+    r = server.client.patch(
+        f"{GROUPS}/{group}",
+        json={"members": ["nmcp_amy", "nmcp_bo"], "mode": "approve"},
+        headers=H,
+    )
+    assert r.json()["members"] == ["nmcp_amy", "nmcp_bo"]
+    page = server.client.get(f"{UIV}/agent-groups/{group}/view", headers=H).json()
+    for row in page["conversations"]:
+        assert [m["prefix"] for m in row["chat"]["members"]] == ["nmcp_amy", "nmcp_bo"]
+        assert row["chat"]["mode"] == "approve"
+
+
+def test_an_archived_group_moves_to_archived_and_refuses_new_conversations(
+    server: Server,
+) -> None:
+    server.agent("nmcp_amy", "Builder", managed=True)
+    group = _group(server, "Old", ["nmcp_amy"])
+    server.client.patch(f"{GROUPS}/{group}", json={"archived": True}, headers=H)
+    view = server.client.get(f"{UIV}/agent-groups/view", headers=H).json()
+    assert ([g["id"] for g in view["groups"]], [g["id"] for g in view["archived"]]) == (
+        [],
+        [group],
+    )
+    refused = server.client.post(f"{GROUPS}/{group}/conversations", json={}, headers=H)
+    assert (refused.status_code, refused.json()["details"]["field"]) == (422, "group")
+
+
+def test_a_new_agent_conversation_is_fresh_and_takes_the_owners_next_message(
+    server: Server,
+) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.post("direct:nmcp_plan", "first")
+    r = server.client.post(
+        f"{V1}/agent-sessions/{agent}/conversations", json={"title": "Taxes"}, headers=H
+    )
+    assert r.status_code == 201, r.text
+    new = r.json()["chat"]
+    assert (new["title"], new["kind"], r.json()["fresh"]) == ("Taxes", "direct", [])
+    assert server.run(server.cache.get_chat_session(agent, new["id"])) is None
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert page["conversations"][0]["chat"]["title"] == "Taxes"
+    assert len(page["conversations"]) == 2
+
+
+def test_remembering_copies_the_agents_latest_session(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    now = datetime.now(UTC).isoformat()
+    server.run(server.cache.ensure_direct_chat("nmcp_plan", now=now))
+    server.run(server.cache.save_chat_session(agent, "direct:nmcp_plan", "sess-1", now=now))
+    r = server.client.post(
+        f"{V1}/agent-sessions/{agent}/conversations", json={"start": "remember"}, headers=H
+    )
+    assert r.status_code == 201, r.text
+    saved = server.run(server.cache.get_chat_session(agent, r.json()["chat"]["id"]))
+    assert (saved.session_ref, saved.fork) == ("sess-1", True)
+
+
+def test_remembering_needs_an_earlier_session(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    r = server.client.post(
+        f"{V1}/agent-sessions/{agent}/conversations", json={"start": "remember"}, headers=H
+    )
+    assert (r.status_code, r.json()["details"]["field"]) == (422, "start")
+    assert "no earlier conversation" in r.json()["details"]["reason"]
+
+
+def test_a_runtime_that_cannot_copy_a_session_cannot_remember(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.run(server.cache.update_managed_agent(agent, runtime="hermes"))
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert page["agent"]["can_remember"] is False
+    r = server.client.post(
+        f"{V1}/agent-sessions/{agent}/conversations", json={"start": "remember"}, headers=H
+    )
+    assert r.status_code == 422
+    assert "cannot carry" in r.json()["details"]["reason"]
+
+
+def test_the_agents_view_counts_conversations_and_sums_usage(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.post("direct:nmcp_plan", "hi")
+    server.sup.readings = {
+        agent: {"direct:nmcp_plan": Reading(cpu_percent=12.5, memory_bytes=2048, processes=3)}
+    }
+    view = server.client.get(f"{UIV}/agents/view", headers=H).json()
+    [row] = view["agents"]
+    assert (row["agent"]["name"], row["conversations"], row["running"]) == ("Planner", 1, 1)
+    assert row["usage"] == {"cpu_percent": 12.5, "memory_bytes": 2048}
+    assert view["usage"] == {"cpu_percent": 12.5, "memory_bytes": 2048}
+    assert view["limits"] == {"idle_minutes": 15, "at_once": 3}
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    [conv] = page["conversations"]
+    assert (conv["running"], conv["usage"]["memory_bytes"]) == (True, 2048)
+    usage = server.client.get(f"{V1}/agent-usage", headers=H).json()
+    assert usage["agents"][0]["conversations"][0]["chat"] == "direct:nmcp_plan"
+
+
+def test_the_conversation_limits_change_and_wake_the_agents(server: Server) -> None:
+    r = server.client.patch(
+        f"{V1}/agent-conversation-limits", json={"at_once": 5, "idle_minutes": 30}, headers=H
+    )
+    assert r.json() == {"idle_minutes": 30, "at_once": 5}
+    assert server.sup.woken == 1
+    got = server.client.get(f"{V1}/agent-conversation-limits", headers=H).json()
+    assert got == {"idle_minutes": 30, "at_once": 5}
+    refused = server.client.patch(f"{V1}/agent-conversation-limits", json={"at_once": 0}, headers=H)
+    assert (refused.status_code, refused.json()["details"]["field"]) == (422, "at_once")
+
+
+def test_a_conversation_with_one_agent_can_be_renamed(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    new = server.client.post(f"{V1}/agent-sessions/{agent}/conversations", json={}, headers=H)
+    chat = new.json()["chat"]["id"]
+    r = server.client.patch(f"{V1}/agent-chats/{chat}", json={"name": "Budget"}, headers=H)
+    assert r.json()["title"] == "Budget"

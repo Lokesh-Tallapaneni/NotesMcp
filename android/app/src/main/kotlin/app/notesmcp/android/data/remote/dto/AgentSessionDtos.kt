@@ -102,7 +102,13 @@ data class AgentChatPostDto(
 )
 
 @Serializable
-data class AgentChatStepDto(val id: String, val label: String, val outcome: String)
+data class AgentChatStepDto(
+    val id: String,
+    val label: String,
+    val outcome: String,
+    val kind: String = "tool",
+    val parent: String = ""
+)
 
 @Serializable
 data class AgentChatStepsDto(val items: List<AgentChatStepDto>)
@@ -177,6 +183,3 @@ data class AgentChatUpdateRequestDto(
     val archived: Boolean? = null,
     val paused: Boolean? = null
 )
-
-@Serializable
-data class AgentChatCreateRequestDto(val name: String, val members: List<String>, val mode: String)

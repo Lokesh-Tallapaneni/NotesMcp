@@ -9,6 +9,8 @@ import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.lock.AppPin
+import app.notesmcp.android.core.lock.SharedPrefsPinStore
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
@@ -238,7 +240,13 @@ class AppContainer(context: Context) {
 
     val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
-    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value }
+    /** The app's own PIN, for a phone with no screen lock. */
+    val appPin: AppPin = AppPin(
+        SharedPrefsPinStore(context.getSharedPreferences("app_pin", Context.MODE_PRIVATE)),
+        clock
+    )
+
+    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value || settings.lockRequired.value }
 
     val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
 
@@ -304,6 +312,13 @@ class AppContainer(context: Context) {
                 .map { it?.canAdmin == true }
                 .distinctUntilChanged()
                 .collect(agentChatScheduler::apply)
+        }
+        appScope.launch {
+            // A key that runs agents always locks the app; a narrower key or signing out leaves the choice to you.
+            sessionRepository.account
+                .map { it?.canAdmin == true }
+                .distinctUntilChanged()
+                .collect(settings::setLockRequired)
         }
     }
 

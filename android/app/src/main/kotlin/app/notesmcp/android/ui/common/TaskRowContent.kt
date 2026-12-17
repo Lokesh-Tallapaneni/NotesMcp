@@ -98,9 +98,10 @@ fun TaskSummary.rowContent(
         meta = parts,
         due = due.takeIf { showDue },
         source = source,
+        ref = ref,
         pending = pending,
         done = done,
-        speakable = (listOf(title, statusLabel) + listOfNotNull(due) + parts).joinToString(", ")
+        speakable = (listOf(title, statusLabel) + listOfNotNull(due) + parts + listOfNotNull(ref)).joinToString(", ")
     )
 }
 

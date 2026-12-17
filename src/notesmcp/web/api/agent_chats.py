@@ -72,23 +72,6 @@ async def agent_chats_list(
     )
 
 
-@router.post("", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_chats_create(
-    request: Request,
-    name: Annotated[str, Body(embed=True)],
-    members: Annotated[list[str], Body(embed=True)],
-    mode: Annotated[str, Body("approve", embed=True)] = "approve",
-) -> AgentChatResponse:
-    """Start a group chat with some agents; it starts in Approve each unless told otherwise."""
-    require_text(name, "name")
-    cache, _wake = get_cache_and_wake(request)
-    chat = await service.create_group(
-        cache, name=name, members=members, mode=mode, publish_event=get_event_publisher(request)
-    )
-    answer_created()
-    return _chat(await views.get_chat_summary(cache, chat.id))
-
-
 @router.patch("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_update(
     request: Request,
@@ -147,6 +130,7 @@ async def agent_chats_post(
             publish_event=get_event_publisher(request),
             mentions=mentions,
         )
+        await service.start_recipients(cache, app_state.agent_supervisor(request.app), sent)
         view = await views.read_post(cache, sent.post_id)
         return AgentChatPostResponse.model_validate(asdict(view))
 
@@ -300,10 +284,12 @@ async def agent_chats_search(
     request: Request,
     q: Annotated[str, Query()],
     chat_id: Annotated[str | None, Query()] = None,
+    within: Annotated[str | None, Query()] = None,
 ) -> AgentChatSearchResponse:
-    """Posts that contain ``q`` across every chat, or in ``chat_id`` alone, newest first."""
+    """Posts that contain ``q``, newest first: across every chat, in ``chat_id`` alone, or
+    ``within`` agents, groups, ``agent:<id>`` or ``group:<id>`` (a tab or one page's chats)."""
     cache, _wake = get_cache_and_wake(request)
-    hits = await views.search_posts(cache, q, chat_id=chat_id)
+    hits = await views.search_posts(cache, q, chat_id=chat_id, within=within)
     return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
 
 

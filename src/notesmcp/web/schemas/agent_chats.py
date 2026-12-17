@@ -103,6 +103,8 @@ class AgentChatResponse(WireModel):
     paused_by_you: bool = False
     # An agent here waits for your Allow or Deny on a tool call (permissions "Ask me").
     asking: AgentChatAskingResponse | None = None
+    # The group this conversation belongs to; None for a chat with one agent or two agents.
+    group_id: str | None = None
 
 
 class AgentChatsResponse(PageFields):
@@ -135,8 +137,12 @@ class AgentChatListResponse(WireModel):
 class AgentChatStepResponse(WireModel):
     id: str
     label: str
-    # running, done or failed.
+    # running, done, failed, or stopped (still running when its turn ended).
     outcome: str
+    # "helper" for a helper agent the agent started, "tool" for a tool call.
+    kind: str = "tool"
+    # The helper step this tool call was made by; empty for the agent's own.
+    parent: str = ""
 
 
 class AgentChatStoppedResponse(WireModel):

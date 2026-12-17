@@ -173,6 +173,17 @@
     }
     // A due date is a task's; a note has none to set.
     function syncKind() { dlg.querySelector("[data-ni-due]").hidden = form.elements.kind.value !== "task"; }
+    // The app's own date picker, not the browser's, which no page style reaches.
+    var dueShown = document.getElementById("ni-due-v");
+    function setDue(key) {
+      form.elements.due.value = key;
+      dueShown.textContent = key ? NM.dayOfKey(key) : "No date";
+    }
+    dlg.querySelector("[data-ni-due-pick]").addEventListener("click", function (e) {
+      NM.pickDate(e.currentTarget, { value: form.elements.due.value }).then(function (c) {
+        if (c) setDue(c.clear ? "" : c.date);
+      });
+    });
     moreBtn.addEventListener("click", function () {
       showDetails(true);
       form.elements.body.focus();
@@ -191,6 +202,7 @@
       }
       err.textContent = "";
       form.reset();
+      setDue("");  // reset leaves a hidden field's value as it was
       if (KIND_TITLE[kind]) form.elements.kind.value = kind;
       openedFor = KIND_TITLE[kind] ? kind : "";
       heading.textContent = KIND_TITLE[kind] || "New item";

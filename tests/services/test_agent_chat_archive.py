@@ -52,10 +52,20 @@ async def test_a_direct_or_pair_chat_can_be_archived_and_restored(
     assert await _archived_ids(cache) == []
 
 
-async def test_only_a_group_can_be_renamed(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_direct_chat("plan", now=NOW)
+async def test_a_conversation_is_renamed_but_a_chat_between_two_agents_is_not(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    direct = await cache.ensure_direct_chat("plan", now=NOW)
+    await agent_chats.change_chat(cache, direct.id, name="Mine")
+    renamed = await cache.get_chat(direct.id)
+    assert renamed is not None and renamed.name == "Mine"
+    await messaging.register(cache, prefix="plan", display_name="Plan")
+    await messaging.register(cache, prefix="code", display_name="Code")
+    sent = await messaging.send(cache, wake, from_prefix="plan", to_prefix="code", body="hi")
+    pair = await cache.get_chat_row(sent.id)
+    assert pair is not None and pair.chat_id is not None
     with pytest.raises(ValidationError) as caught:
-        await agent_chats.change_chat(cache, chat.id, name="Mine")
+        await agent_chats.change_chat(cache, pair.chat_id, name="Ours")
     assert caught.value.details()["field"] == "name"
 
 

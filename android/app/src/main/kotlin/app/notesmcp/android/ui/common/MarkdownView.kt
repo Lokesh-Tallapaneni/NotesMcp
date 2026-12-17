@@ -67,11 +67,11 @@ private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors
     val code = AppTheme.type.codeInline
     val wiki = LocalWikiLinks.current
+    val refs = LocalItemRefs.current
     val files = LocalAttachmentLinks.current
     return buildAnnotatedString {
-        Markdown.spans(text).forEach { span ->
-            appendSpan(span, InlineLook(colors.selected, code, colors.accent, colors.accentSoft), wiki, files)
-        }
+        val look = InlineLook(colors.selected, code, colors.accent, colors.accentSoft)
+        Markdown.spans(text).forEach { span -> appendSpan(span, look, Opens(wiki, refs, files)) }
     }
 }
 
@@ -98,24 +98,15 @@ internal fun headingStyle(level: Int, type: AppTypography): TextStyle = when {
 private const val LAST_HEADING_LEVEL = 2
 private const val SUBHEADING_LEVEL = 3
 
-private fun AnnotatedString.Builder.appendSpan(
-    span: MarkdownSpan,
-    look: InlineLook,
-    wiki: ((String) -> Unit)?,
-    files: ((String, String) -> Unit)?
-) {
+/** What a tap on an in-app link opens; a null one leaves its links as plain text. */
+private class Opens(val wiki: ((String) -> Unit)?, val refs: ItemRefLinks?, val files: ((String, String) -> Unit)?)
+
+private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineLook, opens: Opens) {
     val style = look.styleOf(span)
     val linkStyle = TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline))
-    val target = span.wiki
+    if (appendInApp(span, style, linkStyle, opens)) return
     val link = span.link
-    val attachment = link?.let(::attachmentIdOf)
     when {
-        // An attachment link opens the file in the app's viewer; it never becomes a URL.
-        attachment != null -> appendAttachment(span.text, style, linkStyle, attachment, files)
-        // A wiki link opens the note in the app; it never becomes a URL.
-        target != null && wiki != null ->
-            withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
-        target != null -> append(span.text)
         span.note != null -> withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = NOTE_SIZE)) {
             append(span.note)
         }
@@ -130,6 +121,30 @@ private fun AnnotatedString.Builder.appendSpan(
         }
         else -> withStyle(style) { append(if (link != null) "${span.text} ($link)" else span.text) }
     }
+}
+
+/** Attachment, wiki and item-number links open inside the app and never become a URL; true when [span] was one. */
+private fun AnnotatedString.Builder.appendInApp(
+    span: MarkdownSpan,
+    style: SpanStyle,
+    linkStyle: TextLinkStyles,
+    opens: Opens
+): Boolean {
+    val attachment = span.link?.let(::attachmentIdOf)
+    val target = span.wiki
+    val refItem = span.ref?.let { opens.refs?.ids?.get(it) }
+    val openRef = opens.refs?.open
+    val wiki = opens.wiki
+    when {
+        attachment != null -> appendAttachment(span.text, style, linkStyle, attachment, opens.files)
+        target != null && wiki != null ->
+            withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
+        target != null -> append(span.text)
+        refItem != null && openRef != null ->
+            withLink(LinkAnnotation.Clickable("ref", linkStyle) { openRef(refItem) }) { append(span.text) }
+        else -> return false
+    }
+    return true
 }
 
 private fun AnnotatedString.Builder.appendAttachment(

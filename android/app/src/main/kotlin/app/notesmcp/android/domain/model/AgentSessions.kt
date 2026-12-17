@@ -41,7 +41,8 @@ enum class MessageStatus {
 enum class HeldReason { APPROVAL, DECLINED }
 
 /** One step an agent took while answering. */
-enum class StepOutcome { RUNNING, DONE, FAILED, UNKNOWN }
+/** STOPPED: still running when its turn ended (you stopped it, or a time limit did). */
+enum class StepOutcome { RUNNING, DONE, FAILED, STOPPED, UNKNOWN }
 
 data class ChatMember(
     val prefix: String,
@@ -185,7 +186,17 @@ data class ChatPost(
         }
 }
 
-data class TurnStep(val id: String, val label: String, val outcome: StepOutcome)
+/**
+ * One step of an answer: a tool call, or a helper agent the agent started ([helper]). A helper's own tool calls name
+ * it as their [parent].
+ */
+data class TurnStep(
+    val id: String,
+    val label: String,
+    val outcome: StepOutcome,
+    val helper: Boolean = false,
+    val parent: String = ""
+)
 
 /** A tool call waiting for your Allow or Deny (permissions "Ask me"): "Run npm test" and the exact command or paths. */
 data class ToolAsk(val id: String, val label: String, val detail: String)

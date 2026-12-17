@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
@@ -166,6 +166,34 @@ def _internal_link_html(kind: str, ulid: str) -> str:
 
 def _link_internal_refs(tokens: list[Token]) -> None:
     """Turn ``[[item:ULID]]`` in text into links; code and existing link text are left alone."""
+    _link_matches(tokens, _INTERNAL, lambda m: _internal_link_html(m.group(1), m.group(2)))
+
+
+# "#123" as a word of its own: not inside a URL fragment, an HTML entity or a longer word.
+ITEM_NUMBER = re.compile(r"(?<![\w&#/])#(\d{1,9})\b")
+
+
+def item_numbers_in(text: str) -> list[int]:
+    """The item numbers a body quotes (#123), to look up before rendering it."""
+    return sorted({int(m.group(1)) for m in ITEM_NUMBER.finditer(text)})
+
+
+def _link_item_numbers(tokens: list[Token], numbers: Mapping[int, str]) -> None:
+    """Turn ``#123`` into a link to that item; a number no item has (a colour, say) stays text."""
+
+    def link(match: re.Match[str]) -> str | None:
+        item_id = numbers.get(int(match.group(1)))
+        if item_id is None:
+            return None
+        return f'<a class="item-ref-link" href="/item/{escape(item_id)}">#{match.group(1)}</a>'
+
+    _link_matches(tokens, ITEM_NUMBER, link)
+
+
+def _link_matches(
+    tokens: list[Token], pattern: re.Pattern[str], html_for: Callable[[re.Match[str]], str | None]
+) -> None:
+    """Replace each match in text with ``html_for(match)``; code, link text and None stay as is."""
     for block in tokens:
         if not block.children:
             continue
@@ -173,17 +201,20 @@ def _link_internal_refs(tokens: list[Token]) -> None:
         in_link = 0
         for child in block.children:
             in_link += {"link_open": 1, "link_close": -1}.get(child.type, 0)
-            if child.type != "text" or in_link or not _INTERNAL.search(child.content):
+            if child.type != "text" or in_link or not pattern.search(child.content):
                 rebuilt.append(child)
                 continue
             pos = 0
-            for match in _INTERNAL.finditer(child.content):
+            for match in pattern.finditer(child.content):
+                html = html_for(match)
+                if html is None:
+                    continue
                 if match.start() > pos:
                     plain = Token("text", "", 0)
                     plain.content = child.content[pos : match.start()]
                     rebuilt.append(plain)
                 link = Token("html_inline", "", 0)
-                link.content = _internal_link_html(match.group(1), match.group(2))
+                link.content = html
                 rebuilt.append(link)
                 pos = match.end()
             if pos < len(child.content):
@@ -357,18 +388,23 @@ def render_markdown(
     wikilinks: Mapping[str, Sequence[str]] | None = None,
     *,
     create_missing: bool = True,
+    numbers: Mapping[int, str] | None = None,
 ) -> str:
     """Render markdown text to safe HTML with internal-link rewriting.
 
     ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
     becomes a link (one match), a disambiguation link (several) or a "create" affordance (none);
     ``create_missing=False`` leaves an unmatched one as text, for a page with no way to create it.
+    ``numbers`` maps the item numbers the text quotes (``item_numbers_in``) to item ids; each
+    ``#123`` found there links to its item.
     Headings are demoted one level so the body never adds a second h1 to the page.
     """
     marked, marks = _mark_mentions(text)
     tokens = _MD.parse(marked)
     _show_mentions(tokens, marks)
     _link_internal_refs(tokens)
+    if numbers:
+        _link_item_numbers(tokens, numbers)
     _demote_headings(tokens)
     _enable_task_checkboxes(tokens)
     if wikilinks is not None:

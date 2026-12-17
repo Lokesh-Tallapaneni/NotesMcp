@@ -374,31 +374,67 @@ internal fun Fold(label: String, open: Boolean, onToggle: () -> Unit) {
     }
 }
 
+/**
+ * An answer's steps in order, each helper agent's own tool calls folded under it. While a helper runs, its row says
+ * what it is doing now, so you can tell it is still working.
+ */
 @Composable
 private fun StepRows(steps: List<TurnStep>, more: Int) {
+    val helpers = steps.filter { it.helper }.map { it.id }.toSet()
+    val own = steps.filter { it.parent in helpers }.groupBy { it.parent }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-        steps.forEach { step ->
-            val spoken = "${step.label}, ${stringResource(step.outcome.word())}"
-            AppText(
-                "${step.outcome.mark()} ${step.label}",
-                Modifier.semantics { contentDescription = spoken },
-                style = AppTheme.type.caption,
-                color = if (step.outcome == StepOutcome.FAILED) AppTheme.colors.signal else AppTheme.colors.ink2
-            )
+        steps.filterNot { it.parent in helpers }.forEach { step ->
+            val helperSteps = own[step.id].orEmpty()
+            StepRow(step, now = helperSteps.lastOrNull()?.label?.takeIf { step.outcome == StepOutcome.RUNNING })
+            if (helperSteps.isNotEmpty()) HelperSteps(step.id, helperSteps)
         }
         if (more > 0) RowDetail(stringResource(R.string.agents_chat_steps_more, more))
     }
 }
 
+@Composable
+private fun StepRow(step: TurnStep, now: String? = null) {
+    val spoken = "${step.label}, ${stringResource(step.outcome.word())}" + now?.let { ", $it" }.orEmpty()
+    AppText(
+        "${step.outcome.mark()} ${step.label}" + now?.let { " · $it" }.orEmpty(),
+        Modifier.semantics { contentDescription = spoken },
+        style = AppTheme.type.caption,
+        color = if (step.outcome == StepOutcome.FAILED) AppTheme.colors.signal else AppTheme.colors.ink2
+    )
+}
+
+/** A helper's own steps behind "n steps", indented under its row; opening it survives the live answer redrawing. */
+@Composable
+private fun HelperSteps(helperId: String, steps: List<TurnStep>) {
+    var open by rememberSaveable(helperId) { mutableStateOf(false) }
+    Column(Modifier.padding(start = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        Fold(pluralStringResource(R.plurals.agents_chat_steps, steps.size, steps.size), open) { open = !open }
+        if (open) steps.forEach { StepRow(it) }
+    }
+}
+
+/** "5 steps, 2 helpers working, 1 running" over the steps of an answer being written. */
+@Composable
+private fun stepsLine(steps: List<TurnStep>): String {
+    val helpers = steps.count { it.helper && it.outcome == StepOutcome.RUNNING }
+    val running = steps.count { !it.helper && it.parent.isEmpty() && it.outcome == StepOutcome.RUNNING }
+    var line = pluralStringResource(R.plurals.agents_chat_steps, steps.size, steps.size)
+    if (helpers > 0) line = pluralStringResource(R.plurals.agents_chat_helpers_working, helpers, line, helpers)
+    if (running > 0) line = stringResource(R.string.agents_chat_steps_running, line, running)
+    return line
+}
+
 private fun StepOutcome.mark(): String = when (this) {
     StepOutcome.DONE -> "✓"
     StepOutcome.FAILED -> "✕"
+    StepOutcome.STOPPED -> "■"
     else -> "⟳"
 }
 
 private fun StepOutcome.word(): Int = when (this) {
     StepOutcome.DONE -> R.string.agents_step_done
     StepOutcome.FAILED -> R.string.agents_step_failed
+    StepOutcome.STOPPED -> R.string.agents_step_stopped
     else -> R.string.agents_step_running
 }
 
@@ -443,9 +479,7 @@ internal fun AnswerInProgress(
             if (open) AppText(answer.thinking, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         }
         if (answer.steps.isNotEmpty()) {
-            val running = answer.steps.count { it.outcome == StepOutcome.RUNNING }
-            val count = pluralStringResource(R.plurals.agents_chat_steps, answer.steps.size, answer.steps.size)
-            RowDetail(if (running > 0) stringResource(R.string.agents_chat_steps_running, count, running) else count)
+            RowDetail(stepsLine(answer.steps))
             StepRows(answer.steps, answer.moreSteps)
         }
         if (answer.text.isNotEmpty()) LiveText(answer)

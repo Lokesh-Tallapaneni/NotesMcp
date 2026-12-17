@@ -20,6 +20,9 @@ __all__ = ["ParsedQuery", "parse_search_query", "unknown_filter_reason"]
 
 _TOKEN = re.compile(r'\w+:"[^"]*"|\w+:\S*|"[^"]*"|\S+')
 _TAG = re.compile(r"^#([\w-]+)$")
+# "#123" is an item's number and "repo#42" or "AB#1234" a source's own; a tag of digits is tag:123.
+_REF = re.compile(r"^[\w.-]*#\d+$")
+_NUMBER = re.compile(r"^#(\d+)$")
 # doing/snoozed/stale are the console scopes and archived the Archive page's rows; done:yes|no
 # and assigned:me are the palette's older spellings of is:done|open and assignee:me.
 _FLAGS = frozenset(
@@ -57,6 +60,8 @@ class ParsedQuery:
     type: str | None = None
     state: str | None = None
     due: str | None = None
+    # An item reference: "#123" (this server's number) or a source's own ("repo#42", "AB#1234").
+    ref: str | None = None
 
     @property
     def has_filters(self) -> bool:
@@ -70,7 +75,14 @@ class ParsedQuery:
             or self.type
             or self.state
             or self.due
+            or self.ref
         )
+
+    @property
+    def number(self) -> int | None:
+        """This server's item number when the reference is ``#123``; None for a source's own."""
+        found = _NUMBER.match(self.ref or "")
+        return int(found.group(1)) if found else None
 
     def to_filters(self, day: LocalDay, *, stale_days: int = 14) -> ItemQuery:
         """The structured part of the query as search filters; ``due:today|week`` are local days."""
@@ -99,6 +111,7 @@ class ParsedQuery:
             no_due=due == "none",
             snoozed_after=now if "snoozed" in flags else None,
             archived_only="archived" in flags,
+            number=self.number,
         )
         if "stale" in flags:
             filters = filters.merge(
@@ -183,6 +196,9 @@ def parse_search_query(raw: str) -> ParsedQuery:
             else:
                 values[key] = value
             continue
+        if _REF.match(token) and "ref" not in values:
+            values["ref"] = token
+            continue
         tag = _TAG.match(token)
         if tag:
             tags.append(tag.group(1))
@@ -206,4 +222,5 @@ def parse_search_query(raw: str) -> ParsedQuery:
         type=values.get("type"),
         state=values.get("state"),
         due=values.get("due"),
+        ref=values.get("ref"),
     )

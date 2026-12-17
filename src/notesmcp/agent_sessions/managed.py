@@ -12,17 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import functools
 import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agent_sessions import runtime_registry
+from notesmcp.agent_sessions.conversation_limits import read_limits
 from notesmcp.agent_sessions.fence import fence, fence_note, new_marker
 from notesmcp.agent_sessions.mentioned import mentioned_items
 from notesmcp.agent_sessions.progress import ProgressPump, ProgressView, TurnProgress
@@ -127,6 +129,8 @@ _LAST_HOP: Final = (
     " After this answer, more messages between you and {to} wait for the owner to send them, "
     "so wrap up or say what you need from the owner."
 )
+# A turn whose helpers were still working when it went silent or ran out of time; not retried.
+HELPERS_OUT_OF_TIME: Final = "its helpers were still working when it ran out of time"
 _NOTICE: Final[dict[str, str]] = {
     "idle": "it stopped responding",
     "cap": "it stopped responding",
@@ -151,6 +155,11 @@ def _model_of(row: StoredManagedAgent) -> str | None:
     """The model the person chose for the agent; None leaves it to the provider."""
     model = row.settings.get("model")
     return model if isinstance(model, str) and model else None
+
+
+def _folder(chat_id: str) -> str:
+    """A conversation's state folder name; chat ids hold ``:``, which Windows refuses."""
+    return chat_id.replace(":", "_")
 
 
 def token_source(agent_id: str) -> str:
@@ -212,27 +221,47 @@ class Batch:
         return self.for_person or self.last
 
 
+@dataclass(eq=False)
+class _Conversation:
+    """One conversation's session: its own runtime process, its turn and its waiting tool call."""
+
+    chat_id: str
+    runtime: Runtime
+    session_ref: str | None
+    last_used: float
+    progress: TurnProgress | None = None
+    pump: ProgressPump | None = None
+    # The tool call waiting for the person: its id and the future their answer resolves.
+    asking: tuple[str, asyncio.Future[ToolAnswer]] | None = None
+    # The running turn's id and the event set when it ends; a soft stop waits on that turn's
+    # own event, never on whichever turn comes next.
+    turn: tuple[str, asyncio.Event] | None = None
+    stop_asked: bool = False
+    busy: bool = False
+
+
 class ManagedAgent:
-    """The worker for one ``managed_agents`` row; ``run`` is its task body."""
+    """The worker for one ``managed_agents`` row; ``run`` is its task body.
+
+    Each conversation the agent answers in has its own session and runtime process, so its
+    conversations keep separate memories and are answered at the same time. At most
+    ``max_conversations`` run at once; one left idle for ``conversation_idle_s`` is stopped and
+    resumes its own session on its next message.
+    """
 
     def __init__(self, host: AgentHost, row: StoredManagedAgent) -> None:
         self._host = host
         self._row = row
-        self._runtime: Runtime | None = None
-        self._session_ref = row.session_ref
+        self._convs: dict[str, _Conversation] = {}
+        self._serving: dict[str, asyncio.Task[None]] = {}
+        # Conversations with a message waiting while every running one is busy.
+        self.held_back: frozenset[str] = frozenset()
         self._crashes: collections.deque[float] = collections.deque()
-        self._progress: TurnProgress | None = None
-        self._pump: ProgressPump | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
-        # The tool call waiting for the person: its id and the future their answer resolves.
-        self._asking: tuple[str, asyncio.Future[ToolAnswer]] | None = None
-        # How long to wait out a usage limit, and whether the sender was told about this one.
-        self._limit_wait_s: float | None = None
+        # Until when a usage limit holds every conversation, and whether the sender was told.
+        self._limit_until: float | None = None
         self._limit_told = False
-        # The running turn's id and the event set when it ends; a soft stop waits on that turn's
-        # own event, never on whichever turn comes next.
-        self._turn: tuple[str, asyncio.Event] | None = None
-        self._stop_asked = False
+        self._claim_lost = False
         self.state = "stopped"
 
     @property
@@ -241,45 +270,51 @@ class ManagedAgent:
 
     @property
     def runtime(self) -> Runtime | None:
-        return self._runtime
+        """The most recently used conversation's runtime, or None when none runs."""
+        conv = max(self._convs.values(), key=lambda c: c.last_used, default=None)
+        return conv.runtime if conv is not None else None
+
+    def running(self) -> list[tuple[str, Runtime]]:
+        """Each running conversation's chat and runtime (for the usage readings)."""
+        return [(c.chat_id, c.runtime) for c in self._convs.values()]
 
     def models(self) -> tuple[ModelChoice, ...] | None:
-        """The provider's models while the session runs; None when it cannot switch live."""
-        runtime = self._runtime
+        """The provider's models while a session runs; None when it cannot switch live."""
+        runtime = self.runtime
         return runtime.models() if isinstance(runtime, Switchable) else None
 
-    @property
-    def current_turn_id(self) -> str | None:
-        """The id of the turn running now, or None between turns."""
-        return self._turn[0] if self._turn is not None else None
+    def turn_ids(self) -> list[str]:
+        """The ids of the turns running now, one per busy conversation."""
+        return [c.turn[0] for c in self._convs.values() if c.turn is not None]
 
     def answer_ask(self, ask_id: str, *, allow: bool) -> bool:
         """Settle the tool call ``ask_id`` that waits for the person; False when none does."""
         answer = ToolAnswer(allow=True) if allow else ToolAnswer(allow=False, reason=DENIED_BY_YOU)
-        return self._settle_ask(answer, ask_id)
+        return any(self._settle_ask(c, answer, ask_id) for c in list(self._convs.values()))
 
-    def _settle_ask(self, answer: ToolAnswer, ask_id: str | None = None) -> bool:
-        """Settle the waiting tool call (only ``ask_id`` when given); False when none waits."""
-        asking = self._asking
+    @staticmethod
+    def _settle_ask(conv: _Conversation, answer: ToolAnswer, ask_id: str | None = None) -> bool:
+        """Settle the conversation's waiting tool call (only ``ask_id`` when given)."""
+        asking = conv.asking
         if asking is None or asking[1].done() or (ask_id is not None and asking[0] != ask_id):
             return False
         asking[1].set_result(answer)
         return True
 
-    def _ask_from_thread(self, ask: ToolAsk) -> ToolAnswer:
+    def _ask_from_thread(self, conv: _Conversation, ask: ToolAsk) -> ToolAnswer:
         """The runtime's asker: runs on its turn thread, waits on the event loop."""
         loop = self._loop
         if loop is None:
             return ToolAnswer(allow=False, reason=NO_ANSWER)
-        return asyncio.run_coroutine_threadsafe(self._ask(ask), loop).result()
+        return asyncio.run_coroutine_threadsafe(self._ask(conv, ask), loop).result()
 
-    async def _ask(self, ask: ToolAsk) -> ToolAnswer:
-        progress, pump = self._progress, self._pump
-        if progress is None or pump is None or self._stop_asked:
+    async def _ask(self, conv: _Conversation, ask: ToolAsk) -> ToolAnswer:
+        progress, pump = conv.progress, conv.pump
+        if progress is None or pump is None or conv.stop_asked:
             return ToolAnswer(allow=False, reason=DENIED_BY_YOU)
         ask_id = uuid.uuid4().hex[:12]
         decided: asyncio.Future[ToolAnswer] = asyncio.get_running_loop().create_future()
-        self._asking = (ask_id, decided)
+        conv.asking = (ask_id, decided)
         at = datetime.now(UTC).isoformat()
         progress.set_asking({"id": ask_id, "label": ask.label, "detail": ask.detail, "at": at})
         await pump.flush_now()
@@ -291,7 +326,7 @@ class ManagedAgent:
         except TimeoutError:
             return ToolAnswer(allow=False, reason=NO_ANSWER)
         finally:
-            self._asking = None
+            conv.asking = None
             progress.set_asking(None)
             await pump.flush_now()
             await self._announce_asking(progress.chat_id, None)
@@ -305,37 +340,55 @@ class ManagedAgent:
         await self._host.publish(event)
 
     def switch(self, row: StoredManagedAgent) -> bool:
-        """Use ``row``'s mode and model in the running session; False when the runtime cannot
-        (the caller restarts the agent). A later boot also starts from ``row``."""
-        runtime = self._runtime
-        if not isinstance(runtime, Switchable):
+        """Use ``row``'s mode and model in every running session; False when the runtime cannot
+        (the caller restarts the agent). A later start also uses ``row``."""
+        runtimes = [c.runtime for c in self._convs.values()]
+        if any(not isinstance(r, Switchable) for r in runtimes):
             return False
         if row.permission_mode != self._row.permission_mode:
             # A call asked under the old permissions must not be allowed under the new ones.
-            self._settle_ask(ToolAnswer(allow=False, reason=MODE_CHANGED))
+            for conv in self._convs.values():
+                self._settle_ask(conv, ToolAnswer(allow=False, reason=MODE_CHANGED))
         self._row = row
-        runtime.switch(permission_mode=row.permission_mode, model=_model_of(row))
+        for runtime in runtimes:
+            assert isinstance(runtime, Switchable)
+            runtime.switch(permission_mode=row.permission_mode, model=_model_of(row))
         return True
 
-    def current_progress(self) -> ProgressView | None:
-        """What the running turn has shown so far, or None between turns."""
-        progress = self._progress
-        return progress.snapshot() if progress is not None else None
+    def current_progress(self, chat_id: str | None = None) -> ProgressView | None:
+        """What the running turn in ``chat_id`` has shown so far, or None when none runs there.
+        Without a chat, the first running turn's."""
+        for conv in self._convs.values():
+            if conv.progress is not None and chat_id in (None, conv.chat_id):
+                return conv.progress.snapshot()
+        return None
+
+    def progresses(self) -> list[ProgressView]:
+        """Every running turn's progress, one per busy conversation."""
+        return [c.progress.snapshot() for c in self._convs.values() if c.progress is not None]
 
     async def stop_turn(self, wait_s: float, turn_id: str | None = None) -> bool:
-        """Stop the running turn (only ``turn_id`` when given) and keep the session; False when
-        the runtime cannot, or the turn did not end within ``wait_s`` (the caller then stops the
-        whole session). True when that turn is already over."""
-        runtime, turn = self._runtime, self._turn
-        if turn is None or (turn_id is not None and turn[0] != turn_id):
+        """Stop the running turns (only ``turn_id`` when given) and keep their sessions; False
+        when a runtime cannot, or a turn did not end within ``wait_s`` (the caller then stops
+        that conversation). True when no such turn runs."""
+        convs = [
+            c for c in self._convs.values()
+            if c.turn is not None and turn_id in (None, c.turn[0])
+        ]  # fmt: skip
+        results = await asyncio.gather(*(self._stop_conv_turn(c, wait_s) for c in convs))
+        return all(results)
+
+    async def _stop_conv_turn(self, conv: _Conversation, wait_s: float) -> bool:
+        runtime, turn = conv.runtime, conv.turn
+        if turn is None:
             return True
         if not isinstance(runtime, Interruptible):
             return False
         ended = turn[1]
         # A turn still being framed checks this before it starts the runtime.
-        self._stop_asked = True
+        conv.stop_asked = True
         # A runtime waiting on the person reads no stop until that wait ends.
-        self.answer_ask(self._asking[0] if self._asking else "", allow=False)
+        self._settle_ask(conv, ToolAnswer(allow=False, reason=DENIED_BY_YOU))
         try:
             # One deadline for sending the interrupt and the turn ending: a child that stopped
             # reading its input can block the send itself.
@@ -346,6 +399,24 @@ class ManagedAgent:
             logger.warning("agent_stop_not_honoured", extra={"agent_id": self.agent_id})
             return False
         return True
+
+    async def end_conversation(self, turn_id: str | None, reason: str) -> None:
+        """Stop the session of the conversation running ``turn_id`` (every busy one when None)
+        and mark the turn's messages read, so the answer is not tried again."""
+        for conv in list(self._convs.values()):
+            if conv.turn is None or turn_id not in (None, conv.turn[0]):
+                continue
+            task = self._serving.get(conv.chat_id)
+            if task is not None:
+                task.cancel()
+                await asyncio.wait({task})
+            await self._close(conv)
+            await self.close_working_turns(reason, settle=True, chat_id=conv.chat_id)
+        await self._settle_state()
+
+    @property
+    def prefix(self) -> str:
+        return self._row.key_prefix
 
     @property
     def _prefix(self) -> str:
@@ -358,38 +429,169 @@ class ManagedAgent:
     async def run(self) -> None:
         try:
             await self.close_working_turns()
-            if not await self._boot():
+            if not await self._check():
                 return
-            while self.state != "failed":
+            self._loop = asyncio.get_running_loop()
+            await self._set_state("starting")
+            if not await self._warm():
+                return
+            await self._set_state("idle")
+            while self.state != "failed" and not self._claim_lost:
                 async with self._host.wake.waiting(self._prefix) as wakeup:
-                    batch = await self._next_batch()
-                    if batch is None:
+                    started = await self._dispatch()
+                    if not started:
                         try:
-                            await asyncio.wait_for(wakeup.wait(), RECHECK_S)
+                            await asyncio.wait_for(wakeup.wait(), self._next_wait())
                         except TimeoutError:
-                            continue
-                        # Let the rest of a burst land, so it is one turn (as LibreChat does).
-                        await asyncio.sleep(self._setting("admission_delay_s", ADMISSION_DELAY_S))
-                        continue
-                await self._answer(batch)
-                await self._wait_out_limit()
+                            pass
+                        else:
+                            # Let the rest of a burst land, so it is one turn (as LibreChat does).
+                            await asyncio.sleep(
+                                self._setting("admission_delay_s", ADMISSION_DELAY_S)
+                            )
+                await self._close_idle()
         except asyncio.CancelledError:
             raise
         except ClaimLostError:
-            # The server that took the agents over answers instead; nothing is written here.
-            logger.warning("agent_worker_claim_lost", extra={"agent_id": self.agent_id})
+            self._claim_lost = True
         except Exception as e:
             # A bug here must not take the server down; the agent shows it on the Agents page.
             logger.exception("agent_worker_failed", extra={"agent_id": self.agent_id})
             await self._fail(f"stopped by an internal error: {e}")
+        if self._claim_lost:
+            # The server that took the agents over answers instead; nothing is written here.
+            logger.warning("agent_worker_claim_lost", extra={"agent_id": self.agent_id})
+            await self._end_serving()
+
+    async def _warm(self) -> bool:
+        """Start the latest conversation's session at once, so a program that cannot run shows
+        now and the first answer comes quickly; False after failing the agent."""
+        cache = self._host.cache
+        chat = await cache.get_latest_direct_conversation(self._prefix)
+        if chat is None:
+            chat = await cache.ensure_direct_chat(self._prefix, now=datetime.now(UTC).isoformat())
+        return await self._open(chat.id) is not None
+
+    def _next_wait(self) -> float:
+        if self._limit_until is not None:
+            return max(min(self._limit_until - time.monotonic(), RECHECK_S), 0.05)
+        return RECHECK_S
+
+    async def _dispatch(self) -> int:
+        """Start a turn in every conversation with a message waiting that is not answering
+        already, up to the agent's limit; how many started."""
+        if self._limit_until is not None:
+            if time.monotonic() < self._limit_until:
+                return 0
+            self._limit_until = None
+            await self._set_state("idle")
+        cap = await self._conversation_limit()
+        busy = set(self._serving)
+        held: set[str] = set()
+        started = 0
+        while self.state != "failed":
+            batch = await self._next_batch(skip=busy | held)
+            if batch is None:
+                break
+            chat_id = batch.chat.id
+            if chat_id not in self._convs and len(self._convs) >= cap and not await self._evict():
+                held.add(chat_id)
+                continue
+            busy.add(chat_id)
+            self._serving[chat_id] = asyncio.create_task(
+                self._serve(batch), name=f"agent:{self._row.name}:{chat_id}"
+            )
+            started += 1
+        if frozenset(held) != self.held_back:
+            changed = held ^ self.held_back
+            self.held_back = frozenset(held)
+            for chat_id in sorted(changed):
+                await messaging.announce_chat(
+                    self._host.cache, self._host.publish, chat_id=chat_id, change="status"
+                )
+        return started
+
+    async def _evict(self) -> bool:
+        """Stop the least recently used conversation that is not answering; False when all are."""
+        idle = [c for c in self._convs.values() if not c.busy and c.chat_id not in self._serving]
+        if not idle:
+            return False
+        await self._close(min(idle, key=lambda c: c.last_used))
+        return True
+
+    async def _close_idle(self) -> None:
+        """Stop the sessions left idle longer than the agent's idle time; each resumes later."""
+        idle_s = await self._conversation_idle_s()
+        now = time.monotonic()
+        for conv in list(self._convs.values()):
+            if (
+                not conv.busy
+                and conv.chat_id not in self._serving
+                and now - conv.last_used > idle_s
+            ):
+                await self._close(conv)
+
+    async def _conversation_limit(self) -> int:
+        return (await read_limits(self._host.cache)).at_once
+
+    async def _conversation_idle_s(self) -> float:
+        return (await read_limits(self._host.cache)).idle_s
+
+    async def _serve(self, batch: Batch) -> None:
+        """Answer one batch in its conversation's own session, starting the session if needed."""
+        chat_id = batch.chat.id
+        conv: _Conversation | None = None
+        try:
+            conv = self._convs.get(chat_id) or await self._open(chat_id)
+            if conv is None:
+                return
+            conv.busy = True
+            await self._answer(conv, batch)
+        except asyncio.CancelledError:
+            raise
+        except ClaimLostError:
+            self._claim_lost = True
+        except Exception as e:
+            logger.exception("agent_conversation_failed", extra={"agent_id": self.agent_id})
+            await self._fail(f"stopped by an internal error: {e}")
+        finally:
+            if conv is not None:
+                conv.busy = False
+                conv.last_used = time.monotonic()
+            self._serving.pop(chat_id, None)
+            self._host.wake.wake(self._prefix)
+        await self._settle_state()
+
+    async def _settle_state(self) -> None:
+        """Working while any conversation answers, idle once none does."""
+        if self.state in ("failed", "limited", "stopped"):
+            return
+        working = any(c.turn is not None for c in self._convs.values())
+        if not working and self.state == "working":
+            await self._set_state("idle")
 
     async def shutdown(self) -> None:
-        """Stop the session's process tree; the worker task is already cancelled."""
+        """Stop every session's process tree; the worker task is already cancelled."""
+        await self._end_serving()
+        for conv in list(self._convs.values()):
+            await self._close(conv)
+
+    async def _end_serving(self) -> None:
+        # A conversation failing the agent calls this from its own task: never wait on that.
+        tasks = [t for t in self._serving.values() if t is not asyncio.current_task()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)
+        self._serving.clear()
+
+    async def _close(self, conv: _Conversation) -> None:
+        """Stop one conversation's process; its session is kept for its next message."""
         # The turn thread may wait on the person; release it so it does not wait out the ask.
-        self._settle_ask(ToolAnswer(allow=False, reason=AGENT_STOPPED))
-        runtime, self._runtime = self._runtime, None
-        if runtime is not None:
-            await asyncio.to_thread(runtime.stop)
+        self._settle_ask(conv, ToolAnswer(allow=False, reason=AGENT_STOPPED))
+        if self._convs.get(conv.chat_id) is conv:
+            del self._convs[conv.chat_id]
+        await asyncio.to_thread(conv.runtime.stop)
 
     async def _set_state(
         self,
@@ -419,8 +621,11 @@ class ManagedAgent:
         await self.shutdown()
         await self._set_state("failed", error=error)
 
-    async def close_working_turns(self, reason: str = INTERRUPTED, *, settle: bool = False) -> None:
-        """End a turn this agent left ``working``; its messages stay unacked for the next start.
+    async def close_working_turns(
+        self, reason: str = INTERRUPTED, *, settle: bool = False, chat_id: str | None = None
+    ) -> None:
+        """End a turn this agent left ``working`` (only in ``chat_id`` when given); its messages
+        stay unacked for the next start.
 
         ``settle`` marks those messages read instead, so the answer is not tried again: they
         show as failed with ``reason`` and the person can send them again.
@@ -431,9 +636,18 @@ class ManagedAgent:
             for turn in await cache.list_working_agent_turns():
                 if turn.agent_id != self.agent_id:
                     continue
+                message_ids = await cache.list_turn_message_ids(turn.id)
+                if chat_id is not None and not await self._in_chat(message_ids, chat_id):
+                    continue
                 await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
                 if settle:
-                    await self._settle(await cache.list_turn_message_ids(turn.id))
+                    await self._settle(message_ids)
+
+    async def _in_chat(self, message_ids: list[str], chat_id: str) -> bool:
+        for message_id in message_ids[:1]:
+            row = await self._host.cache.get_chat_message(message_id)
+            return row is not None and row.chat_id == chat_id
+        return False
 
     async def _settle(self, message_ids: list[str]) -> None:
         chats: set[str] = set()
@@ -448,30 +662,39 @@ class ManagedAgent:
                 self._host.cache, self._host.publish, chat_id=chat_id, change="status"
             )
 
-    async def _boot(self) -> bool:
-        """Start the session (resuming the last one); False after failing the agent."""
+    async def _check(self) -> bool:
+        """Whether the agent can start sessions; False after failing the agent."""
         row = self._row
-        factory = self._host.runtimes.get(row.runtime)
-        if factory is None:
+        if self._host.runtimes.get(row.runtime) is None:
             await self._fail(f"{row.runtime} agents are not supported by this server")
             return False
-        workdir = Path(row.workdir)
-        if not workdir.is_dir():
-            await self._fail(f"its working folder {workdir} no longer exists")
+        if not Path(row.workdir).is_dir():
+            await self._fail(f"its working folder {row.workdir} no longer exists")
             return False
-        token = await self._host.credentials.get(token_source(self.agent_id), TOKEN_KEY)
-        if not token:
+        if not await self._host.credentials.get(token_source(self.agent_id), TOKEN_KEY):
             await self._fail("its key is missing; delete the agent and create it again")
             return False
-        await self._set_state("starting")
+        return True
+
+    async def _open(self, chat_id: str) -> _Conversation | None:
+        """Start the conversation's session, resuming its own when it has one; None after
+        failing the agent."""
+        row = self._row
+        factory = self._host.runtimes.get(row.runtime)
+        token = await self._host.credentials.get(token_source(self.agent_id), TOKEN_KEY)
+        if factory is None or not token:
+            await self._check()
+            return None
+        saved = await self._host.cache.get_chat_session(self.agent_id, chat_id)
         config = RuntimeConfig(
-            workdir=workdir,
-            state_dir=self._host.state_root / self.agent_id,
+            workdir=Path(row.workdir),
+            state_dir=self._host.state_root / self.agent_id / _folder(chat_id),
             permission_mode=row.permission_mode,
             mcp_url=self._host.mcp_url,
             mcp_token=token,
             model=_model_of(row),
-            session_ref=self._session_ref,
+            session_ref=saved.session_ref if saved is not None else None,
+            fork_session=saved is not None and saved.fork,
         )
         runtime = factory(config)
         try:
@@ -479,29 +702,34 @@ class ManagedAgent:
         except TurnError as e:
             await asyncio.to_thread(runtime.stop)
             await self._fail(e.message)
-            return False
-        self._runtime = runtime
-        self._loop = asyncio.get_running_loop()
+            return None
+        # A copy's own id comes with its first turn; the parent's id is not this one's session.
+        own = None if config.fork_session else config.session_ref
+        conv = _Conversation(chat_id, runtime, own, time.monotonic())
         if isinstance(runtime, AsksPerson):
-            runtime.set_asker(self._ask_from_thread)
-        await self._save_session_ref(runtime.session_ref)
-        await self._set_state("idle")
-        return True
+            runtime.set_asker(functools.partial(self._ask_from_thread, conv))
+        self._convs[chat_id] = conv
+        if not config.fork_session:
+            await self._save_session_ref(conv, runtime.session_ref)
+        return conv
 
-    async def _save_session_ref(self, ref: str | None) -> None:
-        if ref and ref != self._session_ref:
-            self._session_ref = ref
-            await self._host.cache.update_managed_agent(self.agent_id, session_ref=ref)
+    async def _save_session_ref(self, conv: _Conversation, ref: str | None) -> None:
+        if ref and ref != conv.session_ref:
+            conv.session_ref = ref
+            await self._host.cache.save_chat_session(
+                self.agent_id, conv.chat_id, ref, now=datetime.now(UTC).isoformat()
+            )
 
-    async def _next_batch(self) -> Batch | None:
-        """The oldest unread message, with the person's later ones in its chat (paused chats are
-        left out by the query).
+    async def _next_batch(self, skip: Collection[str] = ()) -> Batch | None:
+        """The oldest unread message outside the ``skip`` chats, with the person's later ones in
+        its chat (paused chats are left out by the query).
 
         An agent's later messages in the same chat that serve the same request ride along too;
         notices are never answered on their own.
         """
         cache = self._host.cache
-        rows = await cache.list_unread_chat_rows(self._prefix, limit=messaging.MAX_LIST_LIMIT)
+        unread = await cache.list_unread_chat_rows(self._prefix, limit=messaging.MAX_LIST_LIMIT)
+        rows = [r for r in unread if r.chat_id not in skip]
         chats: dict[str, StoredChat | None] = {}
         owners: dict[str, bool] = {}
         for row in rows:
@@ -781,43 +1009,48 @@ class ManagedAgent:
             await cache.link_turn_messages(turn.id, [r.id for r in rows])
         return turn, replace(batch, rows=rows, resumed=cut > 0)
 
-    async def _answer(self, batch: Batch) -> None:
+    async def _answer(self, conv: _Conversation, batch: Batch) -> None:
         taken = await self._take(batch)
         if taken is None:
             return
         turn, batch = taken
-        self._turn = (turn.id, asyncio.Event())
-        self._stop_asked = False
+        conv.turn = (turn.id, asyncio.Event())
+        conv.stop_asked = False
         try:
             await self._set_state("working", turn=turn.id)
             await self._announce(batch)
             try:
-                runtime = self._runtime
-                if runtime is None or not runtime.alive:
+                if not conv.runtime.alive:
                     raise TurnError("crashed", "the session had ended")
                 text = await self._frame(batch)
-                if self._stop_asked:
+                if conv.stop_asked:
                     raise TurnError("stopped", STOPPED_BY_YOU)
-                result = await self._run(runtime, text, turn, batch)
+                result = await self._run(conv, text, turn, batch)
             except TurnError as e:
-                await self._turn_failed(turn, batch, e)
+                await self._turn_failed(conv, turn, batch, e)
             else:
-                await self._turn_done(turn, batch, result)
+                await self._turn_done(conv, turn, batch, result)
             await self._announce(batch)
         finally:
-            running, self._turn = self._turn, None
-            if running is not None:
-                running[1].set()
+            running, conv.turn = conv.turn, None
+            try:
+                # Stored before the turn reads as ended, so a stop that waited on it sees idle.
+                await self._settle_state()
+            finally:
+                if running is not None:
+                    running[1].set()
 
-    async def _run(self, runtime: Runtime, text: str, turn: StoredTurn, batch: Batch) -> TurnResult:
+    async def _run(
+        self, conv: _Conversation, text: str, turn: StoredTurn, batch: Batch
+    ) -> TurnResult:
         """One turn of the runtime, its progress published while it runs and its steps kept."""
         progress = TurnProgress(agent_id=self.agent_id, turn_id=turn.id, chat_id=batch.chat.id)
         pump = ProgressPump(progress, self._host.publish)
-        self._progress, self._pump = progress, pump
+        conv.progress, conv.pump = progress, pump
         pumping = asyncio.create_task(pump.run())
         try:
             return await asyncio.to_thread(
-                runtime.run_turn,
+                conv.runtime.run_turn,
                 text,
                 idle_s=self._setting("idle_s", DEFAULT_IDLE_S),
                 cap_s=self._setting("cap_s", DEFAULT_CAP_S),
@@ -826,11 +1059,15 @@ class ManagedAgent:
         except TurnError as e:
             if e.kind == "stopped":
                 raise TurnError("stopped", e.message, partial=progress.written()) from e
+            if e.kind in ("idle", "cap") and progress.ran_helpers():
+                # Trying again would start its helpers over and spend the same time.
+                raise TurnError(e.kind, HELPERS_OUT_OF_TIME, final=True) from e
             raise
         finally:
             pumping.cancel()
             await asyncio.wait({pumping})
-            self._progress, self._pump = None, None
+            conv.progress, conv.pump = None, None
+            progress.end_running()
             await pump.finish()
             steps = progress.snapshot().steps
             if steps:
@@ -842,7 +1079,9 @@ class ManagedAgent:
             self._host.cache, self._host.publish, chat_id=batch.chat.id, change="status"
         )
 
-    async def _turn_done(self, turn: StoredTurn, batch: Batch, result: TurnResult) -> None:
+    async def _turn_done(
+        self, conv: _Conversation, turn: StoredTurn, batch: Batch, result: TurnResult
+    ) -> None:
         cache = self._host.cache
         self._limit_told = False
         last = batch.last
@@ -856,7 +1095,10 @@ class ManagedAgent:
         # and a restart would answer it again. Wake-ups and live events wait for the commit.
         async with cache.transaction():
             await self._host.keep_claim()
-            await self._save_session_ref(result.session_ref)
+            await self._save_session_ref(conv, result.session_ref)
+            for earlier in result.earlier:
+                if earlier:  # it answers an earlier message, so it is not a reply to this one
+                    await self._reply(fit_reply(earlier), batch, follows=False)
             if text and batch.answers.from_prefix not in result.sent_to:
                 reply = await self._reply(fit_reply(text), batch)
             await self._ack(batch.rows + batch.notices)
@@ -865,9 +1107,10 @@ class ManagedAgent:
             await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
             if reply is not None and not reply.held and to_agent:
                 await self._count_reply(batch.chat)
-        await self._set_state("idle")
 
-    async def _turn_failed(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
+    async def _turn_failed(
+        self, conv: _Conversation, turn: StoredTurn, batch: Batch, error: TurnError
+    ) -> None:
         if error.kind == "stopped":
             await self._turn_stopped(turn, batch, error.partial)
             return
@@ -876,7 +1119,7 @@ class ManagedAgent:
         if error.kind == "limited":
             await self._limited(turn, batch, error)
             return
-        final = error.kind == "refused" or turn.attempt >= 2
+        final = error.kind == "refused" or error.final or turn.attempt >= 2
         outcome = "timed_out" if error.kind in ("idle", "cap") and not final else "failed"
         logger.warning(
             "agent_turn_failed",
@@ -887,7 +1130,8 @@ class ManagedAgent:
             await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
             if final:
                 await self._ack(batch.rows)
-                reason = _NOTICE.get(error.kind) or error.message.rstrip(".")
+                reason = error.message if error.final else _NOTICE.get(error.kind)
+                reason = (reason or error.message).rstrip(".")
                 await self._send(
                     [batch.last.from_prefix],
                     f"{self._row.name} could not answer: {reason}.",
@@ -895,13 +1139,11 @@ class ManagedAgent:
                     reply_to=None,
                 )
         if error.kind == "refused":
-            await self._set_state("idle")
             return
-        await self.shutdown()
+        # Its session starts again, resuming, on the conversation's next message.
+        await self._close(conv)
         if error.kind == "crashed" and self._crashed_too_often():
             await self._fail(f"it stopped unexpectedly {CRASH_LIMIT} times in 5 minutes")
-            return
-        await self._boot()
 
     async def _turn_stopped(self, turn: StoredTurn, batch: Batch, partial: str) -> None:
         """The person stopped the turn; the session lives on and nothing is tried again.
@@ -925,7 +1167,6 @@ class ManagedAgent:
                 reply_message_id=reply_id,
                 error=STOPPED_BY_YOU,
             )
-        await self._set_state("idle")
 
     async def _limited(self, turn: StoredTurn, batch: Batch, error: TurnError) -> None:
         """The account is out of quota: the turn never ran, so it is forgotten and its messages
@@ -942,7 +1183,7 @@ class ManagedAgent:
                 resume_at, wait = None, LIMIT_STALE_WAIT_S
             elif wait > LIMIT_WAIT_MAX_S:
                 resume_at, wait = None, LIMIT_WAIT_MAX_S
-        self._limit_wait_s = wait
+        self._limit_until = time.monotonic() + wait
         if not self._limit_told:
             self._limit_told = True
             when = (
@@ -960,13 +1201,6 @@ class ManagedAgent:
                 await self._send([batch.last.from_prefix], body, batch, reply_to=None)
         await self._set_state("limited", resume_at=resume_at)
 
-    async def _wait_out_limit(self) -> None:
-        wait, self._limit_wait_s = self._limit_wait_s, None
-        if wait is None:
-            return
-        await asyncio.sleep(wait)
-        await self._set_state("idle")
-
     async def _ack(self, rows: tuple[StoredChatMessage, ...]) -> None:
         for row in rows:
             await messaging.ack(self._host.cache, prefix=self._prefix, message_id=row.id)
@@ -978,11 +1212,14 @@ class ManagedAgent:
             self._crashes.popleft()
         return len(self._crashes) >= CRASH_LIMIT
 
-    async def _reply(self, body: str, batch: Batch) -> messaging.SentPost | None:
+    async def _reply(
+        self, body: str, batch: Batch, *, follows: bool = True
+    ) -> messaging.SentPost | None:
         """The answer, to whoever it serves (see Batch.answers) and the agents it @-tags in a group.
 
         A tagged agent's copy is its own post when it waits for approval and the answer does
-        not; the post to the writer comes first and is the one returned.
+        not; the post to the writer comes first and is the one returned. ``follows`` False posts it
+        without marking it as the reply to the batch's last message.
         """
         cache = self._host.cache
         last = batch.answers
@@ -996,7 +1233,9 @@ class ManagedAgent:
         first = None
         for recipients in by_hold.values():
             try:
-                sent = await self._post(recipients, body, batch, reply_to=last.id)
+                sent = await self._post(
+                    recipients, body, batch, reply_to=last.id if follows else None
+                )
             except NotesMCPError as e:
                 await self._not_sent(batch, e, recipients)
                 continue

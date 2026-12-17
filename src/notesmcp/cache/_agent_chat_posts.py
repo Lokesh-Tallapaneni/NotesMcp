@@ -110,12 +110,20 @@ class AgentChatPostsMixin(AgentChatsMixin):
         return _post(rows) if rows else None
 
     async def search_chat_posts(
-        self, text: str, *, chat_id: str | None, limit: int
+        self,
+        text: str,
+        *,
+        chat_id: str | None,
+        limit: int,
+        kinds: Sequence[str] = (),
+        member: str | None = None,
+        group_id: str | None = None,
     ) -> list[StoredPost]:
         """Posts whose text contains ``text`` (any case), newest first; notices are left out.
 
-        A plain scan: retention keeps the chat tables small, and a word inside a sentence needs
-        a substring match, which no index serves.
+        ``kinds``, ``member`` and ``group_id`` narrow it to chats of those kinds, with that
+        member, or of that group. A plain scan: retention keeps the chat tables small, and a word
+        inside a sentence needs a substring match, which no index serves.
         """
         sql = (
             "SELECT c.post_id, MIN(o.seq) AS first FROM agent_message_chat c "
@@ -127,6 +135,16 @@ class AgentChatPostsMixin(AgentChatsMixin):
         if chat_id is not None:
             sql += " AND c.chat_id = ?"
             params.append(chat_id)
+        if kinds:
+            marks = ", ".join("?" for _ in kinds)
+            sql += f" AND c.chat_id IN (SELECT id FROM agent_chats WHERE kind IN ({marks}))"
+            params.extend(kinds)
+        if member is not None:
+            sql += " AND c.chat_id IN (SELECT chat_id FROM agent_chat_members WHERE prefix = ?)"
+            params.append(member)
+        if group_id is not None:
+            sql += " AND c.chat_id IN (SELECT chat_id FROM agent_chat_groups WHERE group_id = ?)"
+            params.append(group_id)
         params.append(limit)
         async with self._db.query(
             sql + " GROUP BY c.post_id ORDER BY first DESC LIMIT ?", params

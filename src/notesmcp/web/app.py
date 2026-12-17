@@ -49,6 +49,7 @@ from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.scope import bind_request_id
 from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.security.two_step import PendingSignIns
 from notesmcp.services import agents as agent_service
 from notesmcp.services import outbound_webhooks as webhook_service
 from notesmcp.services.agents import SendRefusals
@@ -114,6 +115,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
     "/settings/login": TokenBucket(rate=10, per=60, burst=5),
+    "/settings/login/phone": TokenBucket(rate=10, per=60, burst=5),
     # Session lifecycle. Logout is one call per real user; capping it stops
     # a hostile writer from burning through their own session cookies to
     # invalidate other tabs.
@@ -723,6 +725,7 @@ def create_app(
     app.state.wake_registry = _WakeRegistry()
     app.state.mcp_sessions = LiveMcpSessions()
     app.state.broadcast_limiter = BroadcastLimiter()
+    app.state.pending_sign_ins = PendingSignIns()
     app.state.agent_send_refusals = SendRefusals()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()

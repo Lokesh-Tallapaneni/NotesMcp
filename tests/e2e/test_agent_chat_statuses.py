@@ -17,6 +17,7 @@ from tests.e2e.test_agent_chats import (
     Live,
     _agent,
     _browse,
+    _conversations,
     _open_chat,
     _say,
     live,
@@ -223,7 +224,7 @@ async def test_failed_answer_offers_send_again(live: Live) -> None:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
         chat = _open_chat(page, "Planner")
-        chat_id = page.locator(".ac-row", has_text="Planner").first.get_attribute("data-chat")
+        chat_id = _conversations(page).first.get_attribute("data-chat")
         prefix = chat_id.split(":", 1)[1]
         # Sent with Planner picked from the @ menu, so a retry must still name Planner.
         page.evaluate(
@@ -292,12 +293,21 @@ async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) ->
     def run(page: Any) -> dict[str, Any]:
         page.clock.install()
         made = _agent(page, live, "Planner")
-        stopped = page.request.post(
-            f"{live.base_url}/api/v1/agent-sessions/{made['id']}/stop", headers=H
+        # A stopped agent starts when a message reaches it; a chat you paused holds the message.
+        group = page.request.post(
+            f"{live.base_url}/api/v1/agent-groups",
+            data={"name": "Launch", "members": [made["key_prefix"]]},
+            headers=H,
         )
-        assert stopped.ok, stopped.text()
+        assert group.status == 201, group.text()
+        paused = page.request.patch(
+            f"{live.base_url}/api/v1/agent-chats/{group.json()['id']}",
+            data={"paused": True},
+            headers=H,
+        )
+        assert paused.ok, paused.text()
         page.goto(f"{live.base_url}/agents")
-        chat = _open_chat(page, "Planner")
+        chat = _open_chat(page, "Launch")
         _say(chat, "are you there?")
         status = chat.locator(".ac-mine .ac-status")
         expect(status).to_contain_text("Waiting")

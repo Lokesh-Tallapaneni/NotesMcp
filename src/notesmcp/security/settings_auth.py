@@ -125,7 +125,9 @@ class SettingsAuthMiddleware(Middleware):
             f"{API_PREFIX}/settings/phone-tabs",
         }
     )
-    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
+    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
+        {"/settings/login", "/settings/login/phone", "/settings/logout"}
+    )
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     async def process_request(self, request: Request) -> Response | None:

@@ -108,6 +108,16 @@ def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: 
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
 
+def test_each_task_in_the_waiting_chain_carries_its_ref(client) -> None:  # noqa: F811
+    """Undated chain tasks are in no other Today list; the chain row is where their id shows."""
+    a, b = _make(client, "A"), _make(client, "B")
+    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
+    refs = {i: client.get(f"/api/v1/items/{i}").json()["item"]["ref"] for i in (a, b)}
+    chain = client.get("/api/ui/today/view").json()["holding_up"]
+    assert [(n["id"], n["ref"]) for n in chain] == [(a, refs[a]), (b, refs[b])]
+    assert all(r and r.startswith("#") for r in refs.values())
+
+
 # --- /api/ui/nav/counts ------------------------------------------------------------------------
 
 

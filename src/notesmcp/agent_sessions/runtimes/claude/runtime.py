@@ -6,6 +6,13 @@ session id comes with the events and resumes the conversation after a restart (`
 An ``interrupt`` control request ends the running turn with an error result and keeps the
 process and session (checked against Claude Code 2.1.348). ``initialize`` lists the account's
 models and ``set_model`` changes the model for the next turn, in the same session.
+
+Helper agents (the Agent tool) run inside the turn: ``CLAUDE_CODE_DISABLE_BACKGROUND_TASKS``
+keeps Claude Code from moving them to the background, where they would outlive the turn, ask for
+tools nobody answers and print results into the next one. A helper's own tool calls carry
+``parent_tool_use_id``; ``task_started`` and ``task_notification`` say what it is for and how it
+ended, and its permission questions name it by ``agent_id`` (its task id). Its text is not in
+the stream, so only the agent's own answer is the reply (checked against Claude Code 2.1.349).
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from typing import Any, Final
 
 from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
 from notesmcp.agent_sessions.runtime import (
+    HELPER_TOOLS,
     MCP_SERVER_NAME,
     ModelChoice,
     Progress,
@@ -58,6 +66,11 @@ _GRACE_S: Final = 3.0
 _INIT_S: Final = 60.0
 _STOPPED: Final = "stopped by you"
 _DETAIL_CHARS: Final = 2000
+# Helpers run inside the turn, so the turn ends only when they have (see the module docstring).
+_FOREGROUND_HELPERS: Final = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+_HELPER_ENDS: Final[dict[str, StepOutcome]] = {
+    "completed": "done", "failed": "failed", "stopped": "stopped",
+}  # fmt: skip
 
 
 class ClaudeRuntime:
@@ -67,6 +80,7 @@ class ClaudeRuntime:
         self._config = config
         self._child = ChildProcess()
         self._session_ref = config.session_ref
+        self._fork = config.fork_session
         self._in_turn = False
         self._stopping = False
         self._requests = 0
@@ -76,6 +90,8 @@ class ClaudeRuntime:
         self._model_wanted = config.model
         self._model_in_use = config.model
         self._asker: ToolAsker | None = None
+        # This turn's helpers by task id: what each is for, to name it when it asks for a tool.
+        self._helpers: dict[str, str] = {}
 
     @property
     def session_ref(self) -> str | None:
@@ -88,6 +104,9 @@ class ClaudeRuntime:
     @property
     def pid(self) -> int | None:
         return self._child.pid
+
+    def forks_on_start(self) -> bool:
+        return self._fork
 
     def _program(self) -> tuple[str, ...]:
         return SPEC.require_program(self._config.program)
@@ -114,12 +133,17 @@ class ClaudeRuntime:
             argv += ["--model", cfg.model]
         if self._session_ref:
             argv += ["--resume", self._session_ref]
+            if self._fork:
+                # Claude Code gives the copy a new id, reported with the first events.
+                argv.append("--fork-session")
         return argv
 
     def start(self) -> None:
         argv = self._argv()
         try:
-            self._child.start(argv, cwd=self._config.workdir, env=os.environ)
+            self._child.start(
+                argv, cwd=self._config.workdir, env={**os.environ, **_FOREGROUND_HELPERS}
+            )
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         self._models = self._initialize()
@@ -188,7 +212,11 @@ class ClaudeRuntime:
         name = str(request.get("tool_name") or "")
         call = _tool_call(name, args)
         began = time.monotonic()
-        ask = ToolAsk(ask_label(step_label(name, args)), _detail(args, call))
+        label = ask_label(step_label(name, args))
+        helper = self._helpers.get(str(request.get("agent_id") or ""))
+        if helper:
+            label = f"{label} (helper: {helper})"
+        ask = ToolAsk(label, _detail(args, call))
         decided = answer_tool(decide(self._mode, call, self._config.workdir), self._asker, ask)
         if decided.allow:
             answer: dict[str, Any] = {"behavior": "allow", "updatedInput": args}
@@ -213,7 +241,9 @@ class ClaudeRuntime:
     ) -> TurnResult:
         message = {"type": "user", "message": {"role": "user", "content": text}}
         self._stopping, self._in_turn = False, True
+        self._helpers = {}
         try:
+            self._drop_stale_output()
             self._use_wanted_model()
             try:
                 self._child.write_line(json.dumps(message))
@@ -222,6 +252,43 @@ class ClaudeRuntime:
             return self._read_turn(idle_s=idle_s, cap_s=cap_s, on_progress=on_progress)
         finally:
             self._in_turn = False
+
+    def _drop_stale_output(self) -> None:
+        """Clear what Claude Code printed after the last turn ended, so this turn never takes an
+        old ``result`` as its answer; a tool question from then is refused, since its turn is
+        over and nobody would see the answer."""
+        while True:
+            try:
+                line = self._child.read_line(timeout=0)
+            except ChildExitedError as e:
+                raise TurnError("crashed", _exit_text(e)) from e
+            if line is None:
+                return
+            event = _event(line)
+            if event is None:
+                continue
+            logger.warning(
+                "claude_output_after_turn",
+                extra={"type": event.get("type"), "subtype": event.get("subtype")},
+            )
+            request = event.get("request") or {}
+            if event.get("type") == "control_request" and request.get("subtype") == "can_use_tool":
+                self._deny_stale(event)
+
+    def _deny_stale(self, event: dict[str, Any]) -> None:
+        refusal = {"behavior": "deny", "message": "The turn this belonged to has ended."}
+        reply = {
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": event.get("request_id"),
+                "response": refusal,
+            },
+        }
+        try:
+            self._child.write_line(json.dumps(reply))
+        except ChildExitedError as e:
+            raise TurnError("crashed", _exit_text(e)) from e
 
     def _read_turn(
         self, *, idle_s: float, cap_s: float, on_progress: ProgressSink | None
@@ -247,6 +314,8 @@ class ClaudeRuntime:
                 continue
             if isinstance(event.get("session_id"), str):
                 self._session_ref = event["session_id"]
+                # The copy exists now: a restart resumes it rather than copying again.
+                self._fork = False
             kind = event.get("type")
             if kind == "control_request":
                 if (event.get("request") or {}).get("subtype") == "can_use_tool":
@@ -258,10 +327,18 @@ class ClaudeRuntime:
                 steps.delta(event.get("event") or {})
             elif kind == "assistant":
                 sent_to.update(_send_targets(event))
-                steps.started(_blocks(event, "tool_use"))
+                steps.started(_blocks(event, "tool_use"), _parent(event))
             elif kind == "user":
                 steps.ended(_blocks(event, "tool_result"))
+            elif kind == "system" and event.get("subtype") == "task_started":
+                self._helper_started(event)
+            elif kind == "system" and event.get("subtype") == "task_notification":
+                steps.helper_ended(event)
             elif kind == "result":
+                if self._helpers_open(steps):
+                    # Only a helper moved to the background could still run; its output is
+                    # dropped before the next turn.
+                    logger.warning("claude_turn_ended_with_helpers_running")
                 if event.get("is_error") and self._stopping:
                     raise TurnError("stopped", _STOPPED)
                 if event.get("is_error"):
@@ -271,6 +348,15 @@ class ClaudeRuntime:
                     session_ref=self._session_ref,
                     sent_to=frozenset(sent_to),
                 )
+
+    def _helper_started(self, event: dict[str, Any]) -> None:
+        task = event.get("task_id")
+        if event.get("task_type") == "local_agent" and isinstance(task, str):
+            self._helpers[task] = " ".join(str(event.get("description") or "").split())
+
+    @staticmethod
+    def _helpers_open(steps: _Steps) -> bool:
+        return steps.helpers_running() > 0
 
     def interrupt(self) -> None:
         if not self._in_turn:
@@ -352,6 +438,8 @@ class _Steps:
     def __init__(self, sink: ProgressSink | None) -> None:
         self._sink = sink
         self._labels: dict[str, str] = {}
+        # Helper steps (Agent tool calls) and how each ended, once it has.
+        self._helpers: dict[str, StepOutcome] = {}
 
     def delta(self, stream_event: dict[str, Any]) -> None:
         if self._sink is None or stream_event.get("type") != "content_block_delta":
@@ -362,27 +450,59 @@ class _Steps:
             kind, field = found
             self._sink(Progress(kind, text=str(delta[field])))
 
-    def started(self, tool_uses: list[dict[str, Any]]) -> None:
+    def started(self, tool_uses: list[dict[str, Any]], parent: str = "") -> None:
+        """Tool calls starting: the agent's own, or a helper's when ``parent`` names it."""
         for block in tool_uses:
             step_id = str(block.get("id") or "")
-            if self._sink is None or not step_id or step_id in self._labels:
+            if not step_id or step_id in self._labels:
                 continue
+            name = str(block.get("name") or "")
             given = block.get("input")
-            label = step_label(
-                str(block.get("name") or ""), given if isinstance(given, dict) else {}
-            )
+            label = step_label(name, given if isinstance(given, dict) else {})
             self._labels[step_id] = label
-            self._sink(Progress("step", step_id=step_id, label=label))
+            helper = name in HELPER_TOOLS
+            if helper:
+                self._helpers[step_id] = "running"
+            if self._sink is not None:
+                self._sink(
+                    Progress("step", step_id=step_id, label=label, helper=helper, parent=parent)
+                )
 
     def ended(self, tool_results: list[dict[str, Any]]) -> None:
         for block in tool_results:
             step_id = str(block.get("tool_use_id") or "")
-            if self._sink is None or step_id not in self._labels:
+            if step_id not in self._labels:
                 continue
             outcome: StepOutcome = "failed" if block.get("is_error") else "done"
+            if step_id in self._helpers:
+                if self._helpers[step_id] != "running":
+                    continue  # its task_notification already said how it ended
+                self._helpers[step_id] = outcome
+            self._send_end(step_id, outcome)
+
+    def helper_ended(self, event: dict[str, Any]) -> None:
+        """A helper's ``task_notification``: it finished, failed or was stopped."""
+        step_id = str(event.get("tool_use_id") or "")
+        outcome = _HELPER_ENDS.get(str(event.get("status")))
+        if step_id not in self._helpers or outcome is None:
+            return
+        self._helpers[step_id] = outcome
+        self._send_end(step_id, outcome)
+
+    def helpers_running(self) -> int:
+        return sum(1 for outcome in self._helpers.values() if outcome == "running")
+
+    def _send_end(self, step_id: str, outcome: StepOutcome) -> None:
+        if self._sink is not None:
             self._sink(
                 Progress("step", step_id=step_id, label=self._labels[step_id], outcome=outcome)
             )
+
+
+def _parent(event: dict[str, Any]) -> str:
+    """The helper step (its Agent tool call) an event belongs to, or "" for the agent's own."""
+    parent = event.get("parent_tool_use_id")
+    return parent if isinstance(parent, str) else ""
 
 
 def _blocks(event: dict[str, Any], kind: str) -> list[dict[str, Any]]:

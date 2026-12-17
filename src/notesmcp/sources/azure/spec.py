@@ -19,7 +19,19 @@ def load_azure() -> type[ProviderClass]:
     return AzureSource
 
 
+def _work_item_ref(external_id: str) -> str | None:
+    """A work item reads as ``AB#1234``, the form Azure Boards uses to link one elsewhere."""
+    return f"AB#{external_id}" if external_id.isdigit() else None
+
+
+def _work_item_pattern(ref: str) -> str | None:
+    head, _, number = ref.partition("#")
+    return number if head.upper() == "AB" and number.isdigit() else None
+
+
 AZURE_SPEC = ProviderSpec(
+    item_ref=_work_item_ref,
+    item_ref_pattern=_work_item_pattern,
     order=30,
     name="azure",
     title="Azure DevOps",

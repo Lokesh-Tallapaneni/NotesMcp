@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,8 @@ import app.notesmcp.android.ui.common.CommentDialog
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.ItemRefLinks
+import app.notesmcp.android.ui.common.LocalItemRefs
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
@@ -65,6 +68,7 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.ItemRef
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
@@ -233,7 +237,7 @@ fun LazyListScope.itemContent(
 ) {
     item(key = "headline", contentType = "headline") { Headline(detail, extras.edits) }
     item(key = "actions", contentType = "actions") { actionBar() }
-    notes(detail, extras)
+    notes(detail, extras, onOpenItem)
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }
     tagChips(detail, extras)
@@ -265,7 +269,7 @@ fun LazyListScope.itemContent(
  * is not a link, a box or a button edits them in place; with none, "Add notes…" starts them. A cut-off body is
  * only read here, since saving it would drop the part that was not sent.
  */
-private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras) {
+private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras, onOpenItem: (String) -> Unit) {
     val edits = extras.edits
     val editable = edits.available && !detail.bodyTruncated
     when {
@@ -273,11 +277,15 @@ private fun LazyListScope.notes(detail: ItemDetail, extras: ItemExtras) {
         detail.body.isNotBlank() -> {
             items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
                 val top = Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
-                MarkdownBlockView(
-                    detail.blocks[index],
-                    extras.checklist,
-                    if (editable) top.editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) } else top
-                )
+                // #123 links only where the server named the item, and opens it whether or not it is saved here.
+                val tapped = if (editable) {
+                    top.editsOnTap(R.string.item_edit_notes) { edits.onStart(EditField.BODY) }
+                } else {
+                    top
+                }
+                CompositionLocalProvider(LocalItemRefs provides ItemRefLinks(detail.itemRefs, onOpenItem)) {
+                    MarkdownBlockView(detail.blocks[index], extras.checklist, tapped)
+                }
             }
             if (detail.bodyTruncated) {
                 item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
@@ -335,6 +343,7 @@ private fun Headline(detail: ItemDetail, edits: InlineEdits) {
                 color = AppTheme.colors.ink3
             )
         }
+        detail.ref?.let { ItemRef(it, Modifier.padding(end = Spacing.sm)) }
         if (showsSourceTag(LocalSourceCount.current)) SourceTag(detail.source)
     }
     if (edits.editing == EditField.TITLE) {

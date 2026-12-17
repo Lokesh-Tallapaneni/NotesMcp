@@ -403,10 +403,10 @@ return [
 
 def test_e10_source_chips_name_the_source_and_hide_for_one_source() -> None:
     out = run("""
-var unknown = NM.srcTag("github", "#12");
+var unknown = NM.srcTag("github");
 NM.sourceNames = ["local"];
-var single = NM.srcTag("local", "");
+var single = NM.srcTag("local");
 NM.sourceNames = ["local", "todoist"];
-return [unknown, single, NM.srcTag("todoist", "999").indexOf("999"), NM.srcTag("github", "#12").indexOf("#12") > -1];
+return [unknown, single, NM.srcTag("todoist").indexOf("Todoist") > -1 || NM.srcTag("todoist").indexOf("todoist") > -1];
 """)
-    assert out == ["", "", -1, True]
+    assert out == ["", "", True]

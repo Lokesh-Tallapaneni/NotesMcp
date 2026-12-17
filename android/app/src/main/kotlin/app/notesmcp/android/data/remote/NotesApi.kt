@@ -27,6 +27,8 @@ import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
+import app.notesmcp.android.data.remote.dto.PhoneSignInDto
+import app.notesmcp.android.data.remote.dto.PhoneSignInRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
@@ -58,6 +60,18 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun connectedKeys(): AppResult<ConnectedKeysDto> =
         client.get(Endpoints.AGENT_CONNECTED_KEYS, strategy = ConnectedKeysDto.serializer())
+
+    /** Trades the password and a sign-in code for a key; sent without one, since the phone has none yet. */
+    suspend fun phoneSignIn(password: String, code: String, admin: Boolean): AppResult<PhoneSignInDto> =
+        client.post(
+            Endpoints.PHONE_SIGN_IN,
+            ApiClient.defaultJson.encodeToString(
+                PhoneSignInRequestDto.serializer(),
+                PhoneSignInRequestDto(password, code, admin)
+            ),
+            strategy = PhoneSignInDto.serializer(),
+            authenticated = false
+        )
 
     suspend fun whoami(): AppResult<WhoamiDto> =
         client.get(Endpoints.AGENT_WHOAMI, strategy = WhoamiDto.serializer())

@@ -88,6 +88,10 @@ class Item:
     assignee_id: str | None = None
     # When it was archived; None while it is not.
     archived_at: datetime | None = None
+    # This server's short number (#123), and how a person refers to the item: the source's own
+    # number where it has one ("repo#42", "AB#1234"), else "#123".
+    number: int | None = None
+    ref: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -326,6 +330,11 @@ class ItemQuery:
     due_until: datetime | None = None
     no_due: bool = False
     snoozed_after: datetime | None = None
+    # The item numbered this (#123).
+    number: int | None = None
+    # Items a source's own reference names ("repo#42"): (source, external id LIKE pattern) pairs;
+    # an empty tuple matches nothing, so an unknown reference finds no item.
+    ref_matches: tuple[tuple[str, str], ...] | None = None
     # Keyset cursor: (sort value, id) of the last row already seen, in the query ordering.
     after: tuple[str, str] | None = None
     limit: int = 100
@@ -387,6 +396,8 @@ class ItemQuery:
             "due_until": self.due_until,
             "no_due": self.no_due,
             "snoozed_after": self.snoozed_after,
+            "number": self.number,
+            "ref_matches": self.ref_matches,
             "after": self.after,
             "limit": self.limit,
             "offset": self.offset,

@@ -82,6 +82,7 @@ _KEPT_OR_CASCADED = {
     ("item_changes", "item_id"),
     ("record_item_links", "item_id"),
     ("item_archived_at", "item_id"),
+    ("item_numbers", "item_id"),
 }
 
 
