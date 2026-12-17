@@ -362,3 +362,24 @@ def test_time_waiting_for_the_person_does_not_count_against_the_turn(tmp_path: P
         assert rt.run_turn(ask, idle_s=10, cap_s=2).text == "allow"
     finally:
         rt.stop()
+
+
+def test_a_model_change_while_one_is_being_set_is_sent_next_turn(tmp_path: Path) -> None:
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    sending = rt._control
+
+    def control(request_id: str, request: dict[str, object]) -> dict[str, object]:
+        answer = sending(request_id, request)
+        if request.get("model") == "fake-two":
+            # The person picks another model while the first change is on its way.
+            rt.switch(permission_mode="read-only", model="fake-one")
+        return answer
+
+    rt._control = control  # type: ignore[method-assign]
+    try:
+        rt.switch(permission_mode="read-only", model="fake-two")
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake-two"
+        assert rt.run_turn("MODEL", idle_s=10, cap_s=30).text == "fake-one"
+    finally:
+        rt.stop()

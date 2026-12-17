@@ -18,7 +18,7 @@ from notesmcp.agent_sessions.runtime import (
     TurnError,
     TurnResult,
 )
-from notesmcp.agent_sessions.runtimes._acp import AcpRuntime
+from notesmcp.agent_sessions.runtimes._acp import AcpRuntime, _tool_call
 from notesmcp.agent_sessions.runtimes.hermes.runtime import HermesRuntime
 from tests.agent_sessions.conftest import fake_program
 
@@ -303,3 +303,21 @@ def test_ask_mode_names_the_file_hermes_wants_to_edit(tmp_path: Path) -> None:
         assert asked == [ToolAsk(f"Edit {path}", str(path))]
     finally:
         rt.stop()
+
+
+@pytest.mark.parametrize(
+    ("tool_call", "notesmcp"),
+    [
+        ({"kind": "other", "title": "mcp_notesmcp_send_message"}, True),
+        # A filename or other display text that names the server is not its tool.
+        ({"kind": "edit", "title": "Edit /tmp/notesmcp-outside.txt",
+          "locations": [{"path": "/tmp/notesmcp-outside.txt"}]}, False),
+        ({"kind": "other", "title": "Write notesmcp notes"}, False),
+        ({"kind": "other", "title": "mcp_notesmcp_send_message",
+          "rawInput": {"path": "/tmp/x.txt"}}, False),
+    ],
+)  # fmt: skip
+def test_only_a_notesmcp_tool_by_name_skips_the_permission_check(
+    tool_call: dict[str, object], notesmcp: bool
+) -> None:
+    assert _tool_call(tool_call).notesmcp is notesmcp

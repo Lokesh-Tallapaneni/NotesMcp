@@ -245,15 +245,32 @@ class AgentChatsMixin(AgentMessagesMixin):
             row = await cur.fetchone()
         return str(row["chat_id"]) if row is not None else None
 
-    async def has_queued_in_chat(self, chat_id: str, *, to_prefix: str, from_prefix: str) -> bool:
-        """Whether ``from_prefix`` has messages in ``chat_id`` that ``to_prefix`` has not taken."""
+    async def get_current_turn(self, prefix: str) -> tuple[str, str] | None:
+        """The id and chat of the turn the managed agent with key ``prefix`` is running now."""
         async with self._db.query(
-            "SELECT 1 FROM agent_messages m JOIN agent_message_chat c ON c.message_id = m.id "
-            "WHERE c.chat_id = ? AND m.to_prefix = ? AND m.from_prefix = ? "
-            "AND m.acked_at IS NULL AND c.held IS NULL LIMIT 1",
-            (chat_id, to_prefix, from_prefix),
+            "SELECT t.id, c.chat_id FROM agent_turns t "
+            "JOIN managed_agents a ON a.id = t.agent_id "
+            "JOIN agent_message_chat c ON c.message_id = t.message_id "
+            "WHERE a.key_prefix = ? AND t.outcome = 'working' "
+            "ORDER BY t.started_at DESC LIMIT 1",
+            (prefix,),
         ) as cur:
-            return await cur.fetchone() is not None
+            row = await cur.fetchone()
+        return (str(row["id"]), str(row["chat_id"])) if row is not None else None
+
+    async def list_queued_senders(self, chat_id: str, *, to_prefix: str) -> list[str]:
+        """Who has messages in ``chat_id`` that ``to_prefix`` has not taken yet; a message a
+        running turn took stays unacknowledged until it ends, and is not queued."""
+        async with self._db.query(
+            "SELECT DISTINCT m.from_prefix FROM agent_messages m "
+            "JOIN agent_message_chat c ON c.message_id = m.id "
+            "WHERE c.chat_id = ? AND m.to_prefix = ? AND m.acked_at IS NULL AND c.held IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM agent_turns t WHERE t.outcome = 'working' AND "
+            "(t.message_id = m.id OR EXISTS (SELECT 1 FROM agent_turn_messages tm "
+            "WHERE tm.turn_id = t.id AND tm.message_id = m.id)))",
+            (chat_id, to_prefix),
+        ) as cur:
+            return [str(r["from_prefix"]) async for r in cur]
 
     async def list_unread_chat_rows(self, prefix: str, *, limit: int) -> list[StoredChatMessage]:
         """Unread rows to ``prefix`` that its agent may see and answer now, in inbox order.

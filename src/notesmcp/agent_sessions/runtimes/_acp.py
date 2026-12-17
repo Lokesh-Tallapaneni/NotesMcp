@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Final
@@ -40,6 +41,7 @@ logger = logging.getLogger(__name__)
 _SETUP: Final = Limits(idle_s=60, cap_s=180)
 _DETAIL_CHARS: Final = 2000
 _PATH_KEYS: Final = ("path", "file_path", "filepath")
+_NOTESMCP_TOOL: Final = re.compile(rf"mcp_{MCP_SERVER_NAME}_[a-z][a-z0-9_]*")
 _READ_KINDS: Final = frozenset({"read", "search", "think"})
 _EDIT_KINDS: Final = frozenset({"edit", "delete", "move"})
 _OK_STOPS: Final = frozenset({"end_turn", "max_tokens", "max_turn_requests"})
@@ -52,11 +54,18 @@ _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "
 def _tool_call(tool_call: dict[str, Any]) -> ToolCall:
     """An ACP tool call as the permission policy sees it."""
     kind = str(tool_call.get("kind") or "other")
+    paths = _paths(tool_call)
     return ToolCall(
         kind="read" if kind in _READ_KINDS else "edit" if kind in _EDIT_KINDS else "other",
-        paths=_paths(tool_call),
-        notesmcp=MCP_SERVER_NAME in str(tool_call.get("title") or "").lower(),
+        paths=paths,
+        notesmcp=kind == "other" and not paths and _is_notesmcp_tool(tool_call.get("title")),
     )
+
+
+def _is_notesmcp_tool(title: object) -> bool:
+    """The title is exactly one of this server's MCP tools as ACP names it
+    (``mcp_notesmcp_find_items``); display text such as a filename never is."""
+    return isinstance(title, str) and _NOTESMCP_TOOL.fullmatch(title) is not None
 
 
 def _paths(tool_call: dict[str, Any]) -> tuple[str, ...]:

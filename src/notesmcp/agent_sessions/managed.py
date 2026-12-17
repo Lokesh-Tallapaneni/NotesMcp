@@ -62,6 +62,11 @@ DEFAULT_CAP_S: Final = 900.0
 ASK_WAIT_S: Final = 1800.0
 DENIED_BY_YOU: Final = "The person denied this tool call in the chat. Do without it."
 NO_ANSWER: Final = "The person did not answer within 30 minutes, so this tool call was refused."
+MODE_CHANGED: Final = (
+    "The person changed your permissions while this tool call waited, so it was refused. "
+    "Ask again if you still need it."
+)
+AGENT_STOPPED: Final = "The agent was stopped while this tool call waited, so it was refused."
 DEFAULT_PAIR_LIMIT: Final = 20
 CRASH_LIMIT: Final = 3
 CRASH_WINDOW_S: Final = 300.0
@@ -220,13 +225,13 @@ class ManagedAgent:
         self._pump: ProgressPump | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         # The tool call waiting for the person: its id and the future their answer resolves.
-        self._asking: tuple[str, asyncio.Future[bool]] | None = None
+        self._asking: tuple[str, asyncio.Future[ToolAnswer]] | None = None
         # How long to wait out a usage limit, and whether the sender was told about this one.
         self._limit_wait_s: float | None = None
         self._limit_told = False
-        # Set while no turn runs; a soft stop waits on it.
-        self._between_turns = asyncio.Event()
-        self._between_turns.set()
+        # The running turn's id and the event set when it ends; a soft stop waits on that turn's
+        # own event, never on whichever turn comes next.
+        self._turn: tuple[str, asyncio.Event] | None = None
         self._stop_asked = False
         self.state = "stopped"
 
@@ -243,12 +248,22 @@ class ManagedAgent:
         runtime = self._runtime
         return runtime.models() if isinstance(runtime, Switchable) else None
 
+    @property
+    def current_turn_id(self) -> str | None:
+        """The id of the turn running now, or None between turns."""
+        return self._turn[0] if self._turn is not None else None
+
     def answer_ask(self, ask_id: str, *, allow: bool) -> bool:
         """Settle the tool call ``ask_id`` that waits for the person; False when none does."""
+        answer = ToolAnswer(allow=True) if allow else ToolAnswer(allow=False, reason=DENIED_BY_YOU)
+        return self._settle_ask(answer, ask_id)
+
+    def _settle_ask(self, answer: ToolAnswer, ask_id: str | None = None) -> bool:
+        """Settle the waiting tool call (only ``ask_id`` when given); False when none waits."""
         asking = self._asking
-        if asking is None or asking[0] != ask_id or asking[1].done():
+        if asking is None or asking[1].done() or (ask_id is not None and asking[0] != ask_id):
             return False
-        asking[1].set_result(allow)
+        asking[1].set_result(answer)
         return True
 
     def _ask_from_thread(self, ask: ToolAsk) -> ToolAnswer:
@@ -263,7 +278,7 @@ class ManagedAgent:
         if progress is None or pump is None or self._stop_asked:
             return ToolAnswer(allow=False, reason=DENIED_BY_YOU)
         ask_id = uuid.uuid4().hex[:12]
-        decided: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        decided: asyncio.Future[ToolAnswer] = asyncio.get_running_loop().create_future()
         self._asking = (ask_id, decided)
         at = datetime.now(UTC).isoformat()
         progress.set_asking({"id": ask_id, "label": ask.label, "detail": ask.detail, "at": at})
@@ -272,7 +287,7 @@ class ManagedAgent:
         notify = {"kind": "ask", "author": self._row.name, "text": ask.label, "post": ask_id}
         await self._announce_asking(progress.chat_id, notify)
         try:
-            allow = await asyncio.wait_for(decided, ASK_WAIT_S)
+            answer = await asyncio.wait_for(decided, ASK_WAIT_S)
         except TimeoutError:
             return ToolAnswer(allow=False, reason=NO_ANSWER)
         finally:
@@ -280,8 +295,8 @@ class ManagedAgent:
             progress.set_asking(None)
             await pump.flush_now()
             await self._announce_asking(progress.chat_id, None)
-        logger.info("agent_tool_answered", extra={"agent_id": self.agent_id, "allow": allow})
-        return ToolAnswer(allow=True) if allow else ToolAnswer(allow=False, reason=DENIED_BY_YOU)
+        logger.info("agent_tool_answered", extra={"agent_id": self.agent_id, "allow": answer.allow})
+        return answer
 
     async def _announce_asking(self, chat_id: str, notify: dict[str, str] | None) -> None:
         event: dict[str, object] = {"type": "agent_chat", "chat": chat_id, "change": "asking"}
@@ -295,6 +310,9 @@ class ManagedAgent:
         runtime = self._runtime
         if not isinstance(runtime, Switchable):
             return False
+        if row.permission_mode != self._row.permission_mode:
+            # A call asked under the old permissions must not be allowed under the new ones.
+            self._settle_ask(ToolAnswer(allow=False, reason=MODE_CHANGED))
         self._row = row
         runtime.switch(permission_mode=row.permission_mode, model=_model_of(row))
         return True
@@ -304,21 +322,26 @@ class ManagedAgent:
         progress = self._progress
         return progress.snapshot() if progress is not None else None
 
-    async def stop_turn(self, wait_s: float) -> bool:
-        """Stop the running turn and keep the session; False when the runtime cannot, or the
-        turn did not end within ``wait_s`` (the caller then stops the whole session)."""
-        runtime = self._runtime
-        if self._between_turns.is_set():
+    async def stop_turn(self, wait_s: float, turn_id: str | None = None) -> bool:
+        """Stop the running turn (only ``turn_id`` when given) and keep the session; False when
+        the runtime cannot, or the turn did not end within ``wait_s`` (the caller then stops the
+        whole session). True when that turn is already over."""
+        runtime, turn = self._runtime, self._turn
+        if turn is None or (turn_id is not None and turn[0] != turn_id):
             return True
         if not isinstance(runtime, Interruptible):
             return False
+        ended = turn[1]
         # A turn still being framed checks this before it starts the runtime.
         self._stop_asked = True
         # A runtime waiting on the person reads no stop until that wait ends.
         self.answer_ask(self._asking[0] if self._asking else "", allow=False)
-        await asyncio.to_thread(runtime.interrupt)
         try:
-            await asyncio.wait_for(self._between_turns.wait(), wait_s)
+            # One deadline for sending the interrupt and the turn ending: a child that stopped
+            # reading its input can block the send itself.
+            async with asyncio.timeout(wait_s):
+                await asyncio.to_thread(runtime.interrupt)
+                await ended.wait()
         except TimeoutError:
             logger.warning("agent_stop_not_honoured", extra={"agent_id": self.agent_id})
             return False
@@ -362,6 +385,8 @@ class ManagedAgent:
 
     async def shutdown(self) -> None:
         """Stop the session's process tree; the worker task is already cancelled."""
+        # The turn thread may wait on the person; release it so it does not wait out the ask.
+        self._settle_ask(ToolAnswer(allow=False, reason=AGENT_STOPPED))
         runtime, self._runtime = self._runtime, None
         if runtime is not None:
             await asyncio.to_thread(runtime.stop)
@@ -725,7 +750,8 @@ class ManagedAgent:
         return moment.astimezone(self._host.local_day.zone).strftime("%H:%M")
 
     async def _take(self, batch: Batch) -> tuple[StoredTurn, Batch] | None:
-        """Start a turn on the batch's rows as they are now; None when every row was removed.
+        """Start a turn on the batch's rows as they are now; None when every row was removed or
+        the chat was paused since they were picked.
 
         One write block: an edit or removal of a queued row lands before it (the turn reads the
         new text) or after it (the row is taken and the edit is refused), never in between.
@@ -733,6 +759,10 @@ class ManagedAgent:
         cache = self._host.cache
         async with cache.transaction():
             await self._host.keep_claim()
+            # A pause saved after the rows were picked still holds: no turn starts in it.
+            chat = await cache.get_chat(batch.chat.id)
+            if chat is not None and chat.paused_at is not None:
+                return None
             rows = tuple(await cache.list_unread_rows_by_id([r.id for r in batch.rows]))
             if not rows:
                 return None
@@ -756,7 +786,7 @@ class ManagedAgent:
         if taken is None:
             return
         turn, batch = taken
-        self._between_turns.clear()
+        self._turn = (turn.id, asyncio.Event())
         self._stop_asked = False
         try:
             await self._set_state("working", turn=turn.id)
@@ -775,7 +805,9 @@ class ManagedAgent:
                 await self._turn_done(turn, batch, result)
             await self._announce(batch)
         finally:
-            self._between_turns.set()
+            running, self._turn = self._turn, None
+            if running is not None:
+                running[1].set()
 
     async def _run(self, runtime: Runtime, text: str, turn: StoredTurn, batch: Batch) -> TurnResult:
         """One turn of the runtime, its progress published while it runs and its steps kept."""

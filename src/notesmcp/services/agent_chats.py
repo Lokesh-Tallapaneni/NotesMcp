@@ -343,19 +343,20 @@ async def set_paused(
 
 async def _answering_here(
     cache: UnifiedCache, sup: Supervisor | None, chat_id: str
-) -> tuple[Supervisor, list[StoredManagedAgent]]:
-    """The running supervisor and the agents writing an answer in ``chat_id`` now; one answering
-    in another chat is not listed."""
+) -> tuple[Supervisor, list[tuple[StoredManagedAgent, str]]]:
+    """The running supervisor and the agents writing an answer in ``chat_id`` now, each with
+    that turn's id; one answering in another chat is not listed."""
     if await cache.get_chat(chat_id) is None:
         raise NotFoundError(f"chat not found: {chat_id}")
     if sup is None:
         raise ConflictError("agents run only in the web server (notesmcp --web)")
     agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
-    return sup, [
-        agents[m.prefix]
-        for m in await cache.list_chat_members(chat_id)
-        if m.prefix in agents and await cache.get_current_turn_chat(m.prefix) == chat_id
-    ]
+    answering: list[tuple[StoredManagedAgent, str]] = []
+    for m in await cache.list_chat_members(chat_id):
+        turn = await cache.get_current_turn(m.prefix) if m.prefix in agents else None
+        if turn is not None and turn[1] == chat_id:
+            answering.append((agents[m.prefix], turn[0]))
+    return sup, answering
 
 
 async def answer_ask(
@@ -376,8 +377,10 @@ async def stop_answers(cache: UnifiedCache, sup: Supervisor | None, chat_id: str
     running, stopping = await _answering_here(cache, sup, chat_id)
     if not stopping:
         raise ConflictError("Nothing to stop: no agent is answering in this chat")
-    await asyncio.gather(*(running.stop_answer(a.id) for a in stopping))
-    return [a.name for a in stopping]
+    # Each stop names its turn: an agent that finished here meanwhile and began another chat's
+    # answer goes on.
+    await asyncio.gather(*(running.stop_answer(a.id, turn) for a, turn in stopping))
+    return [a.name for a, _turn in stopping]
 
 
 async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: str) -> list[str]:
@@ -387,17 +390,16 @@ async def send_queued_now(cache: UnifiedCache, sup: Supervisor | None, chat_id: 
     An agent answering in another chat is left alone; your message waits for it there.
     """
     running, answering = await _answering_here(cache, sup, chat_id)
-    stopping = [
-        a
-        for a in answering
-        if await cache.has_queued_in_chat(
-            chat_id, to_prefix=a.key_prefix, from_prefix=chat_routing.LOOPBACK_PREFIX
-        )
-    ]
+    stopping = []
+    for agent, turn in answering:
+        senders = await cache.list_queued_senders(chat_id, to_prefix=agent.key_prefix)
+        # The person writes from this computer or with a person key; either is theirs.
+        if await chat_routing.owners_among(cache, senders):
+            stopping.append((agent, turn))
     if not stopping:
         raise ConflictError("Nothing to send now: no agent here is answering in this chat")
-    await asyncio.gather(*(running.stop_answer(a.id) for a in stopping))
-    return [a.name for a in stopping]
+    await asyncio.gather(*(running.stop_answer(a.id, turn) for a, turn in stopping))
+    return [a.name for a, _turn in stopping]
 
 
 async def set_mode(

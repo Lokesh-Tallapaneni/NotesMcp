@@ -116,12 +116,20 @@ class ChildProcess:
         return item
 
     def close_stdin(self) -> None:
+        """Close the child's input; skipped while a write is stuck in it (a child that stopped
+        reading), since the close would wait behind that write. Killing the process ends both."""
         proc = self._proc
-        if proc is not None and proc.stdin is not None and not proc.stdin.closed:
-            try:
-                proc.stdin.close()
-            except OSError:
-                logger.debug("agent_stdin_close_failed", exc_info=True)
+        if proc is None or proc.stdin is None or proc.stdin.closed:
+            return
+        if not self._write_lock.acquire(blocking=False):
+            logger.debug("agent_stdin_busy_on_close")
+            return
+        try:
+            proc.stdin.close()
+        except OSError:
+            logger.debug("agent_stdin_close_failed", exc_info=True)
+        finally:
+            self._write_lock.release()
 
     def wait_exit(self, timeout: float) -> bool:
         """Wait up to ``timeout`` seconds for the process to end by itself."""

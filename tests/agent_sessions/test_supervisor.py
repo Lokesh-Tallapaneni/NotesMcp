@@ -1149,6 +1149,128 @@ async def test_stop_all_stops_every_answer_in_the_chat(env: Env) -> None:
         await agent_chats.stop_answers(env.cache, sup, group.id)
 
 
+async def test_a_stop_for_a_turn_that_ended_leaves_the_next_answer_alone(env: Env) -> None:
+    script = Script()
+    script.behaviour = stop_when_asked(script, first_turns=2)
+    agent = await env.add_agent("Writer", script, runtime="stoppable")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_writer", "first")
+    await until(lambda: script.texts)
+    first = await env.cache.get_current_turn("nmcp_writer")
+    assert first is not None
+    await env.send("nmcp_peer", "nmcp_writer", "second, from another chat")
+    # The first turn ends by itself and the next one starts before the stop arrives.
+    script.interrupted.set()
+    await until(lambda: len(script.texts) == 2)
+    await sup.stop_answer(agent, first[0])
+    await asyncio.sleep(0.3)
+    assert not script.interrupted.is_set()
+    current = await env.cache.get_current_turn("nmcp_writer")
+    assert current is not None and current[0] != first[0]
+    script.interrupted.set()
+
+
+async def test_send_now_takes_a_person_key_and_stops_only_the_agent_it_waits_for(
+    env: Env,
+) -> None:
+    await env.cache.insert_api_key(
+        prefix="nmcp_phone", secret_sha256=b"x" * 32, label="Phone",
+        created_at="2026-12-12T00:00:00+00:00", scope="admin", expires_at=None, kind="person",
+    )  # fmt: skip
+    _planner, p_script = await _stoppable(env, "Planner", progress=[])
+    _builder, b_script = await _stoppable(env, "Builder", progress=[])
+    sup = env.make_supervisor()
+    await sup.start()
+    group = await agent_chats.create_group(
+        env.cache, name="Team", members=["nmcp_planner", "nmcp_builder"], mode="auto"
+    )
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="go, both of you", reply_to=None,
+    )  # fmt: skip
+    await until(lambda: p_script.texts and b_script.texts)
+    # Queued from the phone, for Planner only; Builder's own request is not queued for it.
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix="nmcp_phone", chat_id=group.id,
+        body="@Planner then this", reply_to=None,
+    )  # fmt: skip
+    assert await agent_chats.send_queued_now(env.cache, sup, group.id) == ["Planner"]
+    await asyncio.sleep(0.3)
+    assert len(b_script.texts) == 1
+    b_script.interrupted.set()
+
+
+async def test_changing_permissions_refuses_the_tool_call_that_waits(env: Env) -> None:
+    script = Script()
+    script.behaviour = asks_first(script)
+    agent = await env.add_agent("Tester", script, runtime="switching", permission_mode="ask")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "run the tests")
+    asking = await _asking(sup, agent)
+    await env.cache.update_managed_agent(agent, permission_mode="read-only")
+    assert await sup.switch(agent)
+    await until(lambda: _done(env, agent, 1))
+    assert [m.body for m in await env.inbox(LOOPBACK_PREFIX)] == [f"denied: {managed.MODE_CHANGED}"]
+    with pytest.raises(ConflictError):
+        await agent_chats.answer_ask(env.cache, sup, asking["chat"], asking["id"], allow=True)
+
+
+@pytest.mark.parametrize("action", ["stop_agent", "restart_agent"])
+async def test_stopping_the_agent_releases_the_tool_call_that_waits(env: Env, action: str) -> None:
+    script = Script()
+    answers: list[str] = []
+    asks = asks_first(script)
+
+    def behaviour(text: str, n: int) -> str:
+        answers.append(asks(text, n))
+        return answers[-1]
+
+    script.behaviour = behaviour
+    agent = await env.add_agent("Tester", script, runtime="switching", permission_mode="ask")
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.send(LOOPBACK_PREFIX, "nmcp_tester", "run the tests")
+    await _asking(sup, agent)
+    await getattr(sup, action)(agent)
+    # The turn's thread does not wait out the 30 minutes for an answer nobody can give.
+    await until(lambda: answers, timeout=5)
+    assert answers[0] == f"denied: {managed.AGENT_STOPPED}"
+
+
+async def test_a_pause_saved_after_messages_were_picked_still_holds(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = await env.add_agent("Planner")
+    await env.add_agent("Builder")
+    group = await agent_chats.create_group(
+        env.cache, name="Team", members=["nmcp_planner", "nmcp_builder"], mode="auto"
+    )
+    picking = managed.ManagedAgent._next_batch
+    paused: list[bool] = []
+
+    async def pick_then_pause(self: managed.ManagedAgent) -> managed.Batch | None:
+        batch = await picking(self)
+        if batch is not None and not paused:
+            # The person's Pause commits between picking the messages and taking them.
+            paused.append(True)
+            await agent_chats.pause(env.cache, group.id)
+        return batch
+
+    monkeypatch.setattr(managed.ManagedAgent, "_next_batch", pick_then_pause)
+    sup = env.make_supervisor()
+    await sup.start()
+    await agent_chats.post_from_owner(
+        env.cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
+        body="@Planner plan it", reply_to=None,
+    )  # fmt: skip
+    await asyncio.sleep(0.8)
+    assert env.scripts["Planner"].texts == []
+    await agent_chats.set_paused(env.cache, sup, group.id)
+    await until(lambda: _done(env, agent, 1))
+
+
 async def test_start_and_restart_agent(env: Env) -> None:
     agent = await env.add_agent("Planner", enabled=False)
     sup = env.make_supervisor()

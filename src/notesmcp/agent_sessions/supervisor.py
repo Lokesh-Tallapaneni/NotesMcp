@@ -254,16 +254,19 @@ class Supervisor:
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
-    async def stop_answer(self, agent_id: str) -> None:
+    async def stop_answer(self, agent_id: str, turn_id: str | None = None) -> None:
         """End the answer the agent is writing for good; it takes the next message.
 
         A runtime that can interrupt a turn stops just the turn and keeps its session (what was
         written is kept); otherwise, or when the turn does not end within ``SOFT_STOP_S``, the
-        session is stopped and started again and the turn's messages show as stopped.
+        session is stopped and started again and the turn's messages show as stopped. With
+        ``turn_id`` only that turn is stopped: when it has ended, a later one goes on.
         """
         await self._require(agent_id)
         entry = self._workers.get(agent_id)
-        if entry is not None and await entry[0].stop_turn(SOFT_STOP_S):
+        if entry is not None and await entry[0].stop_turn(SOFT_STOP_S, turn_id):
+            return
+        if entry is not None and turn_id is not None and entry[0].current_turn_id != turn_id:
             return
         await self._halt(agent_id, STOPPED_BY_YOU, settle=True)
         await self._host.cache.update_managed_agent(agent_id, enabled=True)

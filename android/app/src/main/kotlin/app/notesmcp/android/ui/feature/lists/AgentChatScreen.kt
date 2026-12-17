@@ -401,6 +401,7 @@ private fun Messages(
                         answer,
                         stopFor(answer, chat, agents),
                         pinned = pinned == answer.agentId,
+                        answered = answer.asking?.id?.let { it in state.asksAnswered } == true,
                         onAnswer = { ask, allow -> onEvent(ChatEvent.AnswerAsk(ask, allow)) }
                     )
                 }

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
+import threading
 import time
 
 from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
@@ -65,3 +67,25 @@ def test_kill_tree_kills_grandchild(tmp_path) -> None:
         time.sleep(0.1)
     assert not pid_alive(grandchild)
     assert child.alive is False
+
+
+def test_closing_input_does_not_wait_behind_a_stuck_write(tmp_path) -> None:
+    child = ChildProcess()
+    # A child that never reads: a large write fills the pipe and blocks.
+    child.start([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, env=None)
+
+    def write() -> None:
+        with contextlib.suppress(ChildExitedError):
+            child.write_line("x" * 4_000_000)
+
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    time.sleep(0.5)
+    closing = threading.Thread(target=child.close_stdin, daemon=True)
+    try:
+        closing.start()
+        closing.join(3)
+        assert not closing.is_alive(), "closing the input waited behind the stuck write"
+    finally:
+        child.kill_tree()
+        writer.join(10)

@@ -165,17 +165,19 @@ class ClaudeRuntime:
     def _use_wanted_model(self) -> None:
         """Change to the agent's model before the message, so a refusal ends the turn in words
         before Claude Code starts answering it."""
-        if self._model_wanted == self._model_in_use:
+        wanted = self._model_wanted
+        if wanted == self._model_in_use:
             return
         self._requests += 1
-        model = self._model_wanted or "default"
+        model = wanted or "default"
         answer = self._control(
             f"notesmcp-{self._requests}", {"subtype": "set_model", "model": model}
         )
         if answer.get("subtype") == "error":
             reason = f"{SPEC.label} cannot use the model {model}: {answer.get('error')}"
             raise TurnError("refused", reason)
-        self._model_in_use = self._model_wanted
+        # What this request sent: a change made meanwhile stays wanted for the next turn.
+        self._model_in_use = wanted
 
     def _answer_tool(self, event: dict[str, Any]) -> float:
         """Answer ``can_use_tool`` from the agent's mode, or the person's word in ask mode;

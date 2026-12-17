@@ -413,6 +413,7 @@ internal fun AnswerInProgress(
     answer: LiveAnswer,
     onStop: (() -> Unit)?,
     pinned: Boolean = false,
+    answered: Boolean = false,
     onAnswer: (ToolAsk, Boolean) -> Unit = { _, _ -> }
 ) {
     Column(
@@ -448,17 +449,17 @@ internal fun AnswerInProgress(
             StepRows(answer.steps, answer.moreSteps)
         }
         if (answer.text.isNotEmpty()) LiveText(answer)
-        answer.asking?.let { AskCard(name, it, onAnswer) }
+        answer.asking?.let { AskCard(name, it, answered, onAnswer) }
     }
 }
 
 /**
  * Permissions "Ask me": the tool call this agent waits on, with Deny and Allow. The agent does nothing until
- * you answer; a tapped answer greys both buttons until the next live event takes the card away.
+ * you answer; while an answer is on its way, or once it arrived, both buttons are greyed until the next live event
+ * takes the card away. An answer that failed to send leaves them on, so you can try again.
  */
 @Composable
-private fun AskCard(name: String, ask: ToolAsk, onAnswer: (ToolAsk, Boolean) -> Unit) {
-    var sent by rememberSaveable(ask.id) { mutableStateOf(false) }
+private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (ToolAsk, Boolean) -> Unit) {
     val described = stringResource(R.string.agents_chat_ask_group, name)
     Column(
         Modifier.fillMaxWidth()
@@ -488,14 +489,13 @@ private fun AskCard(name: String, ask: ToolAsk, onAnswer: (ToolAsk, Boolean) -> 
             )
         }
         Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppButton(stringResource(R.string.agents_chat_deny), {
-                sent = true
-                onAnswer(ask, false)
-            }, enabled = !sent)
-            AppButton(stringResource(R.string.agents_chat_allow), {
-                sent = true
-                onAnswer(ask, true)
-            }, style = ButtonStyle.PRIMARY, enabled = !sent)
+            AppButton(stringResource(R.string.agents_chat_deny), { onAnswer(ask, false) }, enabled = !answered)
+            AppButton(
+                stringResource(R.string.agents_chat_allow),
+                { onAnswer(ask, true) },
+                style = ButtonStyle.PRIMARY,
+                enabled = !answered
+            )
         }
     }
 }

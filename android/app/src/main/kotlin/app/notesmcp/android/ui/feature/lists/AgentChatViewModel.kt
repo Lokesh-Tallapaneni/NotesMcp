@@ -107,6 +107,8 @@ data class AgentChatState(
     val steps: Map<String, List<TurnStep>> = emptyMap(),
     /** Posts an action is being sent for, so their buttons wait. */
     val busy: Set<String> = emptySet(),
+    /** Tool calls whose Allow or Deny is on its way or arrived; a failed one leaves the set. */
+    val asksAnswered: Set<String> = emptySet(),
     /** Switching to Auto with this many messages waiting asks whether to send them. */
     val askSendWaiting: Int? = null,
     val notice: ChatNotice? = null,
@@ -291,7 +293,10 @@ class AgentChatViewModel(
             is ChatEvent.RemoveQueued -> perform(event.post, { store.removeQueued(heldId(event.post)) }) {
                 notice(ChatNotice.Kind.REMOVED, preview(event.post.body), undo = { repost(chat, event.post) })
             }
-            is ChatEvent.SendAgain -> perform(event.post, { store.post(chat, event.post.body, event.post.replyTo) }) { }
+            // The picked agents go with it, so it still reaches them after a rename.
+            is ChatEvent.SendAgain -> perform(event.post, {
+                store.post(chat, event.post.body, event.post.replyTo, event.post.mentions)
+            }) { }
             else -> Unit
         }
     }
@@ -307,9 +312,7 @@ class AgentChatViewModel(
             ChatEvent.StopAll -> perform(null, { store.stopAnswers(chat.id) }) {
                 notice(ChatNotice.Kind.STOPPED_ALL, chat.title)
             }
-            is ChatEvent.AnswerAsk -> perform(null, { store.answerAsk(chat.id, event.ask.id, event.allow) }) {
-                notice(if (event.allow) ChatNotice.Kind.ALLOWED else ChatNotice.Kind.DENIED, event.ask.label)
-            }
+            is ChatEvent.AnswerAsk -> answerAsk(chat, event)
             ChatEvent.SendNow -> {
                 val first = state.value.queued.firstOrNull()?.body.orEmpty()
                 perform(null, { store.sendNow(chat.id) }) { notice(ChatNotice.Kind.SENT_NOW, preview(first)) }
@@ -322,6 +325,20 @@ class AgentChatViewModel(
     }
 
     /** Sends one call for [post] (null for the chat), keeps its buttons waiting meanwhile and reads the chat again. */
+    /** One answer per tool call: a second tap waits, and a failure lets you answer again. */
+    private fun answerAsk(chat: Chat, event: ChatEvent.AnswerAsk) {
+        val id = event.ask.id
+        if (id in state.value.asksAnswered) return
+        mutableState.update { it.copy(asksAnswered = it.asksAnswered + id) }
+        viewModelScope.launch {
+            store.answerAsk(chat.id, id, event.allow).errorOrNull()?.let { error ->
+                mutableState.update { it.copy(asksAnswered = it.asksAnswered - id) }
+                fail(error)
+            } ?: notice(if (event.allow) ChatNotice.Kind.ALLOWED else ChatNotice.Kind.DENIED, event.ask.label)
+            refresh()
+        }
+    }
+
     private fun perform(post: ChatPost?, call: suspend () -> AppResult<Unit>, done: () -> Unit) {
         // A second tap while the first is on its way does nothing.
         if (post != null && post.id in state.value.busy) return
@@ -352,7 +369,7 @@ class AgentChatViewModel(
     }
 
     private fun repost(chat: Chat, post: ChatPost) {
-        viewModelScope.launch { store.post(chat, post.body, post.replyTo).errorOrNull()?.let(::fail) }
+        viewModelScope.launch { store.post(chat, post.body, post.replyTo, post.mentions).errorOrNull()?.let(::fail) }
     }
 
     private fun send() {
@@ -436,19 +453,9 @@ class AgentChatViewModel(
     }
 
     private fun progress(event: LiveEvent.AgentProgress) {
-        if (event.done) {
-            mutableState.update { it.copy(answers = it.answers - event.agentId) }
-            refresh()
-            return
-        }
-        var missed = false
-        mutableState.update { current ->
-            val (answers, lost) = current.answers.plusProgress(event, now())
-            missed = lost
-            current.copy(answers = answers)
-        }
-        // Events were lost between this one and the last: the chat's answer so far fills the gap.
-        if (missed) refresh()
+        var reread = false
+        mutableState.update { current -> current.withProgress(event, now()).also { reread = it.second }.first }
+        if (reread) refresh()
     }
 
     private fun showView(view: ChatView) {
@@ -489,6 +496,16 @@ private fun AgentChatState.withMention(name: String): AgentChatState {
         draft = completeMention(draft, name),
         picked = if (member == null) picked else picked + (member.prefix to "@$name")
     )
+}
+
+/**
+ * [event]'s progress merged into the answers being written; the second value says the chat must be read again:
+ * the turn ended, or events were lost between this one and the last (the chat's answer so far fills the gap).
+ */
+private fun AgentChatState.withProgress(event: LiveEvent.AgentProgress, at: Instant): Pair<AgentChatState, Boolean> {
+    if (event.done) return copy(answers = answers - event.agentId) to true
+    val (merged, lost) = answers.plusProgress(event, at)
+    return copy(answers = merged) to lost
 }
 
 /** [page], read with Earlier messages, put before what this chat holds. */

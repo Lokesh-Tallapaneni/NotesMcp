@@ -223,16 +223,28 @@ async def test_failed_answer_offers_send_again(live: Live) -> None:
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
         chat = _open_chat(page, "Planner")
-        _say(chat, "do it")
+        chat_id = page.locator(".ac-row", has_text="Planner").first.get_attribute("data-chat")
+        prefix = chat_id.split(":", 1)[1]
+        # Sent with Planner picked from the @ menu, so a retry must still name Planner.
+        page.evaluate(
+            "([id, p]) => NM.server.agentChats.post(id, {body: 'do it', mentions: [p]})",
+            [chat_id, prefix],
+        )
         failed = chat.locator(".ac-mine.ac-failed", has_text="do it")
         expect(failed.locator(".ac-status")).to_contain_text("Failed: it refused the request")
-        failed.get_by_role("button", name="Send again").click()
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/posts")) as sent:
+            failed.get_by_role("button", name="Send again").click()
         expect(chat.locator(".ac-agent", has_text="re:2")).to_be_visible()
-        return {"mine": chat.locator(".ac-mine", has_text="do it").count()}
+        return {
+            "mine": chat.locator(".ac-mine", has_text="do it").count(),
+            "again": sent.value.post_data_json,
+            "prefix": prefix,
+        }
 
     out = await _browse(live, WIDE, run)
     assert out["errors"] == []
     assert out["mine"] == 2
+    assert out["again"]["mentions"] == [out["prefix"]]
 
 
 async def test_waiting_for_you_queue_sends_declines_with_a_reason_and_sends_all(

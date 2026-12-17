@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.lists
 
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.NoOutbox
 import app.notesmcp.android.data.repository.AgentChatStore
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -132,8 +134,15 @@ class AgentChatScreenTest {
 
         override suspend fun stopAnswers(chatId: String) = ok("stop all")
 
-        override suspend fun answerAsk(chatId: String, askId: String, allow: Boolean) =
-            ok("${if (allow) "allow" else "deny"} $askId")
+        /** While set, answering a tool call fails, as when the phone is offline. */
+        var askFails = false
+
+        override suspend fun answerAsk(chatId: String, askId: String, allow: Boolean): AppResult<Unit> =
+            if (askFails) {
+                AppResult.Failure(AppError.NotFound)
+            } else {
+                ok("${if (allow) "allow" else "deny"} $askId")
+            }
 
         /** While set, a read mark waits for it: a request still on its way to the server. */
         var markGate: CompletableDeferred<Unit>? = null
@@ -436,9 +445,32 @@ class AgentChatScreenTest {
         model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
         assertEquals(ChatNotice.Kind.ALLOWED, model.state.value.notice?.kind)
         assertEquals(listOf("Run npm test"), model.state.value.notice?.words)
+        // One answer per tool call: a second tap on the same card sends nothing.
         model.onEvent(ChatEvent.AnswerAsk(ask, allow = false))
-        assertEquals(listOf("allow k1", "deny k1"), store.calls)
+        model.onEvent(ChatEvent.AnswerAsk(ToolAsk("k2", "Edit app.py", "app.py"), allow = false))
+        assertEquals(listOf("allow k1", "deny k2"), store.calls)
         assertEquals(ChatNotice.Kind.DENIED, model.state.value.notice?.kind)
+    }
+
+    @Test
+    fun `an answer that failed to send can be given again`() {
+        open(view(emptyList()))
+        val ask = ToolAsk("k1", "Run npm test", "npm test")
+        store.askFails = true
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertFalse("k1" in model.state.value.asksAnswered)
+        store.askFails = false
+        model.onEvent(ChatEvent.AnswerAsk(ask, allow = true))
+        assertEquals(listOf("allow k1"), store.calls)
+        assertTrue("k1" in model.state.value.asksAnswered)
+    }
+
+    @Test
+    fun `send again keeps the agents that were picked`() {
+        val stopped = post("m9", "@Planner plan it", status = MessageStatus.STOPPED).copy(mentions = listOf("nmcp_w"))
+        open(view(listOf(stopped)))
+        model.onEvent(ChatEvent.SendAgain(stopped))
+        assertEquals(listOf("post @Planner plan it  [nmcp_w]"), store.calls.filter { it.startsWith("post") })
     }
 
     @Test

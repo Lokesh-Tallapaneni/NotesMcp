@@ -1040,7 +1040,10 @@
         });
       } else if (btn.hasAttribute("data-ac-again")) {
         var ap = view.posts.filter(function (x) { return x.id === btn.getAttribute("data-ac-again"); })[0];
-        did(btn, NM.server.agentChats.post(openId, { body: ap.body, reply_to: ap.reply_to }), "");
+        // The picked agents go with it, so it still reaches them after a rename.
+        var again = { body: ap.body, reply_to: ap.reply_to };
+        if (ap.mentions && ap.mentions.length) again.mentions = ap.mentions;
+        did(btn, NM.server.agentChats.post(openId, again), "");
       }
     });
     function saveQueued(form) {
