@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** `PATCH /agent-chats/{id}` is all or nothing: a refused field (a bad mode, say) no longer leaves a rename or archive from the same request stored behind a 422.
 - **Changed:** syncing every source answers `results` keyed by each source it syncs; a sync still running in the background is `{"github": {"outcome": "running"}, ...}`, no longer a made-up `"all"` key.
 - **Changed:** the steps after the first password are at `/settings/next-steps` (was `/settings/setup`, easy to confuse with `/setup`). The old `/settings/security*` addresses still redirect to their Settings tabs.
 - **Changed:** over HTTP, a query or body argument that repeats a path parameter (`PATCH /items/A` with `item_id: B`) is refused with 422 unless it names the same thing as the path; it used to be ignored. MCP calls, which carry path parameters as arguments, are unchanged.

@@ -267,6 +267,47 @@ async def change_chat(
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
 
 
+async def update_chat(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    sup: Supervisor | None,
+    chat_id: str,
+    *,
+    name: str | None = None,
+    members: list[str] | None = None,
+    archived: bool | None = None,
+    mode: str | None = None,
+    send_waiting: bool = False,
+    paused: bool | None = None,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Apply one edit of a chat: every change lands or, if any is refused, none does.
+
+    A resume through the running supervisor wakes agents at once, so it runs after the rest
+    has committed.
+    """
+    async with cache.transaction():
+        if name is not None or members is not None or archived is not None:
+            await change_chat(
+                cache,
+                chat_id,
+                name=name,
+                members=members,
+                archived=archived,
+                publish_event=publish_event,
+            )
+        if mode is not None:
+            await set_mode(
+                cache, wake, chat_id, mode, send_waiting=send_waiting, publish_event=publish_event
+            )
+        if paused is True:
+            await pause(cache, chat_id, publish_event=publish_event)
+        if paused is False and sup is None:
+            await set_paused(cache, None, chat_id, publish_event=publish_event)
+    if paused is False and sup is not None:
+        await set_paused(cache, sup, chat_id, publish_event=publish_event)
+
+
 async def mark_read(
     cache: UnifiedCache, chat_id: str, *, publish_event: messaging.EventPublisher | None = None
 ) -> None:

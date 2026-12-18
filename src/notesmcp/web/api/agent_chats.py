@@ -93,18 +93,19 @@ async def agent_chats_update(
     """Rename, change members, archive, switch Approve each and Auto, pause or resume."""
     cache, wake = get_cache_and_wake(request)
     publish = get_event_publisher(request)
-    if name is not None or members is not None or archived is not None:
-        await service.change_chat(
-            cache, chat_id, name=name, members=members, archived=archived, publish_event=publish
-        )
-    if mode is not None:
-        send = read_flag(send_waiting, "send_waiting", default=False)
-        await service.set_mode(cache, wake, chat_id, mode, send_waiting=send, publish_event=publish)
-    if paused is True:
-        await service.pause(cache, chat_id, publish_event=publish)
-    if paused is False:
-        sup = app_state.agent_supervisor(request.app)
-        await service.set_paused(cache, sup, chat_id, publish_event=publish)
+    await service.update_chat(
+        cache,
+        wake,
+        app_state.agent_supervisor(request.app),
+        chat_id,
+        name=name,
+        members=members,
+        archived=archived,
+        mode=mode,
+        send_waiting=read_flag(send_waiting, "send_waiting", default=False),
+        paused=paused,
+        publish_event=publish,
+    )
     return _chat(await views.get_chat_summary(cache, chat_id))
 
 

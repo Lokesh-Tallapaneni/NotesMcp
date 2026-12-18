@@ -458,6 +458,23 @@ def test_an_archived_group_refuses_posts_until_restored(server: Server) -> None:
     assert server.post(chat, "hi")["recipients"][0]["prefix"] == "nmcp_amy"
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [{"mode": "sometimes"}, {"members": ["nobody"]}],
+    ids=["bad-mode", "unknown-member"],
+)
+def test_a_refused_change_leaves_the_chat_as_it_was(server: Server, bad: dict[str, Any]) -> None:
+    # A rename in the same PATCH was stored before the refusal and the caller was told 422.
+    server.agent("nmcp_amy", "Builder")
+    chat = server.client.post(
+        GROUPS, json={"name": "Old", "members": ["nmcp_amy"]}, headers=H
+    ).json()["id"]
+    r = server.client.patch(f"{P}/{chat}", json={"name": "New", "archived": True, **bad}, headers=H)
+    assert r.status_code == 422, r.text
+    after = server.client.get(f"{P}/{chat}", headers=H).json()
+    assert (after["title"], after["archived"]) == ("Old", False)
+
+
 def test_a_group_needs_real_agents_and_a_name(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     no_name = server.client.post(GROUPS, json={"name": " ", "members": ["nmcp_amy"]}, headers=H)
