@@ -5,11 +5,9 @@ return type. Veloce serializes ``BaseModel`` returns natively (verified:
 datetime → ISO 8601 with offset, StrEnum → value, ``None`` kept, frozenset
 → list).
 
-Request models: handlers that used to accept ``dict[str, Any]`` or an
-``action: str`` dispatched via runtime if/elif migrate to a typed model
-here. Wins: Swagger shows real field names, bad ``action`` values 422 at
-validation instead of raising from a handler branch, one model parse
-instead of N ``Body(embed=True)`` fields.
+Request models: most handlers take ``Body(embed=True)`` fields; a body
+that a few routes share or that carries its own checks is a model here
+(``ItemQueryRequest``, ``KeyProjectRequest``).
 
 Purpose: single source of truth for the wire shape in both directions. A
 dropped or renamed field surfaces at type-check time instead of runtime.
@@ -248,7 +246,6 @@ from notesmcp.web.schemas.settings import (
     TwoStepStateResponse,
 )
 from notesmcp.web.schemas.sources import (
-    BackendSyncResponse,
     HealthCheckResponse,
     SourceCardResponse,
     SourcesListResponse,
@@ -256,6 +253,7 @@ from notesmcp.web.schemas.sources import (
     SyncResultResponse,
     SyncResultsMapResponse,
     SyncRulesResponse,
+    WebhookAckResponse,
 )
 from notesmcp.web.schemas.tags import (
     TagChangedResponse,
@@ -357,7 +355,6 @@ __all__ = [
     "AttachmentResponse",
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",
-    "BackendSyncResponse",
     "BulkItemError",
     "BulkItemResultResponse",
     "BulkResultResponse",
@@ -526,6 +523,7 @@ __all__ = [
     "TwoStepSetupResponse",
     "TwoStepStateResponse",
     "UpdateStatusResponse",
+    "WebhookAckResponse",
     "WebhookAttemptResponse",
     "WebhookAttemptsResponse",
     "WebhookResponse",

@@ -7,7 +7,7 @@ from typing import Annotated
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core.ids import as_project_id
-from notesmcp.core.paths import API_PREFIX
+from notesmcp.core.paths import project_url
 from notesmcp.services import people as people_service
 from notesmcp.services import projects as projects_service
 from notesmcp.services.item_updates import parse_expected
@@ -106,7 +106,7 @@ async def create_project(
     key = request_idempotency_key(request, idempotency_key)
     project = await svc.create_project(name, as_project_id(parent_id), idempotency_key=key)
     created = serialize_project(project, None)
-    answer_created(f"{API_PREFIX}/projects/{created.id}")
+    answer_created(project_url(str(created.id)))
     return _tagged(created)
 
 

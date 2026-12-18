@@ -3163,7 +3163,8 @@
    "body": [],
    "response": [
     "detail",
-    "ok"
+    "ok",
+    "replay"
    ]
   },
   "PUT /api/v1/projects/{project_id}/star": {

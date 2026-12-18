@@ -75,15 +75,12 @@ class SyncResultsMapResponse(WireModel):
     results: dict[str, SyncResultResponse]
 
 
-class BackendSyncResponse(WireModel):
-    """Per-backend synchronous sync (backends.py routes) with the run's counts."""
+class WebhookAckResponse(WireModel):
+    """A provider webhook was accepted; ``replay`` when this delivery was already handled."""
 
-    ok: bool
-    duration_ms: int
-    items_upserted: int | None = None
-    items_deleted: int | None = None
-    outcome: str | None = None
-    error: str | None = None
+    ok: bool = True
+    detail: str
+    replay: bool = False
 
 
 class SyncRulesResponse(WireModel):

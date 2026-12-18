@@ -20,6 +20,11 @@ def item_url(item_id: str) -> str:
     return f"{API_PREFIX}/items/{quote(item_id, safe='')}"
 
 
+def project_url(project_id: str) -> str:
+    """Where one project is read (the ``Location`` of a create)."""
+    return f"{API_PREFIX}/projects/{quote(project_id, safe='')}"
+
+
 def record_url(record_id: str) -> str:
     """Where one record is read."""
     return f"{API_PREFIX}/records/{quote(record_id, safe='')}"
@@ -41,5 +46,6 @@ __all__ = [
     "attachment_file_url",
     "item_url",
     "media_proxy_url",
+    "project_url",
     "record_url",
 ]

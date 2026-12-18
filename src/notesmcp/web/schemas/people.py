@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.web.schemas._base import WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class PersonResponse(WireModel):
@@ -13,7 +14,7 @@ class PersonResponse(WireModel):
     detail: str | None = None
 
 
-class ProjectPeopleResponse(WireModel):
+class ProjectPeopleResponse(PageFields):
     """A project's people and whether its items can be assigned (``note`` says why not).
 
     ``can_add``: the project keeps its own list, so a new name joins it. One bounded page:
@@ -25,6 +26,4 @@ class ProjectPeopleResponse(WireModel):
     can_assign: bool
     can_add: bool
     note: str | None = None
-    next_cursor: str | None = None
-    limit: int
     total: int

@@ -7,7 +7,7 @@ from veloce import APIRouter, JSONResponse, Request, Response
 from notesmcp.services import webhooks as service
 from notesmcp.web.api.events import _spawn_bg
 from notesmcp.web.deps import Agg
-from notesmcp.web.schemas import ErrorResponse, OkDetailResponse
+from notesmcp.web.schemas import ErrorResponse, WebhookAckResponse
 
 router = APIRouter(tags=["webhooks"])
 # Providers hold these URLs, so they stay outside the API prefix.
@@ -17,7 +17,7 @@ root_routers = (router,)
 @router.post(
     "/webhooks/{source}",
     responses={
-        200: {"model": OkDetailResponse, "description": "delivery accepted (or replay)"},
+        200: {"model": WebhookAckResponse, "description": "delivery accepted (or replay)"},
         400: {"model": ErrorResponse, "description": "signature verification failed"},
         413: {"model": ErrorResponse, "description": "body exceeds the webhook size limit"},
         503: {
@@ -44,13 +44,13 @@ async def webhook_receiver(
         )
     if outcome.replay:
         # Acknowledge so the provider stops retrying.
-        return JSONResponse({"code": "webhook_replay", "message": outcome.detail}, status_code=200)
+        return JSONResponse(WebhookAckResponse(detail=outcome.detail, replay=True).model_dump())
     if outcome.triggered_sync:
         _spawn_bg(request.app, agg.sync_source(source, join_running=True))
         await agg.publish_event(
             {"type": "source_webhook", "source": source, "changed": outcome.changed_item_ids}
         )
-    return JSONResponse(OkDetailResponse(detail=outcome.detail).model_dump())
+    return JSONResponse(WebhookAckResponse(detail=outcome.detail).model_dump())
 
 
 __all__ = ["router"]

@@ -286,7 +286,9 @@ async def test_the_webhook_checks_the_signature_and_ignores_replays(
         accepted = await http.post("/webhooks/acme", content=body, headers=signed)
         assert accepted.status_code == 200, accepted.text
         replay = await http.post("/webhooks/acme", content=body, headers=signed)
-    assert replay.json()["code"] == "webhook_replay"
+    assert replay.status_code == 200
+    assert replay.json()["ok"] is True and replay.json()["replay"] is True
+    assert accepted.json()["replay"] is False
 
 
 class TestAcmeConformance(SourceConformance):

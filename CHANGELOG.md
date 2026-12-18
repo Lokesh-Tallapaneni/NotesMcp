@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** a provider webhook delivered twice answers `{"ok": true, "detail": ..., "replay": true}` instead of a body shaped like an error (`code: webhook_replay`); every accepted delivery carries `replay`.
 - **Changed:** `find_items` and `search_items` answer short body previews (`body_truncated` marks a cut body) unless asked for `compact=false`, like `get_today`, `get_review` and `get_agent_context`. An agent that read whole bodies from a list now asks for them or reads the item.
 - **Added:** `POST /api/v1/record-types/{id}/restore` brings an archived record type and its records back (409 while an active type has taken its name, or the project holds its limit of types); until now an archived type could not be restored.
 - **Breaking (API):** deleting archived items for good is `POST /api/v1/archive/purge` with `{"ids": [...]}` (up to 500) instead of `DELETE /api/v1/archive/items?ids=...`. 500 ids in a query string made a 15 KB request line, which nginx's default 8 KB buffer refuses with 414 behind a reverse proxy. Emptying the whole archive is still `DELETE /api/v1/archive?confirm=EMPTY ARCHIVE`.

@@ -30,7 +30,6 @@ FORMER_NAMES = [
     "AttachmentResponse",
     "AttachmentsListResponse",
     "BackFromSnoozeResponse",
-    "BackendSyncResponse",
     "BulkResultResponse",
     "BurnupPointResponse",
     "ChangeEntryResponse",
