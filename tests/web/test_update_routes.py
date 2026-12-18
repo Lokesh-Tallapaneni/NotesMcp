@@ -10,6 +10,7 @@ from veloce import TestClient
 
 from notesmcp import __version__
 from notesmcp.core.updates import UpdateStatus
+from notesmcp.credentials.master_key import default_config_dir
 
 API = "/api/v1/settings/update"
 
@@ -150,7 +151,13 @@ def test_deleting_the_data_needs_the_typed_count_of_local_items(
     asked = authed_client.post("/api/v1/settings/uninstall", json={"delete_data": True})
     assert asked.status_code == 409
     body = asked.json()
-    assert body["code"] == "confirm_required" and body["details"] == {"items": 2}
+    assert body["code"] == "confirm_required" and body["details"]["items"] == 2
+    settings = authed_client.app.state.service.settings
+    # The dialog names the folders files are deleted from (attachments sit beside the database).
+    assert body["details"]["folders"] == [
+        str(settings.sqlite_path.parent),
+        str(default_config_dir()),
+    ]
     wrong = authed_client.post(
         "/api/v1/settings/uninstall", json={"delete_data": True, "confirm": 3}
     )

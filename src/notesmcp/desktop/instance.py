@@ -20,6 +20,8 @@ from notesmcp.core.paths import API_PREFIX
 
 LOCK_FILE: Final[str] = "notesmcp.lock"
 RUNTIME_FILE: Final[str] = "runtime.json"
+# What a windowed run writes stderr to under ``<data>/logs``, and its one rotated copy.
+LOG_FILES: Final[tuple[str, str]] = ("notesmcp.log", "notesmcp.log.1")
 TOKEN_HEADER: Final[str] = "X-NotesMCP-Desktop"
 _POLL_SECS: Final[float] = 0.1
 
@@ -151,4 +153,13 @@ def hand_over(
     return ask_running(folder, "show", wait_secs=wait_secs, transport=transport)
 
 
-__all__ = ["TOKEN_HEADER", "InstanceLock", "ask_running", "hand_over", "running_port"]
+__all__ = [
+    "LOCK_FILE",
+    "LOG_FILES",
+    "RUNTIME_FILE",
+    "TOKEN_HEADER",
+    "InstanceLock",
+    "ask_running",
+    "hand_over",
+    "running_port",
+]

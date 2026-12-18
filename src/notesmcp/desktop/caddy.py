@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 # The Caddy release scripts/release.py publishes (its own SHA-512 list is checked at pack time).
 CADDY_VERSION: Final[str] = "2.11.9"
+CADDYFILE: Final[str] = "Caddyfile"
+CADDY_LOG: Final[str] = "caddy.log"
 _STOP_WAIT_SECS: Final[float] = 10.0
 
 Fetch = Callable[[str, str, str], bytes]
@@ -153,11 +155,11 @@ class CaddyProcess:
 
     @property
     def log_path(self) -> Path:
-        return self._data / "caddy.log"
+        return self._data / CADDY_LOG
 
     def start(self) -> None:
         self._data.mkdir(parents=True, exist_ok=True)
-        config = self._data / "Caddyfile"
+        config = self._data / CADDYFILE
         config.write_text(
             caddyfile(self._domain, self._upstream_port, internal_ca=self._internal_ca),
             encoding="utf-8",
@@ -207,6 +209,8 @@ class CaddyProcess:
 
 
 __all__ = [
+    "CADDYFILE",
+    "CADDY_LOG",
     "CADDY_VERSION",
     "CaddyProcess",
     "archive_name",

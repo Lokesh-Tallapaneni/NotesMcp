@@ -610,6 +610,11 @@ class Settings(BaseSettings):
         """The database the server opens: NOTESMCP_DATABASE_URL, else the file at sqlite_path."""
         return self._database
 
+    @property
+    def agent_state_root(self) -> Path:
+        """Where each managed agent keeps its per-conversation files, beside the database."""
+        return self.sqlite_path.parent / "agents"
+
     @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:
         if self.attachments_path is None:

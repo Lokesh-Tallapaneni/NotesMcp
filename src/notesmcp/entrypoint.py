@@ -431,7 +431,7 @@ async def _start_agent_supervisor(app: Any, service: Any, settings: Settings) ->
         service,
         wake=wake,
         mcp_url=f"http://127.0.0.1:{settings.web_port}/mcp",
-        state_root=settings.sqlite_path.parent / "agents",
+        state_root=settings.agent_state_root,
     )
     app.state.agent_supervisor = supervisor
     await supervisor.start()

@@ -123,6 +123,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `GET /api/v1/saved-views` requires `scope` and `POST` takes it; a state key the page does not save is refused with a 422 naming `state.<key>` instead of being dropped quietly.
 
 ### Fixed
+
+- Uninstall with "delete my data" deletes only the files NotesMCP made. Before, it removed whole `logs`, `caddy` and attachments folders, so a custom `NOTESMCP_SQLITE_PATH` such as `~/notes.db` took `~/logs` with it, and a custom attachments folder lost every file in it. Agent state folders, which it used to leave behind, are now removed too, and the confirm dialog names the folders it deletes from.
 - Android: Undo on a swiped or ticked task now names it, "Reopened: Pay rent", instead of "1 item updated."
 - Android: a project's target reads as a day, as on the web: "Sat 30 Jan (45 days left)", "(today)" or "(3 days past)". It no longer shows "12:00 am", and a passed target no longer reads "-3 days left".
 - Android item History says what each change did, as the web does: "Priority set to Low", "Due changed to Fri 18 Dec", instead of "Priority changed". The app now reads the diff the history route already sends.

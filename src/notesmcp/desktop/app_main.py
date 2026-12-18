@@ -17,11 +17,10 @@ from pathlib import Path
 from typing import Any, Final
 
 from notesmcp.config import Settings
-from notesmcp.desktop.instance import InstanceLock, ask_running
+from notesmcp.desktop.instance import LOG_FILES, InstanceLock, ask_running
 from notesmcp.desktop.updates import install_pending_update, make_updater
 from notesmcp.logging_setup import configure_logging
 
-_LOG_FILE: Final[str] = "notesmcp.log"
 _LOG_KEEP_BYTES: Final[int] = 5 * 1024 * 1024
 
 
@@ -45,9 +44,9 @@ def _log_to_file_when_windowed(folder: Path) -> None:
     if sys.stderr is not None and sys.stdout is not None:
         return
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / _LOG_FILE
+    path = folder / LOG_FILES[0]
     if path.exists() and path.stat().st_size > _LOG_KEEP_BYTES:
-        path.replace(path.with_suffix(".log.1"))
+        path.replace(folder / LOG_FILES[1])
     stream = path.open("a", encoding="utf-8", buffering=1)
     sys.stderr = sys.stdout = stream
 

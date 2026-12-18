@@ -16,6 +16,7 @@ from veloce import APIRouter, Body, Request
 from notesmcp import __version__
 from notesmcp.core.errors import ConflictError, NotFoundError
 from notesmcp.core.updates import UpdateChannel, UpdateStatus
+from notesmcp.desktop.uninstall import cleaned_folders
 from notesmcp.services import uninstall as uninstall_service
 from notesmcp.web.deps import Agg, needs_person, needs_scope
 from notesmcp.web.schemas import UpdateStatusResponse
@@ -103,6 +104,9 @@ async def settings_uninstall(
     uninstall = _uninstaller(request)
     if uninstall is None:
         raise NotFoundError("uninstalling from Settings is part of the NotesMCP desktop app")
-    await uninstall_service.check_uninstall(agg, delete_data=delete_data, confirm=confirm)
+    folders = [str(folder) for folder in cleaned_folders(agg.settings)]
+    await uninstall_service.check_uninstall(
+        agg, delete_data=delete_data, confirm=confirm, folders=folders
+    )
     # The app stops this server first, so it runs off the event loop, after the answer is sent.
     threading.Timer(_INSTALL_DELAY_SECS, uninstall, args=(delete_data,)).start()

@@ -1697,6 +1697,15 @@ body.v3 :focus-visible {
 .mono {
   font: var(--type-mono-strong);
 }
+/* Uninstall names the folders it deletes from; a long path wraps instead of widening the dialog. */
+.uninstall-folders {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.uninstall-folders li {
+  font: var(--type-code);
+  overflow-wrap: anywhere;
+}
 /* A new API key is read and copied whole: a code font where I, l and 1 differ, wrapped, never cut off. */
 body.v3 .field.key-token {
   width: 100%;
