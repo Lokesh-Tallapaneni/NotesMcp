@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- A webhook receiver's answer is now read only as far as the 500-character excerpt the call log keeps, and asked for uncompressed. A receiver that streams a huge body can no longer make the server buffer all of it on every retry.
+
 - Changing the sign-in password, or Settings › Sign out everywhere, now also ends every phone key that was got by signing in with the password (they never expire); those phones sign in again. Phones paired with the QR code keep their keys, and Settings says so.
 
 - An agent limited to some projects now receives a `[[Title]]` you name in a message only when the item is in its projects, as its tools would. Otherwise it reads that no note or task in its projects has that title.

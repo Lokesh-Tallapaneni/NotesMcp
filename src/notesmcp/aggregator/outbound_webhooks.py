@@ -37,6 +37,8 @@ SECRET_KEY: Final[str] = "secret"
 # After the first try fails, retry after these waits, then give up.
 RETRY_AFTER: Final[tuple[timedelta, ...]] = tuple(timedelta(minutes=m) for m in (1, 5, 15, 30))
 EXCERPT_CHARS: Final[int] = 500
+# A UTF-8 character takes at most 4 bytes.
+_EXCERPT_BYTES: Final[int] = EXCERPT_CHARS * 4
 CHANGES_PER_READ: Final[int] = 500
 SENDS_PER_RUN: Final[int] = 32
 _CONCURRENT_SENDS: Final[int] = 4
@@ -146,6 +148,8 @@ async def send(
     headers = {
         "Content-Type": "application/json",
         "User-Agent": _USER_AGENT,
+        # Only an excerpt is kept and read, so a small compressed answer cannot grow while read.
+        "Accept-Encoding": "identity",
         "X-NotesMCP-Event": event,
         "X-NotesMCP-Delivery": delivery_id,
         "X-NotesMCP-Signature": signature(secret, body),
@@ -159,7 +163,11 @@ async def send(
             request = pinned_request(
                 http, "POST", target, host, port, address, headers=headers, content=body
             )
-            response = await http.send(request)
+            response = await http.send(request, stream=True)
+            try:
+                text = await _excerpt(response)
+            finally:
+                await response.aclose()
     except ValidationError as exc:
         return done(None, "", exc.reason)
     except NotesMCPError as exc:
@@ -168,7 +176,6 @@ async def send(
         return done(None, "", "the receiver did not answer within 10 seconds")
     except httpx.HTTPError as exc:
         return done(None, "", f"could not reach the receiver ({type(exc).__name__})")
-    text = response.text
     if response.is_success:
         return done(response.status_code, text, None)
     if response.is_redirect:
@@ -176,6 +183,16 @@ async def send(
             response.status_code, text, f"redirects are not followed (HTTP {response.status_code})"
         )
     return done(response.status_code, text, f"the receiver answered HTTP {response.status_code}")
+
+
+async def _excerpt(response: httpx.Response) -> str:
+    """The start of the receiver's answer, read no further than an excerpt needs."""
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        data.extend(chunk)
+        if len(data) >= _EXCERPT_BYTES:
+            break
+    return bytes(data[:_EXCERPT_BYTES]).decode(response.encoding or "utf-8", errors="replace")
 
 
 def retry_at(attempt: StoredAttempt, now: datetime) -> datetime | None:

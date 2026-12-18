@@ -388,3 +388,30 @@ async def test_turning_a_webhook_back_on_sends_its_waiting_retries_at_once() -> 
     back = Receiver()
     await _deliver(svc, back, datetime.now(UTC))
     assert len(back.requests) == 10, "the retries do not wait out their minute"
+
+
+async def test_a_huge_answer_is_read_only_as_far_as_its_excerpt() -> None:
+    served: list[int] = []
+
+    async def endless() -> Any:
+        for _ in range(10_000):  # 640 MB if it were all read
+            served.append(1)
+            yield b"x" * 65_536
+
+    def huge(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, content=endless())
+
+    result = await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(huge)
+    )
+    assert result.failure == "the receiver answered HTTP 500"
+    assert result.excerpt == "x" * 500
+    assert len(served) <= 2
+
+
+async def test_the_answer_is_asked_for_uncompressed() -> None:
+    receiver = Receiver()
+    await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(receiver)
+    )
+    assert receiver.requests[0].headers["accept-encoding"] == "identity"
