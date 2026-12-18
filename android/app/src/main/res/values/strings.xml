@@ -695,7 +695,7 @@
     <string name="agents_new_agent_edit">Can edit files</string>
     <string name="agents_new_agent_ask">Ask me</string>
     <string name="agents_new_agent_read_only_note">It reads files and answers; it changes nothing in the folder.</string>
-    <string name="agents_new_agent_edit_note">It may edit files in the working folder, without asking.</string>
+    <string name="agents_new_agent_edit_note">It may edit files in the working folder, without asking, but not the folder\'s agent or git settings.</string>
     <string name="agents_new_agent_ask_note">It reads files in the working folder on its own and asks you in the chat before anything else. No answer in 30 minutes means no.</string>
     <string name="agents_new_agent_full_here_only">Full access (run any command) can be given only on the server’s computer.</string>
     <string name="agents_new_agent_more">More options</string>

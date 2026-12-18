@@ -228,7 +228,8 @@ def test_a_mode_note_says_when_the_runtime_runs_commands_without_asking() -> Non
     claude = {"runtime_label": "Claude Code", "asks_before_commands": True}
     note = sessions(f"NM.agentSessions.modeNote('edit', {json.dumps(hermes)})")
     assert note == (
-        "It may edit files in the working folder, without asking. Hermes Agent runs commands "
+        "It may edit files in the working folder, without asking, but not the folder's agent or git "
+        "settings. Hermes Agent runs commands "
         "and code without asking, so this limits only its file edits."
     )
     assert "without asking, so" not in sessions(
