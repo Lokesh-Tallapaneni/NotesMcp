@@ -26,6 +26,7 @@ from notesmcp.config import Settings, reveal
 from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.paths import UI_PREFIX
 from notesmcp.core.ulid import new_ulid
+from notesmcp.mcp_argument_types import argument_slots, check_argument_types
 from notesmcp.security.actions import SERVER_WIDE, actions_for
 from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
@@ -130,6 +131,8 @@ class _RouteArguments:
     scope: str | None
     # The route's name in a key's action list; the page read models count as reading.
     action: str
+    # The handler slots tool arguments bind to, type-checked before Veloce binds them.
+    slots: tuple[Any, ...]
 
 
 def _boolean_arguments(schema: dict[str, Any], body: frozenset[str]) -> frozenset[str]:
@@ -174,6 +177,7 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
             has_body,
             declared_scope(info.dependencies or ()),
             "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
+            argument_slots(plan.slots),
         )
     return table
 
@@ -183,8 +187,8 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
     parameters of routes under ``api_prefixes`` (page URLs keep theirs for the browser).
 
     A route's declared scope and the key's projects and actions are checked first, so a key
-    without permission learns nothing about the arguments (Veloce binds and type-checks the body
-    only after this hook).
+    without permission learns nothing about the arguments. An MCP call's argument types are
+    checked here too: Veloce would refuse them later, but as plain text.
     """
     table: dict[tuple[str, str], _RouteArguments] = {}
 
@@ -224,6 +228,8 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             )
         if from_json:
             _require_booleans(route.booleans, supplied)
+        if request.is_mcp:
+            check_argument_types(route.slots, supplied)
 
 
 def _require_booleans(names: frozenset[str], supplied: dict[str, Any]) -> None:
