@@ -124,6 +124,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- With the web server and AI tools (stdio sessions) open on the same database, each process ran its own timed syncs and scheduled jobs: the providers were called once per process, and jobs such as webhook delivery and pruning ran several times. One process now does that work, and when it ends another takes over within a tick. A sync you ask for still runs in your own session.
+
 - Editing or completing an item from GitHub, Notion, Azure DevOps, Todoist or a file store no longer waits for that source's sync. A write used to wait for the whole run, two minutes or more on a slow provider. A sync that read the item before your change now leaves it alone, so the change is never undone, and the next sync brings in the source's copy. A whole sync run, deletion sweeps included, now stops after 15 minutes, and the source card says so.
 
 - Every read in the app could freeze while a write ran. Seventeen cache methods (tag rename, merge, delete and restore, provider tag reconcile, agent chat posts, link and dependency replacement, purges, a refusal log entry and a few more) borrowed one of the four read connections and then waited for the write lock. Four of them during a sync took every reader. They now run on the writer, and a test fails when a writing method does not. A read that cannot get a reader now gives up after 10 seconds with an error, as on Postgres, instead of waiting for ever.

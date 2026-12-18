@@ -16,6 +16,7 @@ import aiosqlite
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.storage.base import DriverBase
 from notesmcp.storage.contract import Backend, Cursor, Params, Row
+from notesmcp.storage.file_lock import FileLock
 from notesmcp.storage.sqlite.errors import translate
 from notesmcp.storage.sqlite.functions import register_functions
 from notesmcp.storage.sqlite.search import SqliteSearch
@@ -24,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 # Reader connections for a file database; more concurrent reads wait for a free one.
 READER_CONNECTIONS = 4
+# Beside the database file: held by the one process that runs the timed syncs and the jobs.
+BACKGROUND_LOCK_SUFFIX = ".background.lock"
 
 _TRANSACTION_CONTROL = frozenset(
     {"BEGIN", "BEGIN TRANSACTION", "COMMIT", "COMMIT TRANSACTION", "END", "END TRANSACTION"}
@@ -112,6 +115,7 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         self.path = path
         self._on_connect = on_connect
         self._keep_migration_backups = keep_migration_backups
+        self._background: FileLock | None = None
 
     @property
     def in_memory(self) -> bool:
@@ -128,6 +132,23 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         if not self.in_memory:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         await super().open()
+
+    @property
+    def background_lock_path(self) -> Path:
+        return Path(f"{self.path}{BACKGROUND_LOCK_SUFFIX}")
+
+    def claim_background_work(self) -> bool:
+        """Held through a lock file beside the database; kept until :meth:`close`."""
+        if self.in_memory or self._background is not None:
+            return True
+        self._background = FileLock.acquire(self.background_lock_path)
+        return self._background is not None
+
+    async def close(self) -> None:
+        await super().close()
+        if self._background is not None:
+            self._background.release()
+            self._background = None
 
     def _reader_count(self) -> int:
         return 0 if self.in_memory else READER_CONNECTIONS
@@ -278,4 +299,4 @@ async def _close_snapshot(conn: aiosqlite.Connection) -> None:
     await conn.close()
 
 
-__all__ = ["READER_CONNECTIONS", "SqliteDatabase", "split_statements"]
+__all__ = ["BACKGROUND_LOCK_SUFFIX", "READER_CONNECTIONS", "SqliteDatabase", "split_statements"]

@@ -68,7 +68,7 @@ Source selection: `NOTESMCP_SOURCES` (comma list; unset means every registered s
 
 Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default: this computer's zone, UTC when it cannot be found) through `LocalDay` (`core/clock.py`; `agg.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
 
-Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`).
+Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`). Stdio sessions may still open the same SQLite file beside `--web`; only one process per database runs the timed syncs and scheduled jobs (`Database.claim_background_work`: a lock file `<db>.background.lock` on SQLite, the server's advisory lock on Postgres), asked again on every tick so another takes over when it ends, and the others run only syncs asked for in them.
 
 ### Tests
 

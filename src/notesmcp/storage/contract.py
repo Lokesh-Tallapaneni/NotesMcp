@@ -150,6 +150,15 @@ class Database(Protocol):
         """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
         ...
 
+    def claim_background_work(self) -> bool:
+        """Whether this process runs the timed syncs and scheduled jobs for this database.
+
+        One process does at a time, so stdio sessions and a web server on the same database do
+        not each call the providers and run the jobs. Never blocks; asked again on every tick,
+        so another process takes over when the one doing the work ends.
+        """
+        ...
+
 
 __all__ = [
     "Backend",

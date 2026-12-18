@@ -168,6 +168,10 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     def search(self) -> PostgresSearch:
         return PostgresSearch(self)
 
+    def claim_background_work(self) -> bool:
+        """Always: ``open`` already holds the lock that keeps every other server off this one."""
+        return True
+
     def index_hint(self, index: str) -> str:
         # Postgres has no per-query index hint; its planner picks from the statistics.
         return ""

@@ -23,6 +23,7 @@ from notesmcp.credentials.master_key import default_config_dir
 from notesmcp.desktop import autostart
 from notesmcp.desktop.caddy import CADDY_LOG, CADDYFILE, caddy_dir
 from notesmcp.desktop.instance import LOCK_FILE, LOG_FILES, RUNTIME_FILE
+from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,8 @@ def owned_paths(settings: Settings) -> list[Path]:
     config = default_config_dir()
     caddy = caddy_dir(data)
     agents = settings.agent_state_root
-    paths = [db, Path(f"{db}-wal"), Path(f"{db}-shm"), *data.glob(f"{db.name}.pre-migrate-*.bak")]
+    paths = [db, Path(f"{db}-wal"), Path(f"{db}-shm"), Path(f"{db}{BACKGROUND_LOCK_SUFFIX}")]
+    paths += data.glob(f"{db.name}.pre-migrate-*.bak")
     paths += [data / RUNTIME_FILE, data / LOCK_FILE, *(data / "logs" / n for n in LOG_FILES)]
     paths += [caddy / CADDYFILE, caddy / CADDY_LOG, *(caddy / tree for tree in _CADDY_TREES)]
     paths += [

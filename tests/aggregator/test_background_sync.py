@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -234,4 +235,43 @@ async def test_a_failing_archive_purge_does_not_stop_the_syncs(  # type: ignore[
         assert src.sync_calls == 1
         assert "scheduled_job_failed" in caplog.text
     finally:
+        await cache.close()
+
+
+@pytest.mark.sqlite_only(reason="another process is stood in for by the SQLite claim file")
+@pytest.mark.asyncio
+async def test_a_process_without_the_background_work_runs_only_what_it_was_asked(  # type: ignore[no-untyped-def]
+    tmp_path, monkeypatch
+) -> None:
+    from notesmcp.aggregator.background_sync import BackgroundSync
+    from notesmcp.storage.file_lock import FileLock
+    from notesmcp.storage.sqlite.driver import BACKGROUND_LOCK_SUFFIX
+
+    stale = datetime.now(UTC) - timedelta(seconds=2000)
+    due = _FakeSource("github", last_sync_at=stale)
+    asked = _FakeSource("todoist", last_sync_at=datetime.now(UTC))
+    svc, cache = await _make_service(
+        tmp_path,
+        {"github": due, "todoist": asked},
+        {"github_stale_secs": 600, "github_ratelimit_floor": 0, "todoist_ratelimit_floor": 0},
+    )
+    jobs_run: list[object] = []
+
+    async def run_due_jobs(now, *, wanted):  # type: ignore[no-untyped-def]
+        jobs_run.append(now)
+        return []
+
+    monkeypatch.setattr(svc, "run_due_jobs", run_due_jobs)
+    elsewhere = FileLock.acquire(Path(f"{tmp_path / 'u.db'}{BACKGROUND_LOCK_SUFFIX}"))
+    assert elsewhere is not None
+    try:
+        bg = BackgroundSync(service=svc)
+        bg.sync_soon("todoist")
+        await bg._tick()
+        assert (due.sync_calls, asked.sync_calls, jobs_run) == (0, 1, [])
+        elsewhere.release()  # the other process ended: this one takes over on its next tick
+        await bg._tick()
+        assert due.sync_calls == 1 and len(jobs_run) == 1
+    finally:
+        elsewhere.release()
         await cache.close()

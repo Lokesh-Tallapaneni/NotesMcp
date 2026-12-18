@@ -34,6 +34,8 @@ class BackgroundSync:
         self._woken = asyncio.Event()
         self._requested: set[str] = set()
         self._jobs_requested: set[str] = set()
+        # Whether this process held the database's background work on the last tick.
+        self._owner: bool | None = None
 
     def start(self) -> None:
         if self._task is not None:
@@ -80,16 +82,28 @@ class BackgroundSync:
 
     async def _tick(self) -> None:
         now = self._service.clock()
-        names = set(self._service.due_sources(now)) | self._requested
-        self._requested.clear()
+        requested, self._requested = self._requested, set()
         jobs = frozenset(self._jobs_requested)
         self._jobs_requested.clear()
+        if not self._runs_background_work():
+            # Another process on this database syncs on a timer and runs the jobs; a sync asked
+            # for here (a source connected in this session) still runs.
+            await asyncio.gather(*(self._sync_one(name) for name in sorted(requested)))
+            return
+        names = set(self._service.due_sources(now)) | requested
         # Sources are independent, so their network syncs overlap, as sync_all does; due jobs run
         # beside them, and a failing job is logged without stopping a sync.
         await asyncio.gather(
             self._run_jobs(now, jobs),
             *(self._sync_one(name) for name in sorted(names)),
         )
+
+    def _runs_background_work(self) -> bool:
+        owner = self._service.cache.claim_background_work()
+        if owner != self._owner:
+            self._owner = owner
+            logger.info("background_work_here" if owner else "background_work_in_another_process")
+        return owner
 
     async def _run_jobs(self, now: datetime, wanted: frozenset[str]) -> None:
         try:

@@ -102,6 +102,10 @@ class CacheBase(CacheHost):
             return cast(Any, self._db).connection()
         return SqlConsole(self._db)
 
+    def claim_background_work(self) -> bool:
+        """Whether this process runs the timed syncs and jobs for the database (one does)."""
+        return self._db.claim_background_work()
+
     async def backup_to(self, dest: Path) -> None:
         """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
         await self._db.backup_to(dest)
