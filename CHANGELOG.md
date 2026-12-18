@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Updates are harder to tamper with. A release whose signed manifest names another version, or one that is not newer than the running version, is refused, so a feed can no longer roll NotesMCP back to an older signed release. The package is checked against its signed manifest again just before it installs (also at a server's install hour), and on Linux an update is refused while other users could change the folder it waits in. An update source on plain `http://` is refused unless it is on this computer.
+
 - Changing a source's sign-in (Settings › Sources › Save) and the master key now need a person's key, like disconnecting a source already did. An agent with an admin key could point a source at another account, so what agents wrote went there.
 
 - Uninstalling NotesMCP and deleting its data can only be done at the computer it runs on; a phone or a stolen phone key can no longer erase the notes. Settings no longer offers the box on another device. Deleting an agent, on the other hand, now works from any device, so a person away from the computer can remove an agent that misbehaves; changing one still needs the computer.

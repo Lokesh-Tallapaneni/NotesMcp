@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -42,6 +45,16 @@ def _is_github(source: str) -> bool:
     return source.startswith("https://github.com/")
 
 
+_LOOPBACK_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _require_https(url: str) -> None:
+    """Plain http is only for a test feed on this computer: anyone on the path could change it."""
+    parts = urlsplit(url)
+    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+        raise ReleaseVerificationError(f"the update source must use https, not {url}")
+
+
 def fetch_release_file(source: str, version: str, name: str) -> bytes:
     """A file of release ``version`` from the update source: a folder, an http feed or GitHub."""
     what = "the release manifest" if name.startswith("release-manifest") else name
@@ -52,11 +65,61 @@ def fetch_release_file(source: str, version: str, name: str) -> bytes:
             raise ReleaseVerificationError(f"{what} is missing from the release ({exc})") from exc
     base = source.rstrip("/")
     url = f"{base}/releases/download/v{version}/{name}" if _is_github(source) else f"{base}/{name}"
+    _require_https(url)
     response = httpx.get(url, follow_redirects=True, timeout=_FETCH_TIMEOUT)
+    _require_https(str(response.url))  # a redirect may not drop to plain http either
     if response.status_code == 404:
         raise ReleaseVerificationError(f"{what} is missing from the release")
     response.raise_for_status()
     return response.content
+
+
+def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
+    """SemVer order: numbers first, and a pre-release (``1.3.0-beta.1``) before its release."""
+    core, _, pre = version.partition("+")[0].partition("-")
+    try:
+        numbers = tuple(int(part) for part in core.split("."))
+    except ValueError as exc:
+        raise ReleaseVerificationError(f"{version!r} is not a release version") from exc
+    return numbers, 0 if pre else 1, pre
+
+
+def require_newer_release(manifest: Mapping[str, Any], offered: str, current: str) -> None:
+    """Refuse a manifest signed for another release, and any release that is not newer.
+
+    The feed names the version; only the manifest's is signed, so a feed cannot pass an older
+    signed release off as new and roll the install back.
+    """
+    signed = str(manifest["version"])
+    if signed != offered:
+        raise ReleaseVerificationError(
+            f"the release manifest is for {signed}, not the offered {offered}"
+        )
+    if _version_key(signed) <= _version_key(current):
+        raise ReleaseVerificationError(f"{signed} is not newer than the running {current}")
+
+
+def unsafe_folder(info: os.stat_result, uid: int) -> bool:
+    """Whether someone else could swap a file in this folder: owned by another user, or open to
+    writes by group or others (a sticky folder such as /tmp keeps their hands off our files)."""
+    if info.st_uid not in (uid, 0):
+        return True
+    shared = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    return bool(shared) and not info.st_mode & stat.S_ISVTX
+
+
+def secure_packages_dir(packages: Path) -> None:
+    """Close this account's package folders to others, then refuse any folder above them that
+    another user could change between the check and the install (POSIX only)."""
+    if sys.platform == "win32":
+        return  # %LocalAppData% is the user's own
+    uid = os.getuid()
+    for folder in (packages, packages.parent):
+        if folder.exists() and folder.stat().st_uid == uid:
+            folder.chmod(0o700)
+    for folder in (packages, *packages.parents):
+        if folder.exists() and unsafe_folder(folder.stat(), uid):
+            raise ReleaseVerificationError(f"other users can change {folder}")
 
 
 def default_packages_dir() -> Path:
@@ -150,7 +213,9 @@ class Updater:
         try:
             signed = self._fetch_manifest(version)
             manifest = verify_manifest(signed, self._public_key)
+            require_newer_release(manifest, version, current)
             self._manager.download_updates(info)
+            secure_packages_dir(self._packages)
             verify_file(manifest, asset.FileName, self._packages / asset.FileName)
         except ReleaseVerificationError as exc:
             logger.error("update %s refused: %s", version, exc.reason)
@@ -179,8 +244,30 @@ class Updater:
             raise ConflictError("no verified update to install", details={"reason": "no_update"})
         await asyncio.to_thread(self._install, self._ready)
 
+    def _verified_again(self, name: str) -> bool:
+        """Check the package against its signed manifest once more, just before it installs."""
+        package = self._packages / name
+        try:
+            secure_packages_dir(self._packages)
+            manifest = verify_manifest(self._saved_manifest.read_bytes(), self._public_key)
+            require_newer_release(manifest, str(manifest["version"]), self._status.current)
+            verify_file(manifest, name, package)
+        except (OSError, ReleaseVerificationError) as exc:
+            reason = exc.reason if isinstance(exc, ReleaseVerificationError) else str(exc)
+            logger.error("update %s not installed: %s", name, reason)
+            package.unlink(missing_ok=True)
+            self._ready = None
+            self._status = replace(self._status, downloaded=False, refused=reason)
+            return False
+        return True
+
     def _install(self, asset: Any) -> bool:
-        """Install ``asset`` and exit; False (and still running) when a service could not."""
+        """Install ``asset`` and exit; False (and still running) when it was refused or a service
+        could not install it."""
+        # ``asset`` is an UpdateInfo after a check, a VelopackAsset when pending at start.
+        name = getattr(asset, "TargetFullRelease", asset).FileName
+        if not self._verified_again(name):
+            return False
         if self._apply_now is None:
             self._manager.wait_exit_then_apply_updates(
                 asset, silent=self._headless, restart=not self._headless
@@ -189,8 +276,6 @@ class Updater:
             return True
         # systemd stops whatever is left in the unit once this process exits, so the install
         # finishes before the exit, and systemd (not Velopack) starts the new version.
-        # ``asset`` is an UpdateInfo after a check, a VelopackAsset when pending at start.
-        name = getattr(asset, "TargetFullRelease", asset).FileName
         package = self._packages / name
         try:
             self._apply_now(package)
@@ -209,14 +294,6 @@ class Updater:
         """Install a download left from the last run, only if it still matches its signed list."""
         pending = self._manager.get_update_pending_restart()
         if pending is None:
-            return False
-        package = self._packages / pending.FileName
-        try:
-            manifest = verify_manifest(self._saved_manifest.read_bytes(), self._public_key)
-            verify_file(manifest, pending.FileName, package)
-        except (OSError, ReleaseVerificationError) as exc:
-            logger.error("pending update %s not installed: %s", pending.FileName, exc)
-            package.unlink(missing_ok=True)
             return False
         return self._install(pending)
 
