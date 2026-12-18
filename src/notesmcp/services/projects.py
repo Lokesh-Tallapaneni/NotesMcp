@@ -16,6 +16,7 @@ from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
     parse_time,
+    require_project,
     tag_names,
     task_row,
 )
@@ -60,7 +61,10 @@ async def update_project(
         raise ValidationError(field="name", reason="a project needs a name")
     if parent_id == "":
         raise ValidationError(field="parent_id", reason="null moves it to the top level")
-    when = project_updates.parse_target(agg, target) if "target" in sent else None
+    if "target" in sent:
+        project_updates.parse_target(agg, target)
+        # Before any write, so a refused target never leaves a renamed project behind.
+        await require_project(agg, project_id, "write")
     moves = {"parent_id": as_project_id(parent_id)} if "parent_id" in sent else {}
     if "name" in sent or moves:
         project = await agg.update_project(
@@ -73,8 +77,7 @@ async def update_project(
     else:
         project = await agg.get_project(ProjectId(project_id))
     if "target" in sent:
-        await agg.cache.set_project_target(project_id, when)
-        return ProjectWithTarget(project, when.isoformat() if when is not None else None)
+        return ProjectWithTarget(project, await project_updates.set_target(agg, project_id, target))
     return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
 
 

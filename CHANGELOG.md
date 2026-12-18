@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- A key that may only read a project can no longer change its target date by sending only `target` in `PATCH /api/v1/projects/{id}`; the write check now runs before anything is written.
+
 - `config.toml` is now written readable by its owner only (0600), like `master.key`; it may hold a provider's token. Before, every save from Settings or `--setup` reset it to the default (usually world-readable), even after you had tightened it. NotesMCP also logs a warning, with the `chmod` to run, when the file holds a secret and other users can read it.
 
 - Updates are harder to tamper with. A release whose signed manifest names another version, or one that is not newer than the running version, is refused, so a feed can no longer roll NotesMCP back to an older signed release. The package is checked against its signed manifest again just before it installs (also at a server's install hour), and on Linux an update is refused while other users could change the folder it waits in. An update source on plain `http://` is refused unless it is on this computer.
