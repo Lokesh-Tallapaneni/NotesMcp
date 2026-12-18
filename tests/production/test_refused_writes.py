@@ -26,7 +26,7 @@ def _item(client: TestClient) -> str:  # noqa: F811
 
 
 def _refusals(client: TestClient) -> list[dict]:  # noqa: F811
-    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    events = client.get("/api/v1/changes", headers=H).json()["items"]
     return [e for e in events if e["refused"]]
 
 
@@ -58,7 +58,7 @@ def test_a_refused_archive_is_logged_as_the_edit_it_was(client: TestClient) -> N
 def test_a_refusal_is_not_a_pending_review(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     client.patch(f"/api/v1/items/{item}", json={"done": True}, headers=_reader(client))
-    assert client.get("/api/v1/inbox/changes", headers=H).json()["items"] == []
+    assert client.get("/api/v1/changes?review=pending", headers=H).json()["items"] == []
     assert client.get("/api/ui/nav/counts", headers=H).json()["review"] == 0
 
 

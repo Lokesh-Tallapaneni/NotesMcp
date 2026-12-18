@@ -46,8 +46,23 @@ class NotesApiQueriesTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("inbox_changes")))
         assertTrue(api.inbox() is AppResult.Success)
         val request = server.takeRequest()
-        assertEquals("/api/v1/inbox/changes", request.requestUrl!!.encodedPath)
+        assertEquals("/api/v1/changes", request.requestUrl!!.encodedPath)
+        assertEquals("pending", request.requestUrl!!.queryParameter("review"))
         assertEquals("500", request.requestUrl!!.queryParameter("limit"))
+    }
+
+    @Test
+    fun `an item's history and the activity feed read the same change log`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("item_history")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("activity_feed")))
+        assertTrue(api.itemHistory("01ITEM") is AppResult.Success)
+        assertTrue(api.activity() is AppResult.Success)
+        val history = server.takeRequest().requestUrl!!
+        val activity = server.takeRequest().requestUrl!!
+        assertEquals("/api/v1/changes", history.encodedPath)
+        assertEquals("01ITEM", history.queryParameter("item_id"))
+        assertEquals("/api/v1/changes", activity.encodedPath)
+        assertEquals("30", activity.queryParameter("days"))
     }
 
     @Test

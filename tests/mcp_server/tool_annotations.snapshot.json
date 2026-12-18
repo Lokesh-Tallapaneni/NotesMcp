@@ -221,12 +221,6 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
-  "list_item_history": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "list_links": {
     "readOnlyHint": true,
     "destructiveHint": false,

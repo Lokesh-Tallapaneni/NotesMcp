@@ -49,7 +49,7 @@ async def test_s02_undoing_the_change_removes_the_mark_and_the_count(
     item = await agg.add_item(title="agent did this", is_task=True)
     with acting_as(AGENT):
         await agg.mark_done(item.id)
-    (change,) = await agg.cache.list_unreviewed_changes(limit=10)
+    (change,) = await agg.cache.list_changes(pending_review=True, limit=10)
     await agg.revert_change(int(change["id"]))
     week = (await today.today_view(agg))["week"]
     assert week["done"] == 0 and week["done_unreviewed"] == 0

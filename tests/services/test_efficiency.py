@@ -384,19 +384,17 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
     for item in ids:
         client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=agent)
     client.patch(f"/api/v1/items/{ids[0]}", json={"title": "mine"}, headers=H)
-    assert len(client.get("/api/v1/inbox/changes").json()["items"]) == 3
-    done = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
+    assert len(client.get("/api/v1/changes?review=pending").json()["items"]) == 3
+    done = client.post("/api/v1/changes/accept-all", json={}, headers=H)
     assert done.json() == {"accepted": 3}
-    assert client.get("/api/v1/inbox/changes").json() == {
+    assert client.get("/api/v1/changes?review=pending").json() == {
         "total": 0,
         "next_cursor": None,
-        "limit": 100,
+        "limit": 50,
         "items": [],
         "names": {},
     }
-    assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
-        "accepted": 0
-    }
+    assert client.post("/api/v1/changes/accept-all", json={}, headers=H).json() == {"accepted": 0}
 
 
 def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClient) -> None:  # noqa: F811
@@ -408,7 +406,7 @@ def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClie
         client.patch(f"/api/v1/items/{item}", json={"title": f"edit {n}"}, headers=agent)
     cache = client.app.state.service.cache
     assert asyncio.run(cache.accept_unreviewed_changes(limit=2)) == 2
-    assert client.get("/api/v1/inbox/changes").json()["total"] == 1
+    assert client.get("/api/v1/changes?review=pending").json()["total"] == 1
 
 
 # ---------------------------------------------------------------- did you mean

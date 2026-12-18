@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.change_log import actor_kind
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
@@ -17,7 +15,6 @@ from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
-from notesmcp.services.inbox import review_status
 from notesmcp.services.item_updates import (
     fields_to_clear,
     parse_expected,
@@ -25,12 +22,6 @@ from notesmcp.services.item_updates import (
 )
 from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
 from notesmcp.services.items import item_authors, item_detail, item_view
-from notesmcp.services.pagination import (
-    clip_limit,
-    keyset_page,
-    query_fingerprint,
-    read_after_id,
-)
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -43,9 +34,7 @@ from notesmcp.web.api._responses import (
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ItemAuthorsResponse,
-    ItemChangeResponse,
     ItemDetailResponse,
-    ItemHistoryResponse,
     ItemResponse,
     ItemViewResponse,
     LastChangeResponse,
@@ -107,48 +96,6 @@ async def get_item(
         project_name=view.project_name,
         tag_names=list(view.tag_names),
         relationships=relationships,
-    )
-
-
-@router.get(
-    "/{item_id}/history",
-    expose_as_mcp_tool=True,
-    summary="Item history",
-    mcp_description=(
-        "An item's change log, newest first: who, when, the field diff and, for an agent's "
-        "change, its review (pending, accepted, reverted, dismissed). Shows whether the owner "
-        "kept your change."
-    ),
-)
-async def list_item_history(
-    agg: Agg,
-    item_id: str,
-    limit: int = 50,
-    cursor: str | None = None,
-) -> ItemHistoryResponse:
-    """The change log of one item, newest first; changes made between pages are never repeated."""
-    size, query = clip_limit(limit), query_fingerprint("list_item_history", item_id)
-    before_id = read_after_id(cursor, query)
-    found = await agg.item_history(as_item_id(item_id), limit=size + 1, before_id=before_id)
-    page = keyset_page(found, size, query, lambda r: int(r["id"]))
-    return ItemHistoryResponse(
-        item_id=item_id,
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        items=[
-            ItemChangeResponse(
-                op=str(r["op"]),
-                actor=str(r["actor_label"]),
-                at=str(r["at"]),
-                request_id=r.get("request_id"),
-                change_id=int(r["id"]),
-                review=review_status(r),
-                diff=json.loads(r["diff"]) if r["diff"] else None,
-                is_agent=bool(r.get("by_agent")),
-                actor_kind=actor_kind(r),
-            )
-            for r in page.window
-        ],
     )
 
 

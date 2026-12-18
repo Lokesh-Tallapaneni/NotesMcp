@@ -135,7 +135,7 @@ def _activity_paging(seeded: Seeded) -> dict[str, Any]:
                 ),
             )
 
-        page.route("**/api/v1/activity/feed**", feed)
+        page.route("**/api/v1/changes**", feed)
         page.goto(f"{seeded.base_url}/activity")
         page.wait_for_selector("#more-wrap:not([hidden])")
         out = {"visible": page.locator("#more-wrap").is_visible()}

@@ -20,7 +20,7 @@ def _tags(client: TestClient, item_id: str) -> set[str]:
 
 
 def _revert(client: TestClient, change_id: int) -> int:
-    return client.post(f"/api/v1/inbox/changes/{change_id}/revert", headers=H).status_code
+    return client.post(f"/api/v1/changes/{change_id}/revert", headers=H).status_code
 
 
 def test_a_deleted_tag_comes_back_with_its_id_on_every_item_it_was_on(client: TestClient) -> None:
@@ -56,7 +56,7 @@ def test_a_renamed_tag_is_renamed_back(client: TestClient) -> None:
     item = _item(client, "x", ["prf"])
     prf = tag_id(client, "prf")
     client.patch(f"/api/v1/tags/{prf}", json={"name": "perf"}, headers=H)
-    change = client.get("/api/v1/activity/feed", headers=H).json()["items"][0]
+    change = client.get("/api/v1/changes", headers=H).json()["items"][0]
     assert change["op"] == "rename_tag"
     assert _revert(client, change["id"]) == 200
     assert _tags(client, item) == {"prf"}

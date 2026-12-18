@@ -63,7 +63,7 @@ async def _via_agent_rule(agg: AggregatorService, item_id: str) -> None:
 
 async def _row(agg: AggregatorService, item_id: str) -> dict[str, Any]:
     refused = [
-        r for r in await agg.cache.list_item_changes(item_id) if r["op"].startswith("refused:")
+        r for r in await agg.cache.list_changes(item_id=item_id) if r["op"].startswith("refused:")
     ]
     assert len(refused) == 1
     return {k: refused[0][k] for k in _ROW_FIELDS}
@@ -94,7 +94,7 @@ async def test_a_refusal_on_an_unknown_item_is_not_logged(agg: AggregatorService
         item_id="no-such-item", op="update_item", needed="write", **_as(AGENT), request_id="r1"
     )
     assert logged is False
-    assert await agg.cache.list_item_changes("no-such-item") == []
+    assert await agg.cache.list_changes(item_id="no-such-item") == []
 
 
 async def test_a_rule_refusal_is_logged_for_the_id_it_is_given(agg: AggregatorService) -> None:
@@ -107,7 +107,7 @@ async def test_a_rule_refusal_is_logged_for_the_id_it_is_given(agg: AggregatorSe
         require_item=False,
     )
     assert logged is True
-    (row,) = await agg.cache.list_item_changes("new")
+    (row,) = await agg.cache.list_changes(item_id="new")
     assert row["op"] == "refused:add_item:rule" and row["request_id"] == "r1"
 
 
@@ -117,7 +117,8 @@ async def test_a_person_key_refusal_is_not_marked_as_an_agent(agg: AggregatorSer
     await agg.cache.record_refusal(
         item_id=item_id, op="update_item", needed="write", **_as(person), request_id=None
     )
-    (row,) = [r for r in await agg.cache.list_item_changes(item_id) if r["actor_prefix"] == "nm_p"]
+    rows = await agg.cache.list_changes(item_id=item_id)
+    (row,) = [r for r in rows if r["actor_prefix"] == "nm_p"]
     assert row["by_agent"] == 0
 
 

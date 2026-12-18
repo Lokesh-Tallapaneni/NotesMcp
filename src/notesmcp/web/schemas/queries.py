@@ -37,18 +37,6 @@ class ReviewResponse(WireModel):
     next_cursor: dict[str, str | None] = Field(default={})
 
 
-class ActivityEventResponse(WireModel):
-    kind: str
-    item_id: str
-    item_title: str
-    at: str
-    actor: str | None = None
-
-
-class RecentActivityResponse(PageFields):
-    items: list[ActivityEventResponse]
-
-
 class SearchedSourceResponse(WireModel):
     """One source covered by a search, so callers know what the results could not include."""
 

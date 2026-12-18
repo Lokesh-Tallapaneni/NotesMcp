@@ -10,6 +10,7 @@ from veloce import TestClient
 from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
+PENDING = "/api/v1/changes?review=pending"
 H = {"X-Requested-With": "NotesMCP"}
 
 
@@ -31,7 +32,7 @@ def _view(client: TestClient, item: str) -> dict:  # noqa: F811
 
 
 def _ops(client: TestClient) -> list[str]:  # noqa: F811
-    return [c["op"] for c in client.get("/api/v1/inbox/changes").json()["items"]]
+    return [c["op"] for c in client.get("/api/v1/changes?review=pending").json()["items"]]
 
 
 def test_an_agent_restoring_an_archived_item_lands_in_the_inbox_and_can_be_reverted(
@@ -45,10 +46,8 @@ def test_an_agent_restoring_an_archived_item_lands_in_the_inbox_and_can_be_rever
         == 200
     )
     assert "restore_item" in _ops(client)
-    change = next(
-        c for c in client.get("/api/v1/inbox/changes").json()["items"] if c["op"] == "restore_item"
-    )
-    assert client.post(f"/api/v1/inbox/changes/{change['id']}/revert", headers=H).status_code == 200
+    change = next(c for c in client.get(PENDING).json()["items"] if c["op"] == "restore_item")
+    assert client.post(f"/api/v1/changes/{change['id']}/revert", headers=H).status_code == 200
     assert _view(client, item)["archived"] is True
 
 
@@ -63,10 +62,8 @@ def test_an_agent_unsnoozing_lands_in_the_inbox_and_can_be_reverted(client: Test
         ).status_code
         == 200
     )
-    change = next(
-        c for c in client.get("/api/v1/inbox/changes").json()["items"] if c["op"] == "unsnooze"
-    )
-    assert client.post(f"/api/v1/inbox/changes/{change['id']}/revert", headers=H).status_code == 200
+    change = next(c for c in client.get(PENDING).json()["items"] if c["op"] == "unsnooze")
+    assert client.post(f"/api/v1/changes/{change['id']}/revert", headers=H).status_code == 200
     assert _view(client, item)["snoozed_until"] is not None
 
 
@@ -101,7 +98,7 @@ def test_a_refused_write_to_an_item_that_does_not_exist_is_not_logged(
         client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=viewer).status_code
         == 403
     )
-    feed = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    feed = client.get("/api/v1/changes", headers=H).json()["items"]
     assert not [e for e in feed if e.get("item_id") == gone]
 
 
@@ -111,7 +108,7 @@ def test_a_refused_write_to_a_real_item_is_still_recorded_in_the_activity_feed(
     item = _task(client)
     viewer = _key(client, "person", "read", "viewer")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=viewer)
-    feed = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    feed = client.get("/api/v1/changes", headers=H).json()["items"]
     assert [e for e in feed if e.get("item_id") == item and "refused" in e.get("op", "")]
 
 
@@ -120,6 +117,6 @@ def test_a_refused_write_carries_the_request_id_so_it_can_be_traced(client: Test
     viewer = _key(client, "person", "read", "viewer")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=viewer)
     cache = client.app.state.service.cache
-    rows = asyncio.run(cache.list_item_changes(item))
+    rows = asyncio.run(cache.list_changes(item_id=item))
     refused = [r for r in rows if str(r["op"]).startswith("refused:")]
     assert refused and all(r["request_id"] for r in refused)

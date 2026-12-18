@@ -235,14 +235,12 @@ def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
     assert names == {"two"}
 
 
-def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: F811
+def test_the_change_log_pages_and_reports_truncation(client) -> None:  # noqa: F811
     for n in range(7):
         client.post("/api/v1/items", json={"title": f"item {n}"})
-    first = client.get("/api/v1/queries/recent-activity?limit=5").json()
+    first = client.get("/api/v1/changes?limit=5").json()
     assert len(first["items"]) == 5 and first["next_cursor"] is not None
-    rest = client.get(
-        "/api/v1/queries/recent-activity", params={"limit": 5, "cursor": first["next_cursor"]}
-    ).json()
+    rest = client.get("/api/v1/changes", params={"limit": 5, "cursor": first["next_cursor"]}).json()
     assert len(rest["items"]) == 2 and rest["next_cursor"] is None
 
 

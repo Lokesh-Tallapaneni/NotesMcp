@@ -88,7 +88,7 @@ def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noq
     _set(client, "hold_deletes", True)
     with contextlib.suppress(HeldByRuleError):
         _as_agent(client, svc.archive_item(ItemId(item)))
-    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["items"]
+    events = client.get("/api/v1/changes?limit=20", headers=H).json()["items"]
     assert any(
         e["op"] == "refused:archive_item:rule" and e["actor"] == "claude-desktop" for e in events
     )

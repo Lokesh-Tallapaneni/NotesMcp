@@ -89,7 +89,7 @@ async def test_a_named_source_sync_over_mcp_also_needs_admin(
 
 
 async def _history_ops(server: LiveServer, item_id: str) -> list[str]:
-    body = (await server.get(f"/api/v1/items/{item_id}/history")).json()
+    body = (await server.get(f"/api/v1/changes?item_id={item_id}")).json()
     return [str(c["op"]) for c in body["items"]]
 
 

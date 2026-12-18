@@ -161,7 +161,7 @@ class NotesApi(private val client: ApiClient) {
         client.get(Endpoints.itemView(id), strategy = ItemViewDto.serializer())
 
     suspend fun itemHistory(id: String): AppResult<HistoryDto> =
-        client.get(Endpoints.itemHistory(id), mapOf("limit" to "50"), HistoryDto.serializer())
+        client.get(Endpoints.CHANGES, mapOf("item_id" to id, "limit" to "50"), HistoryDto.serializer())
 
     suspend fun itemComments(id: String): AppResult<CommentsDto> =
         client.get(Endpoints.itemComments(id), mapOf("limit" to PAGE_SIZE.toString()), CommentsDto.serializer())
@@ -203,10 +203,10 @@ class NotesApi(private val client: ApiClient) {
         client.get(Endpoints.projectView(id), strategy = ProjectViewDto.serializer())
 
     suspend fun inbox(): AppResult<InboxDto> =
-        client.get(Endpoints.INBOX_CHANGES, mapOf("limit" to INBOX_PAGE.toString()), InboxDto.serializer())
+        client.get(Endpoints.CHANGES, mapOf("review" to "pending", "limit" to "$INBOX_PAGE"), InboxDto.serializer())
 
     suspend fun activity(): AppResult<ActivityDto> =
-        client.get(Endpoints.ACTIVITY_FEED, mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
+        client.get(Endpoints.CHANGES, mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
 
     suspend fun stats(): AppResult<StatsDto> =
         client.get(Endpoints.STATS, mapOf("days" to "14"), StatsDto.serializer())
@@ -320,13 +320,13 @@ class NotesApi(private val client: ApiClient) {
         CommentRequestDto(body, idempotencyKey)
     )
 
-    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxAccept(changeId))
+    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeAccept(changeId))
 
-    suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRevert(changeId))
+    suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeRevert(changeId))
 
-    suspend fun restoreChange(changeId: Long): AppResult<Unit> = action(Endpoints.inboxRestore(changeId))
+    suspend fun restoreChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeRestore(changeId))
 
-    suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.INBOX_ACCEPT_ALL)
+    suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.CHANGES_ACCEPT_ALL)
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =
         client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to TASKS_SCOPE), SavedViewsDto.serializer())

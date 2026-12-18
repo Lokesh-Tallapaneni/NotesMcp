@@ -25,7 +25,6 @@ internal object Endpoints {
     const val TASKS = "$UI/tasks/view"
     const val TASKS_BY_PROJECT = "$API/tasks/by-project"
     const val SAVED_VIEWS = "$API/saved-views"
-    const val ACTIVITY_FEED = "$API/activity/feed"
     const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
@@ -51,8 +50,9 @@ internal object Endpoints {
     const val AGENTS_VIEW = "$UI/agents/view"
     const val AGENT_GROUPS_VIEW = "$UI/agent-groups/view"
 
-    const val INBOX_CHANGES = "$API/inbox/changes"
-    const val INBOX_ACCEPT_ALL = "$API/inbox/changes/accept-all"
+    /** The change log: activity, the review queue and an item's history are filters of it. */
+    const val CHANGES = "$API/changes"
+    const val CHANGES_ACCEPT_ALL = "$CHANGES/accept-all"
 
     const val ITEMS = "$API/items"
     const val PROJECTS = "$API/projects"
@@ -107,7 +107,6 @@ internal object Endpoints {
 
     fun itemView(id: String) = "$UI/items/$id/view"
 
-    fun itemHistory(id: String) = "$ITEMS/$id/history"
 
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 
@@ -147,12 +146,12 @@ internal object Endpoints {
 
     fun savedView(id: String) = "$SAVED_VIEWS/$id"
 
-    fun inboxAccept(changeId: Long) = "$INBOX_CHANGES/$changeId/accept"
+    fun changeAccept(changeId: Long) = "$CHANGES/$changeId/accept"
 
-    fun inboxRevert(changeId: Long) = "$INBOX_CHANGES/$changeId/revert"
+    fun changeRevert(changeId: Long) = "$CHANGES/$changeId/revert"
 
     /** Puts an undone change back; it waits in Review again. */
-    fun inboxRestore(changeId: Long) = "$INBOX_CHANGES/$changeId/restore"
+    fun changeRestore(changeId: Long) = "$CHANGES/$changeId/restore"
 
     fun record(id: String) = "$RECORDS/$id"
 

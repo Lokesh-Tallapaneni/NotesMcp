@@ -36,7 +36,7 @@ async def _edited_by_agent(server: LiveServer, svc: AggregatorService) -> tuple[
     )
     item = str(made.json()["id"])
     await server.request("PATCH", f"/api/v1/items/{item}", json={"title": "agent"}, headers=headers)
-    changes = (await server.get("/api/v1/inbox/changes")).json()["items"]
+    changes = (await server.get("/api/v1/changes?review=pending")).json()["items"]
     return item, int(next(c for c in changes if c["op"] == "update_item")["id"])
 
 
@@ -45,12 +45,12 @@ async def test_two_simultaneous_reverts_apply_once(
 ) -> None:
     server, svc = live
     item, change = await _edited_by_agent(server, svc)
-    url = f"/api/v1/inbox/changes/{change}/revert"
+    url = f"/api/v1/changes/{change}/revert"
     first, second = await asyncio.gather(server.post(url), server.post(url))
     assert sorted([first.status_code, second.status_code]) == [200, 409]
     loser = first if first.status_code == 409 else second
     assert loser.json()["code"] == "already_reviewed"
-    history: Any = (await server.get(f"/api/v1/items/{item}/history")).json()
+    history: Any = (await server.get(f"/api/v1/changes?item_id={item}")).json()
     rows = history["items"]
     assert [r["op"] for r in rows].count("update_item") == 2  # the agent's edit and one revert
 
@@ -60,7 +60,7 @@ async def test_two_simultaneous_accepts_succeed_once(
 ) -> None:
     server, svc = live
     _, change = await _edited_by_agent(server, svc)
-    url = f"/api/v1/inbox/changes/{change}/accept"
+    url = f"/api/v1/changes/{change}/accept"
     first, second = await asyncio.gather(server.post(url), server.post(url))
     assert sorted([first.status_code, second.status_code]) == [200, 409]
 
@@ -70,6 +70,6 @@ async def test_one_review_after_another_still_works(
 ) -> None:
     server, svc = live
     _, change = await _edited_by_agent(server, svc)
-    assert (await server.post(f"/api/v1/inbox/changes/{change}/accept")).status_code == 200
-    again = await server.post(f"/api/v1/inbox/changes/{change}/accept")
+    assert (await server.post(f"/api/v1/changes/{change}/accept")).status_code == 200
+    again = await server.post(f"/api/v1/changes/{change}/accept")
     assert again.json()["code"] == "already_reviewed"

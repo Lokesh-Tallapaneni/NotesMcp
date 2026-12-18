@@ -21,7 +21,6 @@ H = {"X-Requested-With": "NotesMCP"}
 READS = [
     ("today", {}),
     ("review", {"since": "2020-01-01"}),
-    ("recent-activity", {}),
     ("find-items", {"is_task": "true"}),
 ]
 

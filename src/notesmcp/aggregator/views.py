@@ -160,14 +160,6 @@ class ViewsCollaborator(CallerCache):
         row = await self._cache.get_item_by_external(source=source, external_id=external_id)
         return None if row is None else (await self._items_with_tags([row]))[0]
 
-    async def item_history(
-        self, item_id: ItemId, *, limit: int = 50, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Change-log entries for one item, newest first; below ``before_id`` when given."""
-        if await self._cache.get_item_row(str(item_id)) is None:
-            raise NotFoundError(f"item not found: {item_id}")
-        return await self._cache.list_item_changes(str(item_id), limit=limit, before_id=before_id)
-
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         """Counts by source and project plus created/done per day, all computed in SQL."""
         since = self._clock() - timedelta(days=days)

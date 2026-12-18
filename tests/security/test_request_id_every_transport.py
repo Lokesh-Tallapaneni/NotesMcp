@@ -32,7 +32,7 @@ async def live() -> AsyncIterator[tuple[LiveServer, AggregatorService]]:
 
 
 async def _logged_request_id(svc: AggregatorService, item_id: str) -> str | None:
-    (change,) = await svc.cache.list_item_changes(item_id)
+    (change,) = await svc.cache.list_changes(item_id=item_id)
     return change["request_id"]
 
 

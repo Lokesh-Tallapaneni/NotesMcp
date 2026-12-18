@@ -457,21 +457,6 @@
     "total"
    ]
   },
-  "GET /api/v1/activity/feed": {
-   "params": [
-    "query:cursor",
-    "query:days",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "names",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/agent-chats": {
    "params": [
     "query:archived"
@@ -631,6 +616,23 @@
    "body": [],
    "response": []
   },
+  "GET /api/v1/changes": {
+   "params": [
+    "query:cursor",
+    "query:days",
+    "query:item_id",
+    "query:limit",
+    "query:review"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "names",
+    "next_cursor",
+    "total"
+   ]
+  },
   "GET /api/v1/dates/parse": {
    "params": [
     "query:text"
@@ -678,20 +680,6 @@
     "status"
    ]
   },
-  "GET /api/v1/inbox/changes": {
-   "params": [
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "names",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/items/{item_id}": {
    "params": [
     "path:item_id*"
@@ -733,21 +721,6 @@
     "limit",
     "next_cursor",
     "source",
-    "total"
-   ]
-  },
-  "GET /api/v1/items/{item_id}/history": {
-   "params": [
-    "path:item_id*",
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "item_id",
-    "items",
-    "limit",
-    "next_cursor",
     "total"
    ]
   },
@@ -938,19 +911,6 @@
     "remote_status",
     "searched_sources",
     "statuses",
-    "total"
-   ]
-  },
-  "GET /api/v1/queries/recent-activity": {
-   "params": [
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
     "total"
    ]
   },
@@ -2397,6 +2357,46 @@
     "skipped"
    ]
   },
+  "POST /api/v1/changes/accept-all": {
+   "params": [],
+   "body": [],
+   "response": [
+    "accepted"
+   ]
+  },
+  "POST /api/v1/changes/{change_id}/accept": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "item_id",
+    "review_state"
+   ]
+  },
+  "POST /api/v1/changes/{change_id}/restore": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "item_id",
+    "review_state"
+   ]
+  },
+  "POST /api/v1/changes/{change_id}/revert": {
+   "params": [
+    "path:change_id*"
+   ],
+   "body": [],
+   "response": [
+    "id",
+    "item_id",
+    "review_state"
+   ]
+  },
   "POST /api/v1/dependencies": {
    "params": [],
    "body": [
@@ -2407,46 +2407,6 @@
    "response": [
     "blocked_id",
     "blocker_id"
-   ]
-  },
-  "POST /api/v1/inbox/changes/accept-all": {
-   "params": [],
-   "body": [],
-   "response": [
-    "accepted"
-   ]
-  },
-  "POST /api/v1/inbox/changes/{change_id}/accept": {
-   "params": [
-    "path:change_id*"
-   ],
-   "body": [],
-   "response": [
-    "id",
-    "item_id",
-    "review_state"
-   ]
-  },
-  "POST /api/v1/inbox/changes/{change_id}/restore": {
-   "params": [
-    "path:change_id*"
-   ],
-   "body": [],
-   "response": [
-    "id",
-    "item_id",
-    "review_state"
-   ]
-  },
-  "POST /api/v1/inbox/changes/{change_id}/revert": {
-   "params": [
-    "path:change_id*"
-   ],
-   "body": [],
-   "response": [
-    "id",
-    "item_id",
-    "review_state"
    ]
   },
   "POST /api/v1/items": {
@@ -3386,7 +3346,6 @@
   "list_activity",
   "list_agents",
   "list_comments",
-  "list_item_history",
   "list_links",
   "list_messages",
   "list_project_people",

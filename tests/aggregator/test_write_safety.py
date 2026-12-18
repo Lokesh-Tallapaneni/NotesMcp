@@ -128,7 +128,7 @@ async def _rename_behind_the_lock(cache: UnifiedCache) -> None:
 
 
 async def _logged_diff(cache: UnifiedCache) -> dict[str, Any]:
-    changes = await cache.list_item_changes("L1")
+    changes = await cache.list_changes(item_id="L1")
     assert len(changes) == 1, changes
     return dict(json.loads(changes[0]["diff"]))
 

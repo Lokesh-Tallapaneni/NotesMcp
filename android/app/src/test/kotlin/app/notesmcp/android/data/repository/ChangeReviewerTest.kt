@@ -61,7 +61,7 @@ class ChangeReviewerTest {
     fun `putting a change back posts to restore and refreshes the item lists`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.restore(73))
-        assertEquals("/api/v1/inbox/changes/73/restore", server.takeRequest().path)
+        assertEquals("/api/v1/changes/73/restore", server.takeRequest().path)
         assertEquals(listOf(true), refreshes)
     }
 
@@ -71,7 +71,7 @@ class ChangeReviewerTest {
         assertEquals(AppResult.Success(Unit), reviewer.accept(73))
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/api/v1/inbox/changes/73/accept", request.path)
+        assertEquals("/api/v1/changes/73/accept", request.path)
         assertEquals(listOf(false), refreshes)
     }
 
@@ -79,7 +79,7 @@ class ChangeReviewerTest {
     fun `reverting posts to revert and asks for the item lists to be re-read`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.revert(72))
-        assertEquals("/api/v1/inbox/changes/72/revert", server.takeRequest().path)
+        assertEquals("/api/v1/changes/72/revert", server.takeRequest().path)
         assertEquals(listOf(true), refreshes)
     }
 
@@ -87,7 +87,7 @@ class ChangeReviewerTest {
     fun `accept all posts once`() = runTest {
         reply(200)
         assertEquals(AppResult.Success(Unit), reviewer.acceptAll())
-        assertEquals("/api/v1/inbox/changes/accept-all", server.takeRequest().path)
+        assertEquals("/api/v1/changes/accept-all", server.takeRequest().path)
     }
 
     @Test

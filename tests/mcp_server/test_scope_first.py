@@ -45,7 +45,7 @@ async def test_a_refused_update_item_over_mcp_is_logged() -> None:
     item = await mcp_call(server, "create_item", title="t")
     with acting_as(READER), pytest.raises(McpToolError):
         await mcp_call(server, "update_item", item_id=item["id"], title="nope")
-    history = await mcp_call(server, "list_item_history", item_id=item["id"])
+    history = await mcp_call(server, "list_activity", item_id=item["id"])
     assert any(
         c["op"] == "refused:update_item:write" and c["actor"] == "reader" for c in history["items"]
     )

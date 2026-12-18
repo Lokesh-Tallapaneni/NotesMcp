@@ -473,8 +473,6 @@ class AggregatorService:
 
     find_item_by_external = Delegate("_views", ViewsCollaborator.find_item_by_external)
 
-    item_history = Delegate("_views", ViewsCollaborator.item_history)
-
     summarize = Delegate("_views", ViewsCollaborator.summarize)
 
     comments = Delegate("_remote", RemoteReads.comments)

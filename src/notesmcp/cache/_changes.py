@@ -207,24 +207,6 @@ class ChangesMixin(CacheHost):
         }
         await self.defer_until_commit(lambda: _notify(listener, event))
 
-    async def list_unreviewed_changes(
-        self, *, limit: int = 100, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Changes made by agents that nobody has accepted or reverted, newest first, below
-        ``before_id`` when given (a review between pages cannot skip a row)."""
-        db = self._db
-        below, params = ("AND c.id < ? ", [before_id]) if before_id is not None else ("", [])
-        fence, fence_params = fenced_items_sql(self._fence, "c.item_id")
-        async with db.query(
-            "SELECT c.*, i.title AS item_title, i.source AS item_source, i.is_task AS item_is_task "
-            "FROM item_changes c LEFT JOIN items i ON i.id = c.item_id "
-            "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
-            f"AND c.{_NOT_TAG}{fence} {below}"
-            "ORDER BY c.id DESC LIMIT ?",
-            (*fence_params, *params, limit),
-        ) as cur:
-            return [dict(r) async for r in cur]
-
     @writes
     async def accept_unreviewed_changes(self, *, limit: int) -> int:
         """Accept the newest ``limit`` unreviewed agent changes at once; returns how many."""
@@ -317,12 +299,26 @@ class ChangesMixin(CacheHost):
             )
 
     async def list_changes(
-        self, *, limit: int = 50, before_id: int | None = None, since: datetime | None = None
+        self,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        since: datetime | None = None,
+        item_id: str | None = None,
+        pending_review: bool = False,
     ) -> list[dict[str, Any]]:
-        """The change log newest first, joined with item titles, for the Activity page."""
+        """The change log newest first, joined with item titles: below ``before_id``, at or after
+        ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet."""
         db = self._db
         conditions: list[str] = []
         params: list[Any] = []
+        if item_id is not None:
+            conditions.append("c.item_id = ?")
+            params.append(item_id)
+        if pending_review:
+            conditions.append(
+                f"c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 AND c.{_NOT_TAG}"
+            )
         if since is not None:
             conditions.append("c.at >= ?")
             params.append(since.isoformat())
@@ -359,19 +355,6 @@ class ChangesMixin(CacheHost):
             fence_params,
         ) as cur:
             return {str(r["actor_prefix"]): dict(r) async for r in cur}
-
-    async def list_item_changes(
-        self, item_id: str, *, limit: int = 50, before_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """Changes to one item, newest first; below ``before_id`` when given."""
-        db = self._db
-        below, params = ("AND id < ? ", [before_id]) if before_id is not None else ("", [])
-        fence, fence_params = fenced_items_sql(self._fence, "item_id")
-        async with db.query(
-            f"SELECT * FROM item_changes WHERE item_id = ?{fence} {below}ORDER BY id DESC LIMIT ?",
-            (item_id, *fence_params, *params, limit),
-        ) as cur:
-            return [dict(r) async for r in cur]
 
     async def get_latest_changes_by_ids(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
         """The most recent change per item, for list views that show who touched what."""

@@ -1,4 +1,4 @@
-"""The review queue and the activity feed built from the change log."""
+"""The change log as one list (activity, review queue, an item's history) and its review."""
 
 from __future__ import annotations
 
@@ -123,46 +123,13 @@ async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChan
     return await _reviewed(agg, change_id)
 
 
-class UnreviewedChanges(PageFields):
+class ChangePage(PageFields):
     items: list[dict[str, Any]]
     names: dict[str, str]
-    total: int
+    total: int | None
 
 
-class ActivityFeed(PageFields):
-    items: list[dict[str, Any]]
-    names: dict[str, str]
-
-
-async def unreviewed_changes(
-    agg: AggregatorService, limit: int, cursor: str | None = None
-) -> UnreviewedChanges:
-    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names.
-
-    ``total`` counts every change still waiting; the cursor continues below the last id shown,
-    so accepting changes between pages cannot skip one."""
-    size = clip_limit(limit, MAX_REVIEW_ROWS)
-    query = query_fingerprint("inbox_changes")
-    before = read_after_id(cursor, query)
-    found = await agg.cache.list_unreviewed_changes(limit=size + 1, before_id=before)
-    page = keyset_page(found, size, query, lambda r: int(r["id"]))
-    rows = page.window
-    diffs = [json.loads(r["diff"]) for r in rows]
-    previews = await _previews(agg, rows)
-    return {
-        "total": await agg.cache.count_unreviewed_changes(),
-        "next_cursor": page.next_cursor,
-        "limit": page.limit,
-        "items": [
-            {
-                **_change_row(r),
-                "diff": diff,
-                "preview": previews.get(str(r["item_id"])) if r["op"] == "add_item" else None,
-            }
-            for r, diff in zip(rows, diffs, strict=True)
-        ],
-        "names": await _names(agg, diffs),
-    }
+REVIEW_FILTERS = ("pending",)
 
 
 def _refused_scope(op: str) -> str | None:
@@ -171,35 +138,59 @@ def _refused_scope(op: str) -> str | None:
     return parts[2] if parts[0] == "refused" and len(parts) == 3 else None
 
 
-async def activity_feed(
-    agg: AggregatorService, *, limit: int, days: int, cursor: str | None = None
-) -> ActivityFeed:
-    """Every logged change (who, what, when, diff, review state), newest first."""
-    limit = clip_limit(limit, MAX_FEED_ROWS)
-    if not 1 <= days <= 365:
-        raise ValidationError(field="days", reason="must be between 1 and 365")
-    since = agg.local_day.now() - timedelta(days=days)
-    query = query_fingerprint("activity_feed", days)
-    before = read_after_id(cursor, query)
-    found = await agg.cache.list_changes(limit=limit + 1, before_id=before, since=since)
-    rows = keyset_page(found, limit, query, lambda r: int(r["id"]))
-    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows.window])
+def _entry(r: dict[str, Any], preview: dict[str, Any] | None) -> dict[str, Any]:
+    diff = json.loads(r["diff"]) if r["diff"] else None
     return {
-        "next_cursor": rows.next_cursor,
-        "limit": rows.limit,
+        **_change_row(r),
+        "request_id": r.get("request_id"),
+        "item_exists": bool(r["item_exists"]),
+        "diff": diff,
+        "review": review_status(r),
+        "refused": str(r["op"]).startswith("refused:"),
+        "needed": _refused_scope(str(r["op"])),
+        "revertable": bool(r["diff"]) and r["reviewed_at"] is None and bool(r["by_agent"]),
+        "preview": preview if r["op"] == "add_item" else None,
+    }
+
+
+async def list_changes(
+    agg: AggregatorService,
+    *,
+    limit: int,
+    cursor: str | None = None,
+    item_id: str | None = None,
+    review: str | None = None,
+    days: int | None = None,
+) -> ChangePage:
+    """The change log newest first (who, what, when, diff, review state), filtered to one item,
+    to changes still waiting for review, or to the last ``days``.
+
+    The cursor continues below the last change id shown, so changes made or reviewed between
+    pages never repeat or skip a row; ``total`` counts every change still waiting for review."""
+    if review is not None and review not in REVIEW_FILTERS:
+        raise ValidationError(field="review", reason="must be pending")
+    if days is not None and not 1 <= days <= 365:
+        raise ValidationError(field="days", reason="must be between 1 and 365")
+    pending = review == "pending"
+    size = clip_limit(limit, MAX_REVIEW_ROWS if pending else MAX_FEED_ROWS)
+    if item_id is not None and await agg.cache.get_item_row(item_id) is None:
+        raise NotFoundError(f"item not found: {item_id}")
+    since = agg.local_day.now() - timedelta(days=days) if days is not None else None
+    query = query_fingerprint("list_changes", item_id, review, days)
+    before = read_after_id(cursor, query)
+    found = await agg.cache.list_changes(
+        limit=size + 1, before_id=before, since=since, item_id=item_id, pending_review=pending
+    )
+    page = keyset_page(found, size, query, lambda r: int(r["id"]))
+    rows = page.window
+    previews = await _previews(agg, rows)
+    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows])
+    return {
+        "next_cursor": page.next_cursor,
+        "limit": page.limit,
+        "total": await agg.cache.count_unreviewed_changes() if pending else None,
         "names": names,
-        "items": [
-            {
-                **_change_row(r),
-                "item_exists": bool(r["item_exists"]),
-                "diff": json.loads(r["diff"]) if r["diff"] else None,
-                "review": r["review_state"],
-                "refused": str(r["op"]).startswith("refused:"),
-                "needed": _refused_scope(str(r["op"])),
-                "revertable": bool(r["diff"]) and r["reviewed_at"] is None and bool(r["by_agent"]),
-            }
-            for r in rows.window
-        ],
+        "items": [_entry(r, previews.get(str(r["item_id"]))) for r in rows],
     }
 
 

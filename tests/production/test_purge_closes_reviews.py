@@ -19,7 +19,7 @@ def _agent(client: TestClient) -> dict[str, str]:  # noqa: F811
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/v1/inbox/changes", headers=H).json()["items"]
+    return client.get("/api/v1/changes?review=pending", headers=H).json()["items"]
 
 
 def _edited_by_agent(client: TestClient, title: str) -> str:  # noqa: F811
@@ -48,7 +48,7 @@ def test_the_activity_feed_does_not_offer_to_revert_a_purged_item(
     item = _edited_by_agent(client, "doomed")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
-    events = client.get("/api/v1/activity/feed", headers=H).json()["items"]
+    events = client.get("/api/v1/changes", headers=H).json()["items"]
     assert all(not e["revertable"] for e in events if e["item_id"] == item)
 
 

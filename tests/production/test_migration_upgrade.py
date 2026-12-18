@@ -84,7 +84,7 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
             request_id="r",
             by_agent=True,
         )
-        assert (await upgraded.list_item_changes("i1"))[0]["actor_label"] == "l"
+        assert (await upgraded.list_changes(item_id="i1"))[0]["actor_label"] == "l"
     finally:
         await upgraded.close()
 

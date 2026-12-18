@@ -106,7 +106,7 @@ def test_invalid_keys_are_validation_errors(
 
 
 def _history_ops(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
-    rows = client.get(f"/api/v1/items/{item_id}/history", headers=H).json()["items"]
+    rows = client.get(f"/api/v1/changes?item_id={item_id}", headers=H).json()["items"]
     return [str(r["op"]) for r in rows]
 
 

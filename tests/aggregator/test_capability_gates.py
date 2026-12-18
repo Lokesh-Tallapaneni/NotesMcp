@@ -65,7 +65,7 @@ async def test_an_import_is_logged_by_the_write_guard_with_its_key_and_call() ->
     writer = Actor(prefix="nmk_write", label="writer", scope="write")
     with acting_as(writer), with_request_id("req-import"):
         assert await svc.import_remote("github", "a/b#1") == str(item.id)
-    changes = await svc.cache.list_item_changes(str(item.id), limit=10)
+    changes = await svc.cache.list_changes(item_id=str(item.id), limit=10)
     imported = [c for c in changes if c["op"] == "import_remote"]
     assert len(imported) == 1
     assert imported[0]["actor_label"] == "writer"

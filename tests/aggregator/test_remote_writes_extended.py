@@ -379,11 +379,11 @@ async def test_a_retried_comment_is_one_history_line(cache: UnifiedCache) -> Non
     await _seed_remote(cache)
     await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
     await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
-    history = await svc.item_history("R1")  # type: ignore[arg-type]
+    history = await cache.list_changes(item_id="R1")
     assert [row["op"] for row in history].count("add_comment") == 1, history
     # The replay leaves nothing behind: the next comment is logged as usual.
     await svc.add_comment("R1", "ship it")  # type: ignore[arg-type]
-    history = await svc.item_history("R1")  # type: ignore[arg-type]
+    history = await cache.list_changes(item_id="R1")
     assert [row["op"] for row in history].count("add_comment") == 2, history
 
 

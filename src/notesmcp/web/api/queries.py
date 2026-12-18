@@ -8,7 +8,6 @@ from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
 from notesmcp.services.agent_context import agent_context
-from notesmcp.services.changes import activity_page
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import read_items
 from notesmcp.services.pagination import (
@@ -17,11 +16,9 @@ from notesmcp.services.pagination import (
 from notesmcp.services.today import review_buckets, today_buckets
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
-    ActivityEventResponse,
     AgentContextResponse,
     ItemResponse,
     ItemsListResponse,
-    RecentActivityResponse,
     ReviewResponse,
     StatsResponse,
     SummaryResponse,
@@ -101,37 +98,6 @@ async def get_review(
     } | await serialize_buckets(svc, capped.shown, compact)
     return ReviewResponse(
         **shown, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
-    )
-
-
-@router.get(
-    "/recent-activity",
-    expose_as_mcp_tool=True,
-    summary="List activity",
-    mcp_description=(
-        "Workspace change feed, newest first; pass next_cursor back as cursor until it is null."
-    ),
-)
-async def list_activity(
-    svc: Agg,
-    limit: int = 10,
-    cursor: str | None = None,
-) -> RecentActivityResponse:
-    """Return the last ``limit`` item events newest-first."""
-    page = await activity_page(svc, limit, cursor)
-    return RecentActivityResponse(
-        items=[
-            ActivityEventResponse(
-                kind=e.kind,
-                item_id=str(e.item_id),
-                item_title=e.title,
-                at=e.occurred_at.isoformat(),
-                actor=e.actor,
-            )
-            for e in page.window
-        ],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
     )
 
 

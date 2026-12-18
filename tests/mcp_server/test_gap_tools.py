@@ -23,7 +23,6 @@ async def test_new_tools_are_published() -> None:
     server = await make_server(await make_service())
     names = await list_tool_names(server)
     assert {
-        "list_item_history",
         "get_project",
         "get_stats",
         "list_activity",
@@ -56,11 +55,11 @@ async def test_item_history_lists_changes_and_404s_for_unknown_items() -> None:
     server = await make_server(svc)
     item = await add_item_via_service(svc, title="History")
     await mcp_call(server, "update_item", item_id=item["id"], title="History 2")
-    out = await mcp_call(server, "list_item_history", item_id=item["id"])
-    assert out["item_id"] == item["id"]
+    out = await mcp_call(server, "list_activity", item_id=item["id"])
+    assert {c["item_id"] for c in out["items"]} == {item["id"]}
     assert any(c["op"] == "update_item" for c in out["items"])
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "list_item_history", item_id="01NOSUCHITEM000000000000")
+        await mcp_call(server, "list_activity", item_id="01NOSUCHITEM000000000000")
     assert err.value.code == "not_found"
 
 

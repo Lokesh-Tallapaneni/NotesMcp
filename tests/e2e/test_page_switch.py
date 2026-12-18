@@ -134,7 +134,9 @@ def _item_page_history_start(seeded: Seeded, item_id: str) -> dict[str, float]:
         page.on(
             "request",
             lambda r: (
-                stamps.setdefault("history", time.perf_counter()) if "/history" in r.url else None
+                stamps.setdefault("history", time.perf_counter())
+                if "/changes?item_id=" in r.url
+                else None
             ),
         )
         page.goto(f"{seeded.base_url}/item/{item_id}")

@@ -200,7 +200,7 @@ async def test_a_webhook_that_is_off_keeps_the_change_log_it_has_not_sent() -> N
     await svc.update_item(item.id, title="Older")
     later = datetime.now(UTC) + timedelta(days=200)
     await svc.cache.prune_change_log(later)
-    assert [c["op"] for c in await svc.cache.list_item_changes(str(item.id))] == [
+    assert [c["op"] for c in await svc.cache.list_changes(item_id=str(item.id))] == [
         "update_item",
         "add_item",
     ]
@@ -210,7 +210,7 @@ async def test_a_webhook_that_is_off_keeps_the_change_log_it_has_not_sent() -> N
     assert receiver.events == ["item.updated"]
     await webhooks.delete_webhook(svc, hook.id)
     await svc.cache.prune_change_log(later)
-    assert [c["op"] for c in await svc.cache.list_item_changes(str(item.id))] == ["add_item"]
+    assert [c["op"] for c in await svc.cache.list_changes(item_id=str(item.id))] == ["add_item"]
 
 
 async def test_a_synced_create_and_delete_are_sent_as_the_sources_changes() -> None:

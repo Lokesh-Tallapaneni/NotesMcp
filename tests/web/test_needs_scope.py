@@ -25,7 +25,7 @@ WRITE = [
     ("DELETE", f"{P}/saved-views/none"),
     ("PATCH", f"{P}/items/none"),
     ("POST", f"{P}/projects/none/updates"),
-    ("POST", f"{P}/inbox/changes/accept-all"),
+    ("POST", f"{P}/changes/accept-all"),
     ("DELETE", f"{P}/attachments/none"),
 ]
 

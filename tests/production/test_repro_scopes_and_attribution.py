@@ -186,7 +186,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
     ).json()["id"]
     client.patch(f"/api/v1/items/{iid}", json={"title": "t2"}, headers=_bearer(desktop))
     client.patch(f"/api/v1/items/{iid}", json={"done": True}, headers=_bearer(laptop))
-    changes = asyncio.run(client.app.state.service.cache.list_item_changes(iid))
+    changes = asyncio.run(client.app.state.service.cache.list_changes(item_id=iid))
     assert [c["actor_label"] for c in changes] == [
         "claude-laptop",
         "codex-desktop",
@@ -199,7 +199,7 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    events = client.get("/api/v1/queries/recent-activity").json()["items"]
+    events = client.get("/api/v1/changes").json()["items"]
     mine = [e for e in events if e["item_title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
@@ -215,7 +215,7 @@ async def test_p5_reads_and_internal_calls_are_not_logged_as_user_changes(
 ) -> None:
     item = await svc.add_item(title="quiet")
     await svc.get_item(item.id)
-    changes = await svc.cache.list_item_changes(str(item.id))
+    changes = await svc.cache.list_changes(item_id=str(item.id))
     assert [c["op"] for c in changes] == ["add_item"]
     assert changes[0]["actor_label"] == "system"
 
@@ -258,7 +258,7 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
     made = _mcp_call(client, writer, "create_item", {"title": "from a write key"})
     assert "error" not in made or not made["error"], made
     (item,) = asyncio.run(client.app.state.service.find_items())
-    changes = asyncio.run(client.app.state.service.cache.list_item_changes(str(item.id)))
+    changes = asyncio.run(client.app.state.service.cache.list_changes(item_id=str(item.id)))
     assert changes[0]["actor_label"] == "mcp-writer"
 
 

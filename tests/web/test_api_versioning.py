@@ -24,7 +24,7 @@ RENAMED = [
     ("get", "/api/v1/sources/sync-rules", "/api/sync-rules"),
     ("get", "/api/v1/queries/find-items", "/api/find-items"),
     ("get", "/api/v1/queries/find-items?q=x", "/api/search"),
-    ("get", "/api/v1/activity/feed", "/api/activity-feed"),
+    ("get", "/api/v1/changes", "/api/activity-feed"),
     ("get", "/api/v1/dates/parse?text=tomorrow", "/api/parse-date?text=tomorrow"),
     ("get", "/api/ui/palette", "/api/cmdk"),
 ]
@@ -32,7 +32,7 @@ KEPT = [
     ("get", "/api/v1/health"),
     ("get", "/api/v1/export"),
     ("get", "/api/v1/saved-views?scope=tasks"),
-    ("get", "/api/v1/inbox/changes"),
+    ("get", "/api/v1/changes?review=pending"),
     ("get", "/api/v1/sources"),
 ]
 

@@ -119,18 +119,19 @@
       clusters: function () { return ui("/map/clusters"); }
     },
     inbox: {
-      changes: function (cursor) { return withQuery("/inbox/changes", { cursor: cursor }); },
-      accept: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/accept", {}); },
-      revert: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/revert", {}); },
-      restore: function (changeId) { return post("/inbox/changes/" + enc(changeId) + "/restore", {}); },
-      activity: function (limit, cursor) { return withQuery("/activity/feed", { limit: limit, cursor: cursor }); }
+      // One change log: the review queue, the activity feed and an item's history are filters of it.
+      changes: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
+      accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
+      revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
+      restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },
+      activity: function (limit, cursor) { return withQuery("/changes", { days: 30, limit: limit, cursor: cursor }); }
     },
     items: {
       get: function (id) { return get("/items/" + enc(id)); },
       view: function (id) { return ui("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },
       edit: editItem,
-      history: function (id, limit, cursor) { return withQuery("/items/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
+      history: function (id, limit, cursor) { return withQuery("/changes", { item_id: id, limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
       // A kept comment (a local item's) is edited, deleted and restored by its author.

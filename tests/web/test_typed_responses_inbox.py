@@ -1,4 +1,4 @@
-"""The inbox and activity routes publish named response fields (docs/api-schema-gaps.md)."""
+"""The change log and its review actions publish named response fields (docs/api-schema-gaps.md)."""
 
 from __future__ import annotations
 
@@ -50,47 +50,42 @@ def spec(client: TestClient) -> dict[str, Any]:
     return out
 
 
-def test_the_review_queue_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/inbox/changes", "get")
-    assert set(fields(spec, schema)) == {"items", "next_cursor", "limit", "total", "names"}
-    change = fields(spec, list_item(spec, fields(spec, schema)["items"]))
-    assert set(change) == CHANGE | {"diff", "preview"}
+ENTRY = CHANGE | {
+    "request_id",
+    "item_exists",
+    "diff",
+    "review",
+    "refused",
+    "needed",
+    "revertable",
+    "preview",
+}
 
 
-def test_the_activity_feed_names_its_fields(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/activity/feed", "get")
+def test_the_change_log_names_its_fields(spec: dict[str, Any]) -> None:
+    schema = response_schema(spec, "/api/v1/changes", "get")
     assert set(fields(spec, schema)) == {"items", "next_cursor", "limit", "total", "names"}
-    event = fields(spec, list_item(spec, fields(spec, schema)["items"]))
-    assert set(event) == CHANGE | {
-        "item_exists",
-        "diff",
-        "review",
-        "refused",
-        "needed",
-        "revertable",
-    }
+    assert set(fields(spec, list_item(spec, fields(spec, schema)["items"]))) == ENTRY
 
 
 def test_the_review_actions_name_their_answers(spec: dict[str, Any]) -> None:
     for path in (
-        "/api/v1/inbox/changes/{change_id}/accept",
-        "/api/v1/inbox/changes/{change_id}/revert",
+        "/api/v1/changes/{change_id}/accept",
+        "/api/v1/changes/{change_id}/revert",
     ):
         assert set(fields(spec, response_schema(spec, path, "post"))) == {
             "id",
             "item_id",
             "review_state",
         }
-    accepted = response_schema(spec, "/api/v1/inbox/changes/accept-all", "post")
+    accepted = response_schema(spec, "/api/v1/changes/accept-all", "post")
     assert set(fields(spec, accepted)) == {"accepted"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
-    queue = client.get("/api/v1/inbox/changes", headers=H).json()
+    queue = client.get("/api/v1/changes?review=pending", headers=H).json()
     assert queue["total"] == 1 and queue["items"][0]["item_title"] == "By the agent"
-    assert set(queue["items"][0]) == CHANGE | {"diff", "preview"}
-    feed = client.get("/api/v1/activity/feed", headers=H).json()
+    assert set(queue["items"][0]) == ENTRY
+    feed = client.get("/api/v1/changes", headers=H).json()
     assert feed["items"] and set(feed["items"][0]) >= CHANGE
-    assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
-        "accepted": 1
-    }
+    assert client.post("/api/v1/changes/accept-all", json={}, headers=H).json() == {"accepted": 1}

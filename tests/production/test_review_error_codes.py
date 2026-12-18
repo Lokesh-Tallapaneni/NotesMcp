@@ -24,22 +24,22 @@ def _agent_edit(client: TestClient, title: str = "agent edit") -> tuple[str, int
         ]
     )
     client.patch(f"/api/v1/items/{item}", json={"title": title}, headers=_agent(client))
-    (change,) = client.get("/api/v1/inbox/changes").json()["items"]
+    (change,) = client.get("/api/v1/changes?review=pending").json()["items"]
     return item, int(change["id"])
 
 
 def test_accepting_a_change_twice_is_already_reviewed(client: TestClient) -> None:  # noqa: F811
     _, change = _agent_edit(client)
-    assert client.post(f"/api/v1/inbox/changes/{change}/accept", headers=H).status_code == 200
-    again = client.post(f"/api/v1/inbox/changes/{change}/accept", headers=H)
+    assert client.post(f"/api/v1/changes/{change}/accept", headers=H).status_code == 200
+    again = client.post(f"/api/v1/changes/{change}/accept", headers=H)
     assert again.status_code == 409
     assert again.json()["code"] == "already_reviewed"
 
 
 def test_reverting_a_change_twice_is_already_reviewed(client: TestClient) -> None:  # noqa: F811
     _, change = _agent_edit(client)
-    assert client.post(f"/api/v1/inbox/changes/{change}/revert", headers=H).status_code == 200
-    again = client.post(f"/api/v1/inbox/changes/{change}/revert", headers=H)
+    assert client.post(f"/api/v1/changes/{change}/revert", headers=H).status_code == 200
+    again = client.post(f"/api/v1/changes/{change}/revert", headers=H)
     assert again.status_code == 409
     assert again.json()["code"] == "already_reviewed"
 
@@ -49,7 +49,7 @@ def test_a_revert_refused_because_the_item_changed_since_is_a_plain_conflict(
 ) -> None:
     item, change = _agent_edit(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "edited again by me"}, headers=H)
-    refused = client.post(f"/api/v1/inbox/changes/{change}/revert", headers=H)
+    refused = client.post(f"/api/v1/changes/{change}/revert", headers=H)
     assert refused.status_code == 409
     assert refused.json()["code"] == "conflict"
     assert "changed since" in refused.json()["message"]

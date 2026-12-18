@@ -138,7 +138,7 @@ async def test_each_settings_write_is_logged_with_the_actor_and_its_diff(
         await agg.set_priority(item, "high")
         await agg.set_plan(item, "2099-01-02", evening=True)
         await agg.unpin_item(item)
-    changes = await cache.list_item_changes(item)
+    changes = await cache.list_changes(item_id=item)
     expected = {
         "pin_item": {"pinned": [False, True]},
         "set_priority": {"priority": [None, "high"]},
@@ -157,7 +157,7 @@ async def test_a_settings_write_that_changes_nothing_is_not_logged(
     item = await _local(agg)
     await agg.pin_item(item)
     await agg.pin_item(item)
-    assert len(_rows(await cache.list_item_changes(item), "pin_item")) == 1
+    assert len(_rows(await cache.list_changes(item_id=item), "pin_item")) == 1
 
 
 async def test_an_agent_held_on_synced_items_still_sets_their_local_settings(
@@ -173,7 +173,7 @@ async def test_an_agent_held_on_synced_items_still_sets_their_local_settings(
         with pytest.raises(ReadOnlyError):
             await agg.update_item(ItemId(item), title="renamed")
     assert await cache.get_priorities([item]) == {item: "urgent"}
-    queued = {c["op"] for c in await cache.list_unreviewed_changes()}
+    queued = {c["op"] for c in await cache.list_changes(pending_review=True)}
     assert {"set_priority", "pin_item", "set_plan"} <= queued
     assert (await cache.get_item_row(item) or {})["title"] == "Synced issue"
 
@@ -193,7 +193,7 @@ async def test_a_reader_key_is_refused_every_settings_write_and_the_refusal_is_l
     item = await _local(agg)
     with acting_as(READER), pytest.raises(ScopeError):
         await getattr(agg, op)(item, *args)
-    assert _rows(await cache.list_item_changes(item), f"refused:{op}:write")
+    assert _rows(await cache.list_changes(item_id=item), f"refused:{op}:write")
     assert await cache.get_priorities([item]) == {} and await cache.get_pinned_times() == {}
 
 
@@ -233,7 +233,7 @@ async def test_a_person_reverts_an_agents_settings_change(
     item = await _local(agg)
     with acting_as(AGENT):
         await getattr(agg, op)(item, *args)
-    [change] = _rows(await cache.list_unreviewed_changes(), op)
+    [change] = _rows(await cache.list_changes(pending_review=True), op)
     await agg.revert_change(int(change["id"]))
     after = await _item_state(agg._writes, item, (field,))
     assert after is not None and after[field] == json.loads(change["diff"])[field][0]
@@ -248,7 +248,7 @@ async def test_a_folded_edit_and_priority_change_reverts_both(
     with acting_as(AGENT):
         await agg.update_item(ItemId(item), title="After")
         await agg.set_priority(item, "low")
-    [change] = await cache.list_unreviewed_changes()
+    [change] = await cache.list_changes(pending_review=True)
     assert set(json.loads(change["diff"])) == {"title", "priority"}
     await agg.revert_change(int(change["id"]))
     assert (await cache.get_item_row(item) or {})["title"] == "Before"
@@ -264,7 +264,7 @@ async def test_a_local_repeat_is_logged_with_the_actor_and_can_be_reverted(
     item = await _local(agg)
     with acting_as(AGENT):
         await recurrence.set_recurrence(agg, item, "every 2 weeks")
-    [change] = _rows(await cache.list_unreviewed_changes(), "set_repeat")
+    [change] = _rows(await cache.list_changes(pending_review=True), "set_repeat")
     assert change["actor_label"] == "claude-desktop"
     assert json.loads(change["diff"]) == {"repeat": [None, "weeks:2"]}
     await agg.revert_change(int(change["id"]))
@@ -277,7 +277,7 @@ async def test_a_reader_key_is_refused_a_repeat(
     item = await _local(agg)
     with acting_as(READER), pytest.raises(ScopeError):
         await recurrence.set_recurrence(agg, item, "daily")
-    assert _rows(await cache.list_item_changes(item), "refused:set_repeat:write")
+    assert _rows(await cache.list_changes(item_id=item), "refused:set_repeat:write")
     assert await cache.get_recurrences([item]) == {}
 
 
@@ -325,7 +325,7 @@ async def test_an_agent_still_links_synced_items_and_the_change_is_logged_not_re
     with acting_as(AGENT):
         await agg.add_dependency(ItemId(blocker), ItemId(blocked))
         await agg.set_parent(ItemId(blocked), ItemId(blocker))
-    changes = await cache.list_item_changes(blocked)
+    changes = await cache.list_changes(item_id=blocked)
     for op in ("add_dependency", "set_parent"):
         [row] = _rows(changes, op)
         assert row["actor_label"] == "claude-desktop" and row["diff"] is None
@@ -339,7 +339,7 @@ async def test_a_reader_key_is_refused_a_dependency(
     blocker, blocked = await _local(agg, "Blocker"), await _local(agg, "Blocked")
     with acting_as(READER), pytest.raises(ScopeError):
         await agg.add_dependency(ItemId(blocker), ItemId(blocked))
-    assert _rows(await cache.list_item_changes(blocked), "refused:add_dependency:write")
+    assert _rows(await cache.list_changes(item_id=blocked), "refused:add_dependency:write")
     assert await cache.list_blockers(item_id=blocked) == []
 
 
@@ -349,7 +349,7 @@ async def test_a_tag_change_reverts_whatever_order_the_tags_come_back_in(
     item = await _local(agg)
     with acting_as(AGENT):
         await agg.add_tags(ItemId(item), ["beta", "alpha"])
-    [change] = _rows(await cache.list_unreviewed_changes(), "add_tags")
+    [change] = _rows(await cache.list_changes(pending_review=True), "add_tags")
     real_names = cache.get_tag_names_for_items
 
     async def reversed_names(ids: list[str]) -> dict[str, list[str]]:
@@ -371,7 +371,7 @@ async def test_a_link_unlink_or_reparent_that_changes_nothing_is_not_logged(
         assert not await agg.unlink_items(from_item_id=a, to_item_id=b, link_type="related_to")
         assert await agg.set_parent(ItemId(a), ItemId(b))
         assert not await agg.set_parent(ItemId(a), ItemId(b))
-    changes = await cache.list_item_changes(a)
+    changes = await cache.list_changes(item_id=a)
     assert [len(_rows(changes, op)) for op in ("link_items", "unlink_items", "set_parent")] == [
         1,
         1,

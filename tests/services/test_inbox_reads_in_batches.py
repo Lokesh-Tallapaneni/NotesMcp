@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.services.inbox import unreviewed_changes
+from notesmcp.services.inbox import list_changes
 from tests.aggregator.test_review_efficiency import _statements
 from tests.web.conftest import _build_aggregator
 
@@ -32,7 +32,7 @@ async def _count(n: int) -> int:
         page: dict[str, object] = {}
 
         async def read() -> None:
-            page.update(await unreviewed_changes(agg, 100))
+            page.update(await list_changes(agg, limit=100, review="pending"))
 
         seen = await _statements(agg, read)
         assert len(page["items"]) == n  # type: ignore[arg-type]

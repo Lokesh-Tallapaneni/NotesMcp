@@ -22,8 +22,8 @@ async def test_list_tags_returns_known_tags() -> None:
 
 
 @pytest.mark.asyncio
-async def test_recent_activity_is_an_mcp_tool() -> None:
-    # Promoted back to MCP (mcp-tool-gaps P1): agents need the workspace change feed.
+async def test_the_change_log_is_an_mcp_tool() -> None:
+    # Agents read the same change log as the Activity page: diffs, review state, refused writes.
     svc = await make_service()
     server = await make_server(svc)
     assert "list_activity" in await list_tool_names(server)

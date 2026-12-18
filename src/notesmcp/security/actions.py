@@ -124,7 +124,6 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
 ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "read": frozenset(
         {
-            "activity_feed",
             "api_events",
             "api_graph_view",
             "api_item_authors",
@@ -143,11 +142,9 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "get_stats",
             "get_today",
             "list_activity",
-            "list_changes",
             "list_comments",
             "list_record_comments",
             "list_item_attachments",
-            "list_item_history",
             "list_links",
             "list_project_people",
             "list_projects",

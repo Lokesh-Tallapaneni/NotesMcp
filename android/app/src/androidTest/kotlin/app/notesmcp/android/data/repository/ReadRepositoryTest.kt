@@ -233,7 +233,7 @@ class ReadRepositoryTest {
 
     @Test
     fun inboxCombinesChangesSourcesAndTodaysDueTasks() = runBlocking {
-        routes["/api/v1/inbox/changes"] = ok(fixture("inbox_changes"))
+        routes["/api/v1/changes"] = ok(fixture("inbox_changes"))
         routes["/api/v1/sources"] = ok(fixture("sources"))
         val todayContent = TodayContent(LocalDate.of(2026, 11, 13), emptyList(), emptyList(), emptyList(), emptyList())
         val today = object : Resource<TodayContent> {

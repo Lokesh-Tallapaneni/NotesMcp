@@ -18,7 +18,7 @@ def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa:
 
 
 def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
-    body = client.get(f"{P}/items/{item}/history", headers=H).json()
+    body = client.get(f"{P}/changes?item_id={item}", headers=H).json()
     return [str(c["op"]) for c in body["items"]]
 
 
@@ -136,7 +136,7 @@ def test_bulk_move_clears_the_project_with_null_only(client: TestClient) -> None
 
 
 def _activity_ops(client: TestClient) -> list[str]:  # noqa: F811
-    r = client.get(f"{P}/activity/feed", headers=H)
+    r = client.get(f"{P}/changes", headers=H)
     return [str(e["op"]) for e in r.json()["items"]]
 
 
@@ -184,7 +184,7 @@ def test_accepting_a_refused_request_entry_is_a_conflict(client: TestClient) -> 
 
     with acting_as(Actor(prefix="local", label="local", scope="admin", kind="person")):
         change_id = asyncio.run(refuse())
-        r = client.post(f"{P}/inbox/changes/{change_id}/accept", json={}, headers=H)
+        r = client.post(f"{P}/changes/{change_id}/accept", json={}, headers=H)
     assert r.status_code == 409
 
 
@@ -240,7 +240,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
         await cache.remove_items_by_external_id(source="github", external_ids={"o/r#1"})
 
     asyncio.run(go())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     titles = [e["item_title"] for e in events if e["item_id"] == "01GONE00000000000000000001"]
     assert titles == ["(deleted item)"]
 
@@ -248,7 +248,7 @@ def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClien
 def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Still here")
     client.patch(f"{P}/items/{item}", json={"done": True}, headers=H)
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
 
 
@@ -265,6 +265,6 @@ def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient)
         await conn.commit()
 
     asyncio.run(drop())
-    events = client.get(f"{P}/activity/feed", headers=H).json()["items"]
+    events = client.get(f"{P}/changes", headers=H).json()["items"]
     assert {e["item_exists"] for e in events if e["item_id"] == gone} == {False}
     assert {e["item_exists"] for e in events if e["item_id"] == kept} == {True}

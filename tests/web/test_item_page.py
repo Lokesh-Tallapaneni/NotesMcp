@@ -245,7 +245,7 @@ def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
         json={"title": "t"},
         headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
     ).json()
-    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["items"]
+    (change,) = client.get(f"/api/v1/changes?item_id={item['id']}").json()["items"]
     assert change["actor"] == "phone" and change["is_agent"] is is_agent
 
 
