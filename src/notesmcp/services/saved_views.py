@@ -279,6 +279,8 @@ async def rename_view(agg: AggregatorService, view_id: str, name: str) -> SavedV
 
 
 async def delete_view(agg: AggregatorService, view_id: str) -> None:
-    """Remove a view."""
+    """Remove a view; a key that cannot see it gets not found, as for a rename."""
+    if await agg.cache.get_saved_view(view_id) is None:
+        raise NotFoundError(f"saved view not found: {view_id}")
     if not await agg.cache.delete_saved_view(view_id):
         raise NotFoundError(f"saved view not found: {view_id}")

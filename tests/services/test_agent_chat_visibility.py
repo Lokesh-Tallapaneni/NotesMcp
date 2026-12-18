@@ -81,3 +81,36 @@ async def test_agent_events_reach_only_callers_who_read_chats(
 async def test_other_events_reach_callers_who_do_not_read_chats(agg: AggregatorService) -> None:
     event = {"type": "nav_counts"}
     assert await agg.event_for(event, None, agent_events=False) == event
+
+
+@pytest.mark.parametrize("read", ["summary", "post"])
+async def test_the_chat_reads_refuse_a_caller_who_reads_no_chats(
+    agg: AggregatorService, read: str
+) -> None:
+    # Whichever route or tool calls them, not only the routes that check today.
+    from notesmcp.core.errors import NotFoundError
+    from notesmcp.services.agent_chat_views import get_chat_summary, read_post
+
+    with acting_as(_person("write")), pytest.raises(NotFoundError, match="not available"):
+        if read == "summary":
+            await get_chat_summary(agg.cache, "direct:nmcp_a")
+        else:
+            await read_post(agg.cache, "p1")
+
+
+async def test_a_fenced_key_cannot_delete_a_saved_view(agg: AggregatorService) -> None:
+    from notesmcp.core.errors import NotFoundError
+    from notesmcp.core.fence import Fence
+    from notesmcp.services import saved_views
+
+    view = await saved_views.create_view(agg, saved_views.TASKS, "Mine", {})
+    fenced = Actor(
+        prefix="nmk_f",
+        label="fenced",
+        scope="write",
+        kind="person",
+        fence=Fence(roots=(("p1", "write"),), read=frozenset({"p1"}), write=frozenset({"p1"})),
+    )
+    with acting_as(fenced), pytest.raises(NotFoundError):
+        await saved_views.delete_view(agg, view["id"])
+    assert await agg.cache.get_saved_view(view["id"]) is not None

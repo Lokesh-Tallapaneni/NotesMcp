@@ -448,6 +448,7 @@ async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
 
 async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     """A chat's list row, including an agent's direct chat before its first message."""
+    _require_sees_chats()
     chat = await cache.get_chat(chat_id)
     if chat is None:
         return await _unstarted_summary(cache, chat_id)
@@ -638,6 +639,7 @@ def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, objec
 
 async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
     """The bubble of one post, such as the one just written."""
+    _require_sees_chats()
     post = await cache.get_post(post_id)
     if post is None:
         raise NotFoundError(f"post not found: {post_id}")
