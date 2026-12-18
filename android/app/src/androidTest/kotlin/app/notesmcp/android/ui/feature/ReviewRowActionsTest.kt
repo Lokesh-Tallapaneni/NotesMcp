@@ -14,12 +14,12 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ChangeEntry
-import app.notesmcp.android.domain.model.InboxContent
-import app.notesmcp.android.domain.model.InboxTab
+import app.notesmcp.android.domain.model.ReviewContent
+import app.notesmcp.android.domain.model.ReviewTab
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
-import app.notesmcp.android.ui.feature.inbox.InboxActionsEvent
-import app.notesmcp.android.ui.feature.inbox.InboxActionsUiState
-import app.notesmcp.android.ui.feature.inbox.inboxSections
+import app.notesmcp.android.ui.feature.review.ReviewActionsEvent
+import app.notesmcp.android.ui.feature.review.ReviewActionsUiState
+import app.notesmcp.android.ui.feature.review.reviewSections
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,7 +31,7 @@ class ReviewRowActionsTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val sent = mutableListOf<InboxActionsEvent>()
+    private val sent = mutableListOf<ReviewActionsEvent>()
 
     private fun change(id: Long, title: String, at: String) = ChangeEntry(
         id, "i$id", title, "local", "add_item", "planner agent", at, emptyList(),
@@ -39,15 +39,15 @@ class ReviewRowActionsTest {
     )
 
     private fun show(
-        review: InboxActionsUiState,
+        review: ReviewActionsUiState,
         changes: List<ChangeEntry> = listOf(change(7, "Pay rent", "2026-11-30T09:00:00Z")),
-        tab: InboxTab = InboxTab.CHANGES
+        tab: ReviewTab = ReviewTab.CHANGES
     ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             Box(Modifier.width(360.dp)) {
-                val content = InboxContent(changes, emptyList(), emptyList(), changesWaiting = 308)
+                val content = ReviewContent(changes, emptyList(), emptyList(), changesWaiting = 308)
                 LazyColumn {
-                    inboxSections(content, tab, onOpen = {}, review = review, onReview = { sent += it })
+                    reviewSections(content, tab, onOpen = {}, review = review, onReview = { sent += it })
                 }
             }
         }
@@ -55,29 +55,29 @@ class ReviewRowActionsTest {
 
     @Test
     fun theChangesTabDoesNotRepeatItsNameAsAHeading() {
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Changes").assertDoesNotExist()
         rule.onNodeWithText("Keep 308 changes").assertExists()
     }
 
     @Test
     fun allKeepsAHeadingPerKind() {
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"), tab = InboxTab.ALL)
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"), tab = ReviewTab.ALL)
         rule.onNodeWithText("Changes").assertExists()
     }
 
     @Test
     fun aChangeIsUndoneBySwipingItLeftAndKeepsItsWholeWidth() {
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Keep").assertDoesNotExist()
         rule.onNodeWithText("Undo").assertDoesNotExist()
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
-        assertEquals(listOf(InboxActionsEvent.Revert(7, "Pay rent")), sent)
+        assertEquals(listOf(ReviewActionsEvent.Revert(7, "Pay rent")), sent)
     }
 
     @Test
     fun talkBackCanUndoWithoutTheGesture() {
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"))
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         val undo = SemanticsMatcher("can be undone") { node ->
             node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Undo" }
         }
@@ -87,7 +87,7 @@ class ReviewRowActionsTest {
     @Test
     fun keepAllIsTheOnlyKeepAndARunHasNoButtonsOfItsOwn() {
         val run = listOf(change(9, "Buy milk", "2026-11-30T09:01:00Z"), change(8, "Call Sam", "2026-11-30T09:00:00Z"))
-        show(InboxActionsUiState(canWrite = true, ownLabel = "phone"), run)
+        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"), run)
         rule.onNodeWithText("Keep 308 changes").assertExists()
         rule.onNodeWithText("planner agent · 2 changes").assertDoesNotExist()
         rule.onNodeWithText("Keep 2").assertDoesNotExist()
@@ -96,9 +96,9 @@ class ReviewRowActionsTest {
 
     @Test
     fun aViewOnlyKeyIsNotOfferedKeepOrTheSwipe() {
-        show(InboxActionsUiState(canWrite = false))
+        show(ReviewActionsUiState(canWrite = false))
         rule.onNodeWithText("Keep", substring = true).assertDoesNotExist()
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
-        assertEquals(emptyList<InboxActionsEvent>(), sent)
+        assertEquals(emptyList<ReviewActionsEvent>(), sent)
     }
 }

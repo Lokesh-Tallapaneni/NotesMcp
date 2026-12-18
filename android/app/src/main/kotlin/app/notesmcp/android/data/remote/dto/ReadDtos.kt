@@ -162,7 +162,7 @@ data class ChangeEventDto(
 data class ChangePreviewDto(@SerialName("is_task") val isTask: Boolean? = null)
 
 @Serializable
-data class InboxDto(
+data class ReviewDto(
     @SerialName("total") val count: Int = 0,
     @SerialName("items") val changes: List<ChangeEventDto> = emptyList()
 )

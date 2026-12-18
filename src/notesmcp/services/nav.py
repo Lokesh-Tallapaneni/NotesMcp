@@ -27,7 +27,7 @@ class NavProject(TypedDict):
 
 class NavCounts(TypedDict):
     review: int
-    unsorted: int
+    inbox: int
     tasks: int
     notes: int
     today: int
@@ -69,7 +69,7 @@ async def nav_counts(agg: AggregatorService, sup: Supervisor | None = None) -> N
     attention = sum(1 for s in sources if s["state"] in {"never_synced", "failing", "stale"})
     return {
         "review": await agg.cache.count_unreviewed_changes(),
-        "unsorted": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
+        "inbox": await agg.cache.count_item_rows(**agg.inbox_query().row_filters()),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,

@@ -623,7 +623,7 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
 @pytest.mark.parametrize(
     ("key", "n", "label"),
     [
-        ("unsorted", 3, "3 to sort"),
+        ("inbox", 3, "3 to sort"),
         ("review", 1, "1 change to review"),
         ("review", 6, "6 changes to review"),
         # Today counts overdue and due-today tasks: the words Android's badge uses.

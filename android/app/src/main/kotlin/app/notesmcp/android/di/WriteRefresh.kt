@@ -54,7 +54,7 @@ internal class WriteRefresh(
 
     suspend fun afterReview(reverted: Boolean) = refreshTogether(
         buildList {
-            add { readRepository.inbox().refresh() }
+            add { readRepository.pendingChanges().refresh() }
             add { todayRepository.refresh() }
             add { countsRepository.refresh() }
             if (reverted) {

@@ -74,7 +74,7 @@
     {#- Five everyday views, then your busiest projects, then every other page under More. #}
     <nav aria-label="Primary">
       {{ link('/today', 'today', 'Today', 'today') }}
-      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
+      {{ link('/inbox', 'inbox', 'Inbox', 'inbox') }}
       {{ link('/upcoming', 'upcoming', 'Upcoming') }}
       {{ link('/tasks', 'tasks', 'Tasks') }}
       {{ link('/notes', 'notes', 'Notes') }}
@@ -109,7 +109,7 @@
   <div class="scrim" id="scrim"></div>
   <nav class="tabbar" aria-label="Quick navigation">
     {#- Every tab that can be chosen is drawn, the unchosen ones hidden, so a new choice applies without a reload. #}
-    {%- set bar_tabs = [('today', 'Today', none), ('inbox', 'Inbox', 'unsorted'), ('review', 'Review', 'review'), ('tasks', 'Tasks', none), ('notes', 'Notes', none), ('upcoming', 'Upcoming', none), ('projects', 'Projects', none), ('records', 'Records', none), ('tree', 'Tree', none), ('map', 'Map', none), ('insights', 'Insights', none), ('tags', 'Tags', none), ('activity', 'Activity', none), ('agents', 'Agents', none), ('sources', 'Sources', none), ('archive', 'Archive', none)] %}
+    {%- set bar_tabs = [('today', 'Today', none), ('inbox', 'Inbox', 'inbox'), ('review', 'Review', 'review'), ('tasks', 'Tasks', none), ('notes', 'Notes', none), ('upcoming', 'Upcoming', none), ('projects', 'Projects', none), ('records', 'Records', none), ('tree', 'Tree', none), ('map', 'Map', none), ('insights', 'Insights', none), ('tags', 'Tags', none), ('activity', 'Activity', none), ('agents', 'Agents', none), ('sources', 'Sources', none), ('archive', 'Archive', none)] %}
     {%- for key, label, count_key in bar_tabs %}
     <a href="/{{ key }}" data-tab-key="{{ key }}"{% if key not in phone_tabs %} hidden{% endif %}{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}</a>
     {%- endfor %}

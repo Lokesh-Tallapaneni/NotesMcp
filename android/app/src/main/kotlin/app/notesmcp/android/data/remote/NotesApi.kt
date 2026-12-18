@@ -20,7 +20,6 @@ import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.HealthDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
@@ -32,6 +31,7 @@ import app.notesmcp.android.data.remote.dto.PhoneSignInRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -202,8 +202,8 @@ class NotesApi(private val client: ApiClient) {
     suspend fun projectView(id: String): AppResult<ProjectViewDto> =
         client.get(Endpoints.projectView(id), strategy = ProjectViewDto.serializer())
 
-    suspend fun inbox(): AppResult<InboxDto> =
-        client.get(Endpoints.CHANGES, mapOf("review" to "pending", "limit" to "$INBOX_PAGE"), InboxDto.serializer())
+    suspend fun pendingChanges(): AppResult<ReviewDto> =
+        client.get(Endpoints.CHANGES, mapOf("review" to "pending", "limit" to "$REVIEW_PAGE"), ReviewDto.serializer())
 
     suspend fun activity(): AppResult<ActivityDto> =
         client.get(Endpoints.CHANGES, mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
@@ -401,7 +401,7 @@ class NotesApi(private val client: ApiClient) {
         const val INBOX_TASK_PAGE = 100
 
         /** The most changes the server returns in one answer; Review asks for all of them. */
-        const val INBOX_PAGE = 500
+        const val REVIEW_PAGE = 500
         private const val LIST_PAGE = 500
 
         /** The server's page cap for `GET /graph`. */

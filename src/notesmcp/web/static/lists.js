@@ -100,7 +100,7 @@
 
   function fetchList() {
     var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.server.inbox.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
+    var feed = kind === "archive" ? NM.server.changes.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
     return Promise.all([archive.load(), feed, rules, pager !== archive ? pager.load() : null]);
   }
   function paint(r) {

@@ -11,7 +11,7 @@ from tests.web.test_ds_helpers import run_ds
 
 STRINGS = Path(__file__).parents[2] / "android/app/src/main/res/values/strings.xml"
 # Web count key -> Android plurals name.
-BADGES = {"today": "nav_count_today", "unsorted": "nav_count_inbox", "review": "nav_count_review"}
+BADGES = {"today": "nav_count_today", "inbox": "nav_count_inbox", "review": "nav_count_review"}
 
 
 def _android(name: str, quantity: str, n: int) -> str:

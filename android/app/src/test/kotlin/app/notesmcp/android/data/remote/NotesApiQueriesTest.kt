@@ -44,7 +44,7 @@ class NotesApiQueriesTest {
     @Test
     fun `the inbox asks for as many changes as the server will give, not a fixed hundred`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("inbox_changes")))
-        assertTrue(api.inbox() is AppResult.Success)
+        assertTrue(api.pendingChanges() is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("/api/v1/changes", request.requestUrl!!.encodedPath)
         assertEquals("pending", request.requestUrl!!.queryParameter("review"))
@@ -231,6 +231,6 @@ class NotesApiQueriesTest {
 
     @Test
     fun `the inbox page size matches the server's ceiling`() {
-        assertEquals(500, NotesApi.INBOX_PAGE)
+        assertEquals(500, NotesApi.REVIEW_PAGE)
     }
 }

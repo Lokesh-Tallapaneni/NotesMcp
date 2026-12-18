@@ -120,7 +120,7 @@
     firstPaint($("load"));
   }
   function fetchWho() {
-    return NM.server.inbox.activity(200);
+    return NM.server.changes.activity(200);
   }
   function paintWho(d) {
     var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;

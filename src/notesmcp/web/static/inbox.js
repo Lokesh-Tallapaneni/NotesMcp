@@ -33,7 +33,7 @@
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
   // Both lists page past their first 100 rows; a reload re-reads as many as were shown.
   var reviewPager = NM.pager(function (cursor) {
-    return NM.server.inbox.changes(cursor).then(function (d) {
+    return NM.server.changes.pending(cursor).then(function (d) {
       names = cursor ? Object.assign(names, d.names || {}) : d.names || {};
       return { items: d.items, next: d.next_cursor, total: d.total };
     });
@@ -65,7 +65,7 @@
      item was edited since is refused by the server and named in the error, never overwritten. */
   function putBack(ids) {
     // One at a time, oldest first (the list is newest first), so stacked changes to one item reapply in order.
-    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.inbox.restore(id); }, 1).then(function (res) {
+    return NM.eachLimited(ids.slice().reverse(), function (id) { return NM.server.changes.restore(id); }, 1).then(function (res) {
       if (res.failed.length) fail(res.failed[0].error);
       return loadReview();
     }).then(NM.refreshNav).catch(fail);
@@ -73,7 +73,7 @@
   /* Keep one change from the keyboard (A): the row has no Keep button, a change stays unless undone. */
   function keepRow(row) {
     var cid = row.getAttribute("data-change"), changed = rowTitle(row.querySelector("[data-revert]"));
-    NM.server.inbox.accept(cid).then(function () {
+    NM.server.changes.accept(cid).then(function () {
       NM.toast(NM.REVIEW.named(NM.REVIEW.kept, changed));
       return loadReview();
     }).then(NM.refreshNav).catch(fail);
@@ -150,7 +150,7 @@
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      NM.eachLimited(ids, function (id) { return NM.server.inbox.accept(id); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.eachLimited(ids, function (id) { return NM.server.changes.accept(id); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");
@@ -158,7 +158,7 @@
       var keepIt = grp.hasAttribute("data-keep-group");
       var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
       grp.disabled = true;
-      NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.inbox.accept : NM.server.inbox.revert)(id); }).then(function (res) {
+      NM.eachLimited(ids2, function (id) { return (keepIt ? NM.server.changes.accept : NM.server.changes.revert)(id); }).then(function (res) {
         var undone = keepIt ? [] : res.ok.slice();
         NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), undone.length ? function () { putBack(undone); } : null);
         return loadReview();
@@ -170,7 +170,7 @@
       var cid = rv.getAttribute("data-revert");
       rv.disabled = true;
       var changed = rowTitle(rv);
-      NM.server.inbox.revert(cid).then(function () {
+      NM.server.changes.revert(cid).then(function () {
         NM.toast(NM.REVIEW.named(NM.REVIEW.undone, changed), function () { putBack([cid]); });
         return loadReview();
       }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });

@@ -25,7 +25,7 @@ async def agg() -> AsyncIterator[AggregatorService]:
 async def test_s01_a_plain_captured_task_is_unsorted(agg: AggregatorService) -> None:
     await agg.add_item(title="call the plumber", is_task=True)
     counts = await nav.nav_counts(agg)
-    assert counts["unsorted"] == 1 and counts["review"] == 0
+    assert counts["inbox"] == 1 and counts["review"] == 0
 
 
 async def test_s02_what_is_not_unsorted(agg: AggregatorService) -> None:
@@ -41,14 +41,14 @@ async def test_s02_what_is_not_unsorted(agg: AggregatorService) -> None:
     await agg.archive_item(archived.id)
     sleepy = await agg.add_item(title="asleep", is_task=True)
     await agg.snooze(sleepy.id, datetime.now(UTC) + timedelta(days=3))
-    assert (await nav.nav_counts(agg))["unsorted"] == 0
+    assert (await nav.nav_counts(agg))["inbox"] == 0
 
 
 async def test_s01_sorting_a_task_empties_the_inbox(agg: AggregatorService) -> None:
     item = await agg.add_item(title="sort me", is_task=True)
-    assert (await nav.nav_counts(agg))["unsorted"] == 1
+    assert (await nav.nav_counts(agg))["inbox"] == 1
     await agg.set_due(item.id, datetime.now(UTC) + timedelta(days=1))
-    assert (await nav.nav_counts(agg))["unsorted"] == 0
+    assert (await nav.nav_counts(agg))["inbox"] == 0
 
 
 async def test_s01_review_counts_agent_changes_and_not_a_persons(agg: AggregatorService) -> None:
@@ -60,6 +60,7 @@ async def test_s01_review_counts_agent_changes_and_not_a_persons(agg: Aggregator
     assert (await nav.nav_counts(agg))["review"] == 1
 
 
-async def test_the_legacy_mixed_inbox_number_is_gone(agg: AggregatorService) -> None:
-    # Every Inbox means the same thing now: the unsorted count, as the web shows it (E-B2).
-    assert "inbox" not in await nav.nav_counts(agg)
+async def test_the_inbox_count_is_named_as_the_page_is(agg: AggregatorService) -> None:
+    # One Inbox everywhere (E-B2), and its count carries the page's name, not a second term.
+    counts = await nav.nav_counts(agg)
+    assert "inbox" in counts and "unsorted" not in counts

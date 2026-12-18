@@ -135,7 +135,7 @@ data class TagListDto(
 @Serializable
 data class NavCountsDto(
     /** Open tasks with no project and no date: what every Inbox lists. */
-    val unsorted: Int = 0,
+    val inbox: Int,
     val tasks: Int = 0,
     val notes: Int = 0,
     val today: Int = 0,

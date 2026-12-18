@@ -9,7 +9,6 @@ import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
@@ -17,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectTaskFiguresDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.SourceStatsDto
@@ -163,7 +163,7 @@ class ReadMapperTest {
 
     @Test
     fun `inbox and activity entries carry readable diffs`() {
-        val inbox = parse("inbox_changes", InboxDto.serializer()).toInbox()
+        val inbox = parse("inbox_changes", ReviewDto.serializer()).toPendingChanges()
         assertTrue(inbox.count > 0)
         val first = inbox.changes.first { it.diff.isNotEmpty() }
         assertEquals("body", first.diff.first().field)
@@ -358,14 +358,14 @@ class ReadMapperTest {
     @Test
     fun `the review list keeps agent changes only and every change says who made it`() {
         val inbox = ApiClient.defaultJson.decodeFromString(
-            InboxDto.serializer(),
+            ReviewDto.serializer(),
             """{"total":1,"items":[""" +
                 """{"id":1,"item_id":"i","op":"update","actor":"Planner","actor_kind":"agent","is_agent":true},""" +
                 """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
                 """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
                 """{"id":5,"item_id":"i","op":"sync","actor":"Todoist","actor_kind":"source"},""" +
                 """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
-        ).toInbox()
+        ).toPendingChanges()
         assertEquals(listOf(1L, 4L), inbox.changes.map { it.id })
         assertEquals("Planner", inbox.changes.first().actor)
         assertEquals(ActorKind.AGENT, inbox.changes.first().kind)

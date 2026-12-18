@@ -15,8 +15,8 @@ import app.notesmcp.android.data.mapper.toComments
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toEntry
 import app.notesmcp.android.data.mapper.toGraph
-import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
+import app.notesmcp.android.data.mapper.toPendingChanges
 import app.notesmcp.android.data.mapper.toSummaries
 import app.notesmcp.android.data.mapper.toSummary
 import app.notesmcp.android.data.mapper.toTaskSummary
@@ -30,7 +30,6 @@ import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.InsightsRawDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
@@ -38,6 +37,7 @@ import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
@@ -46,8 +46,6 @@ import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.Graph
-import app.notesmcp.android.domain.model.Inbox
-import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.InboxTasks
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -55,8 +53,10 @@ import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.NotesPage
+import app.notesmcp.android.domain.model.PendingChanges
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
@@ -210,7 +210,9 @@ class ReadRepository(
     fun sources(): Resource<List<SourceSummary>> =
         resource("sources", SourceListDto.serializer(), { api.sources() }) { it.items.map { s -> s.toSummary() } }
 
-    fun inbox(): Resource<Inbox> = resource("inbox", InboxDto.serializer(), { api.inbox() }, InboxDto::toInbox)
+    fun pendingChanges(): Resource<PendingChanges> = resource("review", ReviewDto.serializer(), {
+        api.pendingChanges()
+    }, ReviewDto::toPendingChanges)
 
     fun activity(): Resource<List<ChangeEntry>> =
         resource("activity", ActivityDto.serializer(), { api.activity() }) { it.events.map { e -> e.toEntry() } }
@@ -268,13 +270,13 @@ class ReadRepository(
     }
 
     /** Review: agent changes, sources needing attention, and due or woken tasks. */
-    fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
-        combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
-            InboxContent(
-                changes = inbox.changes,
+    fun reviewContent(today: Resource<TodayContent>): Resource<ReviewContent> =
+        combineResources(pendingChanges(), sources(), today) { pending, sources, todayContent ->
+            ReviewContent(
+                changes = pending.changes,
                 sources = sources.filter { it.needsAttention },
                 due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
-                changesWaiting = maxOf(inbox.count, inbox.changes.size)
+                changesWaiting = maxOf(pending.count, pending.changes.size)
             )
         }
 }

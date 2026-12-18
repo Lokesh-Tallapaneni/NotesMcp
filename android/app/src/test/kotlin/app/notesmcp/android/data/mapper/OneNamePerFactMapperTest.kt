@@ -4,8 +4,8 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.domain.model.ActorKind
@@ -57,10 +57,10 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `an inbox entry takes is_agent from the server`() {
-        val inbox = decode(Fixtures.load("inbox_changes"), InboxDto.serializer()).toInbox()
+        val inbox = decode(Fixtures.load("inbox_changes"), ReviewDto.serializer()).toPendingChanges()
         assertTrue(inbox.changes.all { it.isAgent })
         val person = """{"total":1,"items":[{"id":1,"item_id":"i","op":"update","actor":"me","is_agent":false}]}"""
-        assertFalse(decode(person, InboxDto.serializer()).toInbox().changes.single().isAgent)
+        assertFalse(decode(person, ReviewDto.serializer()).toPendingChanges().changes.single().isAgent)
     }
 
     @Test

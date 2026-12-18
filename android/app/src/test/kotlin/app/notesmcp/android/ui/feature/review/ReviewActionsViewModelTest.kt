@@ -1,4 +1,4 @@
-package app.notesmcp.android.ui.feature.inbox
+package app.notesmcp.android.ui.feature.review
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -20,7 +20,7 @@ import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class InboxActionsViewModelTest {
+class ReviewActionsViewModelTest {
     private class FakeReviewer(var result: AppResult<Unit> = AppResult.Success(Unit)) : ChangeReviewer {
         val calls = mutableListOf<String>()
 
@@ -44,8 +44,8 @@ class InboxActionsViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.model(): InboxActionsViewModel {
-        val model = InboxActionsViewModel(reviewer, canWrite, online, label)
+    private fun TestScope.model(): ReviewActionsViewModel {
+        val model = ReviewActionsViewModel(reviewer, canWrite, online, label)
         backgroundScope.launch { model.state.collect { } }
         runCurrent()
         return model
@@ -54,18 +54,18 @@ class InboxActionsViewModelTest {
     @Test
     fun `keep and undo carry the item's title to the toast`() = runTest {
         val model = model()
-        model.onEvent(InboxActionsEvent.Accept(1, "Pay rent"))
+        model.onEvent(ReviewActionsEvent.Accept(1, "Pay rent"))
         assertEquals("Pay rent", (model.state.value.notice as ReviewNotice.Accepted).title)
-        model.onEvent(InboxActionsEvent.Revert(2, "Buy milk"))
+        model.onEvent(ReviewActionsEvent.Revert(2, "Buy milk"))
         assertEquals("Buy milk", (model.state.value.notice as ReviewNotice.Reverted).title)
     }
 
     @Test
     fun `an undo can be undone by putting the change back`() = runTest {
         val model = model()
-        model.onEvent(InboxActionsEvent.Revert(2, "Buy milk"))
+        model.onEvent(ReviewActionsEvent.Revert(2, "Buy milk"))
         assertEquals(listOf(2L), (model.state.value.notice as ReviewNotice.Reverted).changeIds)
-        model.onEvent(InboxActionsEvent.Restore(listOf(2)))
+        model.onEvent(ReviewActionsEvent.Restore(listOf(2)))
         assertEquals(listOf("revert 2", "restore 2"), reviewer.calls)
         assertEquals(null, model.state.value.notice)
     }
@@ -73,11 +73,11 @@ class InboxActionsViewModelTest {
     @Test
     fun `accept revert and accept all each reach the server once and report`() = runTest {
         val model = model()
-        model.onEvent(InboxActionsEvent.Accept(1))
+        model.onEvent(ReviewActionsEvent.Accept(1))
         assertTrue(model.state.value.notice is ReviewNotice.Accepted)
-        model.onEvent(InboxActionsEvent.Revert(2))
+        model.onEvent(ReviewActionsEvent.Revert(2))
         assertTrue(model.state.value.notice is ReviewNotice.Reverted)
-        model.onEvent(InboxActionsEvent.AcceptAll)
+        model.onEvent(ReviewActionsEvent.AcceptAll)
         assertTrue(model.state.value.notice is ReviewNotice.AllAccepted)
         assertEquals(listOf("accept 1", "revert 2", "all"), reviewer.calls)
     }
@@ -87,12 +87,12 @@ class InboxActionsViewModelTest {
         val model = model()
         online.value = false
         runCurrent()
-        model.onEvent(InboxActionsEvent.Accept(1))
+        model.onEvent(ReviewActionsEvent.Accept(1))
         assertEquals(true, (model.state.value.notice as ReviewNotice.Unavailable).offline)
         online.value = true
         canWrite.value = false
         runCurrent()
-        model.onEvent(InboxActionsEvent.AcceptAll)
+        model.onEvent(ReviewActionsEvent.AcceptAll)
         assertEquals(false, (model.state.value.notice as ReviewNotice.Unavailable).offline)
         assertTrue(reviewer.calls.isEmpty())
     }
@@ -101,7 +101,7 @@ class InboxActionsViewModelTest {
     fun `already reviewed elsewhere reads as done not as an error`() = runTest {
         reviewer.result = AppResult.Failure(AppError.AlreadyReviewed)
         val model = model()
-        model.onEvent(InboxActionsEvent.Accept(1))
+        model.onEvent(ReviewActionsEvent.Accept(1))
         assertTrue(model.state.value.notice is ReviewNotice.Accepted)
     }
 
@@ -110,7 +110,7 @@ class InboxActionsViewModelTest {
         val refused = AppError.Conflict("title changed since this edit; revert it by hand")
         reviewer.result = AppResult.Failure(refused)
         val model = model()
-        model.onEvent(InboxActionsEvent.Revert(1))
+        model.onEvent(ReviewActionsEvent.Revert(1))
         assertEquals(refused, (model.state.value.notice as ReviewNotice.Failed).error)
     }
 
@@ -118,7 +118,7 @@ class InboxActionsViewModelTest {
     fun `other failures are shown`() = runTest {
         reviewer.result = AppResult.Failure(AppError.NotFound)
         val model = model()
-        model.onEvent(InboxActionsEvent.Revert(1))
+        model.onEvent(ReviewActionsEvent.Revert(1))
         assertEquals(AppError.NotFound, (model.state.value.notice as ReviewNotice.Failed).error)
     }
 

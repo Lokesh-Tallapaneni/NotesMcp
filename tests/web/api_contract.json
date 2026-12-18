@@ -325,6 +325,7 @@
    "body": [],
    "response": [
     "agents",
+    "inbox",
     "notes",
     "pages_in_use",
     "projects",
@@ -334,8 +335,7 @@
     "tasks",
     "timezone",
     "timezone_source",
-    "today",
-    "unsorted"
+    "today"
    ]
   },
   "GET /api/ui/palette": {

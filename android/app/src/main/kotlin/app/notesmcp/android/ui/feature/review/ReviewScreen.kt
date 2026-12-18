@@ -1,4 +1,4 @@
-package app.notesmcp.android.ui.feature.inbox
+package app.notesmcp.android.ui.feature.review
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -19,8 +19,8 @@ import app.notesmcp.android.domain.format.ChangeGroups
 import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeEntry
-import app.notesmcp.android.domain.model.InboxContent
-import app.notesmcp.android.domain.model.InboxTab
+import app.notesmcp.android.domain.model.ReviewContent
+import app.notesmcp.android.domain.model.ReviewTab
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.common.ChangeRow
@@ -53,63 +53,63 @@ import java.time.ZoneOffset
 
 /** Review: what waits for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
 @Composable
-fun InboxRoute(
-    viewModel: ResourceViewModel<InboxContent>,
-    actions: InboxActionsViewModel,
+fun ReviewRoute(
+    viewModel: ResourceViewModel<ReviewContent>,
+    actions: ReviewActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    initialTab: InboxTab = InboxTab.ALL,
+    initialTab: ReviewTab = ReviewTab.ALL,
     title: Int = R.string.nav_review
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.name) }
     val review by actions.state.collectAsStateWithLifecycle()
-    val slide = rememberTabSlide(InboxTab.valueOf(tab).ordinal)
+    val slide = rememberTabSlide(ReviewTab.valueOf(tab).ordinal)
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
     CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
         Box(modifier) {
             ResourceRoute(viewModel, stringResource(title)) { content ->
-                val selected = InboxTab.valueOf(tab)
-                inboxTabs(content, selected) { tab = it.name }
-                inboxSections(content, selected, onOpen, review, actions::onEvent, zone)
+                val selected = ReviewTab.valueOf(tab)
+                reviewTabs(content, selected) { tab = it.name }
+                reviewSections(content, selected, onOpen, review, actions::onEvent, zone)
             }
             ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
-private fun LazyListScope.inboxTabs(content: InboxContent, selected: InboxTab, onTab: (InboxTab) -> Unit) {
+private fun LazyListScope.reviewTabs(content: ReviewContent, selected: ReviewTab, onTab: (ReviewTab) -> Unit) {
     item(key = "tabs", contentType = "tabs") {
         val all = content.total
         TabStrip(
             tabs = listOf(
-                TabItem(InboxTab.ALL.name, stringResource(R.string.inbox_tab_all), all),
-                TabItem(InboxTab.CHANGES.name, stringResource(R.string.inbox_tab_changes), content.changes.size),
-                TabItem(InboxTab.SOURCES.name, stringResource(R.string.inbox_tab_sources), content.sources.size),
-                TabItem(InboxTab.DUE.name, stringResource(R.string.inbox_tab_due), content.due.size)
+                TabItem(ReviewTab.ALL.name, stringResource(R.string.inbox_tab_all), all),
+                TabItem(ReviewTab.CHANGES.name, stringResource(R.string.inbox_tab_changes), content.changes.size),
+                TabItem(ReviewTab.SOURCES.name, stringResource(R.string.inbox_tab_sources), content.sources.size),
+                TabItem(ReviewTab.DUE.name, stringResource(R.string.inbox_tab_due), content.due.size)
             ),
             selectedKey = selected.name,
-            onSelect = { onTab(InboxTab.valueOf(it)) },
+            onSelect = { onTab(ReviewTab.valueOf(it)) },
             modifier = Modifier.padding(horizontal = Spacing.lg)
         )
     }
 }
 
-internal fun LazyListScope.inboxSections(
-    content: InboxContent,
-    tab: InboxTab,
+internal fun LazyListScope.reviewSections(
+    content: ReviewContent,
+    tab: ReviewTab,
     onOpen: (String) -> Unit,
-    review: InboxActionsUiState,
-    onReview: (InboxActionsEvent) -> Unit,
+    review: ReviewActionsUiState,
+    onReview: (ReviewActionsEvent) -> Unit,
     zone: ZoneId = ZoneOffset.UTC
 ) {
-    val changes = if (tab == InboxTab.ALL || tab == InboxTab.CHANGES) content.changes else emptyList()
-    val sources = if (tab == InboxTab.ALL || tab == InboxTab.SOURCES) content.sources else emptyList()
-    val due = if (tab == InboxTab.ALL || tab == InboxTab.DUE) content.due else emptyList()
+    val changes = if (tab == ReviewTab.ALL || tab == ReviewTab.CHANGES) content.changes else emptyList()
+    val sources = if (tab == ReviewTab.ALL || tab == ReviewTab.SOURCES) content.sources else emptyList()
+    val due = if (tab == ReviewTab.ALL || tab == ReviewTab.DUE) content.due else emptyList()
     if (changes.isEmpty() && sources.isEmpty() && due.isEmpty()) {
         item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
     }
     // A kind's own tab already names and counts it; only All needs a heading per kind.
-    val headed = tab == InboxTab.ALL
+    val headed = tab == ReviewTab.ALL
     changesHeading(changes.size, headed)
     changeSection(content.copy(changes = changes), onOpen, review, onReview, zone)
     sourceSection(sources, headed)
@@ -125,17 +125,17 @@ private fun LazyListScope.changesHeading(count: Int, headed: Boolean) {
 
 /** The changes of [inbox] the tab shows, with Keep all for every change still waiting. */
 private fun LazyListScope.changeSection(
-    inbox: InboxContent,
+    inbox: ReviewContent,
     onOpen: (String) -> Unit,
-    review: InboxActionsUiState,
-    onReview: (InboxActionsEvent) -> Unit,
+    review: ReviewActionsUiState,
+    onReview: (ReviewActionsEvent) -> Unit,
     zone: ZoneId
 ) {
     val changes = inbox.changes
     val waiting = inbox.changesWaiting
     if (changes.isEmpty()) return
     val available = review.canWrite && review.online && !review.busy
-    val explain = { onReview(InboxActionsEvent.TappedUnavailable) }
+    val explain = { onReview(ReviewActionsEvent.TappedUnavailable) }
     // A read-only key is not offered review at all; offline the buttons stay, dimmed, and explain themselves.
     if (review.canWrite) {
         item(key = "changes-keep") {
@@ -143,7 +143,7 @@ private fun LazyListScope.changeSection(
                 // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
                     pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
-                    { onReview(InboxActionsEvent.AcceptAll) },
+                    { onReview(ReviewActionsEvent.AcceptAll) },
                     // Room from the tab strip, which it sits right under on the Changes tab.
                     Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
                     style = ButtonStyle.PRIMARY,
@@ -158,7 +158,7 @@ private fun LazyListScope.changeSection(
     changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
         // Review by exception: a change stays unless you undo it, so the row keeps its whole width and a swipe to
         // the left undoes it; offline the swipe explains why nothing happened. The "Undone" toast's Undo puts it back.
-        { if (available) onReview(InboxActionsEvent.Revert(change.id, change.itemTitle)) else explain() }
+        { if (available) onReview(ReviewActionsEvent.Revert(change.id, change.itemTitle)) else explain() }
     }
 }
 
@@ -193,7 +193,7 @@ private fun LazyListScope.changeLines(
 }
 
 @Composable
-private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> Unit, modifier: Modifier = Modifier) {
     val text = when (notice) {
         null -> ""
         is ReviewNotice.Accepted ->
@@ -210,10 +210,10 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (InboxActionsEvent) -> U
         is ReviewNotice.Reverted -> notice.changeIds
         else -> emptyList()
     }
-    val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(InboxActionsEvent.Restore(putBack)) })
+    val undo: (() -> Unit)? = if (putBack.isEmpty()) null else ({ onEvent(ReviewActionsEvent.Restore(putBack)) })
     ToastHost(
         message = notice?.let { ToastMessage(it.id, text, undo = undo) },
-        onDismiss = { id -> onEvent(InboxActionsEvent.DismissNotice(id)) },
+        onDismiss = { id -> onEvent(ReviewActionsEvent.DismissNotice(id)) },
         modifier = modifier
     )
 }

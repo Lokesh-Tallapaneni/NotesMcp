@@ -160,8 +160,8 @@ def test_the_today_api_still_returns_the_rest_of_the_week(client) -> None:  # no
 
 def test_nav_badges_have_words_for_screen_readers(client) -> None:  # noqa: F811
     html = client.get("/today").text
-    assert '<span class="count" data-count="unsorted" aria-hidden="true">' in html
-    assert '<span class="sr-only" data-count-label="unsorted">' in html
+    assert '<span class="count" data-count="inbox" aria-hidden="true">' in html
+    assert '<span class="sr-only" data-count-label="inbox">' in html
     menu = re.search(r'<button type="button" class="tab-menu"[^>]*>', html)
     assert menu and "aria-label" not in menu.group(0)
     assert 'data-count-label="review"' in html[menu.end() : html.index("</button>", menu.end())]
@@ -183,7 +183,7 @@ def test_only_the_badges_that_mean_needs_you_exist(client) -> None:  # noqa: F81
     html = client.get("/today").text
     side = html[html.index('<aside class="side"') : html.index("</aside>")]
     keys = set(re.findall(r'data-count="(\w+)"', side))
-    assert keys == {"unsorted", "review", "today", "agents"}
+    assert keys == {"inbox", "review", "today", "agents"}
 
 
 def _menu_button(bar: str) -> str:

@@ -241,7 +241,7 @@ class ReadRepositoryTest {
 
             override suspend fun refresh(): AppResult<Unit> = AppResult.Success(Unit)
         }
-        val inbox = reads.inboxContent(today)
+        val inbox = reads.reviewContent(today)
         assertTrue(inbox.refresh() is AppResult.Success)
         val content = inbox.observe().first()!!.value
         assertTrue(content.changes.isNotEmpty())

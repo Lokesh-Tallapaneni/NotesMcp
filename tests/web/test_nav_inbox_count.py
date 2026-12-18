@@ -1,6 +1,6 @@
 """Every Inbox means one thing: open tasks with no project and no date (E-B2).
 
-The badge (``nav/counts.unsorted``), the web Inbox list (find-items) and the Inbox tab of
+The badge (``nav/counts.inbox``), the web Inbox list (find-items) and the Inbox tab of
 ``tasks/view`` that the phone reads must count and list the same tasks.
 """
 
@@ -29,7 +29,7 @@ def _make(client: TestClient, title: str, **fields: object) -> str:  # noqa: F81
 
 
 def _badge(client: TestClient) -> int:  # noqa: F811
-    return int(client.get("/api/ui/nav/counts", headers=H).json()["unsorted"])
+    return int(client.get("/api/ui/nav/counts", headers=H).json()["inbox"])
 
 
 def _phone_inbox(client: TestClient, **params: str) -> dict[str, object]:  # noqa: F811
@@ -42,8 +42,9 @@ def _ids(rows: object) -> list[str]:
     return [str(r["id"]) for r in rows]
 
 
-def test_the_legacy_mixed_inbox_number_is_gone(client: TestClient) -> None:  # noqa: F811
-    assert "inbox" not in client.get("/api/ui/nav/counts", headers=H).json()
+def test_the_inbox_count_is_named_as_the_page_is(client: TestClient) -> None:  # noqa: F811
+    counts = client.get("/api/ui/nav/counts", headers=H).json()
+    assert "inbox" in counts and "unsorted" not in counts
 
 
 def test_the_badge_the_web_list_and_the_phone_list_agree(client: TestClient) -> None:  # noqa: F811

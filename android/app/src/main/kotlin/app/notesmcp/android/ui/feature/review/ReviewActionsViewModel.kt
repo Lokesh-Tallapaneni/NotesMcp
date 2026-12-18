@@ -1,4 +1,4 @@
-package app.notesmcp.android.ui.feature.inbox
+package app.notesmcp.android.ui.feature.review
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,7 +33,7 @@ sealed interface ReviewNotice {
     data class Unavailable(override val id: Long, val offline: Boolean) : ReviewNotice
 }
 
-data class InboxActionsUiState(
+data class ReviewActionsUiState(
     val canWrite: Boolean = false,
     val online: Boolean = true,
     /** The label of this phone's own key; changes it made are not offered for review (spec 8.1). */
@@ -42,51 +42,51 @@ data class InboxActionsUiState(
     val notice: ReviewNotice? = null
 )
 
-sealed interface InboxActionsEvent {
-    data class Accept(val changeId: Long, val title: String = "") : InboxActionsEvent
+sealed interface ReviewActionsEvent {
+    data class Accept(val changeId: Long, val title: String = "") : ReviewActionsEvent
 
-    data class Revert(val changeId: Long, val title: String = "") : InboxActionsEvent
+    data class Revert(val changeId: Long, val title: String = "") : ReviewActionsEvent
 
-    data object AcceptAll : InboxActionsEvent
+    data object AcceptAll : ReviewActionsEvent
 
     /** The Undo in an "Undone" toast: the changes are applied again and wait in Review. */
-    data class Restore(val changeIds: List<Long>) : InboxActionsEvent
+    data class Restore(val changeIds: List<Long>) : ReviewActionsEvent
 
-    data object TappedUnavailable : InboxActionsEvent
+    data object TappedUnavailable : ReviewActionsEvent
 
-    data class DismissNotice(val id: Long) : InboxActionsEvent
+    data class DismissNotice(val id: Long) : ReviewActionsEvent
 }
 
 /** Accept, revert and accept-all for the Inbox's agent changes. */
-class InboxActionsViewModel(
+class ReviewActionsViewModel(
     private val reviewer: ChangeReviewer,
     canWrite: Flow<Boolean>,
     online: Flow<Boolean>,
     ownLabel: Flow<String?>
 ) : ViewModel() {
-    private val local = MutableStateFlow(InboxActionsUiState())
+    private val local = MutableStateFlow(ReviewActionsUiState())
     private var nextNoticeId = 0L
 
-    val state: StateFlow<InboxActionsUiState> = combine(local, canWrite, online, ownLabel) {
+    val state: StateFlow<ReviewActionsUiState> = combine(local, canWrite, online, ownLabel) {
             current,
             write,
             up,
             label
         ->
         current.copy(canWrite = write, online = up, ownLabel = label)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), InboxActionsUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ReviewActionsUiState())
 
-    fun onEvent(event: InboxActionsEvent) {
+    fun onEvent(event: ReviewActionsEvent) {
         when (event) {
-            is InboxActionsEvent.Accept ->
+            is ReviewActionsEvent.Accept ->
                 run({ ReviewNotice.Accepted(it, event.title) }) { reviewer.accept(event.changeId) }
-            is InboxActionsEvent.Revert -> run({ ReviewNotice.Reverted(it, event.title, listOf(event.changeId)) }) {
+            is ReviewActionsEvent.Revert -> run({ ReviewNotice.Reverted(it, event.title, listOf(event.changeId)) }) {
                 reviewer.revert(event.changeId)
             }
-            is InboxActionsEvent.Restore -> restore(event.changeIds)
-            InboxActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
-            InboxActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
-            is InboxActionsEvent.DismissNotice ->
+            is ReviewActionsEvent.Restore -> restore(event.changeIds)
+            ReviewActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
+            ReviewActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
+            is ReviewActionsEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
         }
     }

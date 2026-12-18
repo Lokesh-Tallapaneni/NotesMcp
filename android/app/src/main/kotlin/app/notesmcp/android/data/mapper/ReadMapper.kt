@@ -8,7 +8,6 @@ import app.notesmcp.android.data.remote.dto.ChangeEventDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
-import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.LinkDto
@@ -16,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.RelatedDto
+import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -35,7 +35,6 @@ import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.DiffLine
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
-import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -43,6 +42,7 @@ import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.PendingChanges
 import app.notesmcp.android.domain.model.PinnedNote
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.Progress
@@ -266,7 +266,7 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
  * The review list holds agent changes only; the server filters (round 4), and entries an older server marks as a
  * person's, the system's or a provider sync's are dropped here too. Its count stays the server's.
  */
-fun InboxDto.toInbox() = Inbox(
+fun ReviewDto.toPendingChanges() = PendingChanges(
     count,
     changes.map { it.toEntry() }.filter { it.kind == ActorKind.AGENT || it.kind == ActorKind.UNKNOWN }
 )

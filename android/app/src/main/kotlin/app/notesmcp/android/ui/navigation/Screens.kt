@@ -21,7 +21,6 @@ import app.notesmcp.android.di.agentChatFactory
 import app.notesmcp.android.di.attachmentFactory
 import app.notesmcp.android.di.batchActionsFactory
 import app.notesmcp.android.di.catalogActionsFactory
-import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
@@ -30,6 +29,7 @@ import app.notesmcp.android.di.recordBoardFactory
 import app.notesmcp.android.di.recordCommentsFactory
 import app.notesmcp.android.di.recordFormFactory
 import app.notesmcp.android.di.resourceFactory
+import app.notesmcp.android.di.reviewActionsFactory
 import app.notesmcp.android.di.searchFactory
 import app.notesmcp.android.di.searchScreenFactory
 import app.notesmcp.android.di.serverClock
@@ -39,18 +39,17 @@ import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.di.treeFactory
 import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.model.Account
-import app.notesmcp.android.domain.model.InboxTab
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
+import app.notesmcp.android.domain.model.ReviewTab
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ListStepper
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
-import app.notesmcp.android.ui.feature.inbox.InboxRoute
 import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
 import app.notesmcp.android.ui.feature.item.ItemRoute
@@ -80,6 +79,7 @@ import app.notesmcp.android.ui.feature.records.RecordFormRoute
 import app.notesmcp.android.ui.feature.records.RecordRoute
 import app.notesmcp.android.ui.feature.records.RecordTypeRoute
 import app.notesmcp.android.ui.feature.records.RecordsRoute
+import app.notesmcp.android.ui.feature.review.ReviewRoute
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.AgentLimitsChoice
@@ -399,11 +399,11 @@ internal fun TopLevelScreen(
             onLoadMore = { reads.loadMoreInbox() },
             selecting = rememberTaskSelecting(container, scope)
         )
-        Destination.REVIEW -> InboxRoute(
-            resourceModel("inbox", scope, container, reads.inboxContent(container.sync.today.asResource())),
-            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
+        Destination.REVIEW -> ReviewRoute(
+            resourceModel("review", scope, container, reads.reviewContent(container.sync.today.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.reviewActionsFactory()),
             openItem,
-            initialTab = InboxTab.CHANGES
+            initialTab = ReviewTab.CHANGES
         )
         Destination.UPCOMING -> UpcomingRoute(
             resourceModel(

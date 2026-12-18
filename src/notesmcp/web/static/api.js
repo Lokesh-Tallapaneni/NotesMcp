@@ -114,9 +114,9 @@
       map: function (projectId) { return uiQuery("/map", { project_id: projectId || null }); },
       clusters: function () { return ui("/map/clusters"); }
     },
-    inbox: {
+    changes: {
       // One change log: the review queue, the activity feed and an item's history are filters of it.
-      changes: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
+      pending: function (cursor) { return withQuery("/changes", { review: "pending", limit: 100, cursor: cursor }); },
       accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
       restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },

@@ -120,7 +120,7 @@
     clear();
     return call.then(function (r) {
       state.editing = null;
-      if (r && r.change_id != null) NM.toast(said(r), function () { return NM.server.inbox.revert(r.change_id).then(function () { return load(); }).then(NM.refreshNav).catch(fail); });
+      if (r && r.change_id != null) NM.toast(said(r), function () { return NM.server.changes.revert(r.change_id).then(function () { return load(); }).then(NM.refreshNav).catch(fail); });
       else if (r) NM.toast(said(r));
       return load();
     }).then(NM.refreshNav).catch(fail);
@@ -268,7 +268,7 @@
   }
   function fetchActivity(more) {
     if (!more) { state.feed = []; state.feedNext = null; }
-    return NM.server.inbox.activity(50, more ? state.feedNext : null);
+    return NM.server.changes.activity(50, more ? state.feedNext : null);
   }
   function paintActivity(d) {
     state.feed = state.feed.concat(d.items);

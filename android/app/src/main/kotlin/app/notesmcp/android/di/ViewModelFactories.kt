@@ -12,7 +12,6 @@ import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
-import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.lists.AgentChatViewModel
 import app.notesmcp.android.ui.feature.lists.AnswerSaver
@@ -26,6 +25,7 @@ import app.notesmcp.android.ui.feature.records.RecordBatchViewModel
 import app.notesmcp.android.ui.feature.records.RecordBoardViewModel
 import app.notesmcp.android.ui.feature.records.RecordCommentsViewModel
 import app.notesmcp.android.ui.feature.records.RecordFormViewModel
+import app.notesmcp.android.ui.feature.review.ReviewActionsViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
@@ -177,9 +177,9 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
     }
 }
 
-fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+fun AppContainer.reviewActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
-        InboxActionsViewModel(
+        ReviewActionsViewModel(
             reviewer = editing.reviewer,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },

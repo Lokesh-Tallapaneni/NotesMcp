@@ -34,7 +34,7 @@ TODAY_FIELDS = {
 }
 NAV_FIELDS = {
     "review",
-    "unsorted",
+    "inbox",
     "tasks",
     "notes",
     "today",

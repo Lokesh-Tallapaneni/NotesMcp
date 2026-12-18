@@ -237,7 +237,7 @@ data class ChangeEntry(
     val isTask: Boolean? = null
 )
 
-data class Inbox(val count: Int, val changes: List<ChangeEntry>)
+data class PendingChanges(val count: Int, val changes: List<ChangeEntry>)
 
 data class AgentKey(
     val prefix: String,
@@ -362,7 +362,7 @@ data class InboxTasks(val tasks: List<TaskSummary>, val total: Int, val more: Bo
 }
 
 /** What Review merges: agent changes to review, sources needing attention, and due or woken tasks. */
-data class InboxContent(
+data class ReviewContent(
     val changes: List<ChangeEntry>,
     val sources: List<SourceSummary>,
     val due: List<TaskSummary>,
@@ -373,7 +373,7 @@ data class InboxContent(
     val total: Int get() = changes.size + sources.size + due.size
 }
 
-enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
+enum class ReviewTab { ALL, CHANGES, SOURCES, DUE }
 
 /** Tasks due now plus tasks woken from snooze, each task once: one that is both is listed a single time. */
 fun dueEntries(actNow: List<TaskSummary>, backFromSnooze: List<TaskSummary>): List<TaskSummary> =

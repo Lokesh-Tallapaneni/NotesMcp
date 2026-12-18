@@ -41,7 +41,7 @@ def _layout(seeded: Seeded, width: int) -> dict[str, Any]:
                 out["tip_x"] = tip.bounding_box()["x"]
             page.locator("#side").get_by_role("link", name="Upcoming").focus()
             out["tip_on_focus"] = tip.is_visible() and tip.inner_text()
-            dot = page.locator('#side .nav-link [data-count="unsorted"]')
+            dot = page.locator('#side .nav-link [data-count="inbox"]')
             # The span is empty (no dot) until the counts arrive; only a filled one draws the dot.
             expect(dot).not_to_have_text("")
             out["count_box"] = dot.bounding_box()
