@@ -60,6 +60,7 @@ class Env:
             "runtime": "claude",
             "workdir": str(folder),
             "known_actions": KNOWN,
+            "local": True,
         }
         values.update(over)
         return await svc.create_agent(self.agg, self.sup, **values)

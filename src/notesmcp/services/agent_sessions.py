@@ -344,8 +344,10 @@ async def create_agent(
     model: str | None = None,
     role: str | None = None,
     known_actions: frozenset[str],
+    local: bool,
 ) -> AgentView:
-    """Add an agent with its own key and start it (when this server runs agents)."""
+    """Add an agent with its own key and start it (when this server runs agents); ``local``
+    is whether the caller is this computer, the only one shown how to attach to its session."""
     name = _checked_name(name)
     runtime = _checked_runtime(runtime)
     folder = _checked_workdir(workdir)
@@ -386,7 +388,7 @@ async def create_agent(
     logger.info("managed_agent_created", extra={"agent_id": agent_id, "runtime": runtime})
     if sup is not None:
         await sup.start_agent(agent_id)
-    return await get_agent(agg, sup, agent_id, local=True)
+    return await get_agent(agg, sup, agent_id, local=local)
 
 
 async def update_agent(

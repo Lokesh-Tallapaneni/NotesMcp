@@ -116,6 +116,7 @@ async def agent_sessions_create(
             model=model,
             role=role,
             known_actions=all_action_names(request.app),
+            local=is_local_caller(request),
         )
     finally:
         # The agent row may be stored even when its start then fails.

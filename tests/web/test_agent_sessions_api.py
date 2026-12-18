@@ -182,6 +182,15 @@ def test_remote_list_hides_the_attach_command(server: Server) -> None:
     assert listed["items"][0]["attach_command"] is None
 
 
+def test_an_agent_created_remotely_comes_back_without_the_attach_command(server: Server) -> None:
+    body = {"name": "Phone", "runtime": "claude", "workdir": str(server.folder)}
+    made = server.remote.post(P, json=body, headers={**H, **server.token()})
+    assert made.status_code == 201, made.text
+    assert made.json()["attach_command"] is None
+    local = server.local.get(f"{P}/{made.json()['id']}", headers=H).json()
+    assert local["attach_command"] is not None
+
+
 @pytest.mark.parametrize(
     ("method", "suffix"),
     [("GET", ""), ("POST", "/{id}/start"), ("DELETE", "/{id}")],
