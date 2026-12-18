@@ -30,6 +30,9 @@ OWNER_ONLY = [
     ("POST", f"{P}/connect-ai", {"client": "cursor", "kind": "person", "existing": "another"}),
     ("DELETE", f"{P}/sessions", None),
     ("DELETE", f"{P}/sources/local", None),
+    # Another account's token would send what agents write somewhere else.
+    ("POST", f"{P}/sources/github", {"values": {}}),
+    ("POST", f"{P}/master-key", {"current": "x", "new_key": "y", "confirm": "y"}),
     # A webhook sends this server's changes to another site, so an agent could copy data out.
     ("GET", f"{P}/webhooks", None),
     ("POST", f"{P}/webhooks", {"url": "https://hooks.example.com/in", "events": ["item.created"]}),

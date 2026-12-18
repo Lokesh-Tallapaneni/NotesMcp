@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Changing a source's sign-in (Settings › Sources › Save) and the master key now need a person's key, like disconnecting a source already did. An agent with an admin key could point a source at another account, so what agents wrote went there.
+
 - Uninstalling NotesMCP and deleting its data can only be done at the computer it runs on; a phone or a stolen phone key can no longer erase the notes. Settings no longer offers the box on another device. Deleting an agent, on the other hand, now works from any device, so a person away from the computer can remove an agent that misbehaves; changing one still needs the computer.
 
 - A key fenced to some projects could read, through the item and record annotations, what an item or record outside its fence carries: tags, priority, plan, repeat rule, assignee, who changed or created it, kept comments, project target dates and record rule violations. No route reached those reads with an outside id; they now keep to the fence themselves, and a structural test requires every read of an item-, project- or record-scoped table to be fenced or listed with a reason.

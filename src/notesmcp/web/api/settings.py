@@ -113,7 +113,11 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
     return SettingsSourcesResponse.model_validate({"locked": locked, "sources": cards})
 
 
-@router.post("/sources/{name}", dependencies=[needs_scope("admin")])
+# Another account's token would send what agents write somewhere else, so a person decides.
+@router.post(
+    "/sources/{name}",
+    dependencies=[needs_scope("admin"), needs_person("change a source's sign-in")],
+)
 async def settings_save_source(
     svc: Agg,
     name: str,
@@ -722,7 +726,7 @@ async def settings_master_key_get(request: Request) -> MasterKeyInfoResponse:
     )
 
 
-@router.post("/master-key")
+@router.post("/master-key", dependencies=[needs_person("change the master key")])
 async def settings_master_key_rotate(
     request: Request,
     svc: Agg,
