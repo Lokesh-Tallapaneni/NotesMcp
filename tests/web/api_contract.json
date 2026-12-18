@@ -698,8 +698,6 @@
    ],
    "body": [],
    "response": [
-    "blocked_by",
-    "blockers",
     "item",
     "last_changed",
     "project_name",

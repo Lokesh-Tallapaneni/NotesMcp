@@ -85,15 +85,15 @@ _EXPECTED_HELP = (
     expose_as_mcp_tool=True,
     summary="Get item",
     mcp_description=(
-        "One item with its project name, tag names, blockers, the items it blocks, "
-        "relationships and last change."
+        "One item with its project name, tag names, relationships (waits_on: items it waits for; "
+        "holds_up: items waiting for it) and last change."
     ),
 )
 async def get_item(
     svc: Agg,
     item_id: str,
 ) -> ItemDetailResponse:
-    """Return an item plus its project name, tag names, and dependency edges."""
+    """Return an item plus its project name, tag names, relationships and last change."""
     detail = await item_detail(svc, item_id)
     view = detail.view
     relationships = serialize_relationships(detail.relationships, now=svc.local_day.now())
@@ -106,8 +106,6 @@ async def get_item(
         item=row,
         project_name=view.project_name,
         tag_names=list(view.tag_names),
-        blockers=[str(b) for b in view.blockers],
-        blocked_by=[str(b) for b in view.blocked_by],
         relationships=relationships,
     )
 

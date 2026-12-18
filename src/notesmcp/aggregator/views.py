@@ -280,16 +280,12 @@ class ViewsCollaborator(CallerCache):
         names = await self._cache.get_tag_names_for_items([str(item_id)])
         tag_names = tuple(sorted(names.get(str(item_id), [])))
         blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
-        blocked_by = tuple(
-            ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
-        )
         item_with_tags = replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
         return ItemView(
             item=item_with_tags,
             project_name=project_name,
             tag_names=tag_names,
             blockers=blockers,
-            blocked_by=blocked_by,
         )
 
     async def list_projects(

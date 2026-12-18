@@ -49,7 +49,6 @@ class ItemView:
     project_name: str | None
     tag_names: tuple[str, ...]
     blockers: tuple[ItemId, ...]
-    blocked_by: tuple[ItemId, ...]
 
 
 TODAY_BUCKETS = ("overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today")

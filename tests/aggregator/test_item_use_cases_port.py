@@ -318,7 +318,7 @@ async def test_get_item_expanded_includes_relations(service: AggregatorService) 
     a_view = await service.get_item(a.id)
     assert a_view.project_name == "Work"
     assert a_view.tag_names == ("x",)
-    assert a_view.blocked_by == (b.id,)
+    assert a_view.blockers == ()
 
 
 async def test_today_partitions_by_due(service: AggregatorService) -> None:

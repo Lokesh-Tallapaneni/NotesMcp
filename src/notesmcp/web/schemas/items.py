@@ -156,13 +156,11 @@ class LastChangeResponse(WireModel):
 
 
 class ItemDetailResponse(WireModel):
-    """GET /api/v1/items/{id} — item plus project name, tag names, dependency edges."""
+    """GET /api/v1/items/{id}: the item, its project and tag names, and its relationships."""
 
     item: ItemResponse
     project_name: str | None
     tag_names: list[str]
-    blockers: list[str]
-    blocked_by: list[str]
     relationships: RelationshipsResponse | None = None
     last_changed: LastChangeResponse | None = None
 

@@ -292,3 +292,19 @@ def test_a_stale_tick_is_reported_as_stale_even_when_its_line_is_gone(
         headers={"X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 409 and r.json()["code"] == "stale_write"
+
+
+def test_an_item_names_its_dependencies_once_and_in_plain_direction(
+    client: TestClient,  # noqa: F811
+) -> None:
+    a = client.post("/api/v1/items", json={"title": "A", "is_task": True}).json()["id"]
+    c = client.post("/api/v1/items", json={"title": "C", "is_task": True}).json()["id"]
+    client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": c})
+    first = client.get(f"/api/v1/items/{a}").json()
+    second = client.get(f"/api/v1/items/{c}").json()
+    for detail in (first, second):
+        assert "blockers" not in detail and "blocked_by" not in detail
+    assert [n["id"] for n in first["relationships"]["holds_up"]] == [c]
+    assert first["relationships"]["waits_on"] == []
+    assert [n["id"] for n in second["relationships"]["waits_on"]] == [a]
+    assert second["relationships"]["holds_up"] == []
