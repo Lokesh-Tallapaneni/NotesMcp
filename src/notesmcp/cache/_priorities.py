@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -38,12 +38,13 @@ class PrioritiesMixin(CacheHost):
         if item_ids is not None and not item_ids:
             return {}
         sql = "SELECT item_id, level FROM item_priorities"
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         if item_ids is None:
-            async with db.query(sql) as cur:
+            async with db.query(f"{sql} WHERE TRUE{fence}", fence_params) as cur:
                 return {str(r["item_id"]): str(r["level"]) async for r in cur}
         found: dict[str, str] = {}
         for chunk in chunks(item_ids):
-            where = f" WHERE item_id IN ({','.join('?' * len(chunk))})"
-            async with db.query(sql + where, chunk) as cur:
+            where = f" WHERE item_id IN ({','.join('?' * len(chunk))}){fence}"
+            async with db.query(sql + where, [*chunk, *fence_params]) as cur:
                 found.update({str(r["item_id"]): str(r["level"]) async for r in cur})
         return found

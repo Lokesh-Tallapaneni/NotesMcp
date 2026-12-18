@@ -116,6 +116,14 @@ def fenced_items_sql(fence: Fence | None, *columns: str) -> tuple[str, list[Any]
     return "".join(f" AND {c} IN ({inner})" for c in columns), params * len(columns)
 
 
+def fenced_records_sql(fence: Fence | None, column: str) -> tuple[str, list[Any]]:
+    """`` AND ...`` keeping the record id in ``column`` inside ``fence``; empty without one."""
+    if fence is None:
+        return "", []
+    project, params = fence_sql(fence, "project_id")
+    return f" AND {column} IN (SELECT id FROM records WHERE {project[0]})", params
+
+
 def in_fence(fence: Fence | None, project_id: object) -> bool:
     """Whether a row in ``project_id`` is readable under ``fence`` (always, without one)."""
     return fence is None or fence.can_read(str(project_id) if project_id is not None else None)

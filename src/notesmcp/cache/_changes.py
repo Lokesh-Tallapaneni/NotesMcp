@@ -351,10 +351,12 @@ class ChangesMixin(CacheHost):
     async def get_last_change_by_actor(self) -> dict[str, dict[str, Any]]:
         """The most recent change made by each key prefix (for the "connected agents" panel)."""
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         async with db.query(
             "SELECT c.* FROM item_changes c JOIN ("
-            "SELECT actor_prefix, MAX(id) AS mid FROM item_changes GROUP BY actor_prefix) m "
-            "ON m.mid = c.id"
+            f"SELECT actor_prefix, MAX(id) AS mid FROM item_changes WHERE TRUE{fence} "
+            "GROUP BY actor_prefix) m ON m.mid = c.id",
+            fence_params,
         ) as cur:
             return {str(r["actor_prefix"]): dict(r) async for r in cur}
 
@@ -376,6 +378,7 @@ class ChangesMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         out: dict[str, dict[str, Any]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
@@ -383,9 +386,9 @@ class ChangesMixin(CacheHost):
             async with db.query(
                 "SELECT c.* FROM item_changes c JOIN ("
                 "SELECT item_id, MAX(id) AS mid FROM item_changes "
-                f"WHERE item_id IN ({placeholders}) AND op NOT LIKE 'refused:%' "
+                f"WHERE item_id IN ({placeholders}) AND op NOT LIKE 'refused:%'{fence} "
                 "GROUP BY item_id) m ON m.mid = c.id",
-                chunk,
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     out[str(row["item_id"])] = dict(row)
@@ -396,13 +399,14 @@ class ChangesMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         out: dict[str, dict[str, Any]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             async with db.query(
                 "SELECT item_id, actor_label, by_agent FROM item_changes WHERE op = 'add_item' "
-                f"AND item_id IN ({','.join('?' * len(chunk))})",
-                chunk,
+                f"AND item_id IN ({','.join('?' * len(chunk))}){fence}",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     out[str(row["item_id"])] = {

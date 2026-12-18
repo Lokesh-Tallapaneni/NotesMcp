@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks
+from notesmcp.cache._types import chunks, fenced_items_sql
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -38,6 +38,7 @@ class PlansMixin(CacheHost):
         db = self._db
         if item_ids is not None and not item_ids:
             return {}
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         found: dict[str, dict[str, object]] = {}
         groups: list[list[str] | None] = [None] if item_ids is None else list(chunks(item_ids))
         for chunk in groups:
@@ -49,10 +50,9 @@ class PlansMixin(CacheHost):
             if up_to is not None:
                 wheres.append("plan_date <= ?")
                 params.append(up_to)
-            sql = "SELECT item_id, plan_date, evening FROM item_plans"
-            if wheres:
-                sql += " WHERE " + " AND ".join(wheres)
-            async with db.query(sql, params) as cur:
+            sql = "SELECT item_id, plan_date, evening FROM item_plans WHERE TRUE"
+            sql += "".join(f" AND {w}" for w in wheres) + fence
+            async with db.query(sql, [*params, *fence_params]) as cur:
                 async for r in cur:
                     found[str(r["item_id"])] = {
                         "day": str(r["plan_date"]),

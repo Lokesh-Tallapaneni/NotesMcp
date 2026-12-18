@@ -284,7 +284,10 @@ class CatalogMixin(CacheHost):
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         db = self._db
-        async with db.query("SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)) as cur:
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        async with db.query(
+            f"SELECT tag_id FROM item_tags WHERE item_id = ?{fence}", [item_id, *fence_params]
+        ) as cur:
             return [row["tag_id"] async for row in cur]
 
     async def get_tag_ids_for_items(self, item_ids: list[str]) -> dict[str, frozenset[str]]:
@@ -292,13 +295,14 @@ class CatalogMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
         grouped: dict[str, set[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with db.query(
-                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders})",
-                chunk,
+                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders}){fence}",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
@@ -309,14 +313,16 @@ class CatalogMixin(CacheHost):
         if not item_ids:
             return {}
         db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "it.item_id")
         grouped: dict[str, list[str]] = {}
         for start in range(0, len(item_ids), 500):
             chunk = item_ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with db.query(
                 "SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id = it.tag_id "
-                f"WHERE it.item_id IN ({placeholders}) ORDER BY t.name",
-                chunk,
+                f"WHERE it.item_id IN ({placeholders}){fence} "
+                "ORDER BY t.name",
+                [*chunk, *fence_params],
             ) as cur:
                 async for row in cur:
                     grouped.setdefault(str(row["item_id"]), []).append(str(row["name"]))

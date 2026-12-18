@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import fence_sql, in_fence
+from notesmcp.cache._types import fence_sql, fenced_records_sql, in_fence
 from notesmcp.core.limits import MAX_RECORD_CHANGES
 from notesmcp.core.ulid import new_ulid
 
@@ -76,11 +76,13 @@ class RecordHistoryMixin(CacheHost):
 
     async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
         """Every saved version of a type, newest first."""
+        types, fence_params = fence_sql(self._fence, "project_id")
+        fence = f" AND type_id IN (SELECT id FROM record_types WHERE {types[0]})" if types else ""
         sql = (
             "SELECT version, summary, author, created_at FROM record_type_versions "
-            "WHERE type_id = ? ORDER BY version DESC"
+            f"WHERE type_id = ?{fence} ORDER BY version DESC"
         )
-        async with self._db.query(sql, (type_id,)) as cur:
+        async with self._db.query(sql, (type_id, *fence_params)) as cur:
             return [dict(row) async for row in cur]
 
     @writes
@@ -173,8 +175,9 @@ class RecordHistoryMixin(CacheHost):
 
     async def get_record_violations(self, record_id: str) -> list[dict[str, Any]]:
         """What one record currently breaks (empty when it breaks nothing)."""
-        sql = "SELECT errors_json FROM record_violations WHERE record_id = ?"
-        async with self._db.query(sql, (record_id,)) as cur:
+        fence, fence_params = fenced_records_sql(self._fence, "record_id")
+        sql = f"SELECT errors_json FROM record_violations WHERE record_id = ?{fence}"
+        async with self._db.query(sql, (record_id, *fence_params)) as cur:
             row = await cur.fetchone()
         errors: list[dict[str, Any]] = json.loads(row["errors_json"]) if row else []
         return errors
@@ -186,8 +189,12 @@ class RecordHistoryMixin(CacheHost):
         if not record_ids:
             return {}
         marks = ",".join("?" * len(record_ids))
-        sql = f"SELECT record_id, errors_json FROM record_violations WHERE record_id IN ({marks})"
-        async with self._db.query(sql, tuple(record_ids)) as cur:
+        fence, fence_params = fenced_records_sql(self._fence, "record_id")
+        sql = (
+            "SELECT record_id, errors_json FROM record_violations "
+            f"WHERE record_id IN ({marks}){fence}"
+        )
+        async with self._db.query(sql, (*record_ids, *fence_params)) as cur:
             return {str(row["record_id"]): json.loads(row["errors_json"]) async for row in cur}
 
     async def count_violations(self, project_id: str) -> dict[str, int]:
