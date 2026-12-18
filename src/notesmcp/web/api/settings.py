@@ -19,7 +19,6 @@ from notesmcp.core.errors import ConfigError, PreconditionFailedError, Validatio
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.actions import GROUP_LABELS, all_action_names
 from notesmcp.security.middleware import resolve_master_key
-from notesmcp.security.scope import require_person
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import appearance as appearance_service
@@ -548,8 +547,6 @@ async def settings_keys_mint(
     An agent key may be limited to ``projects`` (each read or write; empty means every project)
     and to ``action_groups`` (Read is always included; null means every action its scope allows).
     """
-    if kind == "person":
-        require_person("mint a person key")
     expires_at = key_service.expiry_after(expires_days)
     minted = await key_service.mint(
         svc,

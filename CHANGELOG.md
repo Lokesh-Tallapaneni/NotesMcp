@@ -475,6 +475,10 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Android confirmations that name an item (delete for good, archive a project, remove an attachment) show the name in quotes again; Android had dropped the quotes around the string.
 - Every Inbox means the same thing: the phone's Inbox now lists open tasks with no project and no date, newest first, as the web does, and its badge is the server's "to sort" count; the mixed list of agent changes, source problems and due tasks stays on Review. `nav/counts` no longer sends the legacy `inbox` number, and `tasks/view` gains an `inbox` tab (E-B2).
 
+### Security
+
+- An AI agent with an admin key could make itself a person key through Connect AI's "apply directly", and its changes would then skip Review. Only a person may now make a person key, however it is asked for: Connect AI, the key list, phone pairing or the command line.
+
 ### Removed
 - `POST /api/v1/agent-chats` (make a group chat): a group is made with `POST /api/v1/agent-groups`, which answers its first conversation.
 - The legacy Postgres adapter (`adapters/postgres/`) and the settings that drove it. `NOTESMCP_POSTGRES_URL`, `NOTESMCP_POSTGRES_POOL_MIN`/`_MAX` and `NOTESMCP_STORAGE_BACKEND` now stop startup with a message naming the replacement (`NOTESMCP_DATABASE_URL`, `NOTESMCP_DATABASE_POOL_MAX`, `NOTESMCP_SOURCES=local[,<source>]`), wherever they are set; `blob` in `NOTESMCP_SOURCES` names the store to use instead (`dropbox`, `s3`, `gdrive`). Without `NOTESMCP_SOURCES` every registered source is enabled, as before.

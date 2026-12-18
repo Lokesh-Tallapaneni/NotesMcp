@@ -42,7 +42,13 @@ async def mint(
     action_groups: Sequence[str] | None = None,
     known_actions: frozenset[str] | None = None,
 ) -> ak.MintedKey:
-    """Create a key; the returned object carries the one-time token."""
+    """Create a key; the returned object carries the one-time token.
+
+    Only a person may mint a person key, whatever route asks: an agent's changes wait for
+    review, and a person key it made itself would skip that.
+    """
+    if kind == "person":
+        require_person("mint a person key")
     if not label.strip():
         raise ValidationError(
             field="label", reason="Give the key a label, such as the tool's name."
