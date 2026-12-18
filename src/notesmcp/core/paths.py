@@ -8,6 +8,9 @@ from urllib.parse import quote
 API_PREFIX: Final[str] = "/api/v1"
 # Page read models: only the web pages and the Android app read them; they are not MCP tools.
 UI_PREFIX: Final[str] = "/api/ui"
+# Raised on any breaking change under API_PREFIX or UI_PREFIX, so a client sees it is out of step.
+API_REVISION: Final[int] = 1
+API_REVISION_HEADER: Final[str] = "X-NotesMCP-API-Revision"
 
 
 def item_url(item_id: str) -> str:

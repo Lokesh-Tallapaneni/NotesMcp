@@ -12,6 +12,8 @@
     <string name="banner_offline">You\'re offline. Showing what was saved.</string>
     <string name="banner_offline_since">You\'re offline. Showing what was saved at %1$s.</string>
     <string name="banner_server_error">The server isn\'t responding. Showing saved data.</string>
+    <string name="chip_update_app">The server is newer than this app. Update the app.</string>
+    <string name="chip_update_server">This app is newer than the server. Update NotesMCP.</string>
     <string name="banner_rate_limited">The server asked the app to slow down. Trying again in %1$d s.</string>
     <string name="banner_key_rejected">Your key was rejected. Sign in again.</string>
     <string name="banner_action_sign_in">Sign in</string>

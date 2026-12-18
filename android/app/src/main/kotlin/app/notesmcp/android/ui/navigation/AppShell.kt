@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ApiMismatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.settings.PhoneTabs
@@ -36,6 +37,7 @@ import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.ConnectionChip
 import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
+import app.notesmcp.android.ui.common.connectionChipShown
 import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
@@ -61,7 +63,8 @@ data class ShellState(
     val connection: ConnectionState,
     val keyRejected: Boolean,
     val canAdmin: Boolean = true,
-    val phoneTabs: List<String> = PhoneTabs.DEFAULT
+    val phoneTabs: List<String> = PhoneTabs.DEFAULT,
+    val apiMismatch: ApiMismatch? = null
 )
 
 /**
@@ -98,7 +101,7 @@ fun AppShell(
             StatusBanners(state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
                 val addShown = onQuickAdd != null && sheets.open == 0
-                val chipShown = state.connection != ConnectionState.ONLINE
+                val chipShown = connectionChipShown(state.connection, state.apiMismatch)
                 CompositionLocalProvider(
                     LocalAddButtonShown provides addShown,
                     LocalStatusChipShown provides chipShown
@@ -112,7 +115,8 @@ fun AppShell(
                         start = Spacing.lg,
                         end = Spacing.lg + fabWidth + Spacing.lg,
                         bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
-                    )
+                    ),
+                    state.apiMismatch
                 )
                 if (onQuickAdd != null && addShown) {
                     Fab(

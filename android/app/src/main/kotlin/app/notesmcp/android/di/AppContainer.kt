@@ -3,6 +3,7 @@ package app.notesmcp.android.di
 import android.content.Context
 import androidx.glance.appwidget.updateAll
 import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
+import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
@@ -93,6 +94,9 @@ class AppContainer(context: Context) {
     /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
     private val serverTime = ServerTimeClock(clock)
 
+    /** Whether the app and the server speak the same API revision, from the header of every answer. */
+    val apiRevision = ApiRevisionWatch()
+
     /** One client for JSON and file transfers, so they share the rate gate and the connectivity observer. */
     private val apiClient: ApiClient by lazy {
         ApiClient(
@@ -101,7 +105,8 @@ class AppContainer(context: Context) {
             dispatchers,
             RateGate(clock),
             connectivity,
-            serverTime = serverTime
+            serverTime = serverTime,
+            apiRevision = apiRevision
         )
     }
 

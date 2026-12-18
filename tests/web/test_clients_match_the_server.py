@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -201,3 +202,13 @@ def test_every_route_the_realistic_seed_calls_is_a_server_route(spec: dict[str, 
         if not any(r[1].match(path) and (method or "POST").lower() in r[2] for r in routes)
     ]
     assert not missing, missing
+
+
+def test_the_app_is_built_for_the_servers_api_revision() -> None:
+    source = (
+        ROOT / "android/app/src/main/kotlin/app/notesmcp/android/core/connectivity/ApiRevision.kt"
+    ).read_text(encoding="utf-8")
+    built_for = re.search(r"const val BUILT_FOR_API_REVISION = (\d+)", source)
+    header = re.search(r'const val API_REVISION_HEADER = "([^"]+)"', source)
+    assert built_for and int(built_for.group(1)) == API_REVISION, "raise both revisions together"
+    assert header and header.group(1) == API_REVISION_HEADER

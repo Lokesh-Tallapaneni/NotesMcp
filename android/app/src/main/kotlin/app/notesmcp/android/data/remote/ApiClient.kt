@@ -1,5 +1,7 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.connectivity.API_REVISION_HEADER
+import app.notesmcp.android.core.connectivity.ApiRevisionWatch
 import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
@@ -48,7 +50,8 @@ class ApiClient(
     private val gate: RateGate = RateGate(SystemAppClock),
     private val observer: RequestObserver = RequestObserver.None,
     private val json: Json = defaultJson,
-    private val serverTime: ServerTimeClock? = null
+    private val serverTime: ServerTimeClock? = null,
+    private val apiRevision: ApiRevisionWatch? = null
 ) {
     suspend fun <T> get(
         path: String,
@@ -184,6 +187,7 @@ class ApiClient(
         val result = try {
             http.newCall(build(base)).await().use { response ->
                 response.headers.getDate("Date")?.let { serverTime?.heard(it.toInstant()) }
+                apiRevision?.heard(response.header(API_REVISION_HEADER))
                 decode(response, strategy)
             }
         } catch (e: IOException) {

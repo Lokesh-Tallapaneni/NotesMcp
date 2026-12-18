@@ -34,8 +34,10 @@ from veloce import request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
+from notesmcp import __version__
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
+from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.agent_rate_limit import BroadcastLimiter
@@ -327,6 +329,15 @@ async def _static_cache_headers(
     return response
 
 
+async def _api_revision_header(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Every answer names the API revision, so a client sees a mismatch on any call."""
+    response = await call_next(request)
+    response.headers[API_REVISION_HEADER] = str(API_REVISION)
+    return response
+
+
 def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
@@ -342,6 +353,7 @@ def _build_middleware_stack(app: Veloce, service: AggregatorService) -> None:
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
     app.add_http_middleware(_static_cache_headers)
+    app.add_http_middleware(_api_revision_header)
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -571,11 +583,16 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     # carries ``instance_id`` so a client can tell it reached the same server as before (another
     # address, a restart and an upgrade keep it); it is random, so it reveals nothing.
     @app.get("/healthz", exclude_middleware=["ratelimit"])
-    async def _healthz() -> dict[str, str]:
+    async def _healthz() -> dict[str, str | int]:
+        answer: dict[str, str | int] = {
+            "status": "ok",
+            "api_revision": API_REVISION,
+            "server_version": __version__,
+        }
         store: AppSettingsStore | None = app.state.get("app_settings_store")
-        if store is None:
-            return {"status": "ok"}
-        return {"status": "ok", "instance_id": await store.instance_id()}
+        if store is not None:
+            answer["instance_id"] = await store.instance_id()
+        return answer
 
     @app.get("/readyz", exclude_middleware=["ratelimit"])
     async def _readyz() -> Response:

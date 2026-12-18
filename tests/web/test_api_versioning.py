@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 from veloce import TestClient
 
+from notesmcp import __version__
+from notesmcp.core.paths import API_REVISION
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -81,3 +83,18 @@ def test_the_item_subresource_routers_share_the_items_prefix(
     assert client.get(f"/api/v1/items/{item}/attachments", headers=H).status_code == 200
     assert client.get(f"/api/ui/items/{item}/view", headers=H).status_code == 200
     assert client.get(f"/api/ui/projects/{item}/view", headers=H).status_code in {200, 404}
+
+
+def test_liveness_names_the_api_revision_and_the_server_version(
+    client: TestClient,  # noqa: F811
+) -> None:
+    body = client.get("/healthz").json()
+    assert body["api_revision"] == API_REVISION and body["server_version"] == __version__
+
+
+@pytest.mark.parametrize("path", ["/api/v1/health", "/api/ui/today/view", "/api/v1/nope", "/"])
+def test_every_answer_carries_the_api_revision_header(
+    client: TestClient,  # noqa: F811
+    path: str,
+) -> None:
+    assert client.get(path, headers=H).headers["X-NotesMCP-API-Revision"] == str(API_REVISION)

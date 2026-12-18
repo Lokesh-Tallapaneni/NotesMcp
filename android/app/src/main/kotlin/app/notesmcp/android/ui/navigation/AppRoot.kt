@@ -166,6 +166,7 @@ private fun Shell(
         seenCounts = now
     }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+    val apiMismatch by container.apiRevision.mismatch.collectAsStateWithLifecycle()
     val phoneTabs by container.phoneTabs.tabs.collectAsStateWithLifecycle()
     val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
     val sourceList = remember(container) { container.readRepository.sources() }
@@ -256,7 +257,8 @@ private fun Shell(
                 connection,
                 keyRejected,
                 account.canAdmin,
-                phoneTabs
+                phoneTabs,
+                apiMismatch
             ),
             // Offline or with a view-only key the bar cannot change, so holding it does nothing.
             chooseTabs = chooseTabs.takeIf { connection == ConnectionState.ONLINE && account.canWrite },
