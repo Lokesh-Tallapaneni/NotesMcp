@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Android: plain http is now also allowed, without the "allow insecure" tick, to IPv6 private addresses (unique-local fc00::/7 and link-local fe80::/10), as it already was for the IPv4 private ranges.
+
 - A webhook receiver's answer is now read only as far as the 500-character excerpt the call log keeps, and asked for uncompressed. A receiver that streams a huge body can no longer make the server buffer all of it on every retry.
 
 - Changing the sign-in password, or Settings › Sign out everywhere, now also ends every phone key that was got by signing in with the password (they never expire); those phones sign in again. Phones paired with the QR code keep their keys, and Settings says so.
