@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -141,9 +140,7 @@ class ClaudeRuntime:
     def start(self) -> None:
         argv = self._argv()
         try:
-            self._child.start(
-                argv, cwd=self._config.workdir, env={**os.environ, **_FOREGROUND_HELPERS}
-            )
+            self._child.start(argv, cwd=self._config.workdir, extra_env=_FOREGROUND_HELPERS)
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         self._models = self._initialize()

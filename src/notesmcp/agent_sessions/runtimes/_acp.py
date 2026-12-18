@@ -9,7 +9,6 @@ runtime folder whose runtime subclasses ``AcpRuntime`` with its own ``RuntimeSpe
 from __future__ import annotations
 
 import logging
-import os
 import re
 import time
 from pathlib import Path
@@ -214,7 +213,7 @@ class AcpRuntime:
     def start(self) -> None:
         argv = self._program()
         try:
-            self._child.start(argv, cwd=self._config.workdir, env=os.environ)
+            self._child.start(argv, cwd=self._config.workdir)
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         self._rpc = JsonRpc(

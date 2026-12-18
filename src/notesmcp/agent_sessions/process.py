@@ -26,6 +26,19 @@ _STDERR_KEPT: Final[int] = 50
 _EOF: Final = object()
 _QUERY_LIMITED_INFORMATION: Final = 0x1000
 _STILL_ACTIVE: Final = 259
+# Every setting this server reads from its environment has this prefix: the master key, source
+# tokens, the database address. An agent that can run a command must not be able to print them.
+_SERVER_ONLY_PREFIX: Final = "NOTESMCP_"
+
+
+def agent_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """This process's environment without the server's own settings, plus ``extra``.
+
+    Everything else passes: the provider CLIs read many variables of their own (API keys, cloud
+    routes, proxies, CA bundles), and the person's own variables are theirs to give.
+    """
+    kept = {k: v for k, v in os.environ.items() if not k.upper().startswith(_SERVER_ONLY_PREFIX)}
+    return {**kept, **(extra or {})}
 
 
 class ChildExitedError(Exception):
@@ -54,8 +67,11 @@ class ChildProcess:
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
-    def start(self, argv: Sequence[str], *, cwd: Path, env: Mapping[str, str] | None) -> None:
-        """Start ``argv`` in its own process group; raises ``OSError`` if it cannot run."""
+    def start(
+        self, argv: Sequence[str], *, cwd: Path, extra_env: Mapping[str, str] | None = None
+    ) -> None:
+        """Start ``argv`` in its own process group, in :func:`agent_environment` with
+        ``extra_env``; raises ``OSError`` if it cannot run."""
         kwargs: dict[str, object] = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = (
@@ -66,7 +82,7 @@ class ChildProcess:
         self._proc = subprocess.Popen(
             list(argv),
             cwd=str(cwd),
-            env=dict(env) if env is not None else None,
+            env=agent_environment(extra_env),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

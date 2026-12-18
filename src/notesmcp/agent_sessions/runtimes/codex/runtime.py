@@ -9,7 +9,6 @@ last ``agentMessage`` item.
 from __future__ import annotations
 
 import logging
-import os
 import secrets
 import socket
 from datetime import UTC, datetime
@@ -114,7 +113,7 @@ class CodexRuntime:
                 "-c", f'{_MCP}.url="{cfg.mcp_url}"',
                 "-c", f'{_MCP}.bearer_token_env_var="{TOKEN_ENV}"']  # fmt: skip
         try:
-            self._child.start(argv, cwd=cfg.workdir, env={**os.environ, TOKEN_ENV: cfg.mcp_token})
+            self._child.start(argv, cwd=cfg.workdir, extra_env={TOKEN_ENV: cfg.mcp_token})
         except OSError as e:
             raise TurnError("crashed", f"could not start {argv[0]}: {e}") from e
         url = f"ws://127.0.0.1:{self._port}"

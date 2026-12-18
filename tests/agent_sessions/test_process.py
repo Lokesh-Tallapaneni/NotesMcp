@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import sys
 import threading
 import time
@@ -21,7 +22,7 @@ _SPAWNER = (
 def test_read_line_returns_lines_then_none_when_idle(tmp_path) -> None:
     child = ChildProcess()
     child.start([sys.executable, "-c", "print('one', flush=True); import time; time.sleep(30)"],
-                cwd=tmp_path, env=None)  # fmt: skip
+                cwd=tmp_path)  # fmt: skip
     try:
         assert child.read_line(timeout=10) == "one"
         started = time.monotonic()
@@ -34,7 +35,7 @@ def test_read_line_returns_lines_then_none_when_idle(tmp_path) -> None:
 def test_read_line_raises_when_the_process_ends(tmp_path) -> None:
     child = ChildProcess()
     child.start([sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(2)"],
-                cwd=tmp_path, env=None)  # fmt: skip
+                cwd=tmp_path)  # fmt: skip
     try:
         child.read_line(timeout=10)
     except ChildExitedError as e:
@@ -48,7 +49,7 @@ def test_read_line_raises_when_the_process_ends(tmp_path) -> None:
 def test_non_utf8_output_is_replaced_not_fatal(tmp_path) -> None:
     child = ChildProcess()
     child.start([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff ok\\n')"],
-                cwd=tmp_path, env=None)  # fmt: skip
+                cwd=tmp_path)  # fmt: skip
     try:
         line = child.read_line(timeout=10)
         assert line is not None and line.endswith("ok")
@@ -58,7 +59,7 @@ def test_non_utf8_output_is_replaced_not_fatal(tmp_path) -> None:
 
 def test_kill_tree_kills_grandchild(tmp_path) -> None:
     child = ChildProcess()
-    child.start([sys.executable, "-c", _SPAWNER], cwd=tmp_path, env=None)
+    child.start([sys.executable, "-c", _SPAWNER], cwd=tmp_path)
     grandchild = int(child.read_line(timeout=20) or "0")
     assert pid_alive(grandchild)
     child.kill_tree()
@@ -72,7 +73,7 @@ def test_kill_tree_kills_grandchild(tmp_path) -> None:
 def test_closing_input_does_not_wait_behind_a_stuck_write(tmp_path) -> None:
     child = ChildProcess()
     # A child that never reads: a large write fills the pipe and blocks.
-    child.start([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, env=None)
+    child.start([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path)
 
     def write() -> None:
         with contextlib.suppress(ChildExitedError):
@@ -89,3 +90,29 @@ def test_closing_input_does_not_wait_behind_a_stuck_write(tmp_path) -> None:
     finally:
         child.kill_tree()
         writer.join(10)
+
+
+_PRINT_ENV = (
+    "import json, os, time\n"
+    "print(json.dumps(dict(os.environ)), flush=True)\n"
+    "time.sleep(30)\n"
+)
+
+
+def test_an_agent_never_sees_the_servers_own_settings(tmp_path, monkeypatch) -> None:
+    # Any agent that runs a command could print these: the master key decrypts every credential.
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "secret-master")
+    monkeypatch.setenv("notesmcp_github_token", "secret-token")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example")
+    child = ChildProcess()
+    child.start([sys.executable, "-c", _PRINT_ENV], cwd=tmp_path,
+                extra_env={"NOTESMCP_AGENT_TOKEN": "its-own-key"})  # fmt: skip
+    try:
+        line = child.read_line(timeout=20)
+    finally:
+        child.kill_tree()
+    assert line is not None
+    seen = json.loads(line)
+    assert not {k for k in seen if k.upper() in {"NOTESMCP_MASTER_KEY", "NOTESMCP_GITHUB_TOKEN"}}
+    assert seen["ANTHROPIC_BASE_URL"] == "https://proxy.example"
+    assert seen["NOTESMCP_AGENT_TOKEN"] == "its-own-key"

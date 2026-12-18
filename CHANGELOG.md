@@ -477,6 +477,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Agents that NotesMCP runs (Claude Code, Codex, Hermes) no longer get this server's own settings in their environment: the master key, source tokens or the database address. An agent able to run a command could print them, and the master key decrypts every stored credential. The full-access note now also says the agent runs as you and can read any file you can.
 - A key limited to reading a project could still add files to that project's items and delete them, stored file included. Upload and delete now need write access to the item's project, as comments and records already did.
 - An AI agent with an admin key could make itself a person key through Connect AI's "apply directly", and its changes would then skip Review. Only a person may now make a person key, however it is asked for: Connect AI, the key list, phone pairing or the command line.
 
