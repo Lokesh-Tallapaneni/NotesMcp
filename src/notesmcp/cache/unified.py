@@ -354,8 +354,8 @@ class UnifiedCache(
                 await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
                 await db.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
                 await db.execute("DELETE FROM items WHERE id = ?", (probe,))
-            except NotesMCPError as exc:
-                return str(exc)
+            except NotesMCPError as exc:  # --doctor shows the database's own words
+                return (exc.driver_detail if isinstance(exc, AdapterError) else None) or str(exc)
         return None
 
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:

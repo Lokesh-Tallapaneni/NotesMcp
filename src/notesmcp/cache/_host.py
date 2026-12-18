@@ -137,7 +137,9 @@ class CacheBase(CacheHost):
             except NotesMCPError as e:
                 kept = f". Your data from before the upgrade is in {backup}" if backup else ""
                 reason = (
-                    str(e).removeprefix(f"[{e.backend}] ") if isinstance(e, AdapterError) else e
+                    e.driver_detail or str(e).removeprefix(f"[{e.backend}] ")
+                    if isinstance(e, AdapterError)
+                    else e
                 )
                 raise AdapterError(
                     backend=self._BACKEND, message=f"migration {version} failed: {reason}{kept}"

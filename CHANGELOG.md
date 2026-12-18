@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- A database refusal no longer sends the database's own text (table, column and constraint names) to API and MCP clients. A duplicate reads "This would duplicate something that already exists.", a missing reference, a required field or a disallowed value names its field, and any other storage failure reads "The database could not complete this request." The words are the same on SQLite and Postgres, and the codes are unchanged. The database's text is logged on the server and still shown by `--doctor` and a failed upgrade.
+
 - Android: moving to a new phone (Android 12 and later) no longer copies the app's cached notes, settings or sign-in. If the saved sign-in cannot be opened (its Keystore key is gone or damaged), the app now starts signed out instead of crashing at every launch.
 
 - The server no longer trusts the Host names `testserver` and `testclient`. A web page could answer one of those single-label names on a hostile network, point it at 127.0.0.1 and get the keyless admin trust this computer has. Declare any other name you use with `NOTESMCP_ALLOWED_HOSTS`.

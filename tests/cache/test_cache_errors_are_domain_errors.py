@@ -23,7 +23,7 @@ async def cache(tmp_path: Path) -> AsyncIterator[UnifiedCache]:
 
 
 async def test_a_broken_reference_is_a_validation_error(cache: UnifiedCache) -> None:
-    with pytest.raises(ValidationError, match=r"(?i)foreign key"):
+    with pytest.raises(ValidationError, match=r"^reference: names something that does not exist$"):
         await cache.add_item_tag(item_id="nope", tag_id="nope")
 
 

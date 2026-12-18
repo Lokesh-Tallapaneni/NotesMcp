@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
@@ -32,9 +33,10 @@ async def test_a_locked_database_is_an_adapter_error(cache: UnifiedCache, tmp_pa
     holder = sqlite3.connect(str(tmp_path / "u.db"), isolation_level=None)
     holder.execute("BEGIN EXCLUSIVE")
     try:
-        with pytest.raises(AdapterError, match="database is locked") as caught:
+        with pytest.raises(AdapterError) as caught:
             await cache.set_sync_checkpoint("k", "2026-01-01T00:00:00Z")
         assert isinstance(caught.value.__cause__, sqlite3.OperationalError)
+        assert "database is locked" in (caught.value.driver_detail or "")
     finally:
         holder.execute("ROLLBACK")
         holder.close()
@@ -44,15 +46,18 @@ async def test_a_locked_database_is_an_adapter_error(cache: UnifiedCache, tmp_pa
 
 async def test_a_missing_table_is_an_adapter_error(cache: UnifiedCache) -> None:
     await cache._require_conn().execute("DROP TABLE sync_checkpoints")
-    with pytest.raises(AdapterError, match=_MISSING):
+    with pytest.raises(AdapterError) as caught:
         await cache.get_sync_checkpoint("k")
+    assert re.search(_MISSING, caught.value.driver_detail or "")
 
 
 async def test_inside_a_transaction_errors_are_adapter_errors_too(cache: UnifiedCache) -> None:
     await cache._require_conn().execute("DROP TABLE sync_checkpoints")
     async with cache.transaction(commit=False) as db:
-        with pytest.raises(AdapterError, match=_MISSING):
+        with pytest.raises(AdapterError) as first:
             await db.execute("SELECT * FROM no_such_table")
+        assert re.search(_MISSING, first.value.driver_detail or "")
         # Postgres refuses every later statement of a failed transaction, which is an error too.
-        with pytest.raises(AdapterError, match=f"{_MISSING}|transaction is aborted"):
+        with pytest.raises(AdapterError) as later:
             await cache.get_sync_checkpoint("k")
+        assert re.search(f"{_MISSING}|transaction is aborted", later.value.driver_detail or "")

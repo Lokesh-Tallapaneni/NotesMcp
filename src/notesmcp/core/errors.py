@@ -206,8 +206,10 @@ class AdapterError(NotesMCPError):
     code: ClassVar[str] = "adapter_error"
     status: ClassVar[int] = 503
 
-    def __init__(self, *, backend: str, message: str) -> None:
+    def __init__(self, *, backend: str, message: str, driver_detail: str | None = None) -> None:
         self.backend = backend
+        # The database's own words, for the server's log and an upgrade report; never sent.
+        self.driver_detail = driver_detail
         super().__init__(f"[{backend}] {message}")
 
     def details(self) -> dict[str, Any]:
