@@ -34,7 +34,7 @@ def _agg(folder: Path, *, add_fails: bool = False, row: dict[str, Any] | None = 
 
 @pytest.fixture(autouse=True)
 def _any_item_exists(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def require_item(agg: Any, item_id: str) -> None:
+    async def require_item(agg: Any, item_id: str, access: str = "read") -> None:
         return None
 
     monkeypatch.setattr(attachments, "require_item", require_item)

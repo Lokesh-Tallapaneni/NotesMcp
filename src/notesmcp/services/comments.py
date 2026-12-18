@@ -65,14 +65,6 @@ def comment_view(comment: Comment | StoredComment) -> CommentView:
     return CommentView(None, comment.author, "source", comment.body, comment.created_at)
 
 
-async def _item_row(
-    agg: AggregatorService, item_id: str, access: Literal["read", "write"] = "read"
-) -> dict[str, Any]:
-    row = await require_item(agg, item_id)
-    scope.require_project(row.get("project_id"), access, missing=f"item not found: {item_id}")
-    return row
-
-
 async def _record_row(
     agg: AggregatorService, record_id: str, access: Literal["read", "write"] = "read"
 ) -> dict[str, Any]:
@@ -88,7 +80,7 @@ async def list_item_comments(
     agg: AggregatorService, item_id: str, limit: int
 ) -> tuple[str, list[CommentView]]:
     """The item's source and its newest ``limit`` comments, oldest first (kept here when local)."""
-    row = await _item_row(agg, item_id)
+    row = await require_item(agg, item_id)
     source = str(row["source"])
     if is_local(source):
         kept = await agg.cache.list_kept_comments("item", item_id, limit=limit)
@@ -143,7 +135,7 @@ async def _own_comment(
 ) -> StoredComment:
     """The kept comment of this target that the caller may change; ``deleted`` picks which state."""
     if target == "item":
-        await _item_row(agg, target_id, "write")
+        await require_item(agg, target_id, "write")
     else:
         await _record_row(agg, target_id, "write")
     found = await agg.cache.get_kept_comment(comment_id)

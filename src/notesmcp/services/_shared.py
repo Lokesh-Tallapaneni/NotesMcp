@@ -18,11 +18,16 @@ PATH_SEPARATOR = " › "  # noqa: RUF001
 BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
-async def require_item(agg: AggregatorService, item_id: str) -> dict[str, Any]:
-    """The cached item row, or ``NotFoundError``."""
+async def require_item(
+    agg: AggregatorService, item_id: str, access: Literal["read", "write"] = "read"
+) -> dict[str, Any]:
+    """The cached item row, or ``NotFoundError``; ``write`` also needs a key allowed to write
+    in the item's project (a read-only project of a fenced key reads as forbidden)."""
+    missing = f"item not found: {item_id}"
     row = await agg.cache.get_item_row(item_id)
     if row is None:
-        raise NotFoundError(f"item not found: {item_id}")
+        raise NotFoundError(missing)
+    scope.require_project(row.get("project_id"), access, missing=missing)
     return row
 
 

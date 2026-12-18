@@ -477,6 +477,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- A key limited to reading a project could still add files to that project's items and delete them, stored file included. Upload and delete now need write access to the item's project, as comments and records already did.
 - An AI agent with an admin key could make itself a person key through Connect AI's "apply directly", and its changes would then skip Review. Only a person may now make a person key, however it is asked for: Connect AI, the key list, phone pairing or the command line.
 
 ### Removed

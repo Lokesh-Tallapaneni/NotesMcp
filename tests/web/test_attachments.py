@@ -30,9 +30,9 @@ def _item(client: TestClient) -> str:  # noqa: F811
     )
 
 
-def _upload(client: TestClient, item: str, name: str, data: bytes, **kw):  # noqa: F811
+def _upload(client: TestClient, item: str, name: str, data: bytes, headers=HEADERS, **kw):  # noqa: F811
     body = {"file_name": name, "content_base64": base64.b64encode(data).decode()}
-    return client.post(f"/api/v1/items/{item}/attachments", json=body, headers=HEADERS, **kw)
+    return client.post(f"/api/v1/items/{item}/attachments", json=body, headers=headers, **kw)
 
 
 def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  # noqa: F811
@@ -172,3 +172,51 @@ def test_a_read_only_key_cannot_upload_or_delete(client: TestClient) -> None:  #
     )
     assert client.delete(f"/api/v1/attachments/{att['id']}", headers=reader).status_code == 403
     assert client.get(f"/api/v1/items/{item}/attachments", headers=reader).status_code == 200
+
+
+def _fenced_key(client: TestClient, project: str, access: str) -> dict[str, str]:  # noqa: F811
+    token = asyncio.run(
+        ak.mint(
+            client.app.state.service.cache,
+            label=f"agent-{access}",
+            scope="write",
+            projects=[(project, access)],
+        )
+    ).token
+    return {**HEADERS, "Authorization": f"Bearer {token}"}
+
+
+def _item_in_a_project(client: TestClient) -> tuple[str, str]:  # noqa: F811
+    project = client.post("/api/v1/projects", json={"name": "Shared"}, headers=HEADERS).json()["id"]
+    item = client.post(
+        "/api/v1/items", json={"title": "Plan", "project_id": project}, headers=HEADERS
+    ).json()["id"]
+    return str(project), str(item)
+
+
+def test_a_write_key_that_may_only_read_the_project_cannot_upload_or_delete(
+    client: TestClient,  # noqa: F811
+    _attachments_in_tmp: Path,
+) -> None:
+    project, item = _item_in_a_project(client)
+    att = _upload(client, item, "a.png", PNG).json()
+    reader = _fenced_key(client, project, "read")
+    upload = _upload(client, item, "b.png", PNG, headers=reader)
+    assert (upload.status_code, upload.json()["code"]) == (403, "insufficient_scope"), upload.json()
+    delete = client.delete(f"/api/v1/attachments/{att['id']}", headers=reader)
+    assert (delete.status_code, delete.json()["code"]) == (403, "insufficient_scope"), delete.json()
+    assert (_attachments_in_tmp / att["id"]).exists()
+    listed = client.get(f"/api/v1/items/{item}/attachments", headers=reader).json()["items"]
+    assert [a["id"] for a in listed] == [att["id"]]
+    assert client.get(att["url"], headers=reader).body == PNG
+
+
+def test_a_write_key_that_may_write_the_project_uploads_and_deletes(
+    client: TestClient,  # noqa: F811
+) -> None:
+    project, item = _item_in_a_project(client)
+    writer = _fenced_key(client, project, "write")
+    made = _upload(client, item, "a.png", PNG, headers=writer)
+    assert made.status_code == 201, made.json()
+    gone = client.delete(f"/api/v1/attachments/{made.json()['id']}", headers=writer)
+    assert gone.status_code < 300
