@@ -136,8 +136,6 @@ internal object Endpoints {
 
     fun tagMerge(id: String) = "$TAGS/$id/merge"
 
-    fun dependency(blockerId: String, blockedId: String) = "$DEPENDENCIES/$blockerId/$blockedId"
-
     fun attachment(id: String) = "$API/attachments/$id"
 
     fun attachmentFile(id: String) = "$API/attachments/$id/file"

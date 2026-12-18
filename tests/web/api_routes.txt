@@ -3,7 +3,7 @@ DELETE /api/v1/agents/{agent_id}
 DELETE /api/v1/archive
 DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
-DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}
+DELETE /api/v1/dependencies
 DELETE /api/v1/items/{item_id}/comments/{comment_id}
 DELETE /api/v1/links
 DELETE /api/v1/projects/{project_id}/people/{person_id}

@@ -41,10 +41,10 @@
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}": {
+  "DELETE /api/v1/dependencies": {
    "params": [
-    "path:blocked_id*",
-    "path:blocker_id*",
+    "query:blocked_id*",
+    "query:blocker_id*",
     "query:expected_updated_at"
    ],
    "body": [],

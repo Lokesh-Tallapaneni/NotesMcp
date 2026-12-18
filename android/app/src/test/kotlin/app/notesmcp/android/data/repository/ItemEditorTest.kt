@@ -381,7 +381,10 @@ class ItemEditorTest {
             "${link.method} ${link.path}"
         )
         val dependency = server.takeRequest()
-        assertEquals("DELETE /api/v1/dependencies/blocker/me", "${dependency.method} ${dependency.path}")
+        assertEquals(
+            "DELETE /api/v1/dependencies?blocker_id=blocker&blocked_id=me",
+            "${dependency.method} ${dependency.path}"
+        )
     }
 
     @Test

@@ -100,7 +100,7 @@ def test_dependencies_and_links_are_created_and_deleted() -> None:
         "body": {"blocker_id": "a", "blocked_id": "b"},
     }
     assert one("NM.server.dependencies.remove('a', 'b')") == {
-        "path": "/api/v1/dependencies/a/b",
+        "path": "/api/v1/dependencies?blocker_id=a&blocked_id=b",
         "method": "DELETE",
         "body": None,
     }

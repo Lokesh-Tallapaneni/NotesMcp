@@ -25,10 +25,11 @@ class RelationsApi(private val client: ApiClient) {
         postJson(Endpoints.DEPENDENCIES, DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
 
     suspend fun removeDependency(blockerId: String, blockedId: String): AppResult<Unit> =
-        delete(Endpoints.dependency(blockerId, blockedId))
-
-    private suspend fun delete(path: String): AppResult<Unit> =
-        client.delete(path, strategy = JsonElement.serializer()).map { }
+        client.delete(
+            Endpoints.DEPENDENCIES,
+            listOf("blocker_id" to blockerId, "blocked_id" to blockedId),
+            JsonElement.serializer()
+        ).map { }
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(

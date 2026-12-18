@@ -107,7 +107,7 @@
     },
     dependencies: {
       add: function (blockerId, blockedId) { return post("/dependencies", { blocker_id: blockerId, blocked_id: blockedId }); },
-      remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies/" + enc(blockerId) + "/" + enc(blockedId)); }
+      remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies?" + query({ blocker_id: blockerId, blocked_id: blockedId })); }
     },
     graph: {
       tree: function (params) { return uiQuery("/tree", params); },

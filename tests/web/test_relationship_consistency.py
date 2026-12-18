@@ -24,7 +24,8 @@ def _history_ops(client: TestClient, item: str) -> list[str]:  # noqa: F811
 
 def _dep(client: TestClient, op: str, blocker: str, blocked: str):  # noqa: F811
     if op == "remove":
-        return client.delete(f"{P}/dependencies/{blocker}/{blocked}", headers=H)
+        edge = f"blocker_id={blocker}&blocked_id={blocked}"
+        return client.delete(f"{P}/dependencies?{edge}", headers=H)
     body = {"blocker_id": blocker, "blocked_id": blocked}
     return client.post(f"{P}/dependencies", json=body, headers=H)
 

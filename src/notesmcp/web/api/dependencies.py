@@ -41,7 +41,7 @@ async def create_dependency(
 
 
 @router.delete(
-    "/{blocker_id}/{blocked_id}",
+    "",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Delete dependency",

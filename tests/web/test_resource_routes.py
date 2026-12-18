@@ -92,9 +92,10 @@ def test_a_dependency_is_created_and_deleted(client: TestClient) -> None:
     a, b = _task(client, "a"), _task(client, "b")
     made = client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b}, headers=H)
     assert made.status_code == 201 and made.json() == {"blocker_id": a, "blocked_id": b}
-    gone = client.delete(f"/api/v1/dependencies/{a}/{b}", headers=H)
+    edge = f"/api/v1/dependencies?blocker_id={a}&blocked_id={b}"
+    gone = client.delete(edge, headers=H)
     assert gone.status_code == 204 and gone.content == b""
-    assert client.delete(f"/api/v1/dependencies/{a}/{b}", headers=H).status_code == 404
+    assert client.delete(edge, headers=H).status_code == 404
 
 
 def test_a_link_is_created_and_deleted(client: TestClient) -> None:
