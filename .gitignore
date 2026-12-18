@@ -42,6 +42,11 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+# NotesMCP's own: the master key, and the key files agents run with
+master.key
+master.key.new
+claude-mcp.json
+codex-ws-token
 
 # Local data store (SQLite + WAL)
 *.db

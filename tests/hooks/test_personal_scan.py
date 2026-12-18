@@ -125,13 +125,26 @@ def test_an_empty_denylist_text_parses_to_nothing() -> None:
         "android/scripts/anything.env",
         "android/tools/remote-check.sh",
         "logs/build-ops.log",
+        "master.key",
+        "dev-data/master.key.new",
+        "dev-data/agents/a1/c1/claude-mcp.json",
+        "dev-data/agents/a1/c1/codex-ws-token",
     ],
 )
 def test_credential_style_file_names_are_blocked(path: str) -> None:
     assert [f.rule for f in ps.scan_path(path)] == ["blocked-file"]
 
 
-@pytest.mark.parametrize("path", [".env.example", "src/a.py", "android/tools/phone.sh"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env.example",
+        "src/a.py",
+        "android/tools/phone.sh",
+        "src/notesmcp/agents/messaging.py",
+        "src/notesmcp/credentials/master_key.py",
+    ],
+)
 def test_ordinary_file_names_pass(path: str) -> None:
     assert list(ps.scan_path(path)) == []
 

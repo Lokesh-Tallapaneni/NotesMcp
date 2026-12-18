@@ -94,6 +94,10 @@ BLOCKED_PATHS = (
     r"(^|/)android/scripts/",
     r"(^|/)android/tools/remote[\w-]*\.sh$",
     r"(^|/)scripts/[\w-]*\.env$",
+    # NotesMCP's own secrets, should a config or data folder sit inside a work tree.
+    r"(^|/)master\.key(?:\.new)?$",
+    r"(^|/)claude-mcp\.json$",
+    r"(^|/)codex-ws-token$",
 )
 ALLOWED_IDENT = re.compile(
     r"(?:@users\.noreply\.github\.com$|^noreply@(?:github|anthropic)\.com$)", re.IGNORECASE
