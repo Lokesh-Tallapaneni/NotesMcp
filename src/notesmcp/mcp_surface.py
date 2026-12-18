@@ -15,9 +15,11 @@ only need to read and write notes. The
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import unquote
 
 from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
@@ -133,6 +135,8 @@ class _RouteArguments:
     action: str
     # The handler slots tool arguments bind to, type-checked before Veloce binds them.
     slots: tuple[Any, ...]
+    # Path parameters: over HTTP the path names them, so the query or body must not disagree.
+    path: frozenset[str] = frozenset()
 
 
 def _boolean_arguments(schema: dict[str, Any], body: frozenset[str]) -> frozenset[str]:
@@ -178,6 +182,7 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
             declared_scope(info.dependencies or ()),
             "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
             argument_slots(plan.slots),
+            frozenset(info.param_names),
         )
     return table
 
@@ -226,10 +231,34 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
                 reason=f"unknown argument {', '.join(unknown)}; accepted: "
                 f"{', '.join(sorted(route.accepted)) or 'none'}",
             )
+        if not request.is_mcp:
+            _require_path_agrees(route.path, supplied, request)
         if from_json:
             _require_booleans(route.booleans, supplied)
         if request.is_mcp:
             check_argument_types(route.slots, supplied)
+
+
+def _require_path_agrees(names: frozenset[str], supplied: dict[str, Any], request: Request) -> None:
+    """A query or body key that repeats a path parameter must name the same thing as the path."""
+    repeated = sorted(names & supplied.keys())
+    if not repeated:
+        return
+    # Veloce fills request.path_params after the before_request hooks, so read the path here.
+    path = _path_values(str(request.url_rule or ""), request.path)
+    for name in repeated:
+        value = supplied[name] if supplied[name] is not None else request.args.get(name)
+        if str(value) != path.get(name):
+            raise ValidationError(
+                field=name, reason=f"the path already names {name}; drop it or match the path"
+            )
+
+
+def _path_values(template: str, path: str) -> dict[str, str]:
+    """The values a route template's ``{name}`` parts take in ``path`` (unquoted)."""
+    pattern = re.sub(r"\\\{(\w+)(?::[^}]*)?\\\}", r"(?P<\1>[^/]+)", re.escape(template))
+    found = re.fullmatch(pattern, path)
+    return {k: unquote(v) for k, v in found.groupdict().items()} if found else {}
 
 
 def _require_booleans(names: frozenset[str], supplied: dict[str, Any]) -> None:

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** over HTTP, a query or body argument that repeats a path parameter (`PATCH /items/A` with `item_id: B`) is refused with 422 unless it names the same thing as the path; it used to be ignored. MCP calls, which carry path parameters as arguments, are unchanged.
 - **Changed:** a provider webhook delivered twice answers `{"ok": true, "detail": ..., "replay": true}` instead of a body shaped like an error (`code: webhook_replay`); every accepted delivery carries `replay`.
 - **Changed:** `find_items` and `search_items` answer short body previews (`body_truncated` marks a cut body) unless asked for `compact=false`, like `get_today`, `get_review` and `get_agent_context`. An agent that read whole bodies from a list now asks for them or reads the item.
 - **Added:** `POST /api/v1/record-types/{id}/restore` brings an archived record type and its records back (409 while an active type has taken its name, or the project holds its limit of types); until now an archived type could not be restored.
