@@ -52,6 +52,10 @@ logger = logging.getLogger(__name__)
 # the agent's mode answers, so a mode change needs no restart.
 _PERMISSION_FLAGS: Final = ("--permission-mode", "default", "--permission-prompt-tool", "stdio",
                             "--allowedTools", f"mcp__{MCP_SERVER_NAME}")  # fmt: skip
+# No user, project or local settings file and no hooks: their allow rules would let tools run
+# that the agent's mode never sees, and a hook runs a command on every tool call.
+_ISOLATED_SETTINGS: Final = ("--setting-sources", "",
+                             "--settings", json.dumps({"disableAllHooks": True}))  # fmt: skip
 _READ_TOOLS: Final = frozenset({"Read", "Grep", "Glob", "LS", "NotebookRead"})
 _EDIT_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _PATH_KEYS: Final = ("file_path", "notebook_path", "path")
@@ -127,7 +131,7 @@ class ClaudeRuntime:
         argv = [*self._program(), "-p", "--input-format", "stream-json",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--mcp-config", self._mcp_config_file(), "--strict-mcp-config",
-                *_PERMISSION_FLAGS]  # fmt: skip
+                *_PERMISSION_FLAGS, *_ISOLATED_SETTINGS]  # fmt: skip
         if cfg.model:
             argv += ["--model", cfg.model]
         if self._session_ref:

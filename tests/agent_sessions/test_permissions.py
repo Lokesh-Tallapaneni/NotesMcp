@@ -54,3 +54,34 @@ def test_the_person_answers_only_what_the_mode_leaves_to_them() -> None:
 def test_a_relative_path_is_read_from_the_agents_folder(tmp_path: Path) -> None:
     assert decide("edit", ToolCall(kind="edit", paths=("note.txt",)), tmp_path) == "allow"
     assert decide("edit", ToolCall(kind="edit", paths=("../x.txt",)), tmp_path) == "deny"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".CLAUDE/hooks.json",
+        ".mcp.json",
+        ".git/hooks/pre-commit",
+        ".git/config",
+        ".codex/config.toml",
+        "sub/../.claude/settings.json",
+    ],
+)
+def test_an_edit_to_the_folders_tool_settings_is_not_an_edit(tmp_path: Path, path: str) -> None:
+    # Such a file can grant the agent commands or hooks its mode refuses, from its next start.
+    call = ToolCall(kind="edit", paths=(str(tmp_path / path),))
+    assert decide("edit", call, tmp_path) == "deny"
+    assert decide("ask", call, tmp_path) == "ask"
+    assert decide("full", call, tmp_path) == "allow"
+
+
+def test_reading_the_folders_tool_settings_and_editing_look_alikes_still_work(
+    tmp_path: Path,
+) -> None:
+    read = ToolCall(kind="read", paths=(str(tmp_path / ".claude/settings.json"),))
+    assert decide("read-only", read, tmp_path) == "allow"
+    for path in ("docs/.claude/notes.md", ".claudeignore", ".github/workflows/ci.yml"):
+        edit = ToolCall(kind="edit", paths=(str(tmp_path / path),))
+        assert decide("edit", edit, tmp_path) == "allow", path

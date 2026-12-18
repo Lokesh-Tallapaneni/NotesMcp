@@ -477,6 +477,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- An agent's permission mode is now the only thing that decides what it may run. Claude Code agents started by NotesMCP no longer load your own, the folder's or the local Claude settings files, or their hooks. Those could let a Read only agent run commands, or run a command on every tool call. And in Can edit files mode, an agent can no longer edit the folder's agent or git settings (`.claude/`, `.codex/`, `.hermes/`, `.git/`, `.mcp.json`) to give itself more on its next start. Ask me mode asks you first.
 - Agents that NotesMCP runs (Claude Code, Codex, Hermes) no longer get this server's own settings in their environment: the master key, source tokens or the database address. An agent able to run a command could print them, and the master key decrypts every stored credential. The full-access note now also says the agent runs as you and can read any file you can.
 - A key limited to reading a project could still add files to that project's items and delete them, stored file included. Upload and delete now need write access to the item's project, as comments and records already did.
 - An AI agent with an admin key could make itself a person key through Connect AI's "apply directly", and its changes would then skip Review. Only a person may now make a person key, however it is asked for: Connect AI, the key list, phone pairing or the command line.

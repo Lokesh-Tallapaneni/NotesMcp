@@ -7,9 +7,9 @@ and can change between two calls without a restart.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 from notesmcp.agent_sessions.runtime import ToolAnswer, ToolAsk, ToolAsker
 
@@ -36,6 +36,19 @@ def inside(path: str, folder: Path) -> bool:
 
 Decision = Literal["allow", "deny", "ask"]
 
+# What the agent tools and git read as configuration: an edit there can give the agent commands
+# its mode refuses (an allow rule, a hook, an MCP server, a git hook) on its next start.
+_TOOL_CONFIG: Final = frozenset({".claude", ".codex", ".hermes", ".git", ".mcp.json"})
+
+
+def is_tool_config(path: str, folder: Path) -> bool:
+    """``path`` is inside ``folder``'s own agent-tool or git configuration."""
+    try:
+        relative = (folder / path).resolve().relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return False
+    return bool(relative.parts) and relative.parts[0].lower() in _TOOL_CONFIG
+
 
 def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
     """What ``mode`` says to ``call``: reads (read-only) or reads and edits (edit) inside the
@@ -43,6 +56,8 @@ def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
     folder goes to the person."""
     if mode == "full" or call.notesmcp:
         return "allow"
+    if call.kind == "edit" and any(is_tool_config(p, workdir) for p in call.paths):
+        call = replace(call, kind="other")
     within = all(inside(p, workdir) for p in call.paths)
     if mode == "ask":
         return "allow" if call.kind == "read" and within else "ask"
@@ -65,4 +80,4 @@ def answer(decision: Decision, asker: ToolAsker | None, ask: ToolAsk) -> ToolAns
 _NOT_ALLOWED = "This agent's permissions do not allow this tool. Do without it."
 
 
-__all__ = ["Decision", "ToolCall", "ToolKind", "answer", "decide", "inside"]
+__all__ = ["Decision", "ToolCall", "ToolKind", "answer", "decide", "inside", "is_tool_config"]

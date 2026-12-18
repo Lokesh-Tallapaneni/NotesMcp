@@ -8,7 +8,7 @@
   var FULL_HERE_ONLY = "Full access (run any command) can be given only on the server's computer.";
   var MODE_NOTES = {
     "read-only": "It reads files and answers; it changes nothing in the folder.",
-    edit: "It may edit files in the working folder, without asking.",
+    edit: "It may edit files in the working folder, without asking, but not the folder's agent or git settings.",
     ask: "It reads files in the working folder on its own and asks you in the chat before anything else. No answer in 30 minutes means no.",
     full: "It may run any command on this computer as you, without asking, so it can read any file you can. Use only for a folder you trust it with."
   };

@@ -476,3 +476,15 @@ def test_output_after_a_turn_never_answers_the_next_one(tmp_path: Path) -> None:
         assert rt.run_turn("STALE?", idle_s=10, cap_s=30).text == "deny"
     finally:
         rt.stop()
+
+
+def test_no_settings_file_or_hook_of_the_person_or_the_folder_applies(
+    tmp_path: Path, argv_file: Path
+) -> None:
+    # Their allow rules would run tools the mode never sees, and a hook runs on every tool call.
+    rt = ClaudeRuntime(_config(tmp_path))
+    rt.start()
+    rt.stop()
+    argv = _argv(argv_file)
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"disableAllHooks": True}
