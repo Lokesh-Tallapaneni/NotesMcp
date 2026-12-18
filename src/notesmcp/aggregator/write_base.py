@@ -57,6 +57,8 @@ logger = logging.getLogger(__name__)
 
 # Lock name for keyed creates: replay check, create and key record run as one step.
 _IDEMPOTENT_CREATES = "__idempotent_creates__"
+# Lock name for keyed actions too long for one transaction (many items, provider calls).
+_IDEMPOTENT_ACTIONS = "__idempotent_actions__"
 
 # The operations a provider may implement for a remote write; a name outside this set is a typo.
 REMOTE_OPS = frozenset(REMOTE_WRITES)
@@ -245,6 +247,30 @@ class WriteBase(WriteGate):
                     live_after=self._clock() - self._idempotency_ttl,
                     response=response,
                 )
+            return response
+
+    async def run_once_at_least(
+        self,
+        kind: str,
+        idempotency_key: str | None,
+        fields: dict[str, Any],
+        run: Callable[[], Awaitable[tuple[str, str]]],
+    ) -> str:
+        """``run_once`` for work that cannot share one transaction, such as calls to providers.
+
+        At least once: a crash between the work and saving the key lets a retry run it again, so
+        it suits work that ends the same when run twice (setting a value, not adding one).
+        """
+        if idempotency_key is None:
+            return (await run())[1]
+        key = validate_idempotency_key(idempotency_key)
+        request_hash = _fingerprint(fields)
+        async with self._lock(_IDEMPOTENT_ACTIONS):
+            record = await self._replayed_record(kind, key, request_hash)
+            if record is not None and record.response is not None:
+                return record.response
+            target_id, response = await run()
+            await self._remember_key(kind, key, target_id, request_hash, response=response)
             return response
 
     async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:

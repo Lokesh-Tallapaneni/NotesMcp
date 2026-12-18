@@ -115,9 +115,12 @@ async def import_item(
     source: Annotated[str, Body(embed=True)],
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
-    """Store a provider item in the cache and return it."""
+    """Store a provider item in the cache and return it: 201 when new, 200 when already stored."""
     require_source(svc, source, enabled=True)
+    stored = await svc.find_item_by_external(source, external_id)
     item_id = await svc.import_remote(source, external_id)
+    if stored is None:
+        answer_created(item_url(item_id))
     return (await serialize_rows(svc, [(await svc.get_item(as_item_id(item_id))).item]))[0]
 
 

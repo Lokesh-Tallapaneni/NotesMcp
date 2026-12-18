@@ -460,6 +460,7 @@ class AggregatorService:
 
     duplicate_item = Delegate("_writes", WritesCollaborator.duplicate_item)
     run_once = Delegate("_writes", WritesCollaborator.run_once)
+    run_once_at_least = Delegate("_writes", WritesCollaborator.run_once_at_least)
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
     wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)

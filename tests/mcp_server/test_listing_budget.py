@@ -15,8 +15,10 @@ from tests.mcp_server._helpers import make_server, make_service
 # merge and delete answers gained change_id (the change that undoes them), and to 102,600 when
 # item answers gained archived_at (when the item was archived, which the purge countdown runs from),
 # and to 103,850 when item answers gained number and ref (the short id people quote, #123), and to
-# 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N).
-LISTING_MAX_CHARS = 104_100
+# 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N), and
+# to 104,600 when write_record, comment_record and bulk_update_items took idempotency_key (an
+# agent's retry writes once).
+LISTING_MAX_CHARS = 104_600
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -67,7 +69,7 @@ TOOL_MAX_CHARS = {
     "bulk_records": 3_000,
     "bulk_update_items": 5_000,
     "check_source_health": 900,
-    "comment_record": 1_000,
+    "comment_record": 1_250,
     "create_comment": 1_300,
     "create_dependency": 1_100,
     "create_item": 3_400,
@@ -115,7 +117,7 @@ TOOL_MAX_CHARS = {
     "unlink_record": 500,
     "update_item": 5_200,
     "update_project": 1_650,
-    "write_record": 1_850,
+    "write_record": 2_000,
 }
 
 

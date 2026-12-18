@@ -284,8 +284,17 @@ def test_p31_import_route_creates_the_item() -> None:
             json={"source": "github", "external_id": "acme/web#77"},
             headers=HEADERS,
         )
-    assert r.status_code == 200, r.text
-    assert json.loads(r.text)["title"] == "Crash when exporting"
+        again = client.post(
+            "/api/v1/items/import",
+            json={"source": "github", "external_id": "acme/web#77"},
+            headers=HEADERS,
+        )
+    made = json.loads(r.text)
+    assert r.status_code == 201, r.text
+    assert r.headers["location"] == f"/api/v1/items/{made['id']}"
+    assert made["title"] == "Crash when exporting"
+    # A second import of the same issue is the same item, not a new one.
+    assert again.status_code == 200 and again.json()["id"] == made["id"]
     # The import is a write, so it lives with the items, not among the read queries.
     old = client.post(
         "/api/v1/queries/import-remote",

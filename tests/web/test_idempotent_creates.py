@@ -126,3 +126,90 @@ def test_a_write_after_a_retry_is_still_logged(client: TestClient) -> None:  # n
     client.patch(f"/api/v1/items/{item_id}", json={"title": "oat milk"}, headers=H)
     assert _history_ops(client, other) == ["add_item"]
     assert sorted(_history_ops(client, item_id)) == ["add_item", "update_item"]
+
+
+_LEAD = {
+    "name": "Lead",
+    "purpose": "leads",
+    "fields": [{"name": "name", "kind": "text", "required": True}],
+    "mode": "enforce",
+}
+
+
+def _lead_type(client: TestClient) -> str:  # noqa: F811
+    project = str(_post(client, "/api/v1/projects", {"name": "Sales"}).json()["id"])
+    _post(client, "/api/v1/record-types", {"project_id": project, "definition": _LEAD})
+    return project
+
+
+def _lead_count(client: TestClient, project: str) -> int:  # noqa: F811
+    found = _post(client, "/api/v1/records/find", {"project_id": project, "type_name": "Lead"})
+    return len(found.json()["items"])
+
+
+def test_a_record_write_retried_with_its_key_creates_one_record(client: TestClient) -> None:  # noqa: F811
+    project = _lead_type(client)
+    body = {
+        "project_id": project,
+        "type_name": "Lead",
+        "values": {"name": "Acme"},
+        "idempotency_key": "agent-r1",
+    }
+    first = _post(client, "/api/v1/records", body)
+    again = _post(client, "/api/v1/records", body)
+    assert first.status_code == again.status_code == 201, again.text
+    assert first.json()["record"]["id"] == again.json()["record"]["id"]
+    assert again.headers["location"] == first.headers["location"]
+    assert _lead_count(client, project) == 1
+    other = _post(client, "/api/v1/records", {**body, "values": {"name": "Beta"}})
+    assert other.status_code == 409 and _lead_count(client, project) == 1
+
+
+def test_a_record_comment_retried_with_its_key_posts_once(client: TestClient) -> None:  # noqa: F811
+    project = _lead_type(client)
+    made = _post(
+        client,
+        "/api/v1/records",
+        {"project_id": project, "type_name": "Lead", "values": {"name": "Acme"}},
+    ).json()["record"]
+    path = f"/api/v1/records/{made['id']}/comments"
+    first = _post(client, path, {"body": "Called them", "idempotency_key": "c-1"})
+    again = _post(client, path, {"body": "Called them", "idempotency_key": "c-1"})
+    assert first.status_code == again.status_code == 201
+    assert first.json()["id"] == again.json()["id"]
+    assert client.get(path, headers=H).json()["total"] == 1
+
+
+def test_a_record_comment_on_a_changed_record_is_refused(client: TestClient) -> None:  # noqa: F811
+    project = _lead_type(client)
+    made = _post(
+        client,
+        "/api/v1/records",
+        {"project_id": project, "type_name": "Lead", "values": {"name": "Acme"}},
+    ).json()["record"]
+    stale = "2000-01-01T00:00:00+00:00"
+    r = _post(
+        client,
+        f"/api/v1/records/{made['id']}/comments",
+        {"body": "Late", "expected_updated_at": stale},
+    )
+    assert r.status_code == 409, r.text
+    fresh = _post(
+        client,
+        f"/api/v1/records/{made['id']}/comments",
+        {"body": "On time", "expected_updated_at": made["updated_at"]},
+    )
+    assert fresh.status_code == 201, fresh.text
+
+
+def test_a_bulk_action_retried_with_its_key_answers_the_first_result(client: TestClient) -> None:  # noqa: F811
+    item = _post(client, "/api/v1/items", {"title": "Pay rent", "is_task": True}).json()["id"]
+    body = {"action": "complete", "ids": [item], "idempotency_key": "bulk-1"}
+    first = _post(client, "/api/v1/items/bulk", body)
+    again = _post(client, "/api/v1/items/bulk", body)
+    assert first.status_code == again.status_code == 200
+    # The retry answers what the first call did, so its Undo still has the value before.
+    assert again.json() == first.json()
+    assert again.json()["results"][0]["previous"] == {"done": False}
+    other = _post(client, "/api/v1/items/bulk", {**body, "action": "reopen"})
+    assert other.status_code == 409

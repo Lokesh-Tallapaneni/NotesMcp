@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.bulk import BulkResult
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
@@ -14,7 +16,7 @@ from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
 from notesmcp.services.plans import resolve_day
 from notesmcp.services.priorities import check_priority
-from notesmcp.web.api._responses import sent_fields
+from notesmcp.web.api._responses import create_once, request_idempotency_key, sent_fields
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     BulkResultResponse,
@@ -73,7 +75,8 @@ class _Pick(TypedDict):
         "snooze (until)/wake, complete/reopen, pin/unpin, tag (add_tags/remove_tags), move "
         "(project_id), set_due (due), assign (assignee), set_priority (priority), plan (plan, "
         "plan_evening); null clears. Over 1000 is refused unless query.limit takes the first N. "
-        "Each result has previous (the value before) or an error, counted in skipped."
+        "Each result has previous (the value before) or an error, counted in skipped. "
+        "idempotency_key: a retry answers the first result."
     ),
 )
 async def bulk_update_items(
@@ -91,6 +94,7 @@ async def bulk_update_items(
     priority: Annotated[str | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
     plan_evening: Annotated[bool, Body(False, embed=True)] = False,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """One action on the items named by ``ids`` or matched by ``query``, a result per item.
 
@@ -114,51 +118,92 @@ async def bulk_update_items(
         require_source(svc, source)
         limit = q.limit if "limit" in query.model_fields_set else None
     pick: _Pick = {"query": q, "ids": ids, "source": source, "limit": limit}
+    changes: dict[str, Any] = {
+        "until": until,
+        "due": due,
+        "add_tags": add_tags,
+        "remove_tags": remove_tags,
+        "project_id": project_id,
+        "assignee": assignee,
+        "priority": priority,
+        "plan": plan,
+        "plan_evening": plan_evening,
+    }
+
+    async def run() -> BulkResultResponse:
+        return serialize_bulk_result(await _apply(svc, action, pick, **changes))
+
+    picked = query.model_dump(mode="json", exclude_unset=True) if query is not None else None
+    return await create_once(
+        svc,
+        BulkResultResponse,
+        kind="item_bulk",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"action": action, "ids": ids, "query": picked, **changes},
+        create=run,
+        id_of=lambda _: action,
+        atomic=False,
+    )
+
+
+async def _apply(
+    svc: AggregatorService,
+    action: _Action,
+    pick: _Pick,
+    *,
+    until: str | None,
+    due: str | None,
+    add_tags: list[str] | None,
+    remove_tags: list[str] | None,
+    project_id: str | None,
+    assignee: str | None,
+    priority: str | None,
+    plan: str | None,
+    plan_evening: bool,
+) -> BulkResult:
+    """Run one bulk action; each provider write happens here, outside any one transaction."""
     if action == "archive":
-        result = await svc.bulk_archive(**pick)
+        return await svc.bulk_archive(**pick)
     elif action == "restore":
-        result = await svc.bulk_restore(**pick)
+        return await svc.bulk_restore(**pick)
     elif action == "snooze":
         if not until:
             raise ValidationError(field="until", reason="required for action=snooze")
-        result = await svc.bulk_snooze(
-            until=require_when("until", until, day=svc.local_day), **pick
-        )
+        return await svc.bulk_snooze(until=require_when("until", until, day=svc.local_day), **pick)
     elif action == "wake":
-        result = await svc.bulk_wake(**pick)
+        return await svc.bulk_wake(**pick)
     elif action == "complete":
-        result = await svc.bulk_complete(**pick)
+        return await svc.bulk_complete(**pick)
     elif action == "reopen":
-        result = await svc.bulk_reopen(**pick)
+        return await svc.bulk_reopen(**pick)
     elif action == "move":
         _refuse_blank("project_id", project_id)
-        result = await svc.bulk_move(project_id=as_project_id(project_id), **pick)
+        return await svc.bulk_move(project_id=as_project_id(project_id), **pick)
     elif action == "set_due":
         _refuse_blank("due", due)
-        result = await svc.bulk_set_due(
+        return await svc.bulk_set_due(
             due=require_when("due", due, day=svc.local_day) if due else None, **pick
         )
     elif action == "assign":
         _refuse_blank("assignee", assignee)
-        result = await svc.bulk_assign(assignee=assignee, **pick)
+        return await svc.bulk_assign(assignee=assignee, **pick)
     elif action == "set_priority":
         check_priority(priority)
-        result = await svc.bulk_set_priority(priority=priority, **pick)
+        return await svc.bulk_set_priority(priority=priority, **pick)
     elif action == "plan":
         _refuse_blank("plan", plan)
         day = resolve_day(plan, svc.local_day.today()).isoformat() if plan else None
-        result = await svc.bulk_plan(day=day, evening=plan_evening, **pick)
+        return await svc.bulk_plan(day=day, evening=plan_evening, **pick)
     elif action in ("pin", "unpin"):
-        result = await svc.bulk_pin(pinned=action == "pin", **pick)
+        return await svc.bulk_pin(pinned=action == "pin", **pick)
     else:  # action == "tag" — Literal narrows the exhaustive set.
         if not add_tags and not remove_tags:
             raise ValidationError(
                 field="add_tags", reason="add_tags or remove_tags is required for action=tag"
             )
-        result = await svc.bulk_tag(
+        return await svc.bulk_tag(
             add=tuple(add_tags or ()), remove=tuple(remove_tags or ()), **pick
         )
-    return serialize_bulk_result(result)
 
 
 __all__ = ["router"]

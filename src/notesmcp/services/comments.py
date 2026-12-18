@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider_writes import comment_author
+from notesmcp.aggregator.write_gate import check_expected
 from notesmcp.cache import CommentTarget, StoredComment
 from notesmcp.core.errors import NotCommentAuthorError, NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id
@@ -149,10 +150,19 @@ async def list_record_comments(
     return await _kept_page(agg, "record", record_id, limit, cursor)
 
 
-async def add_record_comment(agg: AggregatorService, record_id: str, body: str) -> CommentView:
-    """Keep a comment on a record; it mentions people as an item's comment does."""
+async def add_record_comment(
+    agg: AggregatorService,
+    record_id: str,
+    body: str,
+    *,
+    expected_updated_at: datetime | None = None,
+) -> CommentView:
+    """Keep a comment on a record; it mentions people as an item's comment does.
+
+    ``expected_updated_at`` refuses it with a stale-write 409 when the record changed since.
+    """
     text = validate_kept_comment_body(body)
-    await _record_row(agg, record_id, "write")
+    check_expected(await _record_row(agg, record_id, "write"), expected_updated_at, "record")
     kept = await agg.cache.add_kept_comment(
         "record",
         record_id,

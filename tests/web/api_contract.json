@@ -2778,6 +2778,7 @@
    "params": [],
    "body": [
     "expected_updated_at",
+    "idempotency_key",
     "project_id*",
     "record_id",
     "type_name*",
@@ -2856,7 +2857,9 @@
     "path:record_id*"
    ],
    "body": [
-    "body*"
+    "body*",
+    "expected_updated_at",
+    "idempotency_key"
    ],
    "response": [
     "author",

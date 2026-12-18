@@ -102,14 +102,19 @@ async def create_once(
     fields: dict[str, Any],
     create: Callable[[], Awaitable[_M]],
     id_of: Callable[[_M], str],
+    atomic: bool = True,
 ) -> _M:
-    """Run a create once per idempotency key; a repeat answers what the first call answered."""
+    """Run a create once per idempotency key; a repeat answers what the first call answered.
+
+    ``atomic=False`` is for work that cannot run in one transaction (see ``run_once_at_least``).
+    """
 
     async def run() -> tuple[str, str]:
         made = await create()
         return id_of(made), made.model_dump_json()
 
-    return model.model_validate_json(await agg.run_once(kind, key, fields, run))
+    once = agg.run_once if atomic else agg.run_once_at_least
+    return model.model_validate_json(await once(kind, key, fields, run))
 
 
 __all__ = [

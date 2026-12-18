@@ -10,7 +10,7 @@ from veloce import APIRouter, Body, Request
 from notesmcp.services import comments
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
-from notesmcp.web.api._responses import answer_created, request_idempotency_key
+from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import CommentResponse, CommentsResponse, RecordCommentsResponse
 
@@ -140,14 +140,39 @@ async def list_record_comments(
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Comment on record",
-    mcp_description="Comment on a record; @[Name](person:id) mentions someone.",
+    mcp_description=(
+        "Comment on a record; @[Name](person:id) mentions someone. idempotency_key: a retry "
+        "posts once; expected_updated_at: 409 if the record changed."
+    ),
 )
 async def comment_record(
-    agg: Agg, record_id: str, body: Annotated[str, Body(embed=True)]
+    request: Request,
+    agg: Agg,
+    record_id: str,
+    body: Annotated[str, Body(embed=True)],
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> CommentResponse:
-    posted = await comments.add_record_comment(agg, record_id, body)
+    """Keep a comment on a record; a repeated ``idempotency_key`` posts nothing new."""
+    expected = parse_expected(expected_updated_at)
+
+    async def post() -> CommentResponse:
+        posted = await comments.add_record_comment(
+            agg, record_id, body, expected_updated_at=expected
+        )
+        return _response(posted)
+
+    made = await create_once(
+        agg,
+        CommentResponse,
+        kind="record_comment",
+        key=request_idempotency_key(request, idempotency_key),
+        fields={"record_id": record_id, "body": body},
+        create=post,
+        id_of=lambda c: c.id or record_id,
+    )
     answer_created()
-    return _response(posted)
+    return made
 
 
 @record_router.patch("/{record_id}/comments/{comment_id}", dependencies=[needs_scope("write")])

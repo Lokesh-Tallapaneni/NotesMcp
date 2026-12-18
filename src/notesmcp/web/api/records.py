@@ -235,7 +235,8 @@ async def find_records(
         "to update by id, or upsert=true to create-or-update on the type's unique key (no "
         "duplicates). Returns {record, created, violations}; a rule break comes back as a "
         "422 listing every error with path, rule, expected, received and options. "
-        "expected_updated_at (the record's updated_at you read) makes a change made since a 409."
+        "expected_updated_at (the record's updated_at you read) makes a change made since a 409. "
+        "idempotency_key: a retry answers the first write."
     ),
     dependencies=[needs_scope("write")],
 )
@@ -248,28 +249,50 @@ async def write_record(
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     upsert: Annotated[Flag, Body(False, embed=True)] = False,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> RecordWriteResponse:
-    """Write a record."""
+    """Write a record; a repeated ``idempotency_key`` answers the first write and writes nothing."""
     expected_text, from_header = expected_version(request, expected_updated_at)
-    async with version_checked(from_header):
+    upserting = read_flag(upsert, "upsert", False)
+
+    async def write() -> RecordWriteResponse:
         result = await records.write_record(
             agg,
             project_id,
             type_name,
             values,
             record_id=record_id,
-            upsert=read_flag(upsert, "upsert", False),
+            upsert=upserting,
             author=_author(),
             expected_updated_at=parse_expected(expected_text),
         )
-    if result.created:
-        answer_created(record_url(str(result.record["id"])))
-    send_etag(str(result.record["updated_at"]))
-    return RecordWriteResponse(
-        record=record_reads.record_view(result.record),
-        created=result.created,
-        violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
-    )
+        return RecordWriteResponse(
+            record=record_reads.record_view(result.record),
+            created=result.created,
+            violations=[RecordErrorResponse.model_validate(v) for v in result.violations],
+        )
+
+    async with version_checked(from_header):
+        written = await create_once(
+            agg,
+            RecordWriteResponse,
+            kind="record_write",
+            key=request_idempotency_key(request, idempotency_key),
+            fields={
+                "project_id": project_id,
+                "type_name": type_name,
+                "values": values,
+                "record_id": record_id,
+                "upsert": upserting,
+                "expected_updated_at": expected_text,
+            },
+            create=write,
+            id_of=lambda w: str(w.record["id"]),
+        )
+    if written.created:
+        answer_created(record_url(str(written.record["id"])))
+    send_etag(str(written.record["updated_at"]))
+    return written
 
 
 @router.post(
