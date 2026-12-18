@@ -18,7 +18,7 @@ from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.source_card import SourceCard, SourceState
 from notesmcp.core.clock import Clock
-from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached
+from notesmcp.core.errors import NotConfiguredError, RateLimitFloorReached, describe_failure
 from notesmcp.core.models import is_local
 from notesmcp.hooks.contract import SyncFinished
 from notesmcp.providers.contract import (
@@ -458,7 +458,7 @@ class SyncCollaborator:
                 source.note_sync_failure(
                     f"The sync did not finish within {_duration(SYNC_RUN_LIMIT_S)}."
                     if limit.expired()
-                    else f"{type(exc).__name__}: {exc}"
+                    else describe_failure(exc, what="sync")
                 )
                 await self._persist_state(name)
                 return SyncResult(

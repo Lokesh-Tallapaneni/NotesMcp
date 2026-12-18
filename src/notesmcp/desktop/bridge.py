@@ -18,11 +18,13 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any, Final
+from urllib.parse import urlsplit
 
 import httpx
 
 from notesmcp.config import Settings
 from notesmcp.desktop.instance import running_port
+from notesmcp.security.startup import is_loopback_host
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,19 @@ _SYSTEM_UNIT: Final[Path] = Path("/etc/systemd/system/notesmcp.service")
 def _endpoint(url: str) -> str:
     base = url.rstrip("/")
     return base if base.endswith("/mcp") else f"{base}/mcp"
+
+
+def plain_text_key_refusal(url: str, key: str | None, *, insecure: bool) -> str | None:
+    """Why the bridge will not send ``key`` to ``url``, or None: over plain http only loopback."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return f"{url} is not an http:// or https:// address."
+    if key and parts.scheme == "http" and not insecure and not is_loopback_host(parts.hostname):
+        return (
+            f"{url} is plain http, so the API key would cross the network readable. Use its "
+            "https:// address, or pass --insecure if this network is yours alone."
+        )
+    return None
 
 
 def _local_endpoint() -> str:
@@ -185,8 +200,13 @@ async def run_bridge(
     stdout: IO[str],
     launch: Callable[[], None] | None = None,
     start_timeout: float = START_TIMEOUT_SECS,
+    insecure: bool = False,
 ) -> int:
-    """Relay stdin to NotesMCP's ``/mcp`` until stdin ends; 1 when NotesMCP is out of reach."""
+    """Relay stdin to NotesMCP's ``/mcp`` until stdin ends; 1 when NotesMCP is out of reach,
+    2 when the address is refused."""
+    if url and (refusal := plain_text_key_refusal(url, key, insecure=insecure)):
+        print(refusal, file=sys.stderr)
+        return 2
     timeout = httpx.Timeout(30.0, read=None)  # a tool call may take long; its answer may stream
     async with httpx.AsyncClient(timeout=timeout) as http:
         if url:
@@ -210,4 +230,4 @@ async def run_bridge(
                 return 1
 
 
-__all__ = ["default_launcher", "run_bridge"]
+__all__ = ["default_launcher", "plain_text_key_refusal", "run_bridge"]

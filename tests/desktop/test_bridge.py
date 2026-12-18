@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from notesmcp.config import Settings
-from notesmcp.desktop.bridge import run_bridge
+from notesmcp.desktop.bridge import plain_text_key_refusal, run_bridge
 from notesmcp.desktop.ports import next_free_port
 from notesmcp.entrypoint import serve_web
 
@@ -190,3 +190,32 @@ async def test_the_command_relays_a_real_stdio_session_in_utf8(
         answers = [json.loads(line) for line in out.decode("utf-8").splitlines()]
         assert [a["id"] for a in answers] == [1, 3], "stdout carries only MCP messages"
         assert "ünïcode" in json.dumps(answers[1], ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("url", "key", "insecure", "refused"),
+    [
+        ("http://notes.lan:8765", "nmcp_k", False, True),
+        ("http://192.168.1.5:8765", "nmcp_k", False, True),
+        ("http://notes.lan:8765", "nmcp_k", True, False),
+        ("https://notes.example.com", "nmcp_k", False, False),
+        ("http://127.0.0.1:8765", "nmcp_k", False, False),
+        ("http://localhost:8765", "nmcp_k", False, False),
+        ("http://[::1]:8765", "nmcp_k", False, False),
+        ("http://notes.lan:8765", None, False, False),
+        ("ftp://notes.lan", None, False, True),
+    ],
+)
+def test_a_key_crosses_the_network_only_encrypted(
+    url: str, key: str | None, insecure: bool, refused: bool
+) -> None:
+    assert (plain_text_key_refusal(url, key, insecure=insecure) is not None) is refused
+
+
+async def test_a_refused_address_sends_nothing_and_exits_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = io.StringIO()
+    code = await run_bridge(url="http://notes.lan:9", key="nmcp_k", stdin=_stdin(INIT), stdout=out)
+    assert code == 2 and out.getvalue() == ""
+    assert "--insecure" in capsys.readouterr().err

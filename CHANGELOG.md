@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- A source's card no longer shows the raw text of an unexpected sync error, which could carry a request URL, part of a response or a file path. It shows the error's type ("sync failed: KeyError"), as a failed build already did; NotesMCP's own errors keep their words, and the server log keeps the rest. `--mcp-bridge --url` now refuses a plain `http://` address other than this computer when it would send a key; use `https://`, or pass `--insecure` on a network that is yours alone.
+
 - A database refusal no longer sends the database's own text (table, column and constraint names) to API and MCP clients. A duplicate reads "This would duplicate something that already exists.", a missing reference, a required field or a disallowed value names its field, and any other storage failure reads "The database could not complete this request." The words are the same on SQLite and Postgres, and the codes are unchanged. The database's text is logged on the server and still shown by `--doctor` and a failed upgrade.
 
 - Android: moving to a new phone (Android 12 and later) no longer copies the app's cached notes, settings or sign-in. If the saved sign-in cannot be opened (its Keystore key is gone or damaged), the app now starts signed out instead of crashing at every launch.

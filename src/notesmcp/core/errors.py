@@ -437,6 +437,14 @@ class NotConfiguredError(NotesMCPError):
         return {"source": self.source}
 
 
+def describe_failure(exc: BaseException, *, what: str) -> str:
+    """What a page may show about a failure: our own errors' text; any other error's text may
+    carry a credential, a signed URL or a path, so only its type (the log keeps the rest)."""
+    if isinstance(exc, NotesMCPError):
+        return str(exc)
+    return f"{what} failed: {type(exc).__name__}"
+
+
 __all__ = [
     "AdapterError",
     "AlreadyReviewedError",
@@ -468,4 +476,5 @@ __all__ = [
     "StaleWriteError",
     "TooManySubscribersError",
     "ValidationError",
+    "describe_failure",
 ]

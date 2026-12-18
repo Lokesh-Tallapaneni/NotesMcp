@@ -91,6 +91,11 @@ def _parser() -> argparse.ArgumentParser:
         help=f"With --mcp-bridge --url: its API key (or set {_BRIDGE_KEY_ENV}, kept out of ps).",
     )
     parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="With --mcp-bridge --url: allow a plain http:// address (the key is sent readable).",
+    )
+    parser.add_argument(
         "--delete-data",
         action="store_true",
         help="With --uninstall-service: also delete the notes and settings.",
@@ -106,7 +111,11 @@ def _bridge(args: argparse.Namespace) -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", newline="\n")
     key = args.key or os.environ.get(_BRIDGE_KEY_ENV) or None
-    return asyncio.run(run_bridge(url=args.url, key=key, stdin=sys.stdin, stdout=sys.stdout))
+    return asyncio.run(
+        run_bridge(
+            url=args.url, key=key, stdin=sys.stdin, stdout=sys.stdout, insecure=args.insecure
+        )
+    )
 
 
 def _service_command(args: argparse.Namespace) -> int:
