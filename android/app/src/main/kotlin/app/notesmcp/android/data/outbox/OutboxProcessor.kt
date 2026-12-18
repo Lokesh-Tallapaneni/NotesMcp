@@ -216,7 +216,10 @@ class OutboxProcessor(
                 projectId,
                 payload.tags,
                 payload.isTask,
-                start.idempotencyKey
+                start.idempotencyKey,
+                due = payload.due,
+                priority = payload.priority,
+                repeat = payload.repeat
             )
         return when (val result = api.createItem(request)) {
             is AppResult.Failure -> Created.Stopped(failed(sending, result.error, createStep = true))

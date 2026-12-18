@@ -78,7 +78,7 @@ TOOL_MAX_CHARS = {
     "bulk_update_items": 5_000,
     "create_comment": 1_500,
     "create_dependency": 1_100,
-    "create_item": 3_400,
+    "create_item": 3_550,  # repeat joined the create (XL-002): 3,507
     "create_link": 1_500,
     "create_project": 1_300,
     "create_tag": 700,

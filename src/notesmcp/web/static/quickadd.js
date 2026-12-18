@@ -47,6 +47,8 @@
       if (opts.due) request.due = opts.due;
       else if (when && when.iso) request.due = when.iso;
       if (parsed.priority) request.priority = parsed.priority;
+      // Only a task repeats; the create carries it so the item never exists without it.
+      if (parsed.repeat && request.is_task) request.repeat = parsed.repeat;
       // A project typed in the text wins over the one picked in a form: it is the more specific choice.
       if (project) request.project_id = project.id;
       else if (opts.projectId) request.project_id = opts.projectId;
@@ -75,10 +77,7 @@
             key = NM.uniqueKey();
           }
           prepared.request.idempotency_key = key;
-          return NM.server.items.create(prepared.request).then(function (created) {
-            if (!prepared.parsed.repeat || !prepared.request.is_task) return created;
-            return NM.server.items.repeat(created.id, prepared.parsed.repeat).then(function () { return created; });
-          });
+          return NM.server.items.create(prepared.request);
         });
       inflight = run;
       run.then(

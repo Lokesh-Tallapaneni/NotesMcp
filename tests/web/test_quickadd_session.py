@@ -148,6 +148,18 @@ def test_s06_a_dated_tagged_prioritised_capture_is_one_request() -> None:
     assert body["is_task"] is True and body["idempotency_key"]
 
 
+def test_a_repeating_task_is_created_with_its_repeat_in_one_request() -> None:
+    out = run("""
+      var qa = NM.quickAdd.session();
+      await qa.submit("Water plants every 2 days");
+      await qa.submit("Standup notes every weekday", { isTask: false });
+      return { calls: server.calls.map(function (c) { return c.path; }), task: creates()[0].body, note: creates()[1].body };
+    """)
+    assert out["calls"] == ["/api/v1/items", "/api/v1/items"]
+    assert out["task"]["title"] == "Water plants" and out["task"]["repeat"] == "every 2 days"
+    assert "repeat" not in out["note"]
+
+
 def test_s07_an_unresolvable_date_word_stays_in_the_title() -> None:
     out = run("""
       server.dateOk = false;

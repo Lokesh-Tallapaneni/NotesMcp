@@ -9,14 +9,20 @@ data class ItemPayload(
     val body: String,
     val projectRef: String?,
     val tags: List<String>,
-    val isTask: Boolean
+    val isTask: Boolean,
+    val due: String? = null,
+    val priority: String? = null,
+    val repeat: String? = null
 )
 
 /** The body of a queued project or tag create. */
 @Serializable
 data class NamePayload(val name: String)
 
-/** A call that belongs to a create but is a separate request: setting the due date, the priority or the repeat. */
+/**
+ * A call sent after a create: the due date, priority or repeat of a create queued by a build that sent them
+ * separately. New creates carry them in [ItemPayload], so their list is empty.
+ */
 @Serializable
 data class FollowUp(val kind: String, val value: String, val done: Boolean = false) {
     companion object {

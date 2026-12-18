@@ -272,39 +272,32 @@ class OutboxTest {
     }
 
     @Test
-    fun followUpsAreOnlyQueuedForValuesTheUserSet() = runBlocking {
+    fun aCreateCarriesOnlyTheValuesTheUserSetAndQueuesNoFollowUps() = runBlocking {
         repository.createItem(item("a"))
         repository.createItem(item("b", due = "2026-11-20T17:00:00+00:00"))
         repository.createItem(item("c", priority = Priority.HIGH))
-        assertEquals("[]", rows()[0].followUps)
-        assertTrue(rows()[1].followUps.contains("\"due\""))
-        assertFalse(rows()[1].followUps.contains("priority"))
-        assertTrue(rows()[2].followUps.contains("\"priority\""))
+        assertTrue(rows().all { it.followUps == "[]" })
+        assertFalse(rows()[0].payload.contains("2026") || rows()[0].payload.contains("high"))
+        assertTrue(rows()[1].payload.contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
+        assertTrue(rows()[2].payload.contains("\"priority\":\"high\""))
     }
 
     @Test
-    fun dueDateAndPriorityAreSentAsSeparateCallsAfterTheCreate() = runBlocking {
+    fun dueDateAndPriorityAreSentInTheCreateItself() = runBlocking {
         repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.URGENT))
         on("/api/v1/items") { ok(itemJson("SRV1")) }
-        on("/api/v1/items/SRV1", "PATCH") { ok(itemJson("SRV1")) }
         assertTrue(processor.processAll().finished)
-        assertEquals(
-            listOf("POST /api/v1/items", "PATCH /api/v1/items/SRV1", "PATCH /api/v1/items/SRV1"),
-            requests.map {
-                "${it.method} ${it.path}"
-            }
-        )
-        assertTrue(bodies[1].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
-        assertTrue(bodies[2].contains("\"priority\":\"urgent\""))
-        assertFalse(
-            "create must not carry due or priority",
-            bodies[0].contains("due") || bodies[0].contains("priority")
-        )
+        assertEquals(listOf("POST /api/v1/items"), requests.map { "${it.method} ${it.path}" })
+        assertTrue(bodies[0].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
+        assertTrue(bodies[0].contains("\"priority\":\"urgent\""))
+        assertFalse("a value the user did not set is not sent", bodies[0].contains("repeat"))
     }
 
     @Test
-    fun aFailedFollowUpIsRetriedWithoutSendingTheCreateAgain() = runBlocking {
-        repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.LOW))
+    fun aCreateQueuedByAnOlderBuildSendsItsFollowUpsAndRetriesOnlyThem() = runBlocking {
+        repository.createItem(item("a"))
+        val olderBuild = """[{"kind":"due","value":"2026-11-20T17:00:00+00:00"},{"kind":"priority","value":"low"}]"""
+        db.outboxDao().update(row().copy(followUps = olderBuild))
         var patches = 0
         on("/api/v1/items") { ok(itemJson("SRV1")) }
         on("/api/v1/items/SRV1", "PATCH") {
@@ -623,7 +616,7 @@ class OutboxTest {
     }
 
     @Test
-    fun checkOnAnItemFoundOnTheServerStillSendsItsFollowUps() = runBlocking {
+    fun checkOnAnItemFoundOnTheServerFinishesItBecauseTheCreateCarriedEverything() = runBlocking {
         repository.createItem(item("Buy milk", due = "2026-11-20T17:00:00+00:00", priority = Priority.HIGH))
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
@@ -635,7 +628,7 @@ class OutboxTest {
         assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
         val after = row()
         assertEquals("FOUND", after.serverId)
-        assertEquals("the follow-ups are still to be sent, not dropped", OutboxState.PENDING.name, after.state)
+        assertEquals("nothing is left to send", OutboxState.DONE.name, after.state)
     }
 
     @Test

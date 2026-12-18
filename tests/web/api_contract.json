@@ -2363,6 +2363,7 @@
     "is_task",
     "priority",
     "project_id",
+    "repeat",
     "tags",
     "title"
    ],

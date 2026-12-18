@@ -150,7 +150,8 @@ async def get_item_relationships(
     summary="Create item",
     mcp_description=(
         "Create a note or task. Without title, the first line of body is used. tags are names, "
-        "created if new. Pass idempotency_key (any "
+        "created if new. A task may take due, priority and repeat (daily, every 2 weeks...) in "
+        "the same call. Pass idempotency_key (any "
         "unique string) so a retry returns the same item instead of a duplicate; reusing a "
         "key with different content is a 409. `warnings` lists [[Title]] links in the body "
         "that matched no item or several."
@@ -166,6 +167,7 @@ async def create_item(
     is_task: Annotated[Flag, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
+    repeat: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
@@ -179,6 +181,7 @@ async def create_item(
         due_at=due_at,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,
+        repeat=repeat,
     )
     answer_created(item_url(str(item.id)))
     return await _written(svc, item, body)

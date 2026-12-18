@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** The body of POST items. Due date and priority are not accepted here; they are separate follow-up calls. */
+/** The body of POST items: the item with its due date, priority and repeat, stored together or not at all. */
 @Serializable
 data class CreateItemRequestDto(
     val title: String,
@@ -16,7 +16,10 @@ data class CreateItemRequestDto(
     @SerialName("project_id") val projectId: String? = null,
     val tags: List<String> = emptyList(),
     @SerialName("is_task") val isTask: Boolean,
-    @SerialName("idempotency_key") val idempotencyKey: String
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    val due: String? = null,
+    val priority: String? = null,
+    val repeat: String? = null
 )
 
 @Serializable

@@ -38,6 +38,7 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
+from notesmcp.core.recurrence import parse_rule
 
 if TYPE_CHECKING:
     pass
@@ -62,10 +63,11 @@ def _item_request_hash(
     due_at: datetime | None,
     snoozed_until: datetime | None,
     priority: str | None = None,
+    repeat: str | None = None,
 ) -> str:
     """Fingerprint of an item create; title whitespace, tag case and tag order do not count.
 
-    ``priority`` joins the fingerprint only when given, so older stored keys replay as before.
+    ``priority`` and ``repeat`` join it only when given, so older stored keys replay as before.
     """
     fields: dict[str, Any] = {
         "title": (title or "").strip(),
@@ -78,7 +80,18 @@ def _item_request_hash(
     }
     if priority is not None:
         fields["priority"] = priority
+    if repeat is not None:
+        fields["repeat"] = repeat
     return _fingerprint(fields)
+
+
+def _repeat_key(repeat: str | None, *, is_task: bool) -> str | None:
+    """The stored rule for a new item's ``repeat``, checked before anything is written."""
+    if repeat is None:
+        return None
+    if not is_task:
+        raise ValidationError(field="repeat", reason="only tasks can repeat; this item is a note")
+    return parse_rule(repeat).key()
 
 
 class ItemWrites(WriteBase):
@@ -96,12 +109,15 @@ class ItemWrites(WriteBase):
         snoozed_until: datetime | None = None,
         idempotency_key: str | None = None,
         priority: str | None = None,
+        repeat: str | None = None,
     ) -> Item:
+        """Store a local item with its priority and repeat; a bad one refuses the whole create."""
         await guard(self._cache, "add_item", item_id="new", synced=False, is_note=not is_task)
         if priority is not None and priority not in PRIORITY_LEVELS:
             raise ValidationError(
                 field="priority", reason=f"must be one of {', '.join(PRIORITY_LEVELS)}"
             )
+        rule = _repeat_key(repeat, is_task=is_task)
         if idempotency_key is None:
             item = await self._add_item(
                 title=title,
@@ -112,7 +128,7 @@ class ItemWrites(WriteBase):
                 due_at=due_at,
                 snoozed_until=snoozed_until,
             )
-            await self._ensure_priority(str(item.id), priority)
+            await self._ensure_overlays(str(item.id), priority, rule)
             return item
         key = validate_idempotency_key(idempotency_key)
         tags = tuple(tags)
@@ -125,13 +141,14 @@ class ItemWrites(WriteBase):
             due_at=due_at,
             snoozed_until=snoozed_until,
             priority=priority,
+            repeat=rule,
         )
         async with self._lock(LOCAL_SOURCE):
             seen = await self._replayed_target("item", key, request_hash)
             if seen is not None:
                 row = await self._cache.get_item_row(seen)
                 if row is not None:
-                    await self._ensure_priority(seen, priority)
+                    await self._ensure_overlays(seen, priority, rule)
                     mark_replayed()
                     return await self._enrich(row_to_item(row))
             # One transaction: a crash can never keep the item but lose its key.
@@ -146,8 +163,13 @@ class ItemWrites(WriteBase):
                     snoozed_until=snoozed_until,
                 )
                 await self._remember_key("item", key, str(item.id), request_hash)
-                await self._ensure_priority(str(item.id), priority)
+                await self._ensure_overlays(str(item.id), priority, rule)
             return item
+
+    async def _ensure_overlays(self, item_id: str, priority: str | None, rule: str | None) -> None:
+        await self._ensure_priority(item_id, priority)
+        if rule is not None and (await self._cache.get_recurrences([item_id])).get(item_id) != rule:
+            await self._cache.set_recurrence(item_id, rule)
 
     async def _ensure_priority(self, item_id: str, level: str | None) -> None:
         """Make ``level`` the item's priority; a no-op when none is asked for or already set."""

@@ -121,17 +121,11 @@ class DefaultOutboxRepository(
         if (blocked != null) return AppResult.Failure(blocked)
         val localRef = LOCAL_PREFIX + ids.newId()
         val title = item.title.trim()
-        val payload = ItemPayload(title, item.body, item.projectRef, item.tags, item.isTask)
-        val followUps = listOfNotNull(
-            item.due?.let { FollowUp(FollowUp.DUE, it) },
-            item.priority?.let { FollowUp(FollowUp.PRIORITY, it.name.lowercase()) },
-            item.repeat?.let { FollowUp(FollowUp.REPEAT, it) }
-        )
+        val payload = item.toPayload(title)
         val stamp = Instant.ofEpochMilli(now()).toString()
         transactor.run {
             outbox.insert(
                 newRow(OutboxType.CREATE_ITEM, json.encodeToString(ItemPayload.serializer(), payload), localRef)
-                    .copy(followUps = json.encodeToString(ListSerializer(FollowUp.serializer()), followUps))
             )
             items.savePending(
                 ItemEntity(
@@ -363,6 +357,18 @@ class DefaultOutboxRepository(
         }
     }
 }
+
+/** What the create sends: the item with its due date, priority and repeat, so they are stored together. */
+private fun NewItem.toPayload(title: String) = ItemPayload(
+    title,
+    body,
+    projectRef,
+    tags,
+    isTask,
+    due = due,
+    priority = priority?.name?.lowercase(),
+    repeat = repeat
+)
 
 /** Sends the queue again when a rejected key is replaced by one the server accepts (spec 5.3). */
 suspend fun kickWhenKeyAccepted(keyRejected: Flow<Boolean>, kick: OutboxKick) {
