@@ -179,12 +179,6 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
-  "get_stats": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "import_item": {
     "readOnlyHint": false,
     "destructiveHint": false,

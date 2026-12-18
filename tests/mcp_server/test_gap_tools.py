@@ -24,7 +24,6 @@ async def test_new_tools_are_published() -> None:
     names = await list_tool_names(server)
     assert {
         "get_project",
-        "get_stats",
         "list_activity",
     } <= names
 
@@ -148,41 +147,6 @@ async def test_find_items_by_external_id_resolves_a_synced_item_and_matches_noth
     assert miss["items"] == []
     with pytest.raises(McpToolError):
         await mcp_call(server, "find_items", source="nosuchsource", external_id="x")
-
-
-# --- stats ----------------------------------------------------------------------------------
-
-
-async def test_stats_counts_items_and_rejects_a_bad_window() -> None:
-    svc = await make_service()
-    server = await make_server(svc)
-    for n in range(3):
-        await add_item_via_service(svc, title=f"t{n}", is_task=True)
-    out = await mcp_call(server, "get_stats")
-    assert out["total"] == 3
-    assert out["by_source"]["local"]["total"] == 3
-    assert sum(out["created_per_day"].values()) == 3
-    with pytest.raises(McpToolError):
-        await mcp_call(server, "get_stats", days=0)
-
-
-async def test_stats_count_what_find_items_lists() -> None:
-    # Stats once counted snoozed items and items in archived projects, which every list hides,
-    # so an agent comparing get_stats with find_items saw numbers that looked like a bug.
-    svc = await make_service()
-    server = await make_server(svc)
-    old = await svc.create_project("Old")
-    project = await svc.create_project("Live")
-    await svc.add_item(title="open", is_task=True, project_id=project.id)
-    await svc.add_item(title="in an archived project", is_task=True, project_id=old.id)
-    await svc.archive_project(old.id)
-    sleeping = await svc.add_item(title="snoozed", is_task=True)
-    await svc.snooze(sleeping.id, datetime.now(UTC) + timedelta(days=2))
-    stats = await mcp_call(server, "get_stats")
-    listed = await mcp_call(server, "find_items", is_task=True, done=False, with_total=True)
-    assert stats["total"] == listed["total"] == 1
-    assert stats["by_source"]["local"]["open_tasks"] == 1
-    assert set(stats["by_project"]) == {str(project.id)}
 
 
 # --- tag tools -------------------------------------------------------------------------------

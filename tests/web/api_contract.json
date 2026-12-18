@@ -993,6 +993,7 @@
   },
   "GET /api/v1/queries/summarize": {
    "params": [
+    "query:days",
     "query:group_by*",
     "query:is_task",
     "query:source"
@@ -3376,7 +3377,6 @@
   "get_record_type",
   "get_review",
   "get_source",
-  "get_stats",
   "import_item",
   "link_record",
   "list_activity",

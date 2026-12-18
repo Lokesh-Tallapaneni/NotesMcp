@@ -236,8 +236,19 @@ PriorityLevel = Literal["urgent", "high", "medium", "low"]
 PRIORITY_LEVELS: tuple[PriorityLevel, ...] = get_args(PriorityLevel)
 # What find_items-style counts can be grouped by.
 SummaryDimension = Literal[
-    "source", "project", "status", "assignee", "tag", "due_week", "created_month", "done_week"
+    "source",
+    "project",
+    "status",
+    "assignee",
+    "tag",
+    "due_week",
+    "created_month",
+    "created_day",
+    "done_week",
+    "done_day",
 ]
+# The day dimensions a summary's ``days`` window applies to, and the column each one reads.
+SUMMARY_DAY_COLUMNS: Mapping[str, str] = {"created_day": "created_at", "done_day": "done_at"}
 SUMMARY_DIMENSIONS: tuple[SummaryDimension, ...] = get_args(SummaryDimension)
 
 # Single source of truth for OrderBy → SQL column and Order → SQL keyword.

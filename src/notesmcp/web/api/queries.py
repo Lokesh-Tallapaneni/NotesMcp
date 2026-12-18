@@ -137,7 +137,8 @@ async def find_items(
     summary="Summarize items",
     mcp_description=(
         "Counts grouped by one or two dimensions (status: done, overdue, waiting, open, note). "
-        "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
+        "{group_by: ['project', 'status']} answers 'what is stuck in each project?'; "
+        "{group_by: ['done_day'], days: 14} gives completions per day for the last 14 days."
     ),
 )
 async def summarize_items(
@@ -145,22 +146,18 @@ async def summarize_items(
     group_by: list[SummaryDimension],
     source: str | None = None,
     is_task: bool | None = None,
+    days: int | None = None,
 ) -> SummaryResponse:
     """Counts grouped by one or two dimensions."""
+    if days is not None and not 1 <= days <= 365:
+        raise ValidationError(field="days", reason="must be between 1 and 365")
     require_source(agg, source)
-    rows = await agg.summarize(group_by, source=source, is_task=is_task)
+    rows = await agg.summarize(group_by, source=source, is_task=is_task, days=days)
     return SummaryResponse(group_by=list(group_by), rows=[SummaryRowResponse(**r) for r in rows])
 
 
-@router.get(
-    "/stats",
-    expose_as_mcp_tool=True,
-    summary="Statistics",
-    mcp_description=(
-        "Workspace overview: counts by source and project (as find_items counts: no snoozed or "
-        "archived items), and items created and completed per day for the last `days` days."
-    ),
-)
+# The Insights page and Android read this; agents count with summarize_items.
+@router.get("/stats", summary="Statistics")
 async def get_stats(
     agg: Agg,
     source: str | None = None,

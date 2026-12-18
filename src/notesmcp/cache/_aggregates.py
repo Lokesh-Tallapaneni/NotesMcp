@@ -17,7 +17,7 @@ from notesmcp.cache._types import (
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.fence import Fence
-from notesmcp.core.models import SUMMARY_DIMENSIONS
+from notesmcp.core.models import SUMMARY_DAY_COLUMNS, SUMMARY_DIMENSIONS
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -261,6 +261,7 @@ class AggregatesMixin(CacheHost):
         zone: str,
         source: str | None = None,
         is_task: bool | None = None,
+        since: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Counts grouped by up to two dimensions, computed with one SQL ``GROUP BY``.
 
@@ -273,7 +274,9 @@ class AggregatesMixin(CacheHost):
         months are calendar weeks and months in IANA ``zone``. Only what the lists show is
         counted (no archived items, nothing in an archived project, nothing snoozed), and a note
         has the status ``note``, never a task status. ``waiting`` leaves overdue tasks to
-        ``overdue``, as the status and the Tasks tabs do.
+        ``overdue``, as the status and the Tasks tabs do. A day (``created_day``, ``done_day``)
+        is keyed ``YYYY-MM-DD``; ``since`` keeps only items whose grouped day starts at or after
+        it, and needs a day dimension.
         """
         if not 1 <= len(dimensions) <= 2:
             raise ValidationError(field="group_by", reason="group by one or two dimensions")
@@ -282,6 +285,11 @@ class AggregatesMixin(CacheHost):
         unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
         if unknown:
             raise ValidationError(field="group_by", reason=f"unknown dimension {unknown[0]!r}")
+        day_columns = [SUMMARY_DAY_COLUMNS[d] for d in dimensions if d in SUMMARY_DAY_COLUMNS]
+        if since is not None and not day_columns:
+            raise ValidationError(
+                field="days", reason="needs a created_day or done_day dimension in group_by"
+            )
         today = utc_iso(day_start)
         blocked = (
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
@@ -307,7 +315,9 @@ class AggregatesMixin(CacheHost):
             "tag": "COALESCE(tg.name, 'No tag')",
             "due_week": "COALESCE(local_strftime(i.due_at, '%G-W%V', :zone), 'No due date')",
             "created_month": "local_strftime(i.created_at, '%Y-%m', :zone)",
+            "created_day": "local_strftime(i.created_at, '%Y-%m-%d', :zone)",
             "done_week": "COALESCE(local_strftime(i.done_at, '%G-W%V', :zone), 'Not done')",
+            "done_day": "COALESCE(local_strftime(i.done_at, '%Y-%m-%d', :zone), 'Not done')",
         }
         # What a label stands for, where the label alone is ambiguous or worded for people.
         keys = {
@@ -336,6 +346,9 @@ class AggregatesMixin(CacheHost):
         if is_task is not None:
             wheres.append("i.is_task = :is_task")
             params["is_task"] = int(is_task)
+        if since is not None:
+            wheres.extend(f"{instant('i.' + c)} >= julianday(:since)" for c in day_columns)
+            params["since"] = utc_iso(since)
         group = ", ".join(f"k{n}, g{n}" for n in range(len(dimensions)))
         by_label = ", ".join(f"g{n}, k{n}" for n in range(len(dimensions)))
         sql = (

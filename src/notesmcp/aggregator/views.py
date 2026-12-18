@@ -149,14 +149,19 @@ class ViewsCollaborator(CallerCache):
         *,
         source: str | None = None,
         is_task: bool | None = None,
+        days: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Counts by ``dimensions``; ``days`` keeps the last that many calendar days, today
+        included, of the grouped created or done day."""
         day = self._day
+        today = day.today()
         return await self._cache.count_grouped(
             dimensions,
-            day_start=day.start_of(day.today()),
+            day_start=day.start_of(today),
             zone=day.zone_name,
             source=source,
             is_task=is_task,
+            since=None if days is None else day.start_of(today - timedelta(days=days - 1)),
         )
 
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from notesmcp.cache._types import utc_iso
 from tests.mcp_server._helpers import (
     McpToolError,
     make_server,
@@ -186,3 +187,42 @@ async def test_keys_name_what_each_label_stands_for() -> None:
     for (week, source), (week_key, source_key) in keys.items():
         assert source_key == source
         assert week_key == ("none" if week == "No due date" else week)
+
+
+async def _days_corpus():
+    svc = await make_service()
+    server = await make_server(svc)
+    fresh = await svc.add_item(title="fresh", is_task=True)
+    old = await svc.add_item(title="old", is_task=True)
+    await svc.mark_done(fresh.id)
+    long_ago = utc_iso(datetime.now(UTC) - timedelta(days=20))
+    conn = svc.cache._require_conn()
+    await conn.execute(
+        "UPDATE items SET created_at = ?, done_at = NULL, done = 0 WHERE id = ?",
+        (long_ago, str(old.id)),
+    )
+    return svc, server
+
+
+async def test_created_and_done_per_day_over_a_window() -> None:
+    # get_stats' daily series, from the one counting tool.
+    svc, server = await _days_corpus()
+    today = svc.local_day.today().isoformat()
+    created = await mcp_call(server, "summarize_items", group_by=["created_day"], days=14)
+    assert [(r["keys"][0], r["count"]) for r in created["rows"]] == [(today, 1)]
+    done = await mcp_call(server, "summarize_items", group_by=["done_day"], days=14)
+    assert [(r["group"][0], r["count"]) for r in done["rows"]] == [(today, 1)]
+    every_day = _rows(await mcp_call(server, "summarize_items", group_by=["created_day"]))
+    assert sum(r["count"] for r in every_day.values()) == 2
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"group_by": ["project"], "days": 7}, {"group_by": ["created_day"], "days": 0}],
+    ids=["no-day-dimension", "zero-days"],
+)
+async def test_a_days_window_is_checked(arguments: dict) -> None:
+    _, server = await _days_corpus()
+    with pytest.raises(McpToolError) as ctx:
+        await mcp_call(server, "summarize_items", **arguments)
+    assert ctx.value.code == "validation" and "days" in ctx.value.message

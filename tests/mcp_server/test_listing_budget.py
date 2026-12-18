@@ -20,8 +20,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # agent's retry writes once), and to 105,000 when list_sources and list_record_types answered the
 # shared page envelope (items, next_cursor, limit, total) like every other list, and to 105,400
 # when closed value sets became enums (the prose lists they replaced were shorter than the enums),
-# and down to 102,700 when get_today folded into get_agent_context (102,244 measured).
-LISTING_MAX_CHARS = 102_700
+# and down to 102,700 when get_today folded into get_agent_context (102,244 measured),
+# and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067).
+LISTING_MAX_CHARS = 101_500
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -97,7 +98,6 @@ TOOL_MAX_CHARS = {
     "get_record_type": 1_650,
     "get_review": 3_800,
     "get_source": 1_300,
-    "get_stats": 1_350,
     "import_item": 2_650,
     "link_record": 1_000,
     "list_activity": 3_050,  # the change log with item, review and day filters
@@ -114,7 +114,7 @@ TOOL_MAX_CHARS = {
     "register_agent": 1_600,
     "rename_tag": 900,
     "send_message": 1_650,
-    "summarize_items": 1_600,  # group_by is an enum
+    "summarize_items": 1_750,  # group_by is an enum
     "sync_sources": 1_450,
     "unlink_record": 500,
     "update_item": 5_200,
