@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import stat
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -488,3 +490,11 @@ def test_no_settings_file_or_hook_of_the_person_or_the_folder_applies(
     argv = _argv(argv_file)
     assert argv[argv.index("--setting-sources") + 1] == ""
     assert json.loads(argv[argv.index("--settings") + 1]) == {"disableAllHooks": True}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+def test_the_mcp_config_holding_the_agents_key_is_private(tmp_path: Path) -> None:
+    path = Path(ClaudeRuntime(_config(tmp_path))._mcp_config_file())
+    assert "nmcp_abc.secret" in path.read_text(encoding="utf-8")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700

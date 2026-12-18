@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- An agent's key is no longer readable by other users of the computer. Claude Code's MCP settings file, which holds the agent's key, and Codex's socket token are written readable by their owner only, in a folder only the owner can open; the Codex token was briefly readable before. `master.key` and `config.toml` use the same atomic private write.
+
 - An agent's file search can no longer slip outside its folder without asking. A Glob with an absolute or `../` pattern now counts as outside the folder, and a read or edit that names no path is no longer trusted as inside it: ask mode asks, the other modes refuse. Searches without a folder still run in the agent's own folder.
 
 - A key that may only read a project can no longer change its target date by sending only `target` in `PATCH /api/v1/projects/{id}`; the write check now runs before anything is written.

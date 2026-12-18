@@ -45,6 +45,7 @@ from notesmcp.agent_sessions.runtime import (
 from notesmcp.agent_sessions.runtimes._permissions import ToolCall, ToolKind, decide
 from notesmcp.agent_sessions.runtimes._permissions import answer as answer_tool
 from notesmcp.agent_sessions.runtimes.claude.spec import SPEC
+from notesmcp.core.secure_file import private_dir, write_private
 
 logger = logging.getLogger(__name__)
 
@@ -118,14 +119,14 @@ class ClaudeRuntime:
 
     def _mcp_config_file(self) -> str:
         cfg = self._config
-        cfg.state_dir.mkdir(parents=True, exist_ok=True)
-        path = cfg.state_dir / "claude-mcp.json"
+        path = private_dir(cfg.state_dir) / "claude-mcp.json"
         server = {
             "type": "http",
             "url": cfg.mcp_url,
             "headers": {"Authorization": f"Bearer {cfg.mcp_token}"},
         }
-        path.write_text(json.dumps({"mcpServers": {MCP_SERVER_NAME: server}}), encoding="utf-8")
+        # It carries the agent's key.
+        write_private(path, json.dumps({"mcpServers": {MCP_SERVER_NAME: server}}))
         return str(path)
 
     def _argv(self) -> list[str]:

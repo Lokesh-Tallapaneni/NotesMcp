@@ -29,6 +29,7 @@ from notesmcp.agent_sessions.runtime import (
 from notesmcp.agent_sessions.runtimes._jsonrpc import JsonRpc, Limits, RpcError
 from notesmcp.agent_sessions.runtimes._transports import WebSocketTransport
 from notesmcp.agent_sessions.runtimes.codex.spec import SPEC
+from notesmcp.core.secure_file import private_dir, write_private
 
 logger = logging.getLogger(__name__)
 
@@ -101,11 +102,9 @@ class CodexRuntime:
 
     def start(self) -> None:
         cfg = self._config
-        cfg.state_dir.mkdir(parents=True, exist_ok=True)
         self._token = secrets.token_urlsafe(32)
-        token_file = (cfg.state_dir / "codex-ws-token").resolve()
-        token_file.write_text(self._token, encoding="utf-8")
-        token_file.chmod(0o600)
+        token_file = (private_dir(cfg.state_dir) / "codex-ws-token").resolve()
+        write_private(token_file, self._token)
         self._port = _free_port()
         argv = [*self._program(), "app-server",
                 "--listen", f"ws://127.0.0.1:{self._port}",
