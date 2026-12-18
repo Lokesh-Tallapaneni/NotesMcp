@@ -338,7 +338,7 @@ async def settings_connect_phone(
     svc: Agg,
     existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
     replaces: Annotated[str | None, Body(None, embed=True)] = None,
-    admin: Annotated[bool, Body(False, embed=True)] = False,
+    admin: Annotated[Flag, Body(False, embed=True)] = False,
 ) -> ConnectPhoneResponse:
     """Create a person key for the phone app; return its QR code and the address to use.
 
@@ -368,7 +368,9 @@ async def settings_connect_phone(
             ),
         )
     others = [connect_phone.with_host(base, a) for a in candidates]
-    got = await connect_phone.phone_key(svc, existing, replaces, admin=admin)
+    got = await connect_phone.phone_key(
+        svc, existing, replaces, admin=read_flag(admin, "admin", default=False)
+    )
     if got.minted is None:
         return ConnectPhoneResponse(
             link=None,

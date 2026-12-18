@@ -17,7 +17,7 @@ from notesmcp.services.item_queries import resolve_tag_ids
 from notesmcp.services.plans import resolve_day
 from notesmcp.services.priorities import check_priority
 from notesmcp.web.api._responses import create_once, request_idempotency_key, sent_fields
-from notesmcp.web.deps import Agg, needs_scope
+from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     BulkResultResponse,
     ItemQueryRequest,
@@ -74,8 +74,8 @@ class _Pick(TypedDict):
         "One action on items picked by ids or query (find_items filters): archive/restore, "
         "snooze (until)/wake, complete/reopen, pin/unpin, tag (add_tags/remove_tags), move "
         "(project_id), set_due (due), assign (assignee), set_priority (priority), plan (plan, "
-        "plan_evening); null clears. Over 1000 is refused unless query.limit takes the first N. "
-        "Each result has previous (the value before) or an error, counted in skipped. "
+        "plan_evening); null clears. Over 1000 is refused unless query.limit takes N. "
+        "Each result has previous (old value) or an error (then skipped). "
         "idempotency_key: a retry answers the first result."
     ),
 )
@@ -93,7 +93,7 @@ async def bulk_update_items(
     assignee: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
-    plan_evening: Annotated[bool, Body(False, embed=True)] = False,
+    plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """One action on the items named by ``ids`` or matched by ``query``, a result per item.
@@ -127,7 +127,7 @@ async def bulk_update_items(
         "assignee": assignee,
         "priority": priority,
         "plan": plan,
-        "plan_evening": plan_evening,
+        "plan_evening": read_flag(plan_evening, "plan_evening", default=False),
     }
 
     async def run() -> BulkResultResponse:

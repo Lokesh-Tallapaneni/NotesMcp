@@ -18,7 +18,7 @@ from notesmcp.core.errors import ConflictError, LocalOnlyError, NotFoundError
 from notesmcp.core.updates import UpdateChannel, UpdateStatus
 from notesmcp.desktop.uninstall import cleaned_folders
 from notesmcp.services import uninstall as uninstall_service
-from notesmcp.web.deps import Agg, is_local_caller, needs_person, needs_scope
+from notesmcp.web.deps import Agg, Flag, is_local_caller, needs_person, needs_scope, read_flag
 from notesmcp.web.schemas import UpdateStatusResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -98,13 +98,14 @@ async def settings_update_install(request: Request, agg: Agg) -> None:
 async def settings_uninstall(
     request: Request,
     agg: Agg,
-    delete_data: Annotated[bool, Body(embed=True)] = False,
+    delete_data: Annotated[Flag, Body(embed=True)] = False,
     confirm: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> None:
     """Uninstall the desktop app; deleting the data needs the local item count as ``confirm``.
 
     Deleting the data is only for a person at this computer: a phone key cannot erase it.
     """
+    delete_data = read_flag(delete_data, "delete_data", default=False)
     if delete_data and not is_local_caller(request):
         raise LocalOnlyError("delete NotesMCP's data")
     uninstall = _uninstaller(request)
