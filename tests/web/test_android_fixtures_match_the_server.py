@@ -41,8 +41,8 @@ CASES = [
     ("settings_phone_tabs", "/api/v1/settings/phone-tabs"),
     ("agents_view", "/api/ui/agents/view"),
     ("agent_groups_view", "/api/ui/agent-groups/view"),
-    ("agent_conversation_limits", "/api/v1/agent-conversation-limits"),
-    ("agent_sessions_form", "/api/v1/agent-sessions"),
+    ("agent_conversation_limits", "/api/v1/agents/limits"),
+    ("agent_sessions_form", "/api/v1/agents"),
 ]
 
 # Fields whose keys are data (dates, ids, status words, changed field names), not fixed field names.

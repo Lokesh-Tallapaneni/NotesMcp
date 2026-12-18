@@ -303,12 +303,12 @@ def test_a_retried_project_update_posts_once(client: TestClient) -> None:
 
 
 def test_a_retried_agent_message_is_sent_once(client: TestClient) -> None:
-    register = f"{API}/agents/register"
+    register = f"{API}/messages/peers/me"
     client.post(register, json={"display_name": "me"}, headers=H)
     peer = asyncio.run(_mint_agent(client))
     body = {"to_prefix": peer, "body": "hello", "idempotency_key": "msg-1"}
-    first = client.post(f"{API}/agents/send", json=body, headers=H)
-    second = client.post(f"{API}/agents/send", json=body, headers=H)
+    first = client.post(f"{API}/messages", json=body, headers=H)
+    second = client.post(f"{API}/messages", json=body, headers=H)
     assert first.status_code == second.status_code == 201
     assert first.json()["id"] == second.json()["id"]
 

@@ -46,9 +46,9 @@ class AgentsApi(private val client: ApiClient) {
     suspend fun rules(): AppResult<AgentRulesDto> =
         client.get(Endpoints.AGENT_RULES, strategy = AgentRulesDto.serializer())
 
-    suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> = client.post(
-        Endpoints.AGENT_RULES,
-        ApiClient.defaultJson.encodeToString(RuleRequestDto.serializer(), RuleRequestDto(rule, enabled)),
+    suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> = client.patch(
+        Endpoints.agentRule(rule),
+        ApiClient.defaultJson.encodeToString(RuleRequestDto.serializer(), RuleRequestDto(enabled)),
         strategy = JsonElement.serializer()
     ).map { }
 

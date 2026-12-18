@@ -58,13 +58,13 @@ def test_register_and_list_agents_return_the_card() -> None:
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
     r = client.post(
-        "/api/v1/agents/register", json={"display_name": "Solo", "about": "Plans releases"}
+        "/api/v1/messages/peers/me", json={"display_name": "Solo", "about": "Plans releases"}
     )
     assert r.status_code == 200, r.text
     assert r.json()["about"] == "Plans releases"
-    listed: dict[str, Any] = client.get("/api/v1/agents/list").json()
+    listed: dict[str, Any] = client.get("/api/v1/messages/peers").json()
     assert [(a["display_name"], a["about"]) for a in listed["items"]] == [
         ("Solo", "Plans releases")
     ]
-    bad = client.post("/api/v1/agents/register", json={"display_name": "Solo", "about": 5})
+    bad = client.post("/api/v1/messages/peers/me", json={"display_name": "Solo", "about": 5})
     assert bad.status_code == 422

@@ -29,9 +29,7 @@ def _changes(client: TestClient) -> list[dict]:  # noqa: F811
 
 
 def _set_rule(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F811
-    r = client.post(
-        "/api/v1/agents/rules", json={"rule": rule, "enabled": enabled}, headers=HEADERS
-    )
+    r = client.patch(f"/api/v1/agent-rules/{rule}", json={"enabled": enabled}, headers=HEADERS)
     assert r.status_code == 200
 
 
@@ -117,20 +115,20 @@ def test_whoami_reports_the_keys_scope_and_kind(
     kind: str,
     scope: str,
 ) -> None:
-    me = client.get("/api/v1/agents/whoami", headers=_key(client, kind, scope=scope)).json()
+    me = client.get("/api/v1/messages/peers/me", headers=_key(client, kind, scope=scope)).json()
     assert (me["scope"], me["kind"]) == (scope, kind)
     assert me["registered"] is False and len(me["prefix"]) == 8
 
 
 def test_whoami_on_the_dashboard_is_you_with_full_access(client: TestClient) -> None:  # noqa: F811
-    me = client.get("/api/v1/agents/whoami").json()
+    me = client.get("/api/v1/messages/peers/me").json()
     assert (me["scope"], me["kind"]) == ("admin", "person")
 
 
 def test_connected_keys_list_each_keys_kind(client: TestClient) -> None:  # noqa: F811
     _key(client, "person", label="my-phone")
     _key(client, "agent", label="claude-laptop")
-    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys/connected").json()["items"]
     assert {k["label"]: k["kind"] for k in keys} == {"my-phone": "person", "claude-laptop": "agent"}
 
 

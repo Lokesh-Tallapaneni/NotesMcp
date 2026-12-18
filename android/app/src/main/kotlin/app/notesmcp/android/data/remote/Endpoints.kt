@@ -37,16 +37,16 @@ internal object Endpoints {
     const val FIND_ITEMS = "$API/queries/find-items"
     const val STATS = "$API/queries/stats"
 
-    const val AGENT_CONNECTED_KEYS = "$API/agents/connected-keys"
-    const val AGENT_WHOAMI = "$API/agents/whoami"
-    const val AGENT_RULES = "$API/agents/rules"
-    const val AGENT_SESSIONS = "$API/agent-sessions"
+    const val AGENT_CONNECTED_KEYS = "$API/api-keys/connected"
+    const val AGENT_WHOAMI = "$API/messages/peers/me"
+    const val AGENT_RULES = "$API/agent-rules"
+    const val AGENT_SESSIONS = "$API/agents"
     const val AGENT_CHATS = "$API/agent-chats"
     const val AGENT_CHAT_LIST = "$UI/agent-chats/list"
     const val AGENT_CHAT_SEARCH = "$UI/agent-chats/search"
     const val AGENT_CHAT_MESSAGES_APPROVE = "$API/agent-chats/messages/approve"
     const val AGENT_GROUPS = "$API/agent-groups"
-    const val AGENT_CONVERSATION_LIMITS = "$API/agent-conversation-limits"
+    const val AGENT_CONVERSATION_LIMITS = "$API/agents/limits"
     const val AGENTS_VIEW = "$UI/agents/view"
     const val AGENT_GROUPS_VIEW = "$UI/agent-groups/view"
 
@@ -76,6 +76,8 @@ internal object Endpoints {
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
 
     fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
+
+    fun agentRule(rule: String) = "$AGENT_RULES/$rule"
 
     fun agentGroup(groupId: String) = "$AGENT_GROUPS/$groupId"
 

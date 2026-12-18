@@ -40,12 +40,12 @@
 
   NM.server = {
     agents: {
-      rules: function () { return get("/agents/rules"); },
-      setRule: function (rule, enabled) { return post("/agents/rules", { rule: rule, enabled: enabled }); },
-      list: function () { return allPages("/agents/list", {}, 500); },
-      connectedKeys: function () { return allPages("/agents/connected-keys", {}, 500); },
-      messages: function (limit) { return get("/agents/messages?limit=" + limit); },
-      broadcast: function (text) { return post("/agents/broadcast", { body: text }); }
+      rules: function () { return get("/agent-rules"); },
+      setRule: function (rule, enabled) { return send("PATCH", "/agent-rules/" + enc(rule), { enabled: enabled }); },
+      list: function () { return allPages("/messages/peers", {}, 500); },
+      connectedKeys: function () { return allPages("/api-keys/connected", {}, 500); },
+      messages: function (limit) { return get("/messages?limit=" + limit); },
+      broadcast: function (text) { return post("/messages/broadcast", { body: text }); }
     },
     agentChats: {
       list: function (params) { return withQuery("/agent-chats", params); },
@@ -73,25 +73,25 @@
       page: function (id) { return ui("/agent-groups/" + enc(id) + "/view"); }
     },
     agentConversations: {
-      start: function (agentId, body) { return post("/agent-sessions/" + enc(agentId) + "/conversations", body); },
+      start: function (agentId, body) { return post("/agents/" + enc(agentId) + "/conversations", body); },
       agents: function () { return ui("/agents/view"); },
       agent: function (agentId) { return ui("/agents/" + enc(agentId) + "/view"); },
-      usage: function () { return get("/agent-usage"); },
-      limits: function () { return get("/agent-conversation-limits"); },
-      setLimits: function (body) { return send("PATCH", "/agent-conversation-limits", body); }
+      usage: function () { return get("/agents/usage"); },
+      limits: function () { return get("/agents/limits"); },
+      setLimits: function (body) { return send("PATCH", "/agents/limits", body); }
     },
     agentSessions: {
-      list: function () { return get("/agent-sessions"); },
-      get: function (id) { return get("/agent-sessions/" + enc(id)); },
-      create: function (body) { return post("/agent-sessions", body); },
-      update: function (id, body) { return send("PATCH", "/agent-sessions/" + enc(id), body); },
-      remove: function (id) { return send("DELETE", "/agent-sessions/" + enc(id)); },
-      start: function (id) { return post("/agent-sessions/" + enc(id) + "/start", {}); },
-      stop: function (id) { return post("/agent-sessions/" + enc(id) + "/stop", {}); },
-      restart: function (id) { return post("/agent-sessions/" + enc(id) + "/restart", {}); },
-      stopAnswer: function (id) { return post("/agent-sessions/" + enc(id) + "/stop-answer", {}); },
-      resumePair: function (pair) { return post("/agent-sessions/pairs/resume", { pair: pair }); },
-      runtimes: function () { return get("/agent-sessions/runtimes"); }
+      list: function () { return get("/agents"); },
+      get: function (id) { return get("/agents/" + enc(id)); },
+      create: function (body) { return post("/agents", body); },
+      update: function (id, body) { return send("PATCH", "/agents/" + enc(id), body); },
+      remove: function (id) { return send("DELETE", "/agents/" + enc(id)); },
+      start: function (id) { return post("/agents/" + enc(id) + "/start", {}); },
+      stop: function (id) { return post("/agents/" + enc(id) + "/stop", {}); },
+      restart: function (id) { return post("/agents/" + enc(id) + "/restart", {}); },
+      stopAnswer: function (id) { return post("/agents/" + enc(id) + "/stop-answer", {}); },
+      resumePair: function (pair) { return post("/agents/pairs/resume", { pair: pair }); },
+      runtimes: function () { return get("/agents/runtimes"); }
     },
     archive: {
       empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },

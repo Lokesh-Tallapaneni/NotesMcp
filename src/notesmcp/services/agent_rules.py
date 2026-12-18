@@ -6,7 +6,7 @@ from typing import TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.agent_rules import RULES, rule_values
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotFoundError
 
 
 class AgentRule(TypedDict):
@@ -33,8 +33,6 @@ async def rule_listing(agg: AggregatorService) -> AgentRules:
 async def set_rule(agg: AggregatorService, rule: str, enabled: bool) -> AgentRules:
     """Switch one rule on or off and return the new listing."""
     if rule not in RULES:
-        raise ValidationError(
-            field="rule", reason=f"unknown rule; choose one of {', '.join(RULES)}"
-        )
+        raise NotFoundError(f"rule not found: {rule}; the rules are {', '.join(RULES)}")
     await agg.cache.set_agent_rule(rule, enabled)
     return await rule_listing(agg)

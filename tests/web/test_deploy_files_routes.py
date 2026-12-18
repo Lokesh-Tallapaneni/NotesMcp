@@ -36,6 +36,6 @@ def test_every_api_path_in_the_deploy_files_exists(
     assert client.get(path).status_code != 404, path
 
 
-@pytest.mark.parametrize("stale", ["/api/events", "/api/sources", "/api/agents/recv"])
+@pytest.mark.parametrize("stale", ["/api/events", "/api/sources", "/api/messages/receive"])
 def test_a_path_from_before_the_v1_move_is_a_404(client: TestClient, stale: str) -> None:
     assert client.get(stale).status_code == 404

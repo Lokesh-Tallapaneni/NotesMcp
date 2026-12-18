@@ -9,7 +9,7 @@ from notesmcp.web.schemas.common import PageFields
 
 
 class AgentPausedThreadResponse(WireModel):
-    # Pass this to POST /agent-sessions/pairs/resume.
+    # Pass this to POST /agents/pairs/resume.
     pair: str
     peer: str
     peer_name: str

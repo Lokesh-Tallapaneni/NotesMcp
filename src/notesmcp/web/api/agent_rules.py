@@ -10,19 +10,19 @@ from notesmcp.services import agent_rules as service
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import AgentRulesResponse
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+router = APIRouter(prefix="/agent-rules", tags=["agents"])
 
 
-@router.get("/rules")
+@router.get("")
 async def list_rules(agg: Agg) -> AgentRulesResponse:
     """Each rule with its label and whether it is on."""
     return AgentRulesResponse.model_validate(await service.rule_listing(agg))
 
 
-@router.post("/rules", dependencies=[needs_scope("admin")])
+@router.patch("/{rule}", dependencies=[needs_scope("admin")])
 async def set_rule(
     agg: Agg,
-    rule: Annotated[str, Body(embed=True)],
+    rule: str,
     enabled: Annotated[Flag, Body(embed=True)],
 ) -> AgentRulesResponse:
     """Switch one rule on or off (admin only)."""

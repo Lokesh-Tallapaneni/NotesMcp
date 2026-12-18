@@ -205,8 +205,8 @@ class ReadRepositoryTest {
 
     @Test
     fun agentsAreSavedFromTwoCalls() = runBlocking {
-        routes["/api/v1/agents/connected-keys"] = ok(fixture("agents_connected_keys"))
-        routes["/api/v1/agents/rules"] = ok(fixture("agents_rules"))
+        routes["/api/v1/api-keys/connected"] = ok(fixture("agents_connected_keys"))
+        routes["/api/v1/agent-rules"] = ok(fixture("agents_rules"))
         val agents = reads.agents()
         assertTrue(agents.refresh() is AppResult.Success)
         val overview = agents.observe().first()!!.value
@@ -215,8 +215,8 @@ class ReadRepositoryTest {
 
     @Test
     fun oneFailingCallMeansNothingIsSavedForAnAgentsScreen() = runBlocking {
-        routes["/api/v1/agents/connected-keys"] = ok(fixture("agents_connected_keys"))
-        routes["/api/v1/agents/rules"] = MockResponse().setResponseCode(500).setBody("x")
+        routes["/api/v1/api-keys/connected"] = ok(fixture("agents_connected_keys"))
+        routes["/api/v1/agent-rules"] = MockResponse().setResponseCode(500).setBody("x")
         val agents = reads.agents()
         assertTrue(agents.refresh() is AppResult.Failure)
         assertNull(agents.observe().first())

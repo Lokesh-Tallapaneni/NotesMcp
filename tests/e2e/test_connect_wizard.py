@@ -192,7 +192,7 @@ def _welcome_with(server: Server, status: int) -> dict[str, Any]:
         page.goto(f"{server.base_url}/settings/login?next=/welcome")
         page.fill("input[name=passphrase]", PASSPHRASE)
         page.route(
-            "**/api/v1/agent-sessions",
+            "**/api/v1/agents",
             lambda route: route.fulfill(status=status, content_type="application/json", body="{}"),
         )
         page.keyboard.press("Enter")

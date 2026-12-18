@@ -244,7 +244,7 @@ def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestC
     assert quiet  # minted, never used
     for n in range(2):
         client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
-    data = client.get("/api/v1/agents/connected-keys").json()
+    data = client.get("/api/v1/api-keys/connected").json()
     by_label = {k["label"]: k for k in data["items"]}
     assert by_label["claude-laptop"]["changes_today"] == 2
     assert by_label["claude-laptop"]["changes_week"] == 2

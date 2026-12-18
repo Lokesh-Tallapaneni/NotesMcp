@@ -252,7 +252,7 @@ async def test_agent_rules_toggle_and_reject_unknown(agg: AggregatorService) -> 
     name = listing["rules"][0]["rule"]
     flipped = await agent_rules.set_rule(agg, name, not listing["rules"][0]["enabled"])
     assert flipped["rules"][0]["enabled"] is (not listing["rules"][0]["enabled"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(NotFoundError):
         await agent_rules.set_rule(agg, "no-such-rule", True)
 
 

@@ -1,6 +1,6 @@
 """Agent-to-agent messaging operations.
 
-Nine tools dual-exposed as REST routes (``/api/v1/agents/...``) and MCP tools:
+Nine tools dual-exposed as REST routes (``/api/v1/messages/...``) and MCP tools:
 ``register_agent``, ``get_current_agent``, ``send_message``, ``broadcast_message``,
 ``receive_messages``, ``ack_messages``, ``drain_messages``, ``list_agents``, ``list_messages``.
 
@@ -83,10 +83,9 @@ from notesmcp.web.schemas import (
     AgentResponse,
     AgentSendResponse,
     AgentWhoamiResponse,
-    ConnectedKeysResponse,
 )
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+router = APIRouter(prefix="/messages", tags=["messages"])
 
 
 @contextmanager
@@ -104,7 +103,7 @@ MAX_WELCOME_PEERS = 50
 
 
 @router.post(
-    "/register",
+    "/peers/me",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Register agent",
@@ -151,7 +150,7 @@ async def register_agent(
 
 
 @router.post(
-    "/send",
+    "",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Send message",
@@ -211,7 +210,7 @@ async def send_message(
 
 
 @router.get(
-    "/whoami",
+    "/peers/me",
     expose_as_mcp_tool=True,
     summary="Who am I",
     mcp_description=(
@@ -277,7 +276,7 @@ async def broadcast_message(
 
 
 @router.post(
-    "/recv",
+    "/receive",
     dependencies=[needs_scope("read")],
     expose_as_mcp_tool=True,
     summary="Receive messages",
@@ -335,7 +334,7 @@ async def ack_messages(
 
 
 @router.get(
-    "/list",
+    "/peers",
     expose_as_mcp_tool=True,
     summary="List agents",
     mcp_description=(
@@ -361,7 +360,7 @@ async def list_agents(
 
 
 @router.get(
-    "/messages",
+    "",
     expose_as_mcp_tool=True,
     summary="List messages",
     mcp_description=(
@@ -429,16 +428,6 @@ async def drain_messages(
         truncated=page.more,
         lease=page.lease,
     )
-
-
-@router.get("/connected-keys", dependencies=[needs_scope("admin")])
-async def api_connected_keys(
-    agg: Agg,
-    limit: int = 100,
-    cursor: str | None = None,
-) -> ConnectedKeysResponse:
-    """Active API keys with their scope, last use and last change (who is connected)."""
-    return ConnectedKeysResponse.model_validate(await service.connected_keys(agg, limit, cursor))
 
 
 __all__ = ["router"]

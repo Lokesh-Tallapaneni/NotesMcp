@@ -273,7 +273,7 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
     from notesmcp.security import api_keys as ak
 
     asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
-    keys = client.get("/api/v1/agents/connected-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys/connected").json()["items"]
     assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
 
 

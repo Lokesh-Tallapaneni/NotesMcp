@@ -139,7 +139,7 @@ def _broadcast_answers(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.route(
-            "**/api/v1/agents/broadcast",
+            "**/api/v1/messages/broadcast",
             lambda route: route.fulfill(json=answers.pop(0), status=200),
         )
         page.goto(f"{seeded.base_url}/agents")

@@ -7,7 +7,7 @@
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/agent-sessions/{agent_id}": {
+  "DELETE /api/v1/agents/{agent_id}": {
    "params": [
     "path:agent_id*"
    ],
@@ -469,12 +469,28 @@
     "total"
    ]
   },
-  "GET /api/v1/agent-conversation-limits": {
-   "params": [],
+  "GET /api/v1/agent-chats/{chat_id}": {
+   "params": [
+    "path:chat_id*"
+   ],
    "body": [],
    "response": [
-    "at_once",
-    "idle_minutes"
+    "archived",
+    "asking",
+    "group_id",
+    "id",
+    "kind",
+    "last_activity_at",
+    "members",
+    "mode",
+    "paused",
+    "paused_by_you",
+    "preview",
+    "preview_author",
+    "title",
+    "unread",
+    "unread_answer",
+    "waiting"
    ]
   },
   "GET /api/v1/agent-groups": {
@@ -484,7 +500,14 @@
    "body": [],
    "response": []
   },
-  "GET /api/v1/agent-sessions": {
+  "GET /api/v1/agent-rules": {
+   "params": [],
+   "body": [],
+   "response": [
+    "rules"
+   ]
+  },
+  "GET /api/v1/agents": {
    "params": [],
    "body": [],
    "response": [
@@ -501,12 +524,27 @@
     "workdirs"
    ]
   },
-  "GET /api/v1/agent-sessions/runtimes": {
+  "GET /api/v1/agents/limits": {
+   "params": [],
+   "body": [],
+   "response": [
+    "at_once",
+    "idle_minutes"
+   ]
+  },
+  "GET /api/v1/agents/runtimes": {
    "params": [],
    "body": [],
    "response": []
   },
-  "GET /api/v1/agent-sessions/{agent_id}": {
+  "GET /api/v1/agents/usage": {
+   "params": [],
+   "body": [],
+   "response": [
+    "agents"
+   ]
+  },
+  "GET /api/v1/agents/{agent_id}": {
    "params": [
     "path:agent_id*"
    ],
@@ -539,14 +577,7 @@
     "working_since"
    ]
   },
-  "GET /api/v1/agent-usage": {
-   "params": [],
-   "body": [],
-   "response": [
-    "agents"
-   ]
-  },
-  "GET /api/v1/agents/connected-keys": {
+  "GET /api/v1/api-keys/connected": {
    "params": [
     "query:cursor",
     "query:limit"
@@ -561,52 +592,6 @@
     "pending_review",
     "toolset",
     "total"
-   ]
-  },
-  "GET /api/v1/agents/list": {
-   "params": [
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
-    "total",
-    "you"
-   ]
-  },
-  "GET /api/v1/agents/messages": {
-   "params": [
-    "query:cursor",
-    "query:limit",
-    "query:with_prefix"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
-  "GET /api/v1/agents/rules": {
-   "params": [],
-   "body": [],
-   "response": [
-    "rules"
-   ]
-  },
-  "GET /api/v1/agents/whoami": {
-   "params": [],
-   "body": [],
-   "response": [
-    "display_name",
-    "kind",
-    "prefix",
-    "registered",
-    "scope"
    ]
   },
   "GET /api/v1/attachments/{attachment_id}/file": {
@@ -762,6 +747,45 @@
    ],
    "body": [],
    "response": []
+  },
+  "GET /api/v1/messages": {
+   "params": [
+    "query:cursor",
+    "query:limit",
+    "query:with_prefix"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/messages/peers": {
+   "params": [
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total",
+    "you"
+   ]
+  },
+  "GET /api/v1/messages/peers/me": {
+   "params": [],
+   "body": [],
+   "response": [
+    "display_name",
+    "kind",
+    "prefix",
+    "registered",
+    "scope"
+   ]
   },
   "GET /api/v1/projects": {
    "params": [
@@ -1598,17 +1622,6 @@
     "waiting"
    ]
   },
-  "PATCH /api/v1/agent-conversation-limits": {
-   "params": [],
-   "body": [
-    "at_once",
-    "idle_minutes"
-   ],
-   "response": [
-    "at_once",
-    "idle_minutes"
-   ]
-  },
   "PATCH /api/v1/agent-groups/{group_id}": {
    "params": [
     "path:group_id*"
@@ -1627,7 +1640,29 @@
     "name"
    ]
   },
-  "PATCH /api/v1/agent-sessions/{agent_id}": {
+  "PATCH /api/v1/agent-rules/{rule}": {
+   "params": [
+    "path:rule*"
+   ],
+   "body": [
+    "enabled"
+   ],
+   "response": [
+    "rules"
+   ]
+  },
+  "PATCH /api/v1/agents/limits": {
+   "params": [],
+   "body": [
+    "at_once",
+    "idle_minutes"
+   ],
+   "response": [
+    "at_once",
+    "idle_minutes"
+   ]
+  },
+  "PATCH /api/v1/agents/{agent_id}": {
    "params": [
     "path:agent_id*"
    ],
@@ -2027,7 +2062,7 @@
     "fresh"
    ]
   },
-  "POST /api/v1/agent-sessions": {
+  "POST /api/v1/agents": {
    "params": [],
    "body": [
     "model",
@@ -2066,7 +2101,7 @@
     "working_since"
    ]
   },
-  "POST /api/v1/agent-sessions/pairs/resume": {
+  "POST /api/v1/agents/pairs/resume": {
    "params": [],
    "body": [
     "pair*"
@@ -2085,7 +2120,7 @@
     "workdirs"
    ]
   },
-  "POST /api/v1/agent-sessions/{agent_id}/conversations": {
+  "POST /api/v1/agents/{agent_id}/conversations": {
    "params": [
     "path:agent_id*"
    ],
@@ -2098,7 +2133,7 @@
     "fresh"
    ]
   },
-  "POST /api/v1/agent-sessions/{agent_id}/restart": {
+  "POST /api/v1/agents/{agent_id}/restart": {
    "params": [
     "path:agent_id*"
    ],
@@ -2131,7 +2166,7 @@
     "working_since"
    ]
   },
-  "POST /api/v1/agent-sessions/{agent_id}/start": {
+  "POST /api/v1/agents/{agent_id}/start": {
    "params": [
     "path:agent_id*"
    ],
@@ -2164,7 +2199,7 @@
     "working_since"
    ]
   },
-  "POST /api/v1/agent-sessions/{agent_id}/stop": {
+  "POST /api/v1/agents/{agent_id}/stop": {
    "params": [
     "path:agent_id*"
    ],
@@ -2197,7 +2232,7 @@
     "working_since"
    ]
   },
-  "POST /api/v1/agent-sessions/{agent_id}/stop-answer": {
+  "POST /api/v1/agents/{agent_id}/stop-answer": {
    "params": [
     "path:agent_id*"
    ],
@@ -2228,99 +2263,6 @@
     "switches_live",
     "workdir",
     "working_since"
-   ]
-  },
-  "POST /api/v1/agents/ack": {
-   "params": [],
-   "body": [
-    "message_ids*"
-   ],
-   "response": [
-    "acked"
-   ]
-  },
-  "POST /api/v1/agents/broadcast": {
-   "params": [],
-   "body": [
-    "body*",
-    "idempotency_key"
-   ],
-   "response": [
-    "held",
-    "sent_to",
-    "skipped"
-   ]
-  },
-  "POST /api/v1/agents/drain": {
-   "params": [],
-   "body": [
-    "ack",
-    "ack_through",
-    "max_messages"
-   ],
-   "response": [
-    "lease",
-    "messages",
-    "truncated"
-   ]
-  },
-  "POST /api/v1/agents/recv": {
-   "params": [],
-   "body": [
-    "after_message_id",
-    "from_prefix",
-    "wait_secs"
-   ],
-   "response": [
-    "messages",
-    "next_cursor"
-   ]
-  },
-  "POST /api/v1/agents/register": {
-   "params": [],
-   "body": [
-    "about",
-    "display_name*"
-   ],
-   "response": [
-    "about",
-    "display_name",
-    "last_seen_at",
-    "peers",
-    "prefix",
-    "registered_at",
-    "welcome"
-   ]
-  },
-  "POST /api/v1/agents/rules": {
-   "params": [],
-   "body": [
-    "enabled",
-    "rule*"
-   ],
-   "response": [
-    "rules"
-   ]
-  },
-  "POST /api/v1/agents/send": {
-   "params": [],
-   "body": [
-    "body*",
-    "chat",
-    "idempotency_key",
-    "reply_to",
-    "to_prefix*"
-   ],
-   "response": [
-    "acked_at",
-    "body",
-    "chat_id",
-    "created_at",
-    "from_prefix",
-    "id",
-    "reply_to",
-    "status",
-    "to_prefix"
    ]
   },
   "POST /api/v1/changes/accept-all": {
@@ -2654,6 +2596,89 @@
     "from_item_id",
     "link_type",
     "to_item_id"
+   ]
+  },
+  "POST /api/v1/messages": {
+   "params": [],
+   "body": [
+    "body*",
+    "chat",
+    "idempotency_key",
+    "reply_to",
+    "to_prefix*"
+   ],
+   "response": [
+    "acked_at",
+    "body",
+    "chat_id",
+    "created_at",
+    "from_prefix",
+    "id",
+    "reply_to",
+    "status",
+    "to_prefix"
+   ]
+  },
+  "POST /api/v1/messages/ack": {
+   "params": [],
+   "body": [
+    "message_ids*"
+   ],
+   "response": [
+    "acked"
+   ]
+  },
+  "POST /api/v1/messages/broadcast": {
+   "params": [],
+   "body": [
+    "body*",
+    "idempotency_key"
+   ],
+   "response": [
+    "held",
+    "sent_to",
+    "skipped"
+   ]
+  },
+  "POST /api/v1/messages/drain": {
+   "params": [],
+   "body": [
+    "ack",
+    "ack_through",
+    "max_messages"
+   ],
+   "response": [
+    "lease",
+    "messages",
+    "truncated"
+   ]
+  },
+  "POST /api/v1/messages/peers/me": {
+   "params": [],
+   "body": [
+    "about",
+    "display_name*"
+   ],
+   "response": [
+    "about",
+    "display_name",
+    "last_seen_at",
+    "peers",
+    "prefix",
+    "registered_at",
+    "welcome"
+   ]
+  },
+  "POST /api/v1/messages/receive": {
+   "params": [],
+   "body": [
+    "after_message_id",
+    "from_prefix",
+    "wait_secs"
+   ],
+   "response": [
+    "messages",
+    "next_cursor"
    ]
   },
   "POST /api/v1/projects": {

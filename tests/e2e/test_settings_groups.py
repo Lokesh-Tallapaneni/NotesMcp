@@ -109,7 +109,7 @@ def _agent_limits(server: Server) -> dict[str, Any]:
         toast = page.locator(".toast.show", has_text="Saved: 5 conversations at once")
         expect(toast).to_be_visible()
         out["toast"] = toast.inner_text()
-        out["kept"] = page.request.get(f"{server.base_url}/api/v1/agent-conversation-limits").json()
+        out["kept"] = page.request.get(f"{server.base_url}/api/v1/agents/limits").json()
         browser.close()
     return out
 

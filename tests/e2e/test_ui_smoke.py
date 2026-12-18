@@ -1833,7 +1833,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             },
         ]
         page.route(
-            "**/api/v1/agents/messages*",
+            "**/api/v1/messages*",
             lambda route: route.fulfill(
                 json={"items": msgs, "next_cursor": "01", "limit": 30, "total": None}
             ),
@@ -2046,7 +2046,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Hold deletes and archives by agents").wait_for()
         out["persisted"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         page.route(
-            "**/api/v1/agents/rules",
+            "**/api/v1/agent-rules/*",
             lambda route: (
                 route.fulfill(
                     status=403,
@@ -2056,7 +2056,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
                         "details": {"needed": "admin", "actual": "write"},
                     },
                 )
-                if route.request.method == "POST"
+                if route.request.method == "PATCH"
                 else route.continue_()
             ),
         )

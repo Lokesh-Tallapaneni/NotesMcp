@@ -128,11 +128,11 @@ def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestC
 @pytest.mark.parametrize("scope", ["read", "write"])
 def test_only_an_admin_key_can_list_the_connected_keys(client: TestClient, scope: str) -> None:
     token = _mint(client, f"{scope}er", scope=scope)
-    denied = client.get("/api/v1/agents/connected-keys", headers=_bearer(token))
+    denied = client.get("/api/v1/api-keys/connected", headers=_bearer(token))
     assert denied.status_code == 403
     assert denied.json()["code"] == "insufficient_scope"
     admin = _mint(client, "owner", scope="admin")
-    assert client.get("/api/v1/agents/connected-keys", headers=_bearer(admin)).status_code == 200
+    assert client.get("/api/v1/api-keys/connected", headers=_bearer(admin)).status_code == 200
 
 
 def test_p4_write_key_can_write_but_not_trigger_admin_sync(client: TestClient) -> None:
@@ -267,7 +267,7 @@ def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: T
     _mint(client, "idle-phone", scope="read")
     client.post("/api/v1/items", json={"title": "shared note"}, headers=_bearer(writer))
     assert client.get("/agents").status_code == 200
-    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["items"]}
+    keys = {k["label"]: k for k in client.get("/api/v1/api-keys/connected").json()["items"]}
     assert keys["claude-laptop"]["scope"] == "write"
     assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
     assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None

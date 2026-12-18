@@ -34,7 +34,7 @@ from notesmcp.web.schemas import (
     AgentSessionsResponse,
 )
 
-router = APIRouter(prefix="/agent-sessions", tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"])
 
 _PERSON = needs_person("manage agent sessions")
 

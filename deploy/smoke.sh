@@ -43,7 +43,7 @@ routes_exist() { # base auth-header path...: every route the checks below use mu
 
 long_poll() { # description url token: a 60 s agent_recv must come back 200, never a proxy 504
   local desc="$1" url="$2" token="$3" out code secs
-  out="$(curl -sk -m 100 -o /dev/null -w '%{http_code} %{time_total}' -X POST     -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -d '{"wait_secs":60}' "$url/api/v1/agents/recv" || true)"
+  out="$(curl -sk -m 100 -o /dev/null -w '%{http_code} %{time_total}' -X POST     -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -d '{"wait_secs":60}' "$url/api/v1/messages/receive" || true)"
   code="${out%% *}"
   secs="${out##* }"
   secs="${secs%%.*}"
@@ -110,7 +110,7 @@ for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" 
 
 BASE="http://127.0.0.1:$PORT"
 AUTH="Authorization: Bearer $TOKEN"
-routes_exist "$BASE" "$AUTH" /healthz /readyz /metrics /api/v1/sources /api/v1/items   /api/v1/sources/sync /api/v1/agents/recv
+routes_exist "$BASE" "$AUTH" /healthz /readyz /metrics /api/v1/sources /api/v1/items   /api/v1/sources/sync /api/v1/messages/receive
 expect_code "healthz needs no key" 200 "$BASE/healthz"
 expect_code "readyz needs no key" 200 "$BASE/readyz"
 expect_code "api without a key is rejected" 401 "$BASE/api/v1/sources"

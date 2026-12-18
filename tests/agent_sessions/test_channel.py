@@ -215,7 +215,7 @@ async def test_a_reply_whose_answer_is_lost_is_unknown_and_calling_again_sends_i
     await _initialized(s)
     sent = await send_as_local(live.base_url, me.prefix, "status?")
     await until(s.channel_events)
-    net.lose.append("/api/v1/agents/send")
+    net.lose.append("/api/v1/messages")
     _reply(s, 3, sent, "all good")
     unknown = (await until(lambda: s.answer(3)))["result"]
     assert unknown["isError"] is True
@@ -237,7 +237,7 @@ async def test_a_reply_that_never_reached_the_server_is_not_sent(
     await _initialized(s)
     sent = await send_as_local(live.base_url, me.prefix, "status?")
     await until(s.channel_events)
-    net.refuse.append("/api/v1/agents/send")
+    net.refuse.append("/api/v1/messages")
     _reply(s, 3, sent, "all good")
     result = (await until(lambda: s.answer(3)))["result"]
     assert result["isError"] is True
@@ -268,7 +268,7 @@ async def test_a_sent_reply_whose_ack_is_lost_is_still_sent_and_acked_later(
     await _initialized(s)
     first = await send_as_local(live.base_url, me.prefix, "status?")
     await until(s.channel_events)
-    net.refuse.append("/api/v1/agents/ack")
+    net.refuse.append("/api/v1/messages/ack")
     _reply(s, 3, first, "all good")
     assert (await until(lambda: s.answer(3)))["result"]["content"][0]["text"] == (
         "Sent to __local__."

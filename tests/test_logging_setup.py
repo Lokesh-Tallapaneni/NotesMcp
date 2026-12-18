@@ -32,12 +32,12 @@ SECRET = "S3cretValue-abc_123"
 def test_a_websocket_url_token_never_reaches_the_log(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(level="INFO", fmt="text")
     line = (
-        f'127.0.0.1:62440 - "WebSocket /api/v1/agents/ws?token=nmcp_ab12cd34.{SECRET}" [accepted]'
+        f'127.0.0.1:62440 - "WebSocket /api/v1/messages/ws?token=nmcp_ab12cd34.{SECRET}" [accepted]'
     )
     logging.getLogger("uvicorn.error").info(line)
     err = capsys.readouterr().err
     assert SECRET not in err
-    assert "/api/v1/agents/ws?token=***" in err
+    assert "/api/v1/messages/ws?token=***" in err
 
 
 def test_a_key_in_a_json_log_is_redacted_too(capsys: pytest.CaptureFixture[str]) -> None:

@@ -55,12 +55,12 @@ def test_project_routes_name_their_fields(spec: dict[str, Any]) -> None:
 
 
 def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
-    assert names(spec, "/agents/rules") == {"rules"}
-    assert names(spec, "/agents/rules", "post") == {"rules"}
-    listing = response_schema(spec, f"{API}/agents/rules", "get")
+    assert names(spec, "/agent-rules") == {"rules"}
+    assert names(spec, "/agent-rules/{rule}", "patch") == {"rules"}
+    listing = response_schema(spec, f"{API}/agent-rules", "get")
     rule = fields(spec, list_item(spec, fields(spec, listing)["rules"]))
     assert set(rule) == {"rule", "label", "enabled"}
-    assert names(spec, "/agents/connected-keys") == {
+    assert names(spec, "/api-keys/connected") == {
         "items",
         "next_cursor",
         "limit",
@@ -70,7 +70,7 @@ def test_agent_routes_name_their_fields(spec: dict[str, Any]) -> None:
         "changes_week",
         "pending_review",
     }
-    keys = response_schema(spec, f"{API}/agents/connected-keys", "get")
+    keys = response_schema(spec, f"{API}/api-keys/connected", "get")
     key = fields(spec, list_item(spec, fields(spec, keys)["items"]))
     assert set(key) == {
         "changes_today",
@@ -117,7 +117,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert set(posted) == {"id", "project_id", "author", "body", "health", "created_at"}
     listed = client.get(f"{API}/projects/{project}/updates", headers=H).json()
     assert [u["id"] for u in listed["items"]] == [posted["id"]]
-    rules = client.get(f"{API}/agents/rules", headers=H).json()
+    rules = client.get(f"{API}/agent-rules", headers=H).json()
     assert {r["rule"] for r in rules["rules"]} >= {"hold_deletes"}
     saved = client.post(
         f"{API}/saved-views", json={"scope": "tasks", "name": "V", "state": {"q": "x"}}, headers=H
@@ -138,5 +138,5 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     assert empty.json()["details"] == {"field": "text", "reason": "type a date"}
     parsed = client.get(f"{API}/dates/parse?text=2030-01-02", headers=H).json()
     assert set(parsed) == {"date", "iso", "days_from_today"}
-    connected = client.get(f"{API}/agents/connected-keys", headers=H).json()
+    connected = client.get(f"{API}/api-keys/connected", headers=H).json()
     assert connected["items"] == [] and connected["pending_review"] == 0

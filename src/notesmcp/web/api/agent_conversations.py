@@ -126,7 +126,7 @@ async def agent_groups_start_conversation(
 
 
 @router.post(
-    "/agent-sessions/{agent_id}/conversations",
+    "/agents/{agent_id}/conversations",
     dependencies=[needs_scope("admin"), _PERSON],
 )
 async def agent_sessions_start_conversation(
@@ -143,7 +143,7 @@ async def agent_sessions_start_conversation(
     return await _new(request, made)
 
 
-@router.get("/agent-usage", dependencies=[needs_scope("admin"), _PERSON])
+@router.get("/agents/usage", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_usage_get(request: Request) -> AgentUsageListResponse:
     """CPU and memory of each running conversation; live updates come as ``agent_usage``."""
     sup = app_state.agent_supervisor(request.app)
@@ -151,14 +151,14 @@ async def agent_usage_get(request: Request) -> AgentUsageListResponse:
     return AgentUsageListResponse.model_validate({"agents": usage_payload(usage)})
 
 
-@router.get("/agent-conversation-limits", dependencies=[needs_scope("admin"), _PERSON])
+@router.get("/agents/limits", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_conversation_limits_get(request: Request) -> AgentConversationLimitsResponse:
     """How many conversations an agent runs at once and how long an idle one keeps running."""
     cache, _wake = get_cache_and_wake(request)
     return AgentConversationLimitsResponse(**asdict(await conversation_limits.read_limits(cache)))
 
 
-@router.patch("/agent-conversation-limits", dependencies=[needs_scope("admin"), _PERSON])
+@router.patch("/agents/limits", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_conversation_limits_update(
     request: Request,
     idle_minutes: Annotated[int | None, Body(None, embed=True)] = None,

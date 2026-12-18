@@ -286,7 +286,7 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
   and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
   edits to synced items is on by default; to let agents edit them again turn it off in Settings >
-  Agents or `POST /api/v1/agents/rules {"rule": "hold_synced_edits", "enabled": false}`.
+  Agents or `PATCH /api/v1/agent-rules/hold_synced_edits {"enabled": false}`.
 - **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
   changes apply directly, are not queued for review, show as "You" in Activity and are never held
   by agent rules. Scope still applies (a `read` person key cannot write).
@@ -294,7 +294,7 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
 other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
-key. `GET /api/v1/agents/whoami` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
+key. `GET /api/v1/messages/peers/me` (MCP `get_current_agent`) tells a key its own `scope` and `kind`.
 
 An agent key can also be limited to some projects and actions (the Limit section when you create
 it in Settings, or Edit limits later; `projects` and `action_groups` in

@@ -78,8 +78,8 @@ def test_metrics_report_turn_outcomes_and_times_of_the_last_hour(
 
 def test_metrics_count_refused_agent_sends_by_reason(client: TestClient) -> None:  # noqa: F811
     for n in range(BROADCAST_BURST + 1):
-        client.post("/api/v1/agents/broadcast", json={"body": f"b{n}"})
-    r = client.post("/api/v1/agents/send", json={"to_prefix": "nobody", "body": "hi"})
+        client.post("/api/v1/messages/broadcast", json={"body": f"b{n}"})
+    r = client.post("/api/v1/messages", json={"to_prefix": "nobody", "body": "hi"})
     assert r.status_code == 404, r.text
     text = client.get("/metrics").text
     assert 'notesmcp_agent_send_refusals{code="rate_limited"} 1.0' in text

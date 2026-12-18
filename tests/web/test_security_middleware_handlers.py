@@ -114,7 +114,7 @@ def test_dashboard_pages_still_need_the_session_with_a_key(
 def test_the_push_channel_honours_the_ip_allowlist(client_with_ip_denied: TestClient) -> None:
     """The WebSocket upgrade skips the HTTP gate, so the handler applies the allowlist itself."""
     with (
-        client_with_ip_denied.websocket_connect("/api/v1/agents/ws") as ws,
+        client_with_ip_denied.websocket_connect("/api/v1/messages/ws") as ws,
         pytest.raises(Exception) as closed,
     ):
         ws.receive_json()

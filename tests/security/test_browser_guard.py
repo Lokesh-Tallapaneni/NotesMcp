@@ -12,7 +12,7 @@ from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
 _PATH = "/api/v1/sources"
-_WRITE = "/api/v1/agents/register"
+_WRITE = "/api/v1/messages/peers/me"
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +46,7 @@ async def test_the_test_clients_names_are_not_trusted_unless_declared(
     server: LiveServer, name: str
 ) -> None:
     # Rebinding "testserver" to 127.0.0.1 gave a page keyless admin.
-    response = await server.get("/api/v1/agents/whoami", headers={"Host": name})
+    response = await server.get("/api/v1/messages/peers/me", headers={"Host": name})
     assert (response.status_code, response.json()["code"]) == (403, "browser_request_refused")
 
 

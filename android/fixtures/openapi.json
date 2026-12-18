@@ -2554,7 +2554,7 @@
         ]
       }
     },
-    "/api/v1/items/bulk": {
+    "/api/v1/bulk/apply": {
       "post": {
         "summary": "bulk_apply",
         "operationId": "bulk_apply_post",

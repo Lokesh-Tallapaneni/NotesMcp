@@ -19,12 +19,12 @@ AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
 
 
 def _rules(client: TestClient) -> dict[str, bool]:  # noqa: F811
-    body = client.get("/api/v1/agents/rules", headers=H).json()
+    body = client.get("/api/v1/agent-rules", headers=H).json()
     return {r["rule"]: r["enabled"] for r in body["rules"]}
 
 
 def _set(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F811
-    r = client.post("/api/v1/agents/rules", json={"rule": rule, "enabled": enabled}, headers=H)
+    r = client.patch(f"/api/v1/agent-rules/{rule}", json={"enabled": enabled}, headers=H)
     assert r.status_code == 200
 
 
@@ -47,17 +47,17 @@ def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None
 
 
 def test_an_unknown_rule_is_rejected(client: TestClient) -> None:  # noqa: F811
-    r = client.post("/api/v1/agents/rules", json={"rule": "nonsense", "enabled": True}, headers=H)
-    assert r.status_code in {400, 422} and "unknown rule" in r.text
+    r = client.patch("/api/v1/agent-rules/nonsense", json={"enabled": True}, headers=H)
+    assert r.status_code == 404 and "hold_deletes" in r.text
 
 
 def test_only_an_admin_can_change_the_rules(client: TestClient) -> None:  # noqa: F811
     token = asyncio.run(
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
-    r = client.post(
-        "/api/v1/agents/rules",
-        json={"rule": "hold_deletes", "enabled": True},
+    r = client.patch(
+        "/api/v1/agent-rules/hold_deletes",
+        json={"enabled": True},
         headers={**H, "Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 403 and _rules(client)["hold_deletes"] is False

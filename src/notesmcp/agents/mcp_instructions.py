@@ -63,7 +63,7 @@ INSTRUCTIONS: Final[str] = (
     "session. The conversation log persists across server restarts.\n"
     "\n"
     "PUSH (recommended for Claude Code): instead of polling with `receive_messages`, open a "
-    "persistent Monitor on the WebSocket push channel `<server-base>/api/v1/agents/ws` so "
+    "persistent Monitor on the WebSocket push channel `<server-base>/api/v1/messages/ws` so "
     "your session wakes on each incoming message even when idle. Send your key in the "
     "Authorization header (Bearer); put it in the URL (?token=) only when your client cannot "
     "set headers, since URLs land in proxy logs. Without a key, send your MCP session's "

@@ -2,7 +2,7 @@
 
 For a session you run yourself: in Claude Code, run it under the Monitor tool and each line wakes
 the session, which then reads with ``drain_messages`` and answers with ``send_message``. The
-watcher pushes on the server's ``/api/v1/agents/ws`` and reads unread messages over REST, so a
+watcher pushes on the server's ``/api/v1/messages/ws`` and reads unread messages over REST, so a
 message sent while it was reconnecting still arrives.
 """
 
@@ -14,6 +14,7 @@ import logging
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Final, TypeVar
 
 import httpx
@@ -98,12 +99,12 @@ class InboxWatcher:
             backoff = min(backoff * 2, MAX_BACKOFF_S)
 
     async def whoami(self) -> dict[str, Any]:
-        answer: dict[str, Any] = await self.call("GET", "/agents/whoami")
+        answer: dict[str, Any] = await self.call("GET", "/messages/peers/me")
         return answer
 
     async def messages(self) -> AsyncIterator[Incoming]:
         backoff = 1.0
-        url = self._server.replace("http", "ws", 1) + f"{API_PREFIX}/agents/ws"
+        url = self._server.replace("http", "ws", 1) + f"{API_PREFIX}/messages/ws"
         while True:
             try:
                 async with connect(url, additional_headers=self._auth) as ws:
@@ -134,7 +135,7 @@ class InboxWatcher:
             backoff = min(backoff * 2, MAX_BACKOFF_S)
 
     async def _unread(self) -> list[Incoming]:
-        answer = await self.call("POST", "/agents/recv", {})
+        answer = await self.call("POST", "/messages/receive", {})
         rows = answer.get("messages") or []
         unread = {str(r["id"]) for r in rows}
         fresh = [r for r in rows if str(r["id"]) not in self._seen]
@@ -152,7 +153,7 @@ class InboxWatcher:
 
     async def _name(self, prefix: str) -> str:
         if prefix not in self._names:
-            answer = await self.call("GET", "/agents/list?limit=500")
+            answer = await self.call("GET", "/messages/peers?limit=500")
             for agent in answer.get("items") or []:
                 self._names[str(agent["prefix"])] = str(agent["display_name"])
             self._names.setdefault(prefix, prefix)
@@ -205,7 +206,8 @@ async def listen(
         try:
             if name:
                 body = {"display_name": name}
-                await watcher.once_reachable(lambda: watcher.call("POST", "/agents/register", body))
+                register = partial(watcher.call, "POST", "/messages/peers/me", body)
+                await watcher.once_reachable(register)
             me = await watcher.once_reachable(watcher.whoami)
             if not me.get("registered"):
                 say(

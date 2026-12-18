@@ -252,9 +252,7 @@ def test_record_types_and_records_are_resources() -> None:
 
 
 def test_the_all_agents_messages_are_the_messages_read_without_a_peer() -> None:
-    assert one("NM.server.agents.messages(30)") == _call(
-        "/api/v1/agents/messages?limit=30", None, None
-    )
+    assert one("NM.server.agents.messages(30)") == _call("/api/v1/messages?limit=30", None, None)
 
 
 def _req(path: str, method: str | None = None, body: Any = None) -> dict[str, Any]:

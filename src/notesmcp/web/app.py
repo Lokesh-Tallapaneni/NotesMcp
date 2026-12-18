@@ -139,10 +139,10 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
-    f"{API_PREFIX}/agents/send": SlidingWindow(limit=120, window=60),
-    f"{API_PREFIX}/agents/register": FixedWindow(limit=20, window=60),
-    f"{API_PREFIX}/agents/drain": SlidingWindow(limit=300, window=60),
-    f"{API_PREFIX}/agents/recv": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/messages": SlidingWindow(limit=120, window=60),
+    f"{API_PREFIX}/messages/peers/me": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/messages/drain": SlidingWindow(limit=300, window=60),
+    f"{API_PREFIX}/messages/receive": SlidingWindow(limit=300, window=60),
 }
 
 

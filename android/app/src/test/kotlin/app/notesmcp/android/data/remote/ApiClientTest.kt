@@ -73,7 +73,7 @@ class ApiClientTest {
         assertEquals("dBptRSll", result.getOrNull()?.prefix)
         val request = server.takeRequest()
         assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
-        assertEquals("/api/v1/agents/whoami", request.path)
+        assertEquals("/api/v1/messages/peers/me", request.path)
     }
 
     @Test

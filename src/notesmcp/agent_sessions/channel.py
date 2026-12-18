@@ -214,7 +214,7 @@ class ChannelServer:
         send = {"to_prefix": to, "body": text, "reply_to": message_id}
         try:
             sent = await self._watcher.call(
-                "POST", "/agents/send", {**send, "idempotency_key": f"channel:{message_id}"}
+                "POST", "/messages", {**send, "idempotency_key": f"channel:{message_id}"}
             )
         except KeyRefusedError as e:
             return _tool_error(refused_text(e))
@@ -236,7 +236,7 @@ class ChannelServer:
             return
         ids = sorted(self._unacked)
         try:
-            await self._watcher.call("POST", "/agents/ack", {"message_ids": ids})
+            await self._watcher.call("POST", "/messages/ack", {"message_ids": ids})
         except (httpx.HTTPError, KeyRefusedError) as e:
             logger.warning("channel_ack_failed", extra={"messages": len(ids), "error": str(e)})
             return

@@ -17,8 +17,8 @@ P = "/api/v1"
 
 ADMIN = [
     ("POST", f"{P}/sources/sync"),
-    ("GET", f"{P}/agents/messages"),
-    ("POST", f"{P}/agents/rules"),
+    ("GET", f"{P}/messages"),
+    ("PATCH", f"{P}/agent-rules/hold_deletes"),
 ]
 WRITE = [
     ("POST", f"{P}/saved-views"),
@@ -81,7 +81,7 @@ MALFORMED = [
     ("POST", f"{P}/items", {"title": "x", "bogus_field": 1}),
     ("POST", f"{P}/tags", {"name": "x", "bogus_field": 1}),
     ("POST", f"{P}/projects", {"name": "x", "bogus_field": 1}),
-    ("POST", f"{P}/agents/broadcast", {"body": "x", "bogus_field": 1}),
+    ("POST", f"{P}/messages/broadcast", {"body": "x", "bogus_field": 1}),
     ("PATCH", f"{P}/items/none", {"title": 5}),
 ]
 

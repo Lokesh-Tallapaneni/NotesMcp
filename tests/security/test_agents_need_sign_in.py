@@ -25,7 +25,7 @@ from tests.web.test_agent_sessions_api import FakeSupervisor
 MASTER = "agents-need-sign-in-key"
 H = {"X-Requested-With": "NotesMCP"}
 COUNTS = "/api/ui/nav/counts"
-SESSIONS = "/api/v1/agent-sessions"
+SESSIONS = "/api/v1/agents"
 
 
 class Server:
@@ -112,10 +112,10 @@ def test_the_push_channel_refuses_the_persons_inbox_without_a_sign_in(server: Se
     server.add_agent()
     sender = asyncio.run(ak.mint(server.cache, label="sender", scope="write", kind="agent"))
     auth = {"Authorization": f"Bearer {sender.token}"}
-    server.client.post("/api/v1/agents/register", json={"display_name": "Sender"}, headers=auth)
-    with server.client.websocket_connect("/api/v1/agents/ws") as ws:
+    server.client.post("/api/v1/messages/peers/me", json={"display_name": "Sender"}, headers=auth)
+    with server.client.websocket_connect("/api/v1/messages/ws") as ws:
         server.client.post(
-            "/api/v1/agents/send", json={"to_prefix": "__local__", "body": "hi"}, headers=auth
+            "/api/v1/messages", json={"to_prefix": "__local__", "body": "hi"}, headers=auth
         )
         with pytest.raises(Exception) as closed:
             ws.receive_json()

@@ -144,7 +144,7 @@ def test_reach_line_on_settings_and_agents(authed_client: TestClient) -> None:
         headers=H,
     ).json()["prefix"]
     assert _row(client, prefix)["reach"] == "Acme (write) · 2 action groups"
-    agents = client.get("/api/v1/agents/connected-keys", headers=H).json()["items"]
+    agents = client.get("/api/v1/api-keys/connected", headers=H).json()["items"]
     assert (
         next(k for k in agents if k["prefix"] == prefix)["reach"]
         == "Acme (write) · 2 action groups"

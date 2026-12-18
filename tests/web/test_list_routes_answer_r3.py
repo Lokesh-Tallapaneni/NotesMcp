@@ -23,7 +23,7 @@ CAPPED = {
     "/api/v1/settings/webhooks",
     "/api/v1/settings/webhooks/{webhook_id}/attempts",
     "/api/v1/projects/{project_id}/people",
-    "/api/v1/agent-sessions",
+    "/api/v1/agents",
     "/api/v1/agent-chats",
 }
 # A ranked handful of matches for the command palette, not a list to page through.

@@ -60,7 +60,7 @@ def test_loopback_register_uses_local_identity() -> None:
     """Loopback client without a key gets the reserved __local__ identity."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/v1/agents/register", json={"display_name": "Local"})
+    r = client.post("/api/v1/messages/peers/me", json={"display_name": "Local"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["prefix"] == "__local__"
@@ -74,16 +74,16 @@ def test_send_message_answers_waiting_for_approval(monkeypatch: pytest.MonkeyPat
     )
     claude = {"Authorization": f"Bearer {claude_token}"}
     codex = {"Authorization": f"Bearer {codex_token}"}
-    client.post("/api/v1/agents/register", json={"display_name": "Claude"}, headers=claude)
-    r = client.post("/api/v1/agents/register", json={"display_name": "Codex"}, headers=codex)
+    client.post("/api/v1/messages/peers/me", json={"display_name": "Claude"}, headers=claude)
+    r = client.post("/api/v1/messages/peers/me", json={"display_name": "Codex"}, headers=codex)
     codex_prefix = r.json()["prefix"]
     r = client.post(
-        "/api/v1/agents/send", json={"to_prefix": codex_prefix, "body": "hi"}, headers=claude
+        "/api/v1/messages", json={"to_prefix": codex_prefix, "body": "hi"}, headers=claude
     )
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "waiting_for_approval"
     assert r.json()["chat_id"].startswith("pair:")
-    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=codex)
+    r = client.post("/api/v1/messages/receive", json={"wait_secs": 0}, headers=codex)
     assert r.json()["messages"] == []
 
 
@@ -98,13 +98,13 @@ def test_two_keys_mutual_messaging(
 
     # Both agents register their display names.
     r = client.post(
-        "/api/v1/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
+        "/api/v1/messages/peers/me", json={"display_name": "Claude"}, headers=_auth(claude_token)
     )
     assert r.status_code == 200, r.text
     claude_prefix = r.json()["prefix"]
 
     r = client.post(
-        "/api/v1/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token)
+        "/api/v1/messages/peers/me", json={"display_name": "Codex"}, headers=_auth(codex_token)
     )
     assert r.status_code == 200, r.text
     codex_prefix = r.json()["prefix"]
@@ -112,7 +112,7 @@ def test_two_keys_mutual_messaging(
 
     # Claude sends a message to Codex.
     r = client.post(
-        "/api/v1/agents/send",
+        "/api/v1/messages",
         json={"to_prefix": codex_prefix, "body": "hi codex"},
         headers=_auth(claude_token),
     )
@@ -120,7 +120,7 @@ def test_two_keys_mutual_messaging(
     first_id = r.json()["id"]
 
     # Codex polls and sees the message.
-    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(codex_token))
+    r = client.post("/api/v1/messages/receive", json={"wait_secs": 0}, headers=_auth(codex_token))
     assert r.status_code == 200, r.text
     inbox = r.json()["messages"]
     assert len(inbox) == 1
@@ -129,12 +129,12 @@ def test_two_keys_mutual_messaging(
 
     # Codex acks AND sends a threaded reply.
     r = client.post(
-        "/api/v1/agents/ack", json={"message_ids": [first_id]}, headers=_auth(codex_token)
+        "/api/v1/messages/ack", json={"message_ids": [first_id]}, headers=_auth(codex_token)
     )
     assert r.status_code == 200, r.text
 
     r = client.post(
-        "/api/v1/agents/send",
+        "/api/v1/messages",
         json={
             "to_prefix": claude_prefix,
             "body": "hi back claude",
@@ -145,7 +145,7 @@ def test_two_keys_mutual_messaging(
     assert r.status_code == 201, r.text
 
     # Claude polls and sees the threaded reply.
-    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    r = client.post("/api/v1/messages/receive", json={"wait_secs": 0}, headers=_auth(claude_token))
     assert r.status_code == 200, r.text
     inbox = r.json()["messages"]
     assert len(inbox) == 1
@@ -159,7 +159,7 @@ def test_non_loopback_no_token_returns_401(monkeypatch: pytest.MonkeyPatch) -> N
     asyncio.run(ak.mint(svc.cache, label="seed"))  # has_any_active_key() must be True
     monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/v1/agents/register", json={"display_name": "anon"})
+    r = client.post("/api/v1/messages/peers/me", json={"display_name": "anon"})
     assert r.status_code == 401, r.text
 
 
@@ -171,7 +171,7 @@ def _register_pair(client: TestClient, claude_token: str, codex_token: str) -> t
     prefixes = []
     for token, name in ((claude_token, "Claude"), (codex_token, "Codex")):
         r = client.post(
-            "/api/v1/agents/register", json={"display_name": name}, headers=_auth(token)
+            "/api/v1/messages/peers/me", json={"display_name": name}, headers=_auth(token)
         )
         assert r.status_code == 200, r.text
         prefixes.append(r.json()["prefix"])
@@ -186,7 +186,7 @@ def test_truncated_drains_deliver_every_message_exactly_once(
     sent = [f"m{n}" for n in range(5)]
     for body in sent:
         r = client.post(
-            "/api/v1/agents/send",
+            "/api/v1/messages",
             json={"to_prefix": claude_prefix, "body": body},
             headers=_auth(codex_token),
         )
@@ -195,7 +195,7 @@ def test_truncated_drains_deliver_every_message_exactly_once(
     lease = None
     for _ in range(10):
         r = client.post(
-            "/api/v1/agents/drain",
+            "/api/v1/messages/drain",
             json={"max_messages": 2, "ack": lease},
             headers=_auth(claude_token),
         )
@@ -206,9 +206,11 @@ def test_truncated_drains_deliver_every_message_exactly_once(
             break
     assert received == sent
     # The last batch is acked by naming its lease; then nothing is left to hand out.
-    r = client.post("/api/v1/agents/drain", json={"ack": lease}, headers=_auth(claude_token))
+    r = client.post("/api/v1/messages/drain", json={"ack": lease}, headers=_auth(claude_token))
     assert r.json() == {"messages": [], "truncated": False, "lease": None}
-    unread = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    unread = client.post(
+        "/api/v1/messages/receive", json={"wait_secs": 0}, headers=_auth(claude_token)
+    )
     assert unread.json()["messages"] == []
 
 
@@ -218,9 +220,9 @@ def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> N
     admin = asyncio.run(ak.mint(svc.cache, label="admin", scope="admin"))
     monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
     client = TestClient(create_app(service=svc))
-    r = client.get("/api/v1/agents/connected-keys", headers=_auth(reader.token))
+    r = client.get("/api/v1/api-keys/connected", headers=_auth(reader.token))
     assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
-    r = client.get("/api/v1/agents/connected-keys", headers=_auth(admin.token))
+    r = client.get("/api/v1/api-keys/connected", headers=_auth(admin.token))
     assert r.status_code == 200, r.text
     assert {k["label"] for k in r.json()["items"]} == {"reader", "admin"}
 
@@ -232,7 +234,7 @@ def test_message_history_cursor_ends(
     claude_prefix, codex_prefix = _register_pair(client, claude_token, codex_token)
     for n in range(3):
         r = client.post(
-            "/api/v1/agents/send",
+            "/api/v1/messages",
             json={"to_prefix": claude_prefix, "body": f"m{n}"},
             headers=_auth(codex_token),
         )
@@ -240,7 +242,7 @@ def test_message_history_cursor_ends(
 
     def page(**params: Any) -> dict[str, Any]:
         r = client.get(
-            "/api/v1/agents/messages",
+            "/api/v1/messages",
             params={"with_prefix": codex_prefix, **params},
             headers=_auth(claude_token),
         )
@@ -274,7 +276,7 @@ def test_every_agents_history_pages_to_the_end() -> None:
         params: dict[str, Any] = {"limit": 2}
         if cursor:
             params["cursor"] = cursor
-        r = client.get("/api/v1/agents/messages", params=params)
+        r = client.get("/api/v1/messages", params=params)
         assert r.status_code == 200, r.text
         seen += [m["id"] for m in r.json()["items"]]
         cursor = r.json()["next_cursor"]
@@ -288,7 +290,7 @@ def test_a_message_to_an_unknown_agent_is_not_found(
 ) -> None:
     client, claude_token, _ = two_keys_client
     r = client.post(
-        "/api/v1/agents/send",
+        "/api/v1/messages",
         json={"to_prefix": "nosuchagent", "body": "x"},
         headers={"Authorization": f"Bearer {claude_token}"},
     )
@@ -304,16 +306,16 @@ def test_draining_none_or_fewer_is_refused_and_loses_no_message(
     client, claude_token, codex_token = two_keys_client
     claude_prefix, _ = _register_pair(client, claude_token, codex_token)
     client.post(
-        "/api/v1/agents/send",
+        "/api/v1/messages",
         json={"to_prefix": claude_prefix, "body": "keep me"},
         headers=_auth(codex_token),
     )
     r = client.post(
-        "/api/v1/agents/drain", json={"max_messages": asked}, headers=_auth(claude_token)
+        "/api/v1/messages/drain", json={"max_messages": asked}, headers=_auth(claude_token)
     )
     assert r.status_code == 422, r.text
     assert "max_messages" in r.json()["message"]
-    r = client.post("/api/v1/agents/drain", json={}, headers=_auth(claude_token))
+    r = client.post("/api/v1/messages/drain", json={}, headers=_auth(claude_token))
     assert [m["body"] for m in r.json()["messages"]] == ["keep me"]
 
 
@@ -330,33 +332,33 @@ def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPa
     client = TestClient(create_app(service=svc))
     for body in ("one", "two"):
         sent = client.post(
-            "/api/v1/agents/send",
+            "/api/v1/messages",
             json={"to_prefix": reader.prefix, "body": body},
             headers=_auth(sender.token),
         )
         assert sent.status_code == 201, sent.text
-    first = client.post("/api/v1/agents/recv", json={}, headers=_auth(reader.token)).json()
+    first = client.post("/api/v1/messages/receive", json={}, headers=_auth(reader.token)).json()
     acked = client.post(
-        "/api/v1/agents/ack",
+        "/api/v1/messages/ack",
         json={"message_ids": [first["messages"][0]["id"]]},
         headers=_auth(reader.token),
     )
     assert acked.status_code == 200, acked.text
-    drained = client.post("/api/v1/agents/drain", json={}, headers=_auth(reader.token))
+    drained = client.post("/api/v1/messages/drain", json={}, headers=_auth(reader.token))
     assert drained.status_code == 200, drained.text
     assert [m["body"] for m in drained.json()["messages"]] == ["two"]
 
 
 def _send(client: TestClient, token: str, to: str, body: str, key: str) -> Any:
     return client.post(
-        "/api/v1/agents/send",
+        "/api/v1/messages",
         json={"to_prefix": to, "body": body, "idempotency_key": key},
         headers=_auth(token),
     )
 
 
 def _inbox(client: TestClient, token: str) -> list[str]:
-    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(token))
+    r = client.post("/api/v1/messages/receive", json={"wait_secs": 0}, headers=_auth(token))
     assert r.status_code == 200, r.text
     return [m["body"] for m in r.json()["messages"]]
 
@@ -407,7 +409,7 @@ def test_ack_takes_several_ids_at_once(two_keys_client: tuple[TestClient, str, s
         _send(client, codex_token, claude_prefix, f"m{n}", f"k{n}").json()["id"] for n in range(3)
     ]
     r = client.post(
-        "/api/v1/agents/ack", json={"message_ids": ids[:2]}, headers=_auth(claude_token)
+        "/api/v1/messages/ack", json={"message_ids": ids[:2]}, headers=_auth(claude_token)
     )
     assert r.status_code == 200, r.text
     assert r.json() == {"acked": ids[:2]}
@@ -423,7 +425,7 @@ def test_ack_with_one_id_that_is_not_yours_acks_nothing(
     mine = _send(client, codex_token, claude_prefix, "mine", "k1").json()["id"]
     theirs = _send(client, claude_token, codex_prefix, "theirs", "k2").json()["id"]
     r = client.post(
-        "/api/v1/agents/ack", json={"message_ids": [mine, theirs]}, headers=_auth(claude_token)
+        "/api/v1/messages/ack", json={"message_ids": [mine, theirs]}, headers=_auth(claude_token)
     )
     assert r.status_code == 404, r.text
     assert theirs in r.json()["message"]
@@ -433,7 +435,7 @@ def test_ack_with_one_id_that_is_not_yours_acks_nothing(
 def test_ack_needs_at_least_one_id(two_keys_client: tuple[TestClient, str, str]) -> None:
     client, claude_token, codex_token = two_keys_client
     _register_pair(client, claude_token, codex_token)
-    r = client.post("/api/v1/agents/ack", json={"message_ids": []}, headers=_auth(claude_token))
+    r = client.post("/api/v1/messages/ack", json={"message_ids": []}, headers=_auth(claude_token))
     assert r.status_code == 422, r.text
 
 
@@ -446,12 +448,12 @@ def test_broadcast_is_rate_limited_per_sender(
     claude_prefix, _ = _register_pair(client, claude_token, codex_token)
     for n in range(BROADCAST_BURST):
         r = client.post(
-            "/api/v1/agents/broadcast", json={"body": f"b{n}"}, headers=_auth(codex_token)
+            "/api/v1/messages/broadcast", json={"body": f"b{n}"}, headers=_auth(codex_token)
         )
         assert r.status_code == 200, r.text
         assert (r.json()["sent_to"], r.json()["held"]) == ([claude_prefix], [])
     r = client.post(
-        "/api/v1/agents/broadcast", json={"body": "one more"}, headers=_auth(codex_token)
+        "/api/v1/messages/broadcast", json={"body": "one more"}, headers=_auth(codex_token)
     )
     assert r.status_code == 429, r.text
     assert r.json()["code"] == "rate_limited"

@@ -19,7 +19,7 @@ from notesmcp.security.public_listener import mark_remote
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator, sign_in
 
-P = "/api/v1/agent-sessions"
+P = "/api/v1/agents"
 MASTER = "agent-sessions-api-key"
 H = {"X-Requested-With": "NotesMCP"}
 

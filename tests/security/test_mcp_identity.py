@@ -170,7 +170,9 @@ async def test_a_keyless_api_caller_on_this_computer_is_still_the_owner(
     live: tuple[LiveServer, AggregatorService],
 ) -> None:
     server, _ = live
-    response = await server.get("/api/v1/agents/whoami", headers={"X-Requested-With": "NotesMCP"})
+    response = await server.get(
+        "/api/v1/messages/peers/me", headers={"X-Requested-With": "NotesMCP"}
+    )
     assert response.status_code == 200, response.text
     assert response.json()["kind"] == "person"
 
@@ -201,7 +203,7 @@ async def test_open_dev_mode_still_gives_each_keyless_session_its_own_identity(
 
 async def _push_channel_close_code(authority: str, session: str) -> int | None:
     """The close code the agents push channel answers a keyless ``session`` with, or None."""
-    url = f"ws://{authority}/api/v1/agents/ws"
+    url = f"ws://{authority}/api/v1/messages/ws"
     async with connect(url, additional_headers={"Mcp-Session-Id": session}) as ws:
         try:
             await asyncio.wait_for(ws.recv(), 3)

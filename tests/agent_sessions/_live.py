@@ -36,7 +36,7 @@ async def send_as_local(base_url: str, to: str, body: str) -> str:
     """Send from the person at this computer (loopback, no key); returns the message id."""
     async with httpx.AsyncClient(base_url=base_url) as client:
         r = await client.post(
-            "/api/v1/agents/send",
+            "/api/v1/messages",
             json={"to_prefix": to, "body": body},
             headers={"X-Requested-With": "NotesMCP"},
         )

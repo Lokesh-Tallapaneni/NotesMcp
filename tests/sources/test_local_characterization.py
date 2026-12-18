@@ -132,7 +132,8 @@ async def test_an_item_view_lists_its_blockers_and_what_it_blocks(
     c = await svc.add_item(title="c", is_task=True)
     await svc.add_dependency(a.id, b.id)
     await svc.add_dependency(a.id, c.id)
-    assert sorted((await svc.get_item(a.id)).blocked_by) == sorted([b.id, c.id])
+    holds_up = (await svc.item_relationships(a.id)).holds_up
+    assert sorted(node.id for node in holds_up) == sorted([b.id, c.id])
     assert (await svc.get_item(b.id)).blockers == (a.id,)
 
 

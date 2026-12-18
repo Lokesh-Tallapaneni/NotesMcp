@@ -81,11 +81,10 @@ def test_the_scanner_catches_a_prefixed_route(tmp_path: Path) -> None:
 # The path scheme in the ``notesmcp.web.api`` docstring. A new root is a new domain: add it here
 # only when it is a plural noun that owns its routes, not a verb or a second home for an old one.
 API_ROOTS = {
-    "agent-chats", "agent-conversation-limits", "agent-groups", "agent-sessions", "agent-usage",
-    "agents", "archive", "attachments", "changes", "dates", "dependencies", "events", "export",
-    "graph", "health", "items", "links", "media", "projects", "queries", "record-history",
-    "record-search", "record-types", "records", "saved-views", "settings", "sources", "tags",
-    "tasks",
+    "agent-chats", "agent-groups", "agent-rules", "agents", "api-keys", "archive", "attachments",
+    "changes", "dates", "dependencies", "events", "export", "graph", "health", "items", "links",
+    "media", "messages", "projects", "queries", "record-history", "record-search",
+    "record-types", "records", "saved-views", "settings", "sources", "tags", "tasks",
 }  # fmt: skip
 UI_ROOTS = {
     "agent-chats", "agent-groups", "agents", "items", "map", "nav", "palette", "projects",
@@ -161,3 +160,16 @@ def test_new_handlers_are_verb_noun() -> None:
     assert sorted(set(unfrozen) - FROZEN_HANDLER_NAMES) == []
     # A renamed or removed legacy handler leaves the frozen list with it.
     assert FROZEN_HANDLER_NAMES - set(names) == set()
+
+
+def test_the_agents_domain_has_one_root_per_resource(served_paths: list[str]) -> None:
+    agents = {p for p in served_paths if p.startswith(f"{API_PREFIX}/agent")}
+    assert {p.split("/")[3] for p in agents} == {
+        "agents",
+        "agent-chats",
+        "agent-groups",
+        "agent-rules",
+    }
+    # Managed agents and the agent-to-agent inbox are different resources with different roots.
+    assert f"{API_PREFIX}/agents/{{agent_id}}/conversations" in served_paths
+    assert f"{API_PREFIX}/messages/peers" in served_paths

@@ -738,7 +738,7 @@ def test_search_names_a_wrong_place(server: Server, within: str) -> None:
 
 def test_a_new_conversation_is_named_after_its_first_message(server: Server) -> None:
     plan = server.agent("nmcp_plan", "Planner", managed=True)
-    made = server.client.post(f"/api/v1/agent-sessions/{plan}/conversations", json={}, headers=H)
+    made = server.client.post(f"/api/v1/agents/{plan}/conversations", json={}, headers=H)
     assert made.status_code == 201, made.text
     chat_id = made.json()["chat"]["id"]
     page = server.client.get(f"/api/ui/agents/{plan}/view", headers=H).json()

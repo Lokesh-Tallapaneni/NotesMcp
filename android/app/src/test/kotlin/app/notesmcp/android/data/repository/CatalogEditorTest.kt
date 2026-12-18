@@ -261,8 +261,8 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncSource("github")))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncAll))
         val rule = server.takeRequest()
-        assertEquals("/api/v1/agents/rules", rule.path)
-        assertEquals("""{"rule":"hold_deletes","enabled":true}""", rule.body.readUtf8())
+        assertEquals("PATCH /api/v1/agent-rules/hold_deletes", "${rule.method} ${rule.path}")
+        assertEquals("""{"enabled":true}""", rule.body.readUtf8())
         val one = server.takeRequest()
         assertEquals("POST", one.method)
         assertEquals("/api/v1/sources/sync", one.path)
@@ -426,7 +426,7 @@ class CatalogEditorTest {
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
         val sent = server.takeRequest()
         assertEquals("POST", sent.method)
-        assertEquals("/api/v1/agent-sessions/a1/stop", sent.path)
+        assertEquals("/api/v1/agents/a1/stop", sent.path)
     }
 
     @Test
@@ -434,7 +434,7 @@ class CatalogEditorTest {
         reply(200, "{}")
         val stop = CatalogAction.RunAgent("a1", "Planner", AgentMainAction.STOP_ANSWER)
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(stop))
-        assertEquals("/api/v1/agent-sessions/a1/stop-answer", server.takeRequest().path)
+        assertEquals("/api/v1/agents/a1/stop-answer", server.takeRequest().path)
     }
 
     @Test

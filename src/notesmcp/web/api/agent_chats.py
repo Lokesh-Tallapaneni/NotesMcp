@@ -72,6 +72,13 @@ async def agent_chats_list(
     )
 
 
+@router.get("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
+async def agent_chats_get(request: Request, chat_id: str) -> AgentChatResponse:
+    """One chat as the list shows it."""
+    cache, _wake = get_cache_and_wake(request)
+    return _chat(await views.get_chat_summary(cache, chat_id))
+
+
 @router.patch("/{chat_id}", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_update(
     request: Request,

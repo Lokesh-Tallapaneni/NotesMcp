@@ -72,7 +72,7 @@ def _token_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
-router = APIRouter(prefix="/agents", tags=["agents", "ws"])
+router = APIRouter(prefix="/messages", tags=["messages", "ws"])
 
 
 @router.websocket("/ws")

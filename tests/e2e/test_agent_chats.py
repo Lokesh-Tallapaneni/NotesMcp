@@ -116,7 +116,7 @@ def _agent(page: Any, live: Live, name: str, runtime: str = "claude") -> dict[st
     folder = live.root / name.lower()
     folder.mkdir(exist_ok=True)
     made = page.request.post(
-        f"{live.base_url}/api/v1/agent-sessions",
+        f"{live.base_url}/api/v1/agents",
         data={"name": name, "runtime": runtime, "workdir": str(folder)},
         headers=H,
     )
@@ -438,9 +438,7 @@ async def test_a_deleted_agent_is_not_offered_and_its_chat_says_so(live: Live) -
         chat = _open_chat(page, "Builder")
         _say(chat, "hi")
         expect(chat.locator(".ac-log .ac-mine", has_text="hi")).to_be_visible()
-        gone = page.request.delete(
-            f"{live.base_url}/api/v1/agent-sessions/{builder['id']}", headers=H
-        )
+        gone = page.request.delete(f"{live.base_url}/api/v1/agents/{builder['id']}", headers=H)
         assert gone.status == 204, gone.text()
         # A removed agent's chat moves under Older; open it by its address.
         page.goto(f"{live.base_url}/agents?chat=direct:{builder['key_prefix']}")
@@ -642,7 +640,7 @@ async def test_another_device_adds_agents_but_never_with_full_access(live: Live)
             body["full_here"] = False
             route.fulfill(response=answer, body=json.dumps(body))
 
-        page.route("**/api/v1/agent-sessions", as_remote)
+        page.route("**/api/v1/agents", as_remote)
         page.goto(f"{live.base_url}/agents")
         empty = page.locator("#list .empty")
         expect(empty).to_contain_text("No AI tool is connected yet")
@@ -807,7 +805,7 @@ async def test_an_opened_archived_shelf_stays_open_when_the_list_redraws(live: L
         shelf.locator("summary").click()
         # A change made elsewhere redraws the list while the shelf is open.
         made = page.request.post(
-            f"{live.base_url}/api/v1/agent-sessions/{planner['id']}/conversations",
+            f"{live.base_url}/api/v1/agents/{planner['id']}/conversations",
             data={"title": "Launch", "start": "fresh"},
             headers=H,
         )
@@ -1261,9 +1259,7 @@ async def test_the_runtime_is_switched_from_the_chat_menu(live: Live) -> None:
             page.locator(".toast", has_text="Runtime changed: Planner now runs on Codex")
         ).to_be_visible()
         expect(dialog).to_be_hidden()
-        stored = page.request.get(
-            f"{live.base_url}/api/v1/agent-sessions/{planner['id']}", headers=H
-        )
+        stored = page.request.get(f"{live.base_url}/api/v1/agents/{planner['id']}", headers=H)
         return {"current": current, "runtime": stored.json()["runtime"]}
 
     out = await _browse(live, WIDE, run)

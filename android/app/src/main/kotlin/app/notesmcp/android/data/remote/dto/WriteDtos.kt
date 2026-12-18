@@ -105,7 +105,7 @@ data class DependencyRequestDto(
 )
 
 @Serializable
-data class RuleRequestDto(val rule: String, val enabled: Boolean)
+data class RuleRequestDto(val enabled: Boolean)
 
 /** One sync request: a [source] name, or none for every source. */
 @Serializable
