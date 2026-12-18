@@ -214,6 +214,7 @@ async def serialize_agent_context(
         {
             "overdue": ctx.overdue,
             "due_today": ctx.due_today,
+            "planned_today": ctx.planned_today,
             "snoozed_waking_today": ctx.snoozed_waking_today,
             "recently_done": ctx.recently_done,
             "inbox": ctx.inbox,
@@ -238,6 +239,9 @@ async def serialize_agent_context(
             sources_grey=ctx.counts.sources_grey,
             sources_unconfigured=ctx.counts.sources_unconfigured,
         ),
+        truncated=ctx.truncated,
+        totals=ctx.totals,
+        next_cursor=ctx.next_cursor,
         partial=ctx.partial,
         limits=None if ctx.limits is None else dict(ctx.limits),
     )

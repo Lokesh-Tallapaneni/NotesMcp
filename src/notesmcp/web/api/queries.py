@@ -7,14 +7,12 @@ from veloce import APIRouter
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import Order, OrderBy, SearchSort, SummaryDimension
-from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS, ReviewBucket, TodayBucket
+from notesmcp.core.views import REVIEW_BUCKETS, ReviewBucket, TodayBucket
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import RemoteMode, read_items
-from notesmcp.services.pagination import (
-    clip_limit,
-)
-from notesmcp.services.today import review_buckets, today_buckets
+from notesmcp.services.pagination import clip_limit
+from notesmcp.services.today import review_buckets
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     AgentContextResponse,
@@ -24,7 +22,6 @@ from notesmcp.web.schemas import (
     StatsResponse,
     SummaryResponse,
     SummaryRowResponse,
-    TodayResponse,
 )
 from notesmcp.web.serialization import (
     serialize_agent_context,
@@ -34,39 +31,9 @@ from notesmcp.web.serialization import (
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
-# An agent's first Today or weekly review read fits a tool-result budget on real data;
+# An agent's first weekly review read fits a tool-result budget on real data;
 # `totals` and `next_cursor` say what more there is.
 FIRST_READ_LIMIT = 20
-
-
-@router.get(
-    "/today",
-    expose_as_mcp_tool=True,
-    summary="Today",
-    mcp_description=(
-        "Daily triage: overdue, due_today, snoozed_waking_today, "
-        "recently_done (since the start of yesterday) and "
-        "planned_today (tasks planned for today or an earlier day, with no deadline). Each "
-        "bucket shows at most `limit` (default 20, max 500), with `truncated`, `totals` and "
-        "`next_cursor` per bucket; pass bucket plus its next_cursor as cursor for the rest of "
-        "that bucket. Bodies are short previews unless compact=false."
-    ),
-)
-async def get_today(
-    svc: Agg,
-    limit: int = FIRST_READ_LIMIT,
-    bucket: TodayBucket | None = None,
-    cursor: str | None = None,
-    compact: bool = True,
-) -> TodayResponse:
-    """Return today's overdue / due / waking / recently-done buckets, or one bucket's next page."""
-    capped = await today_buckets(svc, cap=clip_limit(limit), bucket=bucket, cursor=cursor)
-    rows: dict[str, list[ItemResponse]] = {
-        name: [] for name in TODAY_BUCKETS
-    } | await serialize_buckets(svc, capped.shown, compact)
-    return TodayResponse(
-        **rows, truncated=capped.truncated, totals=capped.totals, next_cursor=capped.next_cursor
-    )
 
 
 @router.get(
@@ -213,19 +180,27 @@ async def get_stats(
     summary="Agent briefing",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "First call for 'what is on my plate?': overdue, due_today, assigned_to_me, inbox, "
-        "stale, snoozed_waking_today, recently_done, source health and `counts` (full sizes). "
-        "Each item appears in one bucket only. limit per bucket (default 10, max 500); bodies "
-        "are short previews unless compact=false."
+        "First call for 'what is on my plate?': overdue, due_today, planned_today (planned for "
+        "today or earlier, no deadline), assigned_to_me, inbox, stale, snoozed_waking_today, "
+        "recently_done (since the start of yesterday), source health and `counts` (full "
+        "sizes). Each item appears in one of the first six only. limit per bucket (default 10, "
+        "max 500). Today's buckets carry `truncated`, `totals` and `next_cursor`: pass bucket "
+        "plus its next_cursor as cursor for the rest of that bucket (the other lists come back "
+        "empty). Bodies are short previews unless compact=false."
     ),
 )
 async def get_agent_context(
     svc: Agg,
     limit: int | None = None,
+    bucket: TodayBucket | None = None,
+    cursor: str | None = None,
     compact: bool = True,
 ) -> AgentContextResponse:
-    """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await agent_context(svc, limit=None if limit is None else clip_limit(limit))
+    """One-shot LLM briefing across today's buckets, assigned, inbox and stale; or one of
+    today's buckets, paged."""
+    ctx = await agent_context(
+        svc, limit=None if limit is None else clip_limit(limit), bucket=bucket, cursor=cursor
+    )
     return await serialize_agent_context(svc, ctx, compact=compact)
 
 

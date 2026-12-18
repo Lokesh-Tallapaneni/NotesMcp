@@ -423,6 +423,8 @@ class AggregatorService:
 
     review = Delegate("_views", ViewsCollaborator.review)
     review_bucket = Delegate("_views", ViewsCollaborator.review_bucket)
+    today_bucket = Delegate("_views", ViewsCollaborator.today_bucket)
+    planned_today = Delegate("_views", ViewsCollaborator.planned_today)
 
     # --- bulk delegates -------------------------------------------------
 

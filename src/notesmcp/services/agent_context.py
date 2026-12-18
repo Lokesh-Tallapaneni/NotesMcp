@@ -6,16 +6,16 @@ import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.source_card import SourceCard
 from notesmcp.aggregator.views import STALE_DAYS
-from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item
-from notesmcp.core.views import TodayBuckets
 from notesmcp.services.api_keys import KeyLimitsView, caller_limits
+from notesmcp.services.pagination import CappedBuckets
+from notesmcp.services.today import today_buckets
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +44,16 @@ class AgentContextCounts:
 
 @dataclass(frozen=True, slots=True)
 class AgentContext:
-    """One-shot briefing across overdue / due-today / assigned / inbox / stale + source health."""
+    """One-shot briefing across today's buckets, assigned, inbox and stale work, and source health.
+
+    Today's buckets (``TODAY_BUCKETS``) page by cursor: ``truncated``, ``totals`` and
+    ``next_cursor`` are keyed by bucket name.
+    """
 
     generated_at: str
     overdue: tuple[Item, ...]
     due_today: tuple[Item, ...]
+    planned_today: tuple[Item, ...]
     snoozed_waking_today: tuple[Item, ...]
     recently_done: tuple[Item, ...]
     inbox: tuple[Item, ...]
@@ -56,19 +61,32 @@ class AgentContext:
     stale: tuple[Item, ...]
     sources: tuple[SourceCard, ...]
     counts: AgentContextCounts
+    truncated: dict[str, bool]
+    totals: dict[str, int]
+    next_cursor: dict[str, str | None]
     partial: bool = False
     # What this key is limited to; None when it reaches everything its scope allows.
     limits: KeyLimitsView | None = None
 
 
-async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> AgentContext:
+_NO_TODAY: CappedBuckets[Item] = CappedBuckets(shown={}, truncated={}, totals={}, next_cursor={})
+
+
+async def agent_context(
+    svc: AggregatorService,
+    *,
+    limit: int | None = None,
+    bucket: str | None = None,
+    cursor: str | None = None,
+) -> AgentContext:
     """Compose a single LLM-friendly briefing across all sources.
 
-    Dedup priority order: overdue > due_today > assigned_to_me > inbox > stale.
-    An item that satisfies multiple buckets appears only in the highest-priority one.
-    Returns partial=True if any sub-query failed; the affected bucket is empty. ``limit``
-    caps every list bucket (default: the per-bucket caps); ``counts`` are always the full
-    bucket sizes before de-duplication and caps.
+    Dedup priority order: overdue > due_today > planned_today > assigned_to_me > inbox > stale;
+    an item that fits several appears only in the first (snoozed_waking_today and recently_done
+    are reference lists and may repeat one). ``limit`` caps every list (default: the per-bucket
+    caps); ``counts`` are the full sizes before de-duplication and caps. With ``bucket`` (one of
+    today's) only that bucket is answered, after ``cursor``, and the other lists are empty.
+    A failed sub-read leaves its bucket empty and sets ``partial``.
     """
     # On-access freshness trigger — non-blocking. The briefing reflects
     # whatever is currently cached; freshly-scheduled syncs land on the
@@ -81,25 +99,33 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
     def cap(default: int) -> int:
         return default if limit is None else limit
 
+    primary = cap(AGENT_CONTEXT_PRIMARY_CAP)
+    partial = False
+    try:
+        today = await today_buckets(svc, cap=primary, bucket=bucket, cursor=cursor)
+    except ValidationError:
+        raise  # a wrong bucket or cursor is the caller's to fix, not a partial briefing
+    except Exception as exc:
+        logger.warning(
+            "agent_context_subcall_failed",
+            extra={"sub_call": "today", "exc_class": type(exc).__name__},
+        )
+        today, partial = _NO_TODAY, True
+
     # Each bucket loads its own cap plus what the buckets before it can claim first, which is
     # all de-duplication can ever take from it; the full sizes are counted in SQL below.
-    primary = cap(AGENT_CONTEXT_PRIMARY_CAP)
-    inbox_rows = cap(AGENT_CONTEXT_INBOX_CAP) + 3 * primary
-    stale_rows = cap(AGENT_CONTEXT_STALE_CAP) + 3 * primary + cap(AGENT_CONTEXT_INBOX_CAP)
-    sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
+    claimed = 3 * primary
+    inbox_rows = cap(AGENT_CONTEXT_INBOX_CAP) + claimed
+    stale_rows = cap(AGENT_CONTEXT_STALE_CAP) + claimed + cap(AGENT_CONTEXT_INBOX_CAP)
+    paging = bucket is not None
+    sub_labels = ("inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
     raw = await asyncio.gather(
-        svc.today(
-            limit=primary,
-            snoozed_limit=NO_LIMIT if limit is None else limit,
-            done_limit=cap(AGENT_CONTEXT_RECENTLY_DONE_CAP),
-        ),
-        svc.inbox(limit=inbox_rows),
-        svc.find_assigned_to_me(source=None, limit=3 * primary),
-        svc.stale_open_tasks(min_age_days=STALE_DAYS, limit=stale_rows),
+        _nothing() if paging else svc.inbox(limit=inbox_rows),
+        _nothing() if paging else svc.find_assigned_to_me(source=None, limit=claimed),
+        _nothing() if paging else svc.stale_open_tasks(min_age_days=STALE_DAYS, limit=stale_rows),
         svc.list_sources(),
         return_exceptions=True,
     )
-    partial = False
     for label, result in zip(sub_labels, raw, strict=True):
         if isinstance(result, BaseException):
             partial = True
@@ -108,20 +134,21 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
                 extra={"sub_call": label, "exc_class": type(result).__name__},
             )
 
-    today_buckets = (
-        raw[0]
-        if not isinstance(raw[0], BaseException)
-        else TodayBuckets(overdue=(), due_today=(), snoozed_waking_today=(), recently_done=())
-    )
-    inbox_items: list[Item] = [] if isinstance(raw[1], BaseException) else raw[1]
-    assigned_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
-    stale_items: list[Item] = [] if isinstance(raw[3], BaseException) else raw[3]
-    source_cards: list[SourceCard] = [] if isinstance(raw[4], BaseException) else raw[4]
+    inbox_items: list[Item] = [] if isinstance(raw[0], BaseException) else raw[0]
+    assigned_items: list[Item] = [] if isinstance(raw[1], BaseException) else raw[1]
+    stale_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
+    source_cards: list[SourceCard] = [] if isinstance(raw[3], BaseException) else raw[3]
     limits = await caller_limits(svc)
     if limits is not None and limits["projects"]:
         source_cards = []  # sources are server-wide, which a key fenced to projects cannot see
 
-    seen: set[ItemId] = set()
+    def shown(name: str) -> tuple[Item, ...]:
+        return tuple(today.shown.get(name, ()))
+
+    # Today's action buckets never overlap; what they show is claimed before the rest.
+    seen: set[ItemId] = {
+        item.id for name in ("overdue", "due_today", "planned_today") for item in shown(name)
+    }
 
     def take(items: Iterable[Item], cap: int) -> tuple[Item, ...]:
         picked: list[Item] = []
@@ -134,46 +161,22 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
                 break
         return tuple(picked)
 
-    # Cap by oldest-due-first for time-sensitive buckets so the most-overdue
-    # / earliest-due items survive cap pressure rather than being dropped.
-    far_future = datetime.max.replace(tzinfo=UTC)
-
-    def by_due_asc(items: Iterable[Item]) -> list[Item]:
-        return sorted(items, key=lambda i: i.due_at if i.due_at is not None else far_future)
-
-    def newest_first(items: Iterable[Item]) -> list[Item]:
-        return sorted(items, key=lambda i: i.updated_at, reverse=True)
-
-    overdue = take(by_due_asc(today_buckets.overdue), cap(AGENT_CONTEXT_PRIMARY_CAP))
-    due_today = take(by_due_asc(today_buckets.due_today), cap(AGENT_CONTEXT_PRIMARY_CAP))
-    assigned_to_me = take(newest_first(assigned_items), cap(AGENT_CONTEXT_PRIMARY_CAP))
+    assigned_to_me = take(sorted(assigned_items, key=lambda i: i.updated_at, reverse=True), primary)
     # inbox and stale: preserve the order returned by the underlying call.
     inbox_dedup = take(inbox_items, cap(AGENT_CONTEXT_INBOX_CAP))
     stale = take(stale_items, cap(AGENT_CONTEXT_STALE_CAP))
-
-    # Reference lists — overlap with the above by design.
-    recently_done = tuple(
-        newest_first(today_buckets.recently_done)[: cap(AGENT_CONTEXT_RECENTLY_DONE_CAP)]
-    )
-    snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
     try:
         totals = await svc.briefing_totals()
     except Exception:
         logger.warning("agent_context_counts_failed", exc_info=True)
         partial = True
         totals = {
-            "overdue": len(overdue),
-            "due_today": len(due_today),
+            "overdue": len(shown("overdue")),
+            "due_today": len(shown("due_today")),
             "inbox": len(inbox_dedup),
             "assigned_to_me": len(assigned_to_me),
             "stale": len(stale),
         }
-
-    sources_healthy = sum(1 for c in source_cards if c.health == "green")
-    sources_unconfigured = sum(1 for c in source_cards if c.unconfigured)
-    sources_amber = sum(1 for c in source_cards if c.health == "amber")
-    sources_red = sum(1 for c in source_cards if c.health == "red")
-    sources_grey = sum(1 for c in source_cards if c.health == "grey")
 
     counts = AgentContextCounts(
         overdue=totals["overdue"],
@@ -181,27 +184,36 @@ async def agent_context(svc: AggregatorService, *, limit: int | None = None) -> 
         inbox=totals["inbox"],
         assigned_to_me=totals["assigned_to_me"],
         stale=totals["stale"],
-        sources_healthy=sources_healthy,
-        sources_amber=sources_amber,
-        sources_red=sources_red,
-        sources_grey=sources_grey,
-        sources_unconfigured=sources_unconfigured,
+        sources_healthy=sum(1 for c in source_cards if c.health == "green"),
+        sources_amber=sum(1 for c in source_cards if c.health == "amber"),
+        sources_red=sum(1 for c in source_cards if c.health == "red"),
+        sources_grey=sum(1 for c in source_cards if c.health == "grey"),
+        sources_unconfigured=sum(1 for c in source_cards if c.unconfigured),
     )
 
     return AgentContext(
         generated_at=svc.clock().isoformat(),
-        overdue=overdue,
-        due_today=due_today,
-        snoozed_waking_today=snoozed_waking_today,
-        recently_done=recently_done,
+        overdue=shown("overdue"),
+        due_today=shown("due_today"),
+        planned_today=shown("planned_today"),
+        snoozed_waking_today=shown("snoozed_waking_today"),
+        recently_done=shown("recently_done"),
         inbox=inbox_dedup,
         assigned_to_me=assigned_to_me,
         stale=stale,
         sources=tuple(source_cards),
         counts=counts,
+        truncated=today.truncated,
+        totals=today.totals,
+        next_cursor=today.next_cursor,
         partial=partial,
         limits=limits,
     )
+
+
+async def _nothing() -> list[Item]:
+    """A sub-read skipped while one of today's buckets is paged."""
+    return []
 
 
 __all__ = [

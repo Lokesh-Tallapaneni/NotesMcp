@@ -158,7 +158,6 @@ FORMER_NAMES = [
     "TaskStatusesResponse",
     "TasksByProjectResponse",
     "TasksViewResponse",
-    "TodayResponse",
     "TodayViewResponse",
     "TodayWeekResponse",
     "TreeBriefResponse",

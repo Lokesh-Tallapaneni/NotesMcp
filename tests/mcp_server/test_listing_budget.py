@@ -19,8 +19,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # to 104,600 when write_record, comment_record and bulk_update_items took idempotency_key (an
 # agent's retry writes once), and to 105,000 when list_sources and list_record_types answered the
 # shared page envelope (items, next_cursor, limit, total) like every other list, and to 105,400
-# when closed value sets became enums (the prose lists they replaced were shorter than the enums).
-LISTING_MAX_CHARS = 105_400
+# when closed value sets became enums (the prose lists they replaced were shorter than the enums),
+# and down to 102,700 when get_today folded into get_agent_context (102,244 measured).
+LISTING_MAX_CHARS = 102_700
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -87,7 +88,7 @@ TOOL_MAX_CHARS = {
     "find_items": 7_950,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
-    "get_agent_context": 5_600,
+    "get_agent_context": 6_300,
     "get_current_agent": 900,
     "get_health": 1_100,
     "get_item": 5_850,
@@ -97,7 +98,6 @@ TOOL_MAX_CHARS = {
     "get_review": 3_800,
     "get_source": 1_300,
     "get_stats": 1_350,
-    "get_today": 3_950,
     "import_item": 2_650,
     "link_record": 1_000,
     "list_activity": 3_050,  # the change log with item, review and day filters

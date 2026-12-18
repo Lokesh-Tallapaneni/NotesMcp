@@ -60,7 +60,7 @@ async def test_search(server_and_service) -> None:  # type: ignore[no-untyped-de
 
 async def test_today_shape(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, _svc = server_and_service
-    out = await mcp_call(server, "get_today")
+    out = await mcp_call(server, "get_agent_context")
     assert {"overdue", "due_today", "snoozed_waking_today", "recently_done"} <= set(out)
 
 

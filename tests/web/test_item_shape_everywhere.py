@@ -34,7 +34,7 @@ def _shape(item: dict[str, object]) -> tuple[object, object]:
 def test_today_review_and_find_items_agree_on_pins_and_tags(client: TestClient) -> None:  # noqa: F811
     item_id = _pinned_tagged_task(client)
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    today = client.get("/api/v1/queries/today", headers=H).json()
+    today = client.get("/api/v1/queries/agent-context", headers=H).json()
     review = client.get("/api/v1/queries/review", params={"since": since}, headers=H).json()
     found = client.get("/api/v1/queries/find-items", params={"ids": item_id}, headers=H).json()
     reads = [

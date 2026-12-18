@@ -19,7 +19,7 @@ from tests.web.conftest import _build_aggregator
 H = {"X-Requested-With": "NotesMCP"}
 
 READS = [
-    ("today", {}),
+    ("agent-context", {}),
     ("review", {"since": "2020-01-01"}),
     ("find-items", {"is_task": "true"}),
 ]

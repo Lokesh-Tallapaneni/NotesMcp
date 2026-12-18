@@ -147,6 +147,7 @@ async def test_serialize_agent_context_empty() -> None:
         generated_at="2026-06-19T00:00:00+00:00",
         overdue=(),
         due_today=(),
+        planned_today=(),
         snoozed_waking_today=(),
         recently_done=(),
         inbox=(),
@@ -154,6 +155,9 @@ async def test_serialize_agent_context_empty() -> None:
         stale=(),
         sources=(),
         counts=_empty_counts(),
+        truncated={},
+        totals={},
+        next_cursor={},
     )
     # Empty buckets need no tag or pin lookup, so no service is needed.
     out = (await serialize_agent_context(None, ctx)).model_dump()  # type: ignore[arg-type]

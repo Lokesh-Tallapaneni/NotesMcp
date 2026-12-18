@@ -32,7 +32,7 @@ def test_today_review_and_agent_context_report_the_pin(client: TestClient) -> No
     item = _overdue_pinned_task(client)
     since = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     reads = {
-        "today": (client.get("/api/v1/queries/today").json(), "overdue"),
+        "today": (client.get("/api/v1/queries/agent-context").json(), "overdue"),
         "review": (client.get("/api/v1/queries/review", params={"since": since}).json(), "created"),
         "agent_context": (client.get("/api/v1/queries/agent-context").json(), "overdue"),
     }

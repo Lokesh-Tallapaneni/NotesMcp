@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 REVIEW_BUCKET_LIMIT = 1000
 
 
-def _review_order(bucket: str) -> dict[str, Any]:
+def _bucket_order(bucket: str) -> dict[str, Any]:
     order_by, order = BUCKET_ORDER[bucket]
     return {"order_by": order_by, "order": order}
 
@@ -366,7 +366,7 @@ class ViewsCollaborator(CallerCache):
         filters = _review_filters(since)
         rows = {
             name: await self._cache.find_item_rows(
-                **f, **_review_order(name), limit=REVIEW_BUCKET_LIMIT
+                **f, **_bucket_order(name), limit=REVIEW_BUCKET_LIMIT
             )
             for name, f in filters.items()
         }
@@ -386,9 +386,48 @@ class ViewsCollaborator(CallerCache):
         ``review`` shows it), and its size."""
         found = _review_filters(since)[bucket]
         rows = await self._cache.find_item_rows(
-            **found, **_review_order(bucket), limit=limit, after=after
+            **found, **_bucket_order(bucket), limit=limit, after=after
         )
         return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
+
+    async def today_bucket(
+        self, bucket: str, *, after: tuple[str, str] | None, limit: int
+    ) -> tuple[list[Item], int]:
+        """One of today's SQL-backed buckets (not planned_today) after the keyset ``after``, in
+        the order ``BUCKET_ORDER`` gives it, and its size."""
+        found = self._today_filters()[bucket]
+        rows = await self._cache.find_item_rows(
+            **found, **_bucket_order(bucket), limit=limit, after=after
+        )
+        return [row_to_item(r) for r in rows], await self._cache.count_item_rows(**found)
+
+    async def planned_today(self) -> list[Item]:
+        """Open, awake tasks planned for today or an earlier day, not due today or overdue."""
+        today = self._day.today()
+        tomorrow = self._day.start_of(today + timedelta(days=1))
+        planned = await self._planned_today(today.isoformat(), skip=set(), source=None)
+        return [i for i in planned if i.due_at is None or i.due_at >= tomorrow]
+
+    def _today_filters(self) -> dict[str, dict[str, Any]]:
+        """Row filters of today's buckets that live in SQL, without paging or order (the caller
+        adds those); planned_today reads the plans."""
+        today = self._day.today()
+        start = self._day.start_of(today)
+        tomorrow = self._day.start_of(today + timedelta(days=1))
+        yesterday = self._day.start_of(today - timedelta(days=1))
+        queries = {
+            "overdue": self._overdue_query(),
+            "due_today": self._due_today_query(),
+            "snoozed_waking_today": ItemQuery(
+                include_snoozed=True, snoozed_between=(start, tomorrow)
+            ),
+            "recently_done": ItemQuery(is_task=True, done=True, done_after=yesterday),
+        }
+        paging = {"after", "limit", "offset", "order_by", "order"}
+        return {
+            name: {k: v for k, v in query.row_filters().items() if k not in paging}
+            for name, query in queries.items()
+        }
 
     def _overdue_query(self, *, limit: int = NO_LIMIT) -> ItemQuery:
         start = self._day.start_of(self._day.today())

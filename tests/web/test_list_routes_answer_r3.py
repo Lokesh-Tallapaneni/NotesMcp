@@ -34,7 +34,7 @@ CAPPED = {
 # A ranked handful of matches for the command palette, not a list to page through.
 NOT_A_LIST = {"/api/ui/palette"}
 # Views made of capped groups; each group says ``truncated`` (R3).
-GROUPED = {"/api/v1/queries/today", "/api/v1/queries/review"}
+GROUPED = {"/api/v1/queries/agent-context", "/api/v1/queries/review"}
 
 
 @pytest.fixture(scope="module")

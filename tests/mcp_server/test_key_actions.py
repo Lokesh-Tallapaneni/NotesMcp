@@ -98,7 +98,7 @@ def test_ui_read_models_allowed_with_read_group() -> None:
     svc = asyncio.run(make_service())
     client = _client(*asyncio.run(_mint(svc, groups=[])))
     assert client.get("/api/ui/today/view").status_code == 200
-    assert client.get("/api/v1/queries/today").status_code == 200
+    assert client.get("/api/v1/queries/agent-context").status_code == 200
 
 
 def test_server_wide_route_looks_missing_to_fenced_key() -> None:

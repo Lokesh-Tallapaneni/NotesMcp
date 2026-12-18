@@ -12,7 +12,7 @@ PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {"list_comments", "list_project_people", "list_sources", "list_record_types"}
 # Consumption queues and capped groups: what is read is gone or grouped, so they say ``truncated``.
-NOT_PAGED = {"receive_messages", "drain_messages", "get_today", "get_review", "get_agent_context"}
+NOT_PAGED = {"receive_messages", "drain_messages", "get_review", "get_agent_context"}
 
 
 async def _tools() -> dict[str, dict[str, Any]]:

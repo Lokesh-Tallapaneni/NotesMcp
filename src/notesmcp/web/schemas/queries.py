@@ -16,17 +16,6 @@ from notesmcp.web.schemas.tasks import TaskStatusResponse
 # Lists answer R3 (common.PageFields): items, next_cursor, limit and total when it is cheap.
 
 
-class TodayResponse(WireModel):
-    overdue: list[ItemResponse]
-    due_today: list[ItemResponse]
-    snoozed_waking_today: list[ItemResponse]
-    recently_done: list[ItemResponse]
-    planned_today: list[ItemResponse] = Field(default=[])
-    truncated: dict[str, bool]
-    totals: dict[str, int] | None = None
-    next_cursor: dict[str, str | None] = Field(default={})
-
-
 class ReviewResponse(WireModel):
     created: list[ItemResponse]
     completed: list[ItemResponse]

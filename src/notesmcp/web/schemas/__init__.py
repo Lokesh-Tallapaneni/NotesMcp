@@ -180,7 +180,6 @@ from notesmcp.web.schemas.queries import (
     StatsResponse,
     SummaryResponse,
     SummaryRowResponse,
-    TodayResponse,
 )
 from notesmcp.web.schemas.reach import (
     PhoneSetupResponse,
@@ -526,7 +525,6 @@ __all__ = [
     "TaskStatusesResponse",
     "TasksByProjectResponse",
     "TasksViewResponse",
-    "TodayResponse",
     "TodayViewResponse",
     "TodayWeekResponse",
     "TreeBriefResponse",

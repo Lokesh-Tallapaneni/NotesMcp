@@ -42,20 +42,20 @@ async def test_review_pages_a_bucket_past_the_fetch_cap(monkeypatch: pytest.Monk
 
 async def test_today_pages_a_bucket_and_the_last_page_has_no_cursor() -> None:
     server = await _server_with_tasks(5, due_at=LONG_AGO)
-    titles = await _all_pages(server, "get_today", "overdue")
+    titles = await _all_pages(server, "get_agent_context", "overdue")
     assert sorted(titles) == [f"task {i}" for i in range(5)]
     assert len(set(titles)) == 5
 
 
 async def test_a_whole_bucket_has_no_cursor() -> None:
     server = await _server_with_tasks(2, due_at=LONG_AGO)
-    out = await mcp_call(server, "get_today")
+    out = await mcp_call(server, "get_agent_context")
     assert out["next_cursor"]["overdue"] is None and out["truncated"]["overdue"] is False
 
 
 async def test_a_bucket_page_answers_only_that_bucket() -> None:
     server = await _server_with_tasks(3, due_at=LONG_AGO)
-    out = await mcp_call(server, "get_today", bucket="overdue", limit=1)
+    out = await mcp_call(server, "get_agent_context", bucket="overdue", limit=1)
     assert len(out["overdue"]) == 1 and out["due_today"] == []
     assert set(out["truncated"]) == {"overdue"}
 
@@ -65,12 +65,11 @@ async def test_a_task_added_between_pages_does_not_repeat_a_row() -> None:
     for i in range(5):
         await svc.add_item(title=f"task {i}", is_task=True, due_at=LONG_AGO + timedelta(days=i))
     server = await make_server(svc)
-    first = await mcp_call(server, "get_today", limit=2)
+    first = await mcp_call(server, "get_agent_context", limit=2)
     # Due before every other task, so it sorts ahead of the rows already read.
     await svc.add_item(title="earliest", is_task=True, due_at=LONG_AGO - timedelta(days=1))
-    rest = await mcp_call(
-        server, "get_today", bucket="overdue", cursor=first["next_cursor"]["overdue"], limit=10
-    )
+    cursor = first["next_cursor"]["overdue"]
+    rest = await mcp_call(server, "get_agent_context", bucket="overdue", cursor=cursor, limit=10)
     titles = [i["title"] for i in (*first["overdue"], *rest["overdue"])]
     assert titles == [f"task {i}" for i in range(5)]
     assert rest["totals"]["overdue"] == 6
@@ -106,15 +105,15 @@ async def test_an_edit_between_pages_neither_repeats_nor_skips_the_other_rows() 
 async def test_a_bad_bucket_or_cursor_is_refused(args: dict[str, str], field: str) -> None:
     server = await _server_with_tasks(1)
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "get_today", **args)
+        await mcp_call(server, "get_agent_context", **args)
     assert ctx.value.code == "validation" and field in str(ctx.value)
 
 
 async def test_a_cursor_from_one_bucket_does_not_resume_another() -> None:
     server = await _server_with_tasks(3, due_at=LONG_AGO)
-    cursor = (await mcp_call(server, "get_today", limit=1))["next_cursor"]["overdue"]
+    cursor = (await mcp_call(server, "get_agent_context", limit=1))["next_cursor"]["overdue"]
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "get_today", bucket="due_today", cursor=cursor)
+        await mcp_call(server, "get_agent_context", bucket="due_today", cursor=cursor)
     assert ctx.value.code == "validation"
 
 

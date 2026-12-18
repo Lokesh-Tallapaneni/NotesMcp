@@ -15,7 +15,7 @@ CLOSED = {
     ("find_items", "order"): {"asc", "desc"},
     ("find_items", "remote"): {"auto", "off", "always"},
     ("find_items", "sort"): {"best", "updated", "due"},
-    ("get_today", "bucket"): {
+    ("get_agent_context", "bucket"): {
         "overdue",
         "due_today",
         "snoozed_waking_today",

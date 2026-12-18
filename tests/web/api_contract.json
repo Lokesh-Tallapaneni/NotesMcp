@@ -883,7 +883,9 @@
   },
   "GET /api/v1/queries/agent-context": {
    "params": [
+    "query:bucket",
     "query:compact",
+    "query:cursor",
     "query:limit"
    ],
    "body": [],
@@ -894,12 +896,16 @@
     "generated_at",
     "inbox",
     "limits",
+    "next_cursor",
     "overdue",
     "partial",
+    "planned_today",
     "recently_done",
     "snoozed_waking_today",
     "sources",
-    "stale"
+    "stale",
+    "totals",
+    "truncated"
    ]
   },
   "GET /api/v1/queries/find-items": {
@@ -995,25 +1001,6 @@
    "response": [
     "group_by",
     "rows"
-   ]
-  },
-  "GET /api/v1/queries/today": {
-   "params": [
-    "query:bucket",
-    "query:compact",
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "due_today",
-    "next_cursor",
-    "overdue",
-    "planned_today",
-    "recently_done",
-    "snoozed_waking_today",
-    "totals",
-    "truncated"
    ]
   },
   "GET /api/v1/record-history/failures": {
@@ -3390,7 +3377,6 @@
   "get_review",
   "get_source",
   "get_stats",
-  "get_today",
   "import_item",
   "link_record",
   "list_activity",

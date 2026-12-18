@@ -94,18 +94,16 @@ async def today_buckets(
     """
     query = query_fingerprint("today", agg.local_day.today())
     after = read_bucket_cursor(cursor, bucket, TODAY_BUCKETS, query)
-    found = await agg.today()
-    buckets: dict[str, Sequence[Item]] = {
-        "overdue": found.overdue,
-        "due_today": found.due_today,
-        "snoozed_waking_today": found.snoozed_waking_today,
-        "recently_done": found.recently_done,
-        "planned_today": found.planned_today,
-    }
-    if bucket is not None:
-        buckets = {bucket: buckets[bucket]}
-    totals = {name: len(rows) for name, rows in buckets.items()}
-    pages = {name: rows_after(rows, after, *BUCKET_ORDER[name]) for name, rows in buckets.items()}
+    pages: dict[str, Sequence[Item]] = {}
+    totals: dict[str, int] = {}
+    for name in TODAY_BUCKETS if bucket is None else (bucket,):
+        if name == "planned_today":
+            planned = await agg.planned_today()
+            pages[name] = rows_after(planned, after, *BUCKET_ORDER[name])[: cap + 1]
+            totals[name] = len(planned)
+        else:
+            # One row past the cap says whether the bucket goes on.
+            pages[name], totals[name] = await agg.today_bucket(name, after=after, limit=cap + 1)
     return cap_buckets(pages, cap, query=query, totals=totals, position=_position)
 
 
