@@ -128,6 +128,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- Comments older than the newest 100 are reachable again. `GET /api/v1/items/{id}/comments` (MCP `list_comments`) and `GET /api/v1/records/{id}/comments` now page with `cursor`/`next_cursor` and answer `total` for threads kept on this server. A synced item's thread is still read once from its source (its newest 100).
+
 - Ticking a checkbox in a note can no longer tick a different one. `POST /api/v1/items/{id}/body/task` now requires the version the note was read at (`expected_updated_at` or `If-Match`) and refuses a changed note (409, or 412 with `If-Match`) before it looks at the line. The answer carries an `ETag`. The Android app now sends the version, and a refused tick says nothing was ticked, in the same words as the web.
 
 - MCP and OpenAPI now publish true/false arguments as booleans. Twelve arguments on six tools (`update_item`'s `done`, `pinned` and `archived` among them) were advertised as strings, and a client that followed the schema and sent `"true"` was refused. Values are still only a JSON `true` or `false`, and a wrong value now gets the standard `{code, message, details}` error naming the argument. Read filters still take a word for true.

@@ -13,15 +13,16 @@ from typing import Any, Literal
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider_writes import comment_author
 from notesmcp.cache import CommentTarget, StoredComment
-from notesmcp.core.errors import NotCommentAuthorError, NotFoundError
+from notesmcp.core.errors import NotCommentAuthorError, NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.mentions import mentioned_ids
 from notesmcp.core.models import is_local, validate_kept_comment_body
 from notesmcp.providers.contract import Comment
 from notesmcp.security import scope
 from notesmcp.services._shared import require_item
+from notesmcp.services.pagination import item_cursor, query_fingerprint, read_item_cursor
 
-MAX_COMMENTS = 100  # a provider's read stops here, and a kept thread shows as many
+MAX_COMMENTS = 100  # a provider's read stops here, and a kept thread's page holds as many
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,36 @@ class CommentView:
     created_at: str
     edited: bool = False
     editable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CommentPage:
+    """One page of a thread, oldest first; ``next_cursor`` leads to older comments.
+
+    A kept thread pages to its first comment and has a ``total``; a provider's is read once, its
+    newest ``limit`` comments, since a provider's thread has no cursor to resume from.
+    """
+
+    comments: list[CommentView]
+    limit: int
+    next_cursor: str | None = None
+    total: int | None = None
+
+
+async def _kept_page(
+    agg: AggregatorService, kind: CommentTarget, target_id: str, limit: int, cursor: str | None
+) -> CommentPage:
+    query = query_fingerprint("comments", kind, target_id)
+    before = read_item_cursor(cursor, query)
+    found = await agg.cache.list_kept_comments(kind, target_id, limit=limit + 1, before=before)
+    window = found[:limit]
+    oldest = window[-1] if len(found) > limit else None
+    return CommentPage(
+        comments=[comment_view(c) for c in reversed(window)],
+        limit=limit,
+        next_cursor=None if oldest is None else item_cursor(oldest.created_at, oldest.id, query),
+        total=await agg.cache.count_kept_comments(kind, target_id),
+    )
 
 
 def _now(agg: AggregatorService) -> str:
@@ -77,16 +108,19 @@ async def _record_row(
 
 
 async def list_item_comments(
-    agg: AggregatorService, item_id: str, limit: int
-) -> tuple[str, list[CommentView]]:
-    """The item's source and its newest ``limit`` comments, oldest first (kept here when local)."""
+    agg: AggregatorService, item_id: str, limit: int, cursor: str | None = None
+) -> tuple[str, CommentPage]:
+    """The item's source and a page of its comments (kept here when the item is local)."""
     row = await require_item(agg, item_id)
     source = str(row["source"])
     if is_local(source):
-        kept = await agg.cache.list_kept_comments("item", item_id, limit=limit)
-        return source, [comment_view(c) for c in kept]
+        return source, await _kept_page(agg, "item", item_id, limit, cursor)
+    if cursor is not None:
+        raise ValidationError(
+            field="cursor", reason="a synced item's comments are read in one page from its source"
+        )
     found = await agg.comments(as_item_id(item_id), limit=limit)
-    return source, [comment_view(c) for c in found]
+    return source, CommentPage(comments=[comment_view(c) for c in found], limit=limit)
 
 
 async def add_item_comment(
@@ -108,11 +142,11 @@ async def add_item_comment(
 
 
 async def list_record_comments(
-    agg: AggregatorService, record_id: str, limit: int
-) -> list[CommentView]:
+    agg: AggregatorService, record_id: str, limit: int, cursor: str | None = None
+) -> CommentPage:
+    """A page of a record's comments, oldest first."""
     await _record_row(agg, record_id)
-    kept = await agg.cache.list_kept_comments("record", record_id, limit=limit)
-    return [comment_view(c) for c in kept]
+    return await _kept_page(agg, "record", record_id, limit, cursor)
 
 
 async def add_record_comment(agg: AggregatorService, record_id: str, body: str) -> CommentView:
@@ -189,6 +223,7 @@ async def _stored(agg: AggregatorService, comment_id: str) -> StoredComment:
 
 __all__ = [
     "MAX_COMMENTS",
+    "CommentPage",
     "CommentView",
     "add_item_comment",
     "add_record_comment",

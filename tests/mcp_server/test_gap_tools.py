@@ -333,7 +333,7 @@ async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:
         "items": [],
         "next_cursor": None,
         "limit": 50,
-        "total": None,
+        "total": 0,
     }
     with pytest.raises(McpToolError) as err:
         await mcp_call(server, "list_comments", item_id="01NOSUCHITEM000000000000")

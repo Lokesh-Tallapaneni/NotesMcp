@@ -97,7 +97,7 @@ TOOL_MAX_CHARS = {
     "link_record": 1_000,
     "list_activity": 1_300,
     "list_agents": 1_450,
-    "list_comments": 1_450,
+    "list_comments": 1_650,  # gained the cursor argument when kept threads began to page
     "list_item_history": 1_850,
     "list_links": 1_850,
     "list_messages": 1_650,

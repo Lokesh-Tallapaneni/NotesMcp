@@ -169,3 +169,42 @@ def test_the_export_carries_kept_comments_but_not_deleted_ones(client: TestClien
     assert body["export_version"] == 3
     assert [c["body"] for c in body["comments"]] == ["Keep me"]
     assert body["comments"][0]["target_kind"] == "item"
+
+
+def _post_comments(client: TestClient, path: str, count: int) -> None:  # noqa: F811
+    for n in range(1, count + 1):
+        assert client.post(path, json={"body": f"c{n}"}, headers=H).status_code == 201
+
+
+def test_a_long_thread_pages_back_to_its_first_comment(client: TestClient) -> None:  # noqa: F811
+    item = _item(client)
+    path = f"/api/v1/items/{item}/comments"
+    _post_comments(client, path, 105)
+    first = client.get(path, params={"limit": 500}, headers=H).json()
+    assert first["limit"] == 100 and first["total"] == 105
+    assert [c["body"] for c in first["items"]] == [f"c{n}" for n in range(6, 106)]
+    older = client.get(path, params={"cursor": first["next_cursor"]}, headers=H).json()
+    assert [c["body"] for c in older["items"]] == ["c1", "c2", "c3", "c4", "c5"]
+    assert older["next_cursor"] is None and older["total"] == 105
+
+
+def test_a_record_thread_pages_too(client: TestClient) -> None:  # noqa: F811
+    record = _record(client)
+    path = f"/api/v1/records/{record}/comments"
+    _post_comments(client, path, 5)
+    first = client.get(path, params={"limit": 2}, headers=H).json()
+    second = client.get(path, params={"limit": 2, "cursor": first["next_cursor"]}, headers=H)
+    third = client.get(path, params={"limit": 2, "cursor": second.json()["next_cursor"]}, headers=H)
+    pages = [first, second.json(), third.json()]
+    assert [[c["body"] for c in p["items"]] for p in pages] == [["c4", "c5"], ["c2", "c3"], ["c1"]]
+    assert pages[-1]["next_cursor"] is None and first["total"] == 5
+
+
+def test_a_cursor_from_another_thread_is_refused(client: TestClient) -> None:  # noqa: F811
+    one, other = _item(client, "One"), _item(client, "Other")
+    _post_comments(client, f"/api/v1/items/{one}/comments", 3)
+    cursor = client.get(f"/api/v1/items/{one}/comments", params={"limit": 1}, headers=H).json()[
+        "next_cursor"
+    ]
+    r = client.get(f"/api/v1/items/{other}/comments", params={"cursor": cursor}, headers=H)
+    assert r.status_code == 422 and r.json()["details"]["field"] == "cursor"

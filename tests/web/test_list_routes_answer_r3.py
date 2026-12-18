@@ -19,8 +19,6 @@ from tests.web.conftest import _build_aggregator
 PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {
-    "/api/v1/items/{item_id}/comments",
-    "/api/v1/records/{record_id}/comments",
     "/api/v1/saved-views",
     "/api/v1/settings/webhooks",
     "/api/v1/settings/webhooks/{webhook_id}/attempts",

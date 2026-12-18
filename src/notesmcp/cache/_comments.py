@@ -94,18 +94,39 @@ class CommentsMixin(CacheHost):
         return clause, [*item_params, *record_params]
 
     async def list_kept_comments(
-        self, target_kind: CommentTarget, target_id: str, *, limit: int
+        self,
+        target_kind: CommentTarget,
+        target_id: str,
+        *,
+        limit: int,
+        before: tuple[str, str] | None = None,
     ) -> list[StoredComment]:
-        """The newest ``limit`` comments that are not deleted, oldest first."""
+        """The newest ``limit`` comments that are not deleted, newest first; with ``before``
+        (a ``(created_at, id)``) only those older than it."""
+        db = self._db
+        fence, fence_params = self._fenced_targets_sql()
+        older, older_params = "", []
+        if before is not None:
+            older = " AND (created_at < ? OR (created_at = ? AND id < ?))"
+            older_params = [before[0], before[0], before[1]]
+        async with db.query(
+            f"SELECT {_COLUMNS} FROM comments WHERE target_kind = ? AND target_id = ? "
+            f"AND deleted_at IS NULL{older}{fence} ORDER BY created_at DESC, id DESC LIMIT ?",
+            (target_kind, target_id, *older_params, *fence_params, limit),
+        ) as cur:
+            return [_comment(r) async for r in cur]
+
+    async def count_kept_comments(self, target_kind: CommentTarget, target_id: str) -> int:
+        """How many comments of one thread are not deleted."""
         db = self._db
         fence, fence_params = self._fenced_targets_sql()
         async with db.query(
-            f"SELECT {_COLUMNS} FROM comments WHERE target_kind = ? AND target_id = ? "
-            f"AND deleted_at IS NULL{fence} ORDER BY created_at DESC, id DESC LIMIT ?",
-            (target_kind, target_id, *fence_params, limit),
+            "SELECT COUNT(*) FROM comments WHERE target_kind = ? AND target_id = ? "
+            f"AND deleted_at IS NULL{fence}",
+            (target_kind, target_id, *fence_params),
         ) as cur:
-            found = [_comment(r) async for r in cur]
-        return found[::-1]
+            row = await cur.fetchone()
+        return int(row[0]) if row is not None else 0
 
     async def get_kept_comment(self, comment_id: str) -> StoredComment | None:
         """A comment by id, deleted or not."""

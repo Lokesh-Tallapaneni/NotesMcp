@@ -38,19 +38,25 @@ def _response(view: comments.CommentView) -> CommentResponse:
     "/{item_id}/comments",
     expose_as_mcp_tool=True,
     summary="List comments",
-    mcp_description="An item's newest comments (at most 100), oldest first.",
+    mcp_description=(
+        "An item's newest comments, oldest first; pass next_cursor as cursor for older ones "
+        "(a synced item's thread is its newest 100)."
+    ),
 )
-async def list_comments(agg: Agg, item_id: str, limit: int = _DEFAULT_LIMIT) -> CommentsResponse:
-    """The newest ``limit`` comments of one item; there are no older pages."""
+async def list_comments(
+    agg: Agg, item_id: str, limit: int = _DEFAULT_LIMIT, cursor: str | None = None
+) -> CommentsResponse:
+    """One page of an item's comments, oldest first; ``next_cursor`` leads to older ones."""
     size = clip_limit(limit, MAX_COMMENTS)
-    source, found = await comments.list_item_comments(agg, item_id, size)
+    source, page = await comments.list_item_comments(agg, item_id, size, cursor)
     return CommentsResponse(
         item_id=item_id,
         source=source,
         kept=comments.is_kept(source),
-        next_cursor=None,
+        next_cursor=page.next_cursor,
         limit=size,
-        items=[_response(c) for c in found],
+        total=page.total,
+        items=[_response(c) for c in page.comments],
     )
 
 
@@ -115,13 +121,17 @@ async def restore_comment(agg: Agg, item_id: str, comment_id: str) -> CommentRes
 
 @record_router.get("/{record_id}/comments")
 async def list_record_comments(
-    agg: Agg, record_id: str, limit: int = _DEFAULT_LIMIT
+    agg: Agg, record_id: str, limit: int = _DEFAULT_LIMIT, cursor: str | None = None
 ) -> RecordCommentsResponse:
-    """A record's newest ``limit`` comments, oldest first."""
+    """One page of a record's comments, oldest first; ``next_cursor`` leads to older ones."""
     size = clip_limit(limit, MAX_COMMENTS)
-    found = await comments.list_record_comments(agg, record_id, size)
+    page = await comments.list_record_comments(agg, record_id, size, cursor)
     return RecordCommentsResponse(
-        record_id=record_id, next_cursor=None, limit=size, items=[_response(c) for c in found]
+        record_id=record_id,
+        next_cursor=page.next_cursor,
+        limit=size,
+        total=page.total,
+        items=[_response(c) for c in page.comments],
     )
 
 
