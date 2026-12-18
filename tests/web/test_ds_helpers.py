@@ -1653,7 +1653,11 @@ def test_both_credential_forms_show_what_the_save_reported() -> None:
             "1 synced, 1 failed, 1 need setup",
         ),
         ({}, None, "Nothing to sync"),
-        ({"all": {"outcome": "running"}}, None, "Sync running in the background"),
+        (
+            {"github": {"outcome": "running"}, "todoist": {"outcome": "running"}},
+            None,
+            "Sync running in the background",
+        ),
         ({"a": {"outcome": "ok", "items_upserted": 1}}, "a", "Synced 1 item"),
         ({"a": {"outcome": "failed", "error": "boom"}}, "a", "Sync failed: boom"),
     ],

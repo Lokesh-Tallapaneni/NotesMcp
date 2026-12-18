@@ -118,10 +118,11 @@ async def _sync_one(
 
 async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
+    targets = agg.sync_all_targets()
     task = spawn_background(request.app, agg.sync_all())
     results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     if results is None:
-        return SyncResultsMapResponse(results={"all": _RUNNING})
+        return SyncResultsMapResponse(results=dict.fromkeys(targets, _RUNNING))
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
     )

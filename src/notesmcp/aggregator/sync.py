@@ -222,8 +222,12 @@ class SyncCollaborator:
             raise NotConfiguredError(name)
         return await self._run_sync(name, join_running=join_running)
 
+    def sync_all_targets(self) -> list[str]:
+        """The sources ``sync_all`` runs: every remote one (local has nothing to pull)."""
+        return [n for n, s in self._sources.items() if s.is_remote]
+
     async def sync_all(self) -> dict[str, SyncResult]:
-        targets = [n for n, s in self._sources.items() if s.is_remote]
+        targets = self.sync_all_targets()
         outcomes = await asyncio.gather(
             *(self._run_sync(n) for n in targets), return_exceptions=True
         )

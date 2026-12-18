@@ -126,6 +126,15 @@ def test_wait_false_answers_at_once_with_the_sync_still_running() -> None:
     assert r.json()["results"]["github"]["outcome"] == "running"
 
 
+def test_syncing_everything_in_the_background_names_each_source_running() -> None:
+    # It answered a made-up "all" key, which read like a source called all.
+    client = _client_with_stuck_source()
+    r = client.post("/api/v1/sources/sync", json={"wait": False}, headers=H)
+    assert r.status_code == 200, r.text
+    assert set(r.json()["results"]) == {"github"}
+    assert r.json()["results"]["github"]["outcome"] == "running"
+
+
 def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
     from notesmcp.security import api_keys as ak
 

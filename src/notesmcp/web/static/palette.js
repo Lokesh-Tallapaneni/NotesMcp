@@ -25,7 +25,7 @@
     var names = Object.keys(res);
     if (!names.length) return "Nothing to sync";
     var count = function (o) { return names.filter(function (k) { return res[k] && res[k].outcome === o; }).length; };
-    if (res.all || count("running")) return "Sync running in the background";
+    if (count("running")) return "Sync running in the background";
     var parts = [count("ok") + " synced"];
     if (count("partial")) parts.push(count("partial") + " partly synced");
     if (count("failed")) parts.push(count("failed") + " failed");

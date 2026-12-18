@@ -381,6 +381,7 @@ class AggregatorService:
     people_for_project = Delegate("_people", PeopleCollaborator.people_for_project)
 
     sync_all = Delegate("_sync", SyncCollaborator.sync_all)
+    sync_all_targets = Delegate("_sync", SyncCollaborator.sync_all_targets)
 
     restore_sync_states = Delegate("_sync", SyncCollaborator.restore_sync_states)
 
