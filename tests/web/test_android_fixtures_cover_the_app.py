@@ -182,7 +182,7 @@ def test_a_recorded_write_answer_has_only_fields_the_server_still_sends(
 
 def test_the_recorded_archive_purge_has_only_fields_the_server_still_sends() -> None:
     s = Seeded()
-    r = s.client.delete(f"{V1}/archive/items?ids={s.archived}", headers=H)
+    r = s.client.post(f"{V1}/archive/purge", json={"ids": [s.archived]}, headers=H)
     assert r.status_code == 200, r.text[:200]
     gone = _gone("archive_delete", r.json())
     assert not gone, "the server no longer sends: " + ", ".join(gone)

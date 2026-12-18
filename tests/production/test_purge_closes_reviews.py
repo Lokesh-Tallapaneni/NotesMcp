@@ -36,7 +36,7 @@ def test_a_purged_items_pending_changes_leave_the_inbox_and_the_badge(
     item = _edited_by_agent(client, "doomed")
     assert _changes(client)
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
-    purge = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    purge = client.post("/api/v1/archive/purge", json={"ids": [item]}, headers=H)
     assert purge.status_code == 200
     assert [c for c in _changes(client) if c["item_id"] == item] == []
     assert client.get("/api/ui/nav/counts", headers=H).json()["review"] == 0
@@ -47,7 +47,7 @@ def test_the_activity_feed_does_not_offer_to_revert_a_purged_item(
 ) -> None:
     item = _edited_by_agent(client, "doomed")
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
-    client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    client.post("/api/v1/archive/purge", json={"ids": [item]}, headers=H)
     events = client.get("/api/v1/changes", headers=H).json()["items"]
     assert all(not e["revertable"] for e in events if e["item_id"] == item)
 
@@ -56,6 +56,6 @@ def test_changes_to_other_items_stay_in_the_inbox(client: TestClient) -> None:  
     gone = _edited_by_agent(client, "doomed")
     kept = _edited_by_agent(client, "kept")
     client.patch(f"/api/v1/items/{gone}", json={"archived": True}, headers=H)
-    client.delete(f"/api/v1/archive/items?ids={gone}", headers=H)
+    client.post("/api/v1/archive/purge", json={"ids": [gone]}, headers=H)
     remaining = {c["item_id"] for c in _changes(client)}
     assert kept in remaining and gone not in remaining

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from veloce import APIRouter
+from typing import Annotated
+
+from veloce import APIRouter, Body
 
 from notesmcp.aggregator.archive_purge import empty_archive, purge_items
 from notesmcp.core import limits
@@ -17,8 +19,9 @@ MAX_PURGE_IDS = limits.MAX_PURGE_IDS
 CONFIRM_EMPTY = "EMPTY ARCHIVE"
 
 
-@router.delete("/items", dependencies=[needs_scope("admin")])
-async def delete_for_good(agg: Agg, ids: list[str] | None = None) -> PurgeResponse:
+# The ids ride in a JSON body: 500 of them in a query string outgrow a proxy's request line.
+@router.post("/purge", dependencies=[needs_scope("admin")])
+async def delete_for_good(agg: Agg, ids: Annotated[list[str], Body(embed=True)]) -> PurgeResponse:
     """Delete archived local items for good. Synced, unarchived and unknown ids are skipped."""
     if not ids:
         raise ValidationError(field="ids", reason="choose at least one archived item")

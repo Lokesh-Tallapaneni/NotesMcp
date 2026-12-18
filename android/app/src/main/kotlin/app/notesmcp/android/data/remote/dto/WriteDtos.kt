@@ -118,6 +118,10 @@ data class DependencyRequestDto(
 @Serializable
 data class RuleRequestDto(val enabled: Boolean)
 
+/** Archived items to delete for good, by id (at most 500). */
+@Serializable
+data class PurgeRequestDto(val ids: List<String>)
+
 /** One sync request: a [source] name, or none for every source. */
 @Serializable
 data class SyncRequestDto(val source: String? = null)

@@ -31,6 +31,7 @@ import app.notesmcp.android.data.remote.dto.PhoneSignInRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.PurgeRequestDto
 import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
@@ -352,7 +353,7 @@ class NotesApi(private val client: ApiClient) {
         }
 
     suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
-        client.delete(Endpoints.ARCHIVE_ITEMS, ids.map { "ids" to it }, JsonElement.serializer()).map { }
+        postJson(Endpoints.ARCHIVE_PURGE, PurgeRequestDto.serializer(), PurgeRequestDto(ids))
 
     suspend fun emptyArchive(): AppResult<Unit> =
         client.delete(Endpoints.ARCHIVE, listOf("confirm" to "EMPTY ARCHIVE"), JsonElement.serializer()).map { }

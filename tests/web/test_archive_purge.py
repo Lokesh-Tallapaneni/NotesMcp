@@ -12,6 +12,11 @@ from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
+PURGE = "/api/v1/archive/purge"
+
+
+def _purge(client: TestClient, ids: list[str]):  # noqa: F811
+    return client.post(PURGE, json={"ids": ids}, headers=H)
 
 
 def _archived(client: TestClient, title: str = "Old") -> str:  # noqa: F811
@@ -39,7 +44,7 @@ def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
         headers=H,
     )
     client.patch(f"/api/v1/items/{item}", json={"pinned": True}, headers=H)
-    r = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    r = _purge(client, [item])
     assert r.status_code == 200 and r.json() == {"deleted": [item], "skipped": []}
     assert _gone(client, item)
     pinned = client.get("/api/v1/queries/find-items", params={"pinned": "true"}, headers=H)
@@ -51,13 +56,13 @@ def test_an_item_that_is_not_archived_is_never_deleted(client: TestClient) -> No
     live = client.post("/api/v1/items", json={"title": "Live", "is_task": True}, headers=H).json()[
         "id"
     ]
-    r = client.delete(f"/api/v1/archive/items?ids={live}", headers=H).json()
+    r = _purge(client, [live]).json()
     assert r["deleted"] == [] and r["skipped"] == [{"id": live, "reason": "not archived"}]
     assert not _gone(client, live)
 
 
 def test_unknown_ids_are_skipped_not_errors(client: TestClient) -> None:  # noqa: F811
-    r = client.delete("/api/v1/archive/items?ids=01NOSUCHITEM000000000000", headers=H).json()
+    r = _purge(client, ["01NOSUCHITEM000000000000"]).json()
     assert r["deleted"] == [] and r["skipped"][0]["reason"] == "not found"
 
 
@@ -73,14 +78,29 @@ def test_a_synced_archived_item_is_skipped_with_a_reason(client: TestClient) -> 
             archived=True,
         )
     )
-    r = client.delete("/api/v1/archive/items?ids=01SYNCED0000000000000000A", headers=H).json()
+    r = _purge(client, ["01SYNCED0000000000000000A"]).json()
     assert r["deleted"] == [] and "delete it at the source" in r["skipped"][0]["reason"]
 
 
 def test_an_empty_or_oversized_id_list_is_rejected(client: TestClient) -> None:  # noqa: F811
-    assert client.delete("/api/v1/archive/items", headers=H).status_code in {400, 422}
-    too_many = "&".join(f"ids=id{i}" for i in range(501))
-    assert client.delete(f"/api/v1/archive/items?{too_many}", headers=H).status_code in {400, 422}
+    assert _purge(client, []).status_code == 422
+    assert client.post(PURGE, json={}, headers=H).status_code == 422
+    assert _purge(client, [f"id{i}" for i in range(501)]).status_code == 422
+
+
+def test_five_hundred_ids_travel_in_the_body_not_the_url(client: TestClient) -> None:  # noqa: F811
+    # 500 ids in a query string made a 15 KB request line, over nginx's default 8 KB buffer.
+    item = _archived(client)
+    ids = [item] + [f"01NOSUCHITEM{i:014d}" for i in range(499)]
+    r = _purge(client, ids)
+    assert r.status_code == 200 and r.json()["deleted"] == [item]
+    assert len(r.json()["skipped"]) == 499
+
+
+def test_the_old_delete_by_query_is_gone(client: TestClient) -> None:  # noqa: F811
+    item = _archived(client)
+    assert client.delete(f"/api/v1/archive/items?ids={item}", headers=H).status_code == 404
+    assert not _gone(client, item)
 
 
 def test_emptying_the_archive_needs_the_exact_phrase(client: TestClient) -> None:  # noqa: F811
@@ -96,16 +116,13 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
     token = asyncio.run(
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
-    r = client.delete(
-        f"/api/v1/archive/items?ids={item}",
-        headers={**H, "Authorization": f"Bearer {token}"},
-    )
+    r = client.post(PURGE, json={"ids": [item]}, headers={**H, "Authorization": f"Bearer {token}"})
     assert r.status_code == 403 and not _gone(client, item)
 
 
 def test_deleting_leaves_a_purge_entry_in_the_activity_log(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    _purge(client, [item])
     events = client.get("/api/v1/changes?limit=20", headers=H).json()["items"]
     assert any(e["op"] == "purge_item" and e["item_id"] == item for e in events)
 
@@ -204,7 +221,7 @@ def test_one_file_that_cannot_be_removed_does_not_stop_the_others(
 
     monkeypatch.setattr(Path, "unlink", unlink)
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
-    r = client.delete(f"/api/v1/archive/items?ids={item}", headers=H)
+    r = _purge(client, [item])
     assert r.status_code == 200 and r.json()["deleted"] == [item]
     assert sorted(files.iterdir()) == [locked]
     assert "attachment_unlink_failed" in caplog.text

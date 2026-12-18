@@ -32,7 +32,7 @@ internal object Endpoints {
     const val LINKS = "$API/links"
     const val COMMENTS = "$API/comments"
     const val DEPENDENCIES = "$API/dependencies"
-    const val ARCHIVE_ITEMS = "$API/archive/items"
+    const val ARCHIVE_PURGE = "$API/archive/purge"
     const val ARCHIVE = "$API/archive"
 
     const val FIND_ITEMS = "$API/queries/find-items"

@@ -1,7 +1,6 @@
 DELETE /api/v1/agent-chats/messages/{message_id}
 DELETE /api/v1/agents/{agent_id}
 DELETE /api/v1/archive
-DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
 DELETE /api/v1/dependencies
 DELETE /api/v1/items/{item_id}/comments/{comment_id}
@@ -177,6 +176,7 @@ POST /api/v1/agents/{agent_id}/restart
 POST /api/v1/agents/{agent_id}/start
 POST /api/v1/agents/{agent_id}/stop
 POST /api/v1/agents/{agent_id}/stop-answer
+POST /api/v1/archive/purge
 POST /api/v1/changes/accept-all
 POST /api/v1/changes/{change_id}/accept
 POST /api/v1/changes/{change_id}/restore

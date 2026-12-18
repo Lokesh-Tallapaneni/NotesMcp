@@ -95,7 +95,7 @@
     },
     archive: {
       empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },
-      remove: function (ids) { return send("DELETE", "/archive/items?" + query({ ids: ids })); }
+      remove: function (ids) { return post("/archive/purge", { ids: ids }); }
     },
     attachments: {
       forItem: function (itemId) { return allPages("/items/" + enc(itemId) + "/attachments", {}, 500); },

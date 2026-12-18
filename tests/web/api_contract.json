@@ -24,16 +24,6 @@
     "skipped"
    ]
   },
-  "DELETE /api/v1/archive/items": {
-   "params": [
-    "query:ids"
-   ],
-   "body": [],
-   "response": [
-    "deleted",
-    "skipped"
-   ]
-  },
   "DELETE /api/v1/attachments/{attachment_id}": {
    "params": [
     "path:attachment_id*"
@@ -2277,6 +2267,16 @@
     "switches_live",
     "workdir",
     "working_since"
+   ]
+  },
+  "POST /api/v1/archive/purge": {
+   "params": [],
+   "body": [
+    "ids*"
+   ],
+   "response": [
+    "deleted",
+    "skipped"
    ]
   },
   "POST /api/v1/changes/accept-all": {

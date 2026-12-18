@@ -165,7 +165,7 @@ def test_purging_an_item_removes_its_comments(client: TestClient) -> None:  # no
         client, f"/api/v1/items/{item}/comments", json={"body": "Gone"}, headers=H
     ).json()["id"]
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
-    assert client.delete(f"/api/v1/archive/items?ids={item}", headers=H).status_code == 200
+    assert client.post("/api/v1/archive/purge", json={"ids": [item]}, headers=H).status_code == 200
     assert asyncio.run(client.app.state.service.cache.get_kept_comment(cid)) is None
 
 

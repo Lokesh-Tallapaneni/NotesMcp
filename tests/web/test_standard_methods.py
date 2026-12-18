@@ -99,18 +99,18 @@ def test_put_sets_the_sign_in_password(authed_client: TestClient) -> None:
     assert bad.status_code == 422 and bad.json()["details"]["field"] == "confirm"
 
 
-def test_archive_items_are_deleted_by_repeated_ids(client: TestClient) -> None:
+def test_archive_items_are_deleted_by_a_list_of_ids(client: TestClient) -> None:
     a, b = _archived(client, "A"), _archived(client, "B")
-    r = client.delete(f"{API}/archive/items?{urlencode([('ids', a), ('ids', b)])}", headers=H)
+    r = client.post(f"{API}/archive/purge", json={"ids": [a, b]}, headers=H)
     assert r.status_code == 200 and r.json() == {"deleted": [a, b], "skipped": []}
     assert client.get(f"{API}/items/{a}", headers=H).status_code == 404
 
 
 def test_archive_items_needs_ids_and_caps_them(client: TestClient) -> None:
-    none = client.delete(f"{API}/archive/items", headers=H)
+    none = client.post(f"{API}/archive/purge", json={"ids": []}, headers=H)
     assert none.status_code == 422 and none.json()["details"]["field"] == "ids"
-    many = urlencode([("ids", f"id{i}") for i in range(501)])
-    assert client.delete(f"{API}/archive/items?{many}", headers=H).status_code == 422
+    many = [f"id{i}" for i in range(501)]
+    assert client.post(f"{API}/archive/purge", json={"ids": many}, headers=H).status_code == 422
 
 
 def test_delete_archive_empties_it_only_with_the_confirmation(client: TestClient) -> None:
@@ -127,7 +127,8 @@ def test_delete_archive_routes_need_admin(client: TestClient) -> None:
     assert (
         client.delete(f"{API}/archive?confirm=EMPTY%20ARCHIVE", headers=headers).status_code == 403
     )
-    assert client.delete(f"{API}/archive/items?ids=x", headers=headers).status_code == 403
+    purge = client.post(f"{API}/archive/purge", json={"ids": ["x"]}, headers=headers)
+    assert purge.status_code == 403
 
 
 def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:

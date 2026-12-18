@@ -92,7 +92,7 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
     assert names(spec, "/saved-views", "post") == {"id", "scope", "name", "state", "dropped"}
     assert names(spec, "/saved-views/{view_id}", "delete") == set()
     assert names(spec, "/archive", "delete") == {"deleted", "skipped"}
-    assert names(spec, "/archive/items", "delete") == {"deleted", "skipped"}
+    assert names(spec, "/archive/purge", "post") == {"deleted", "skipped"}
     assert names(spec, "/sources/sync-rules") == {
         "interval_secs",
         "background_sync",

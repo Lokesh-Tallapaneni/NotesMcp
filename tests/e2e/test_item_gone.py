@@ -45,7 +45,7 @@ def _gone(seeded: Seeded) -> dict[str, Any]:
         page.evaluate(f"location.href = '/item/{made}'")
         expect(page.locator("#title")).to_have_value("Short-lived")
         page.request.patch(f"{base}/api/v1/items/{made}", data={"archived": True}, headers=HDR)
-        page.request.delete(f"{base}/api/v1/archive/items?ids={made}", headers=HDR)
+        page.request.post(f"{base}/api/v1/archive/purge", data={"ids": [made]}, headers=HDR)
         page.evaluate("NM.live.refreshAll()")  # what a live change does
         expect(page.locator("#gone")).to_contain_text("This item no longer exists")
         out["after_delete"] = page.locator("#gone #go-back").inner_text()

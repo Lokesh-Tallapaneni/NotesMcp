@@ -170,5 +170,5 @@ def test_ids_sent_as_one_comma_list_are_refused_not_matched_to_nothing(client: T
 
 
 def test_purging_by_a_comma_list_is_refused(client: TestClient) -> None:  # noqa: F811
-    r = client.delete("/api/v1/archive/items?ids=a,b", headers=H)
+    r = client.post("/api/v1/archive/purge", json={"ids": "a,b"}, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == "ids"
