@@ -80,7 +80,7 @@ async def get_review(
         "next_cursor is null (stable while others edit). "
         "The Inbox is no_project=true&has_due=false; "
         "tag_ids are ids from list_tags, tags are names. "
-        "compact=true: short bodies; with_total: `total`; with_status: task statuses; "
+        "compact=false: full bodies; with_total: `total`; with_status: task statuses; "
         "with_made_by: `made_by`, the agent behind each item an agent made.\n"
         "Two lookups, each alone (filters with them are a 422; with_ flags apply):\n"
         "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
@@ -104,7 +104,7 @@ async def find_items(
     order: Order = "desc",
     source: str | None = None,
     cursor: str | None = None,
-    compact: bool = False,
+    compact: bool = True,
     no_project: bool = False,
     assigned_to_me: bool | None = None,
     updated_before: str | None = None,
@@ -132,12 +132,13 @@ async def find_items(
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Find items by words in their title, body, tags or project: every word must match "
-        "(`a OR b`, `NOT c`; `#123` is an item number, `tag:x` and `is:open` narrow it), best "
-        "match first, with a `snippet` per item, `searched_sources` and `did_you_mean`. "
-        "remote: auto also asks the providers when nothing here matches, always asks them "
-        "anyway, off never; their unsynced results are `remote_hits` (bring one in with "
-        "import_item (full toolset only)). sort: best, updated (last edit) or due (soonest; "
-        "paging keeps it). Paging: cursor=next_cursor until it is null. No `total`."
+        "(`a OR b`, `NOT c`; `#123` is item 123, `tag:x` and `is:open` narrow it), best "
+        "first, with a `snippet` each, `searched_sources` and `did_you_mean`. "
+        "remote: auto asks the providers when nothing here matches, always asks too, "
+        "off never; their unsynced results are `remote_hits` (bring one in with "
+        "import_item (full toolset only)). sort: best, updated or due (soonest; paging keeps "
+        "it). Paging: cursor=next_cursor until it is null. No `total`. Bodies are previews "
+        "unless compact=false."
     ),
 )
 async def search_items(
@@ -148,7 +149,7 @@ async def search_items(
     cursor: str | None = None,
     remote: RemoteMode = "auto",
     sort: SearchSort = "best",
-    compact: bool = False,
+    compact: bool = True,
 ) -> ItemsListResponse:
     """Items matching the words ``q``, best match first, a page at a time."""
     found = await item_queries.search_items(

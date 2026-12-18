@@ -104,10 +104,9 @@ def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:
 def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
     long_body = "x" * 5000
     client.post("/api/v1/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
-    full = client.get("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
-    compact = client.get("/api/v1/queries/find-items?compact=true", headers=HEADERS).json()[
-        "items"
-    ][0]
+    whole = client.get("/api/v1/queries/find-items?compact=false", headers=HEADERS)
+    full = whole.json()["items"][0]
+    compact = client.get("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
     assert len(full["body"]) == 5000 and full["body_truncated"] is False
     assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
     found = client.get("/api/v1/queries/search?q=big&compact=true", headers=HEADERS).json()[
