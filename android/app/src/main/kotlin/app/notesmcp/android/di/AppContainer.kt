@@ -10,7 +10,7 @@ import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.lock.AppPin
-import app.notesmcp.android.core.lock.SharedPrefsPinStore
+import app.notesmcp.android.core.lock.EncryptedPinStore
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
@@ -242,7 +242,7 @@ class AppContainer(context: Context) {
 
     /** The app's own PIN, for a phone with no screen lock. */
     val appPin: AppPin = AppPin(
-        SharedPrefsPinStore(context.getSharedPreferences("app_pin", Context.MODE_PRIVATE)),
+        EncryptedPinStore(context),
         clock
     )
 

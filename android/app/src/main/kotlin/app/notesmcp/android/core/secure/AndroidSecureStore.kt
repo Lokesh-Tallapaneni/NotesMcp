@@ -2,12 +2,6 @@ package app.notesmcp.android.core.secure
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import app.notesmcp.android.core.logging.AppLog
-import java.io.IOException
-import java.security.GeneralSecurityException
-import java.security.KeyStore
 
 private const val FILE_NAME = "notesmcp_session"
 private const val KEY_URL = "server_url"
@@ -21,42 +15,13 @@ private const val KEY_INSECURE = "allow_insecure"
 private const val KEY_IDEMPOTENCY = "idempotency_days"
 private const val KEY_INSTANCE = "instance_id"
 private const val NO_DAYS = -1
-private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
 /**
- * [SecureStore] on EncryptedSharedPreferences (AES-256, master key in the Android Keystore).
- *
- * A file this Keystore cannot open (a damaged key, or a file from another phone) is deleted with
- * its key, so the app starts signed out instead of crashing at every launch.
+ * [SecureStore] on [EncryptedPrefs]. A saved sign-in this phone cannot open is dropped, so the app starts signed
+ * out instead of crashing at every launch.
  */
 class AndroidSecureStore(private val context: Context) : SecureStore {
-    private val prefs: SharedPreferences by lazy {
-        try {
-            open()
-        } catch (e: GeneralSecurityException) {
-            startOver(e)
-        } catch (e: IOException) {
-            startOver(e)
-        }
-    }
-
-    private fun open(): SharedPreferences {
-        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        return EncryptedSharedPreferences.create(
-            context,
-            FILE_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    private fun startOver(cause: Exception): SharedPreferences {
-        AppLog.warn("the saved sign-in could not be opened (${cause.javaClass.simpleName}); signed out")
-        context.deleteSharedPreferences(FILE_NAME)
-        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
-        return open()
-    }
+    private val prefs: SharedPreferences by lazy { EncryptedPrefs.open(context, FILE_NAME) }
 
     @Volatile
     private var cached: StoredSession? = null

@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Android: the app PIN's record (its hash, salt and wrong-try count) is now kept encrypted with a key in the phone's Keystore, so it cannot be guessed off the phone or reset by editing a file. An existing PIN moves over on first use. A saved sign-in and the PIN now recover separately when one cannot be opened.
+
 - Android: plain http is now also allowed, without the "allow insecure" tick, to IPv6 private addresses (unique-local fc00::/7 and link-local fe80::/10), as it already was for the IPv4 private ranges.
 
 - A webhook receiver's answer is now read only as far as the 500-character excerpt the call log keeps, and asked for uncompressed. A receiver that streams a huge body can no longer make the server buffer all of it on every retry.
