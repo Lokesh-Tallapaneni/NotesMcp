@@ -1,0 +1,209 @@
+{
+  "_about": "Capture lines and what each surface reads in them, from today = Thursday 2026-11-26. The server (core/dates.py parse_when on the phrase), the web capture box (NM.parseCapture) and Android (QuickAddParser) are each tested against this file, so a phrase means one thing everywhere.",
+  "today": "2026-11-26",
+  "captures": [
+    {
+      "text": "Pay rent tomorrow",
+      "title": "Pay rent",
+      "phrase": "tomorrow",
+      "date": "2026-11-27",
+      "priority": null
+    },
+    {
+      "text": "Pay rent tmrw",
+      "title": "Pay rent",
+      "phrase": "tmrw",
+      "date": "2026-11-27",
+      "priority": null
+    },
+    {
+      "text": "Call Sam fri",
+      "title": "Call Sam",
+      "phrase": "fri",
+      "date": "2026-11-27",
+      "priority": null
+    },
+    {
+      "text": "Call Sam next fri",
+      "title": "Call Sam",
+      "phrase": "next fri",
+      "date": "2026-11-27",
+      "priority": null
+    },
+    {
+      "text": "Standup this thursday",
+      "title": "Standup",
+      "phrase": "this thursday",
+      "date": "2026-12-03",
+      "priority": null
+    },
+    {
+      "text": "Plan sprint next week",
+      "title": "Plan sprint",
+      "phrase": "next week",
+      "date": "2026-11-30",
+      "priority": null
+    },
+    {
+      "text": "Renew passport dec 4",
+      "title": "Renew passport",
+      "phrase": "dec 4",
+      "date": "2026-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport 4 dec",
+      "title": "Renew passport",
+      "phrase": "4 dec",
+      "date": "2026-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport december 4th",
+      "title": "Renew passport",
+      "phrase": "december 4th",
+      "date": "2026-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport 4th of december",
+      "title": "Renew passport",
+      "phrase": "4th of december",
+      "date": "2026-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport dec 4 2027",
+      "title": "Renew passport",
+      "phrase": "dec 4 2027",
+      "date": "2027-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport 4 dec 2027",
+      "title": "Renew passport",
+      "phrase": "4 dec 2027",
+      "date": "2027-12-04",
+      "priority": null
+    },
+    {
+      "text": "Renew passport 2026-12-01",
+      "title": "Renew passport",
+      "phrase": "2026-12-01",
+      "date": "2026-12-01",
+      "priority": null
+    },
+    {
+      "text": "Trip jan 5",
+      "title": "Trip",
+      "phrase": "jan 5",
+      "date": "2027-01-05",
+      "priority": null
+    },
+    {
+      "text": "Review nov 26",
+      "title": "Review",
+      "phrase": "nov 26",
+      "date": "2026-11-26",
+      "priority": null
+    },
+    {
+      "text": "Follow up in 3 days",
+      "title": "Follow up",
+      "phrase": "in 3 days",
+      "date": "2026-11-29",
+      "priority": null
+    },
+    {
+      "text": "Follow up in 2 weeks",
+      "title": "Follow up",
+      "phrase": "in 2 weeks",
+      "date": "2026-12-10",
+      "priority": null
+    },
+    {
+      "text": "Fix login !urgent",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "urgent"
+    },
+    {
+      "text": "Fix login !high fri",
+      "title": "Fix login",
+      "phrase": "fri",
+      "date": "2026-11-27",
+      "priority": "high"
+    },
+    {
+      "text": "Fix login !medium",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "medium"
+    },
+    {
+      "text": "Fix login !med",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "medium"
+    },
+    {
+      "text": "Fix login !low",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "low"
+    },
+    {
+      "text": "Fix login p1",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "urgent"
+    },
+    {
+      "text": "Fix login p4",
+      "title": "Fix login",
+      "phrase": null,
+      "date": null,
+      "priority": "low"
+    },
+    {
+      "text": "Ship 5/1",
+      "title": "Ship 5/1",
+      "phrase": null,
+      "date": null,
+      "priority": null
+    },
+    {
+      "text": "Plan this weekend",
+      "title": "Plan this weekend",
+      "phrase": null,
+      "date": null,
+      "priority": null
+    },
+    {
+      "text": "Close end of month",
+      "title": "Close end of month",
+      "phrase": null,
+      "date": null,
+      "priority": null
+    },
+    {
+      "text": "May the force",
+      "title": "May the force",
+      "phrase": null,
+      "date": null,
+      "priority": null
+    },
+    {
+      "text": "Read next weekly report",
+      "title": "Read next weekly report",
+      "phrase": null,
+      "date": null,
+      "priority": null
+    }
+  ]
+}

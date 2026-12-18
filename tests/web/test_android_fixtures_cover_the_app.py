@@ -37,6 +37,7 @@ NOT_AN_ANSWER = {
     "linkify_cases": "shared NM.linkify / Linkify cases",
     "plain_titles": "shared NM.plainTitle / PlainTitle cases",
     "snooze_choices": "shared NM.snoozeChoices / SnoozeChoices cases",
+    "capture_phrases": "shared parse_when / NM.parseCapture / QuickAddParser cases",
     "openapi": "the reviewed OpenAPI document",
     "_seed_ids": "the ids the fixtures were recorded with",
 }
