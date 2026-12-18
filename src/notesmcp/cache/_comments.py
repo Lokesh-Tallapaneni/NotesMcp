@@ -90,9 +90,7 @@ class CommentsMixin(CacheHost):
         if not items:
             return "", []
         records, record_params = fenced_records_sql(self._fence, "target_id")
-        clause = (
-            f" AND ((target_kind = 'item'{items}) OR (target_kind = 'record'{records}))"
-        )
+        clause = f" AND ((target_kind = 'item'{items}) OR (target_kind = 'record'{records}))"
         return clause, [*item_params, *record_params]
 
     async def list_kept_comments(

@@ -93,9 +93,7 @@ def test_closing_input_does_not_wait_behind_a_stuck_write(tmp_path) -> None:
 
 
 _PRINT_ENV = (
-    "import json, os, time\n"
-    "print(json.dumps(dict(os.environ)), flush=True)\n"
-    "time.sleep(30)\n"
+    "import json, os, time\nprint(json.dumps(dict(os.environ)), flush=True)\ntime.sleep(30)\n"
 )
 
 

@@ -1271,6 +1271,7 @@
    "params": [],
    "body": [],
    "response": [
+    "can_delete_data",
     "can_uninstall",
     "checked_at",
     "current",
@@ -3110,6 +3111,7 @@
    "params": [],
    "body": [],
    "response": [
+    "can_delete_data",
     "can_uninstall",
     "checked_at",
     "current",
