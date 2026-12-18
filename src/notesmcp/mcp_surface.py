@@ -1,7 +1,7 @@
 """What the MCP server shows to agents: tool profiles and the documented error codes.
 
 Every tool's schema and description is loaded into every agent session, so the full catalogue
-(about 99 KB; ``scripts/tool_listing_report.py`` measures it) is a real cost for sessions that
+(about 96 KB; ``scripts/tool_listing_report.py`` measures it) is a real cost for sessions that
 only need to read and write notes. The
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
@@ -28,7 +28,7 @@ from notesmcp.core.errors import ConfigError, NotesMCPError, ValidationError
 from notesmcp.core.paths import UI_PREFIX
 from notesmcp.core.ulid import new_ulid
 from notesmcp.mcp_argument_types import argument_slots, check_argument_types
-from notesmcp.security.actions import SERVER_WIDE, actions_for
+from notesmcp.security.actions import SERVER_WIDE, actions_for, tool_actions
 from notesmcp.security.api_keys import key_actor, verify
 from notesmcp.security.errors import SecurityError
 from notesmcp.security.mcp_sessions import LiveMcpSessions
@@ -258,7 +258,7 @@ async def _tool_allowed(tool: Any, _principal: Any, *, core_only: bool) -> bool:
     actor = current_actor()
     if actor is None:
         return True
-    if actor.actions is not None and tool.name not in actor.actions:
+    if actor.actions is not None and not tool_actions(tool.name) & actor.actions:
         return False
     return actor.fence is None or tool.name not in SERVER_WIDE
 

@@ -436,7 +436,7 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 50 tools is about 99 KB,
+Every tool schema is loaded into each agent session (the full set of 46 tools is about 96 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
 `NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (19 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
@@ -444,13 +444,14 @@ List tools accept `compact=true` for a short body preview, and `find_items` page
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
 Structured records (record types a project defines, such as Company, Job and Contact, with typed
-fields, references between records and a unique key) add five tools to the `full` set:
+fields, references between records and a unique key) add four tools to the `full` set:
 `record_types` (what types exist, then one type's fields), `find_records` (small pages of
-compact rows, filters, related records), `write_record` (create, update or upsert on the key) and
-`link_record` (link a record to a note or task) and `bulk_records` (one change to many records of a
+compact rows, filters, related records), `write_record` (create, update or upsert on the key)
+and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
-replaced so it can be put back). A rule break is a `record_invalid` error whose
+replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
+record to a note or task, and `create_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one

@@ -406,11 +406,9 @@ class RecordsMixin(CacheHost):
         )
 
     @writes
-    async def unlink_record_item(self, record_id: str, item_id: str, link_type: str) -> None:
-        await self._db.execute(
-            "DELETE FROM record_item_links WHERE record_id = ? AND item_id = ? AND link_type = ?",
-            (record_id, item_id, link_type),
-        )
+    async def unlink_record_item(self, record_id: str, item_id: str, link_type: str) -> bool:
+        sql = "DELETE FROM record_item_links WHERE record_id = ? AND item_id = ? AND link_type = ?"
+        return await self._db.execute(sql, (record_id, item_id, link_type)) == 1
 
     async def list_record_item_links(self, record_id: str) -> list[dict[str, Any]]:
         sql = (

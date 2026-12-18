@@ -337,6 +337,15 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `a new comment is posted to comments naming its item`() = runTest {
+        reply(201, "{}")
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Comment("Paid", "k1")))
+        val post = server.takeRequest()
+        assertEquals("POST /api/v1/comments", "${post.method} ${post.path}")
+        assertEquals("""{"item_id":"item1","body":"Paid","idempotency_key":"k1"}""", post.body.readUtf8())
+    }
+
+    @Test
     fun `an emptied comment is refused before it is sent`() = runTest {
         val result = editor.perform("item1", ItemAction.EditComment("c1", "  ", "Paid"))
         assertEquals(AppError.Validation("body", "must not be empty"), result.errorOrNull())
@@ -367,7 +376,10 @@ class ItemEditorTest {
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveLink("other")))
         assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.RemoveWaitsOn("blocker")))
         val link = server.takeRequest()
-        assertEquals("DELETE /api/v1/links/me/other/references", "${link.method} ${link.path}")
+        assertEquals(
+            "DELETE /api/v1/links?from_item_id=me&to_item_id=other&link_type=references",
+            "${link.method} ${link.path}"
+        )
         val dependency = server.takeRequest()
         assertEquals("DELETE /api/v1/dependencies/blocker/me", "${dependency.method} ${dependency.path}")
     }
@@ -378,8 +390,8 @@ class ItemEditorTest {
         reply(204, "")
         editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
         editor.perform("me", ItemAction.RemoveLink("other"))
-        assertEquals("/api/v1/links/me/other/mentions", server.takeRequest().path)
-        assertEquals("/api/v1/links/me/other/references", server.takeRequest().path)
+        assertEquals("/api/v1/links?from_item_id=me&to_item_id=other&link_type=mentions", server.takeRequest().path)
+        assertEquals("/api/v1/links?from_item_id=me&to_item_id=other&link_type=references", server.takeRequest().path)
     }
 
     @Test

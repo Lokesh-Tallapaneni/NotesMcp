@@ -24,8 +24,6 @@ DESTRUCTIVE = (
     "delete_tag",
     "delete_link",
     "delete_dependency",
-    "archive_project",
-    "unlink_record",
     "bulk_update_items",
     "write_record",
 )

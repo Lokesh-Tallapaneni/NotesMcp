@@ -25,15 +25,16 @@ class ProjectsApi(private val client: ApiClient) {
         JsonElement.serializer()
     ).map { }
 
-    suspend fun archive(projectId: String): AppResult<Unit> =
-        client.post(Endpoints.projectArchive(projectId), strategy = JsonElement.serializer()).map { }
+    suspend fun archive(projectId: String): AppResult<Unit> = update(projectId, archived(true))
 
     private suspend fun update(projectId: String, fields: JsonElement): AppResult<Unit> =
         client.patch(Endpoints.project(projectId), fields.toString(), JsonElement.serializer()).map { }
 
     /** Restores one project; its archived sub-projects stay archived, and it lands at the top if its parent is gone. */
     suspend fun unarchive(projectId: String): AppResult<UnarchivedProjectDto> =
-        client.post(Endpoints.projectRestore(projectId), strategy = UnarchivedProjectDto.serializer())
+        client.patch(Endpoints.project(projectId), archived(false).toString(), UnarchivedProjectDto.serializer())
+
+    private fun archived(on: Boolean): JsonElement = buildJsonObject { put("archived", JsonPrimitive(on)) }
 
     /** Every project, archived ones included, page after page as the web reads it; the caller keeps the archived. */
     suspend fun withArchived(): AppResult<ProjectListDto> = readAllPages(

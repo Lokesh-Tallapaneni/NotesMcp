@@ -48,7 +48,7 @@ def test_starred_projects_are_the_sidebar_list_in_the_order_starred(
     assert _nav(client) == [("Work", True), ("Home", True)]
     _star(client, work, False)
     assert _nav(client) == [("Home", True)]
-    client.post(f"{P}/projects/{home}/archive", json={}, headers=H)
+    client.patch(f"{P}/projects/{home}", json={"archived": True}, headers=H)
     assert ("Home", True) not in _nav(client), "an archived project leaves the sidebar"
 
 

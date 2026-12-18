@@ -5,12 +5,11 @@ DELETE /api/v1/archive/items
 DELETE /api/v1/attachments/{attachment_id}
 DELETE /api/v1/dependencies/{blocker_id}/{blocked_id}
 DELETE /api/v1/items/{item_id}/comments/{comment_id}
-DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}
+DELETE /api/v1/links
 DELETE /api/v1/projects/{project_id}/people/{person_id}
 DELETE /api/v1/record-history/failures/{failure_id}
 DELETE /api/v1/records/{record_id}
 DELETE /api/v1/records/{record_id}/comments/{comment_id}
-DELETE /api/v1/records/{record_id}/links/{item_id}/{link_type}
 DELETE /api/v1/saved-views/{view_id}
 DELETE /api/v1/settings/api-keys/{prefix}
 DELETE /api/v1/settings/sessions
@@ -182,6 +181,7 @@ POST /api/v1/changes/accept-all
 POST /api/v1/changes/{change_id}/accept
 POST /api/v1/changes/{change_id}/restore
 POST /api/v1/changes/{change_id}/revert
+POST /api/v1/comments
 POST /api/v1/dependencies
 POST /api/v1/items
 POST /api/v1/items/authors
@@ -189,7 +189,6 @@ POST /api/v1/items/bulk
 POST /api/v1/items/import
 POST /api/v1/items/{item_id}/attachments
 POST /api/v1/items/{item_id}/body/task
-POST /api/v1/items/{item_id}/comments
 POST /api/v1/items/{item_id}/comments/{comment_id}/restore
 POST /api/v1/items/{item_id}/duplicate
 POST /api/v1/links
@@ -199,9 +198,7 @@ POST /api/v1/messages/broadcast
 POST /api/v1/messages/peers/me
 POST /api/v1/messages/receive
 POST /api/v1/projects
-POST /api/v1/projects/{project_id}/archive
 POST /api/v1/projects/{project_id}/people
-POST /api/v1/projects/{project_id}/restore
 POST /api/v1/projects/{project_id}/updates
 POST /api/v1/record-types
 POST /api/v1/record-types/{type_id}/archive
@@ -209,9 +206,7 @@ POST /api/v1/records
 POST /api/v1/records/bulk
 POST /api/v1/records/find
 POST /api/v1/records/{record_id}/archive
-POST /api/v1/records/{record_id}/comments
 POST /api/v1/records/{record_id}/comments/{comment_id}/restore
-POST /api/v1/records/{record_id}/links
 POST /api/v1/records/{record_id}/restore
 POST /api/v1/saved-views
 POST /api/v1/settings/api-keys

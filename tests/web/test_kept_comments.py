@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from veloce import TestClient
 
@@ -41,14 +42,23 @@ def _writer(client: TestClient, label: str) -> dict[str, str]:  # noqa: F811
     return {**H, "Authorization": f"Bearer {token}"}
 
 
+def _comment(
+    web: TestClient, thread: str, *, json: dict[str, Any], headers: dict[str, str] = H
+) -> Any:
+    """POST /comments to the item or record whose thread is ``thread`` (…/items/{id}/comments)."""
+    kind, target = thread.split("/")[-3:-1]
+    target_key = "item_id" if kind == "items" else "record_id"
+    return web.post("/api/v1/comments", json={target_key: target, **json}, headers=headers)
+
+
 def _bodies(client: TestClient, path: str) -> list[str]:  # noqa: F811
     return [c["body"] for c in client.get(path, headers=H).json()["items"]]
 
 
 def test_a_local_item_keeps_its_comments_oldest_first(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    first = client.post(f"/api/v1/items/{item}/comments", json={"body": "First"}, headers=H)
-    client.post(f"/api/v1/items/{item}/comments", json={"body": "Second"}, headers=H)
+    first = _comment(client, f"/api/v1/items/{item}/comments", json={"body": "First"}, headers=H)
+    _comment(client, f"/api/v1/items/{item}/comments", json={"body": "Second"}, headers=H)
     assert first.status_code == 201, first.text
     made = first.json()
     assert made["id"] and made["editable"] is True and made["edited"] is False
@@ -63,18 +73,18 @@ def test_a_local_item_keeps_its_comments_oldest_first(client: TestClient) -> Non
 def test_a_retried_comment_with_the_same_key_posts_once(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     path = f"/api/v1/items/{item}/comments"
-    a = client.post(path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
-    b = client.post(path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
+    a = _comment(client, path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
+    b = _comment(client, path, json={"body": "Once", "idempotency_key": "k-1"}, headers=H).json()
     assert a["id"] == b["id"]
     assert _bodies(client, path) == ["Once"]
-    other = client.post(path, json={"body": "Other", "idempotency_key": "k-1"}, headers=H)
+    other = _comment(client, path, json={"body": "Other", "idempotency_key": "k-1"}, headers=H)
     assert other.status_code == 409
 
 
 def test_a_comment_is_edited_deleted_and_restored(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     path = f"/api/v1/items/{item}/comments"
-    cid = client.post(path, json={"body": "Draft"}, headers=H).json()["id"]
+    cid = _comment(client, path, json={"body": "Draft"}, headers=H).json()["id"]
     edited = client.patch(f"{path}/{cid}", json={"body": "Final"}, headers=H).json()
     assert edited["body"] == "Final" and edited["edited"] is True
     assert client.delete(f"{path}/{cid}", headers=H).status_code == 204
@@ -87,9 +97,9 @@ def test_a_comment_is_edited_deleted_and_restored(client: TestClient) -> None:  
 
 def test_a_comment_is_reached_only_through_its_own_item(client: TestClient) -> None:  # noqa: F811
     item, other = _item(client), _item(client, "Other")
-    cid = client.post(f"/api/v1/items/{item}/comments", json={"body": "Mine"}, headers=H).json()[
-        "id"
-    ]
+    cid = _comment(
+        client, f"/api/v1/items/{item}/comments", json={"body": "Mine"}, headers=H
+    ).json()["id"]
     r = client.patch(f"/api/v1/items/{other}/comments/{cid}", json={"body": "x"}, headers=H)
     assert r.status_code == 404
 
@@ -98,7 +108,7 @@ def test_only_the_author_or_the_owner_changes_a_comment(client: TestClient) -> N
     item = _item(client)
     path = f"/api/v1/items/{item}/comments"
     alice, bob = _writer(client, "alice"), _writer(client, "bob")
-    made = client.post(path, json={"body": "From Alice"}, headers=alice).json()
+    made = _comment(client, path, json={"body": "From Alice"}, headers=alice).json()
     assert made["author"] == "alice" and made["author_kind"] == "agent"
     seen_by_bob = client.get(path, headers=bob).json()["items"][0]
     assert seen_by_bob["editable"] is False
@@ -114,9 +124,9 @@ def test_only_the_author_or_the_owner_changes_a_comment(client: TestClient) -> N
 def test_an_empty_or_huge_comment_is_refused(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     path = f"/api/v1/items/{item}/comments"
-    assert client.post(path, json={"body": "   "}, headers=H).status_code == 422
-    assert client.post(path, json={"body": "x" * 16_001}, headers=H).status_code == 422
-    cid = client.post(path, json={"body": "ok"}, headers=H).json()["id"]
+    assert _comment(client, path, json={"body": "   "}, headers=H).status_code == 422
+    assert _comment(client, path, json={"body": "x" * 16_001}, headers=H).status_code == 422
+    cid = _comment(client, path, json={"body": "ok"}, headers=H).json()["id"]
     assert client.patch(f"{path}/{cid}", json={"body": ""}, headers=H).status_code == 422
     assert _bodies(client, path) == ["ok"]
 
@@ -124,7 +134,7 @@ def test_an_empty_or_huge_comment_is_refused(client: TestClient) -> None:  # noq
 def test_a_mention_in_a_kept_comment_finds_the_item(client: TestClient) -> None:  # noqa: F811
     item = _item(client, "Ship it")
     path = f"/api/v1/items/{item}/comments"
-    cid = client.post(path, json={"body": "Ask @[Mira](person:mira)"}, headers=H).json()["id"]
+    cid = _comment(client, path, json={"body": "Ask @[Mira](person:mira)"}, headers=H).json()["id"]
 
     def found() -> list[str]:
         r = client.get("/api/v1/queries/find-items?q=mention:mira", headers=H).json()
@@ -138,7 +148,7 @@ def test_a_mention_in_a_kept_comment_finds_the_item(client: TestClient) -> None:
 def test_a_record_keeps_comments_until_it_is_deleted(client: TestClient) -> None:  # noqa: F811
     record = _record(client)
     path = f"/api/v1/records/{record}/comments"
-    made = client.post(path, json={"body": "Called them"}, headers=H)
+    made = _comment(client, path, json={"body": "Called them"}, headers=H)
     assert made.status_code == 201, made.text
     cid = made.json()["id"]
     assert client.patch(f"{path}/{cid}", json={"body": "Called twice"}, headers=H).json()["edited"]
@@ -151,9 +161,9 @@ def test_a_record_keeps_comments_until_it_is_deleted(client: TestClient) -> None
 
 def test_purging_an_item_removes_its_comments(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    cid = client.post(f"/api/v1/items/{item}/comments", json={"body": "Gone"}, headers=H).json()[
-        "id"
-    ]
+    cid = _comment(
+        client, f"/api/v1/items/{item}/comments", json={"body": "Gone"}, headers=H
+    ).json()["id"]
     client.patch(f"/api/v1/items/{item}", json={"archived": True}, headers=H)
     assert client.delete(f"/api/v1/archive/items?ids={item}", headers=H).status_code == 200
     assert asyncio.run(client.app.state.service.cache.get_kept_comment(cid)) is None
@@ -162,8 +172,8 @@ def test_purging_an_item_removes_its_comments(client: TestClient) -> None:  # no
 def test_the_export_carries_kept_comments_but_not_deleted_ones(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     path = f"/api/v1/items/{item}/comments"
-    client.post(path, json={"body": "Keep me"}, headers=H)
-    gone = client.post(path, json={"body": "Drop me"}, headers=H).json()["id"]
+    _comment(client, path, json={"body": "Keep me"}, headers=H)
+    gone = _comment(client, path, json={"body": "Drop me"}, headers=H).json()["id"]
     client.delete(f"{path}/{gone}", headers=H)
     body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert body["export_version"] == 3
@@ -173,7 +183,7 @@ def test_the_export_carries_kept_comments_but_not_deleted_ones(client: TestClien
 
 def _post_comments(client: TestClient, path: str, count: int) -> None:  # noqa: F811
     for n in range(1, count + 1):
-        assert client.post(path, json={"body": f"c{n}"}, headers=H).status_code == 201
+        assert _comment(client, path, json={"body": f"c{n}"}, headers=H).status_code == 201
 
 
 def test_a_long_thread_pages_back_to_its_first_comment(client: TestClient) -> None:  # noqa: F811

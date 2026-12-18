@@ -61,7 +61,8 @@ def _job_world(client: TestClient) -> dict[str, str]:  # noqa: F811
         {"title": "Backend Engineer", "company": company, "contacts": [contact]},
     )
     note = client.post("/api/v1/items", json={"title": "Interview notes"}, headers=H).json()["id"]
-    client.post(f"/api/v1/records/{company}/links", json={"item_id": note}, headers=H)
+    link = {"from_record_id": company, "to_item_id": note}
+    client.post("/api/v1/links", json=link, headers=H)
     return {"project": project, "company": company, "contact": contact, "job": job, "note": note}
 
 

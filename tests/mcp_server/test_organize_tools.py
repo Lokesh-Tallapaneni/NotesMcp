@@ -56,11 +56,32 @@ async def test_rename_and_move_project(server_and_service) -> None:  # type: ign
     assert moved["parent_id"] is None and moved["name"] == "C2"
 
 
-async def test_archive_project(server_and_service) -> None:  # type: ignore[no-untyped-def]
+async def test_update_project_archives_and_restores(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, _svc = server_and_service
     p = await mcp_call(server, "create_project", name="P")
-    archived = await mcp_call(server, "archive_project", project_id=p["id"])
+    archived = await mcp_call(server, "update_project", project_id=p["id"], archived=True)
     assert archived["id"] == p["id"] and archived["archived"] is True
+    restored = await mcp_call(server, "update_project", project_id=p["id"], archived=False)
+    assert restored["archived"] is False and restored["moved_to_root"] is False
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"archived": None}, "true archives"),
+        ({"archived": True, "name": "Q"}, "on its own"),
+    ],
+    ids=["null", "with-a-rename"],
+)
+async def test_update_project_archived_is_checked(  # type: ignore[no-untyped-def]
+    server_and_service, fields: dict[str, object], reason: str
+) -> None:
+    server, _svc = server_and_service
+    p = await mcp_call(server, "create_project", name="P")
+    with pytest.raises(McpToolError) as raised:
+        await mcp_call(server, "update_project", project_id=p["id"], **fields)
+    assert raised.value.code == "validation" and reason in raised.value.message
+    assert (await mcp_call(server, "get_project", project_id=p["id"]))["archived"] is False
 
 
 async def test_list_projects(server_and_service) -> None:  # type: ignore[no-untyped-def]

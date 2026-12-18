@@ -163,12 +163,20 @@ def test_archive_record_and_link_it_to_a_note(client: TestClient) -> None:  # no
     project = _jobs(client)
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]
     note = client.post("/api/v1/items", json={"title": "Interview notes"}, headers=H).json()["id"]
-    link = f"/api/v1/records/{company}/links"
-    made = client.post(link, json={"item_id": note}, headers=H)
+    made = client.post(
+        "/api/v1/links", json={"from_record_id": company, "to_item_id": note}, headers=H
+    )
     assert made.status_code == 201
-    assert made.json() == {"record_id": company, "item_id": note, "link_type": "related_to"}
-    assert client.delete(f"{link}/{note}/related_to", headers=H).status_code == 204
-    assert client.delete(f"{link}/{note}/swap", headers=H).status_code == 422
+    assert made.json() == {
+        "from_item_id": None,
+        "from_record_id": company,
+        "to_item_id": note,
+        "link_type": "related_to",
+    }
+    link = f"/api/v1/links?from_record_id={company}&to_item_id={note}"
+    assert client.delete(f"{link}&link_type=related_to", headers=H).status_code == 204
+    assert client.delete(f"{link}&link_type=related_to", headers=H).status_code == 404
+    assert client.delete(f"{link}&link_type=swap", headers=H).status_code == 422
     archived = client.post(f"/api/v1/records/{company}/archive", headers=H)
     assert archived.status_code == 200
     assert _find(client, project, "Company").json()["total"] == 0

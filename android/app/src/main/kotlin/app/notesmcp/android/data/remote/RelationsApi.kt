@@ -14,7 +14,11 @@ class RelationsApi(private val client: ApiClient) {
         postJson(Endpoints.LINKS, LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, DEFAULT_LINK_TYPE))
 
     suspend fun removeLink(fromId: String, toId: String, type: String): AppResult<Unit> =
-        delete(Endpoints.link(fromId, toId, type))
+        client.delete(
+            Endpoints.LINKS,
+            listOf("from_item_id" to fromId, "to_item_id" to toId, "link_type" to type),
+            JsonElement.serializer()
+        ).map { }
 
     /** [blockerId] must be finished before [blockedId] can be. */
     suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =

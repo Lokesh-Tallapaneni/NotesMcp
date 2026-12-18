@@ -24,10 +24,12 @@ from notesmcp.services._shared import (
 
 @dataclass(frozen=True, slots=True)
 class ProjectWithTarget:
-    """A project and its target date (ISO, or None)."""
+    """A project and its target date (ISO, or None); ``moved_to_root`` when a restore had to
+    bring it back at the top level."""
 
     project: Project
     target_at: str | None
+    moved_to_root: bool = False
 
 
 async def get_project(agg: AggregatorService, project_id: str) -> ProjectWithTarget:
@@ -52,11 +54,15 @@ async def update_project(
     parent_id: str | None,
     target: str | None,
     expected_updated_at: datetime | None,
+    archived: bool | None = None,
 ) -> ProjectWithTarget:
     """Apply a merge patch: only the ``sent`` fields change, and ``null`` clears one.
 
     Every value is checked before anything is written; name and parent change in one write.
+    ``archived`` archives (true) or restores (false) the project, and is sent on its own.
     """
+    if "archived" in sent:
+        return await _set_archived(agg, project_id, sent, archived, expected_updated_at)
     if "name" in sent and name is None:
         raise ValidationError(field="name", reason="a project needs a name")
     if parent_id == "":
@@ -79,6 +85,34 @@ async def update_project(
     if "target" in sent:
         return ProjectWithTarget(project, await project_updates.set_target(agg, project_id, target))
     return ProjectWithTarget(project, await project_updates.target_of(agg, project_id))
+
+
+async def _set_archived(
+    agg: AggregatorService,
+    project_id: str,
+    sent: Collection[str],
+    archived: bool | None,
+    expected_updated_at: datetime | None,
+) -> ProjectWithTarget:
+    if archived is None:
+        raise ValidationError(
+            field="archived", reason="true archives the project, false restores it"
+        )
+    if set(sent) & {"name", "parent_id", "target"}:
+        raise ValidationError(
+            field="archived", reason="archive or restore on its own, not with other changes"
+        )
+    moved_to_root = False
+    if archived:
+        project = await agg.archive_project(
+            ProjectId(project_id), expected_updated_at=expected_updated_at
+        )
+    else:
+        project, moved_to_root = await agg.unarchive_project(
+            ProjectId(project_id), expected_updated_at=expected_updated_at
+        )
+    target_at = await project_updates.target_of(agg, project_id)
+    return ProjectWithTarget(project, target_at, moved_to_root)
 
 
 class ProjectStar(TypedDict):

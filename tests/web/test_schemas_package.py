@@ -97,7 +97,7 @@ FORMER_NAMES = [
     "ProjectCountsResponse",
     "ProjectNoteResponse",
     "ProjectResponse",
-    "ProjectRestoreResponse",
+    "ProjectEditResponse",
     "ProjectTallyResponse",
     "ProjectTaskFiguresResponse",
     "ProjectUpdateResponse",

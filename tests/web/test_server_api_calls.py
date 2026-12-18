@@ -82,14 +82,14 @@ def test_projects_are_resources() -> None:
         "body": {"name": "Q"},
     }
     assert one("NM.server.projects.archive('p1')") == {
-        "path": "/api/v1/projects/p1/archive",
-        "method": None,
-        "body": {},
+        "path": "/api/v1/projects/p1",
+        "method": "PATCH",
+        "body": {"archived": True},
     }
     assert one("NM.server.projects.restore('p1')") == {
-        "path": "/api/v1/projects/p1/restore",
-        "method": None,
-        "body": {},
+        "path": "/api/v1/projects/p1",
+        "method": "PATCH",
+        "body": {"archived": False},
     }
 
 
@@ -110,7 +110,7 @@ def test_dependencies_and_links_are_created_and_deleted() -> None:
         "body": {"from_item_id": "a", "to_item_id": "b", "link_type": None},
     }
     assert one("NM.server.links.remove('a', 'b', 'implements')") == {
-        "path": "/api/v1/links/a/b/implements",
+        "path": "/api/v1/links?from_item_id=a&to_item_id=b&link_type=implements",
         "method": "DELETE",
         "body": None,
     }

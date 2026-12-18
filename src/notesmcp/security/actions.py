@@ -1,8 +1,10 @@
 """Named actions a key may be limited to, grouped the way the key dialog shows them.
 
-An action is a route's function name, which is also its MCP tool name. Completing and archiving
-an item are their own actions, though they are fields of ``update_item`` and ``bulk_update_items``,
-so a key may be trusted with them alone, and a key without them cannot use those fields.
+An action is a route's function name, which is also its MCP tool name. Some arguments make a call
+another action: completing and archiving an item are fields of ``update_item`` and
+``bulk_update_items``, archiving a project a field of ``update_project``, and linking a record is
+``create_link`` or ``delete_link`` from a record. Those are actions of their own, so a key may be
+trusted with them alone, and a key without them cannot make that call.
 """
 
 from __future__ import annotations
@@ -17,6 +19,13 @@ if TYPE_CHECKING:
 
 COMPLETE_ITEM: Final = "complete_item"
 ARCHIVE_ITEM: Final = "archive_item"
+ARCHIVE_PROJECT: Final = "archive_project"
+LINK_RECORD: Final = "link_record"
+UNLINK_RECORD: Final = "unlink_record"
+# Actions that are an argument of a route rather than a route of their own.
+ARGUMENT_ACTIONS: Final[frozenset[str]] = frozenset(
+    {COMPLETE_ITEM, ARCHIVE_ITEM, ARCHIVE_PROJECT, LINK_RECORD, UNLINK_RECORD}
+)
 
 # Server-wide things a key fenced to some projects can neither see nor use.
 SERVER_WIDE: Final[frozenset[str]] = frozenset(
@@ -186,23 +195,22 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "complete": frozenset({COMPLETE_ITEM}),
     "comments": frozenset(
         {
-            "comment_record",
             "create_comment",
             "delete_comment",
             "delete_record_comment",
-            "edit_comment",
-            "edit_record_comment",
             "restore_comment",
             "restore_record_comment",
+            "update_comment",
+            "update_record_comment",
         }
     ),
     "records_data": frozenset(
         {
             "bulk_records",
             "dismiss_record_failure",
-            "link_record",
+            LINK_RECORD,
             "restore_record",
-            "unlink_record",
+            UNLINK_RECORD,
             "write_record",
         }
     ),
@@ -217,12 +225,11 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "archive_delete": frozenset(
         {
             ARCHIVE_ITEM,
-            "archive_project",
+            ARCHIVE_PROJECT,
             "archive_record",
             "delete_attachment",
             "delete_record",
             "delete_tag",
-            "restore_project",
         }
     ),
     "messaging": frozenset(
@@ -251,9 +258,17 @@ GROUP_LABELS: Final[dict[str, str]] = {
     "messaging": "Messaging",
 }
 
-# update_item fields that need their own action, and the fields any edit may carry.
-_FIELD_ACTIONS: Final = {"done": COMPLETE_ITEM, "force": COMPLETE_ITEM, "archived": ARCHIVE_ITEM}
-_ANY_EDIT: Final = frozenset({"item_id", "expected_updated_at"})
+# Fields of an update route that need their own action, and the fields any edit may carry.
+_FIELD_ACTIONS: Final[dict[str, dict[str, str]]] = {
+    "update_item": {"done": COMPLETE_ITEM, "force": COMPLETE_ITEM, "archived": ARCHIVE_ITEM},
+    "update_project": {"archived": ARCHIVE_PROJECT},
+}
+_ANY_EDIT: Final = frozenset({"item_id", "project_id", "expected_updated_at"})
+# A route aimed at a record by this argument is the record's action instead of its own.
+_TARGET_ACTIONS: Final[dict[str, tuple[str, str]]] = {
+    "create_link": ("from_record_id", LINK_RECORD),
+    "delete_link": ("from_record_id", UNLINK_RECORD),
+}
 _BULK_ACTIONS: Final = {
     "complete": COMPLETE_ITEM,
     "reopen": COMPLETE_ITEM,
@@ -279,17 +294,33 @@ def expand_groups(groups: Iterable[str]) -> frozenset[str]:
 
 def actions_for(name: str, arguments: Mapping[str, Any]) -> frozenset[str]:
     """Every action a call to route ``name`` with ``arguments`` needs."""
-    if name == "update_item":
+    if name in _FIELD_ACTIONS:
+        own = _FIELD_ACTIONS[name]
         fields = set(arguments) - _ANY_EDIT
-        needed = {_FIELD_ACTIONS[f] for f in fields if f in _FIELD_ACTIONS}
-        if fields - _FIELD_ACTIONS.keys() or not fields:
+        needed = {own[f] for f in fields if f in own}
+        if fields - own.keys() or not fields:
             needed.add(name)
         return frozenset(needed)
+    if name in _TARGET_ACTIONS:
+        argument, action = _TARGET_ACTIONS[name]
+        return frozenset({action if arguments.get(argument) is not None else name})
     if name == "bulk_update_items":
         return frozenset({_BULK_ACTIONS.get(str(arguments.get("action")), name)})
     if name == "bulk_records":
         return frozenset({_BULK_RECORD_ACTIONS.get(str(arguments.get("action")), name)})
     return frozenset({name})
+
+
+def tool_actions(name: str) -> frozenset[str]:
+    """Every action a call to route ``name`` can need: holding any of them shows the tool."""
+    own = set(_FIELD_ACTIONS.get(name, {}).values())
+    if name in _TARGET_ACTIONS:
+        own.add(_TARGET_ACTIONS[name][1])
+    if name == "bulk_update_items":
+        own.update(_BULK_ACTIONS.values())
+    if name == "bulk_records":
+        own.update(_BULK_RECORD_ACTIONS.values())
+    return frozenset({name, *own})
 
 
 def all_action_names(app: Veloce) -> frozenset[str]:
@@ -299,16 +330,21 @@ def all_action_names(app: Veloce) -> frozenset[str]:
         for _method, path, info in app.iter_routes(include_hidden=True)
         if (info.path_template or path).startswith(f"{API_PREFIX}/")
     }
-    return frozenset(names | {COMPLETE_ITEM, ARCHIVE_ITEM})
+    return frozenset(names | ARGUMENT_ACTIONS)
 
 
 __all__ = [
     "ACTION_GROUPS",
     "ARCHIVE_ITEM",
+    "ARCHIVE_PROJECT",
+    "ARGUMENT_ACTIONS",
     "COMPLETE_ITEM",
     "GROUP_LABELS",
+    "LINK_RECORD",
     "SERVER_WIDE",
+    "UNLINK_RECORD",
     "actions_for",
     "all_action_names",
     "expand_groups",
+    "tool_actions",
 ]

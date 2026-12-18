@@ -47,7 +47,9 @@ def test_a_link_made_by_hand_can_still_be_removed(client: TestClient) -> None:  
     target = _make(client, "Target page")
     source = _make(client, "Source", body="see [[Target page]]")
     _link(client, source, target)
-    gone = client.delete(f"/api/v1/links/{source}/{target}/references", headers=H)
+    gone = client.delete(
+        f"/api/v1/links?from_item_id={source}&to_item_id={target}&link_type=references", headers=H
+    )
     assert gone.status_code == 204
     assert _outgoing(client, source) == []
 

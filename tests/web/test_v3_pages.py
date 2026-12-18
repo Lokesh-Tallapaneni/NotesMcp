@@ -210,7 +210,7 @@ def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F
     client.patch(f"/api/v1/projects/{created['id']}", json={"name": "Beta"})
     names = [p["name"] for p in client.get("/api/v1/projects").json()["items"]]
     assert names == ["Beta"]
-    client.post(f"/api/v1/projects/{created['id']}/archive")
+    client.patch(f"/api/v1/projects/{created['id']}", json={"archived": True})
     assert client.get("/api/v1/projects").json()["items"] == []
     everything = client.get("/api/v1/projects?include_archived=true").json()
     assert everything["items"][0]["archived"] is True

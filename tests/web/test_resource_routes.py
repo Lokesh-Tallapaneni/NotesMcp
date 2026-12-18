@@ -63,9 +63,9 @@ def test_a_project_is_created_changed_archived_and_restored(client: TestClient) 
     assert renamed.json()["parent_id"] == pid
     root = client.patch(f"/api/v1/projects/{cid}", json={"parent_id": None}, headers=H)
     assert root.json()["parent_id"] is None and root.json()["name"] == "Renamed"
-    archived = client.post(f"/api/v1/projects/{cid}/archive", headers=H)
+    archived = client.patch(f"/api/v1/projects/{cid}", json={"archived": True}, headers=H)
     assert archived.status_code == 200 and archived.json()["archived"] is True
-    restored = client.post(f"/api/v1/projects/{cid}/restore", headers=H)
+    restored = client.patch(f"/api/v1/projects/{cid}", json={"archived": False}, headers=H)
     assert restored.status_code == 200 and restored.json()["archived"] is False
 
 
@@ -85,7 +85,7 @@ def test_a_project_patch_clears_only_with_null(
 def test_an_empty_project_patch_changes_nothing(client: TestClient) -> None:
     made = client.post("/api/v1/projects", json={"name": "P"}, headers=H).json()
     r = client.patch(f"/api/v1/projects/{made['id']}", json={}, headers=H)
-    assert r.status_code == 200 and r.json() == made
+    assert r.status_code == 200 and r.json() == {**made, "moved_to_root": False}
 
 
 def test_a_dependency_is_created_and_deleted(client: TestClient) -> None:
@@ -101,10 +101,17 @@ def test_a_link_is_created_and_deleted(client: TestClient) -> None:
     a, b = _task(client, "a"), _task(client, "b")
     body = {"from_item_id": a, "to_item_id": b, "link_type": "implements"}
     made = client.post("/api/v1/links", json=body, headers=H)
-    assert made.status_code == 201 and made.json() == body
-    gone = client.delete(f"/api/v1/links/{a}/{b}/implements", headers=H)
+    assert made.status_code == 201 and made.json() == {**body, "from_record_id": None}
+    gone = client.delete(
+        f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=implements", headers=H
+    )
     assert gone.status_code == 204
-    assert client.delete(f"/api/v1/links/{a}/{b}/implements", headers=H).status_code == 404
+    assert (
+        client.delete(
+            f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=implements", headers=H
+        ).status_code
+        == 404
+    )
 
 
 def test_a_link_type_is_given_or_left_out_never_empty(client: TestClient) -> None:

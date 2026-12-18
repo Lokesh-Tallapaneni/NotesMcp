@@ -33,7 +33,6 @@ from notesmcp.web.schemas import (
     RecordErrorResponse,
     RecordFindResponse,
     RecordHistoryResponse,
-    RecordLinkResponse,
     RecordOverviewResponse,
     RecordPageResponse,
     RecordResponse,
@@ -386,43 +385,6 @@ async def get_record_history(
             "limit": page.limit,
         }
     )
-
-
-@router.post(
-    "/{record_id}/links",
-    expose_as_mcp_tool=True,
-    summary="Link record",
-    mcp_description=(
-        "Link a record to an ordinary note or task. link_type is related_to (the default), "
-        "implements, references or duplicates. To point one record at another, set the "
-        "reference field with write_record instead."
-    ),
-    dependencies=[needs_scope("write")],
-)
-async def link_record(
-    agg: Agg,
-    record_id: str,
-    item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str, Body("related_to", embed=True)] = "related_to",
-) -> RecordLinkResponse:
-    """Link a record and a note or task; 201 with the link."""
-    await records.link_record(agg, record_id, item_id, link_type)
-    answer_created()
-    return RecordLinkResponse(record_id=record_id, item_id=item_id, link_type=link_type)
-
-
-@router.delete(
-    "/{record_id}/links/{item_id}/{link_type}",
-    expose_as_mcp_tool=True,
-    summary="Unlink record",
-    mcp_annotations={"destructiveHint": True},
-    mcp_description="Remove the link between a record and a note or task.",
-    status_code=204,
-    dependencies=[needs_scope("write")],
-)
-async def unlink_record(agg: Agg, record_id: str, item_id: str, link_type: str) -> None:
-    """Remove a record's link to a note or task."""
-    await records.link_record(agg, record_id, item_id, link_type, remove=True)
 
 
 def _answered(record: dict[str, Any]) -> RecordResponse:

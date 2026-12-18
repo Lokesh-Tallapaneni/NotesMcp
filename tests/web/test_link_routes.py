@@ -1,4 +1,4 @@
-"""Links are a resource: ``POST /links`` adds one, ``DELETE /links/{from}/{to}/{type}`` removes it.
+"""Links are a resource: ``POST /links`` adds one, ``DELETE /links`` removes it.
 
 The web page reads links with GET /api/ui/items/{id}/view.
 """
@@ -22,7 +22,12 @@ def test_adding_a_link_answers_201_with_the_link(client: TestClient) -> None:
         json={"from_item_id": a, "to_item_id": b, "link_type": "related_to"},
     )
     assert r.status_code == 201, r.text
-    assert r.json() == {"from_item_id": a, "to_item_id": b, "link_type": "related_to"}
+    assert r.json() == {
+        "from_item_id": a,
+        "from_record_id": None,
+        "to_item_id": b,
+        "link_type": "related_to",
+    }
 
 
 def test_deleting_a_link_answers_204(client: TestClient) -> None:
@@ -32,7 +37,7 @@ def test_deleting_a_link_answers_204(client: TestClient) -> None:
         "/api/v1/links",
         json={"from_item_id": a, "to_item_id": b, "link_type": "implements"},
     )
-    r = client.delete(f"/api/v1/links/{a}/{b}/implements")
+    r = client.delete(f"/api/v1/links?from_item_id={a}&to_item_id={b}&link_type=implements")
     assert r.status_code == 204, r.text
 
 

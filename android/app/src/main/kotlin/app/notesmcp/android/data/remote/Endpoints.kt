@@ -30,6 +30,7 @@ internal object Endpoints {
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
     const val LINKS = "$API/links"
+    const val COMMENTS = "$API/comments"
     const val DEPENDENCIES = "$API/dependencies"
     const val ARCHIVE_ITEMS = "$API/archive/items"
     const val ARCHIVE = "$API/archive"
@@ -109,6 +110,7 @@ internal object Endpoints {
 
     fun itemView(id: String) = "$UI/items/$id/view"
 
+    /** GET only: a new comment is posted to [COMMENTS]. */
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 
     fun itemComment(id: String, commentId: String) = "$ITEMS/$id/comments/$commentId"
@@ -125,19 +127,13 @@ internal object Endpoints {
 
     fun projectView(id: String) = "$UI/projects/$id/view"
 
-    fun projectArchive(id: String) = "$PROJECTS/$id/archive"
-
     fun recordType(projectId: String, typeName: String) = "$PROJECTS/$projectId/record-types/$typeName"
-
-    fun projectRestore(id: String) = "$PROJECTS/$id/restore"
 
     fun projectStar(id: String) = "$PROJECTS/$id/star"
 
     fun tag(id: String) = "$TAGS/$id"
 
     fun tagMerge(id: String) = "$TAGS/$id/merge"
-
-    fun link(fromId: String, toId: String, type: String) = "$LINKS/$fromId/$toId/$type"
 
     fun dependency(blockerId: String, blockedId: String) = "$DEPENDENCIES/$blockerId/$blockedId"
 
@@ -156,6 +152,7 @@ internal object Endpoints {
 
     fun record(id: String) = "$RECORDS/$id"
 
+    /** GET only: a new comment is posted to [COMMENTS]. */
     fun recordComments(id: String) = "$RECORDS/$id/comments"
 
     fun recordComment(id: String, commentId: String) = "$RECORDS/$id/comments/$commentId"

@@ -113,8 +113,8 @@ def test_record_history_names_its_fields(spec: dict[str, Any]) -> None:
     assert {"id", "archived"} <= names(spec, "/records/{record_id}/archive", "post")
     assert {"id", "archived"} <= names(spec, "/records/{record_id}/restore", "post")
     assert names(spec, "/records/{record_id}", "delete") == set()
-    link = names(spec, "/records/{record_id}/links", "post")
-    assert link == {"record_id", "item_id", "link_type"}
+    link = names(spec, "/links", "post")
+    assert link == {"from_item_id", "from_record_id", "to_item_id", "link_type"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:

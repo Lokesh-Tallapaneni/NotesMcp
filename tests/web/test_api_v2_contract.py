@@ -181,9 +181,9 @@ def test_a_project_if_match_that_matches_lets_the_write_through(client: TestClie
 def test_a_stale_project_archive_keeps_the_project(client: TestClient) -> None:
     project = _project(client)
     client.patch(f"{API}/projects/{project['id']}", json={"name": "Moved on"}, headers=H)
-    body = {"expected_updated_at": project["updated_at"]}
-    url = f"{API}/projects/{project['id']}/archive"
-    assert client.post(url, json=body, headers=H).status_code == 409
+    body = {"archived": True, "expected_updated_at": project["updated_at"]}
+    url = f"{API}/projects/{project['id']}"
+    assert client.patch(url, json=body, headers=H).status_code == 409
     assert client.get(f"{API}/projects/{project['id']}", headers=H).json()["archived"] is False
 
 

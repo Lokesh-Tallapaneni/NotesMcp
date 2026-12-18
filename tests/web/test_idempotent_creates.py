@@ -173,8 +173,9 @@ def test_a_record_comment_retried_with_its_key_posts_once(client: TestClient) ->
         {"project_id": project, "type_name": "Lead", "values": {"name": "Acme"}},
     ).json()["record"]
     path = f"/api/v1/records/{made['id']}/comments"
-    first = _post(client, path, {"body": "Called them", "idempotency_key": "c-1"})
-    again = _post(client, path, {"body": "Called them", "idempotency_key": "c-1"})
+    body = {"record_id": made["id"], "body": "Called them", "idempotency_key": "c-1"}
+    first = _post(client, "/api/v1/comments", body)
+    again = _post(client, "/api/v1/comments", body)
     assert first.status_code == again.status_code == 201
     assert first.json()["id"] == again.json()["id"]
     assert client.get(path, headers=H).json()["total"] == 1
@@ -190,14 +191,14 @@ def test_a_record_comment_on_a_changed_record_is_refused(client: TestClient) -> 
     stale = "2000-01-01T00:00:00+00:00"
     r = _post(
         client,
-        f"/api/v1/records/{made['id']}/comments",
-        {"body": "Late", "expected_updated_at": stale},
+        "/api/v1/comments",
+        {"record_id": made["id"], "body": "Late", "expected_updated_at": stale},
     )
     assert r.status_code == 409, r.text
     fresh = _post(
         client,
-        f"/api/v1/records/{made['id']}/comments",
-        {"body": "On time", "expected_updated_at": made["updated_at"]},
+        "/api/v1/comments",
+        {"record_id": made["id"], "body": "On time", "expected_updated_at": made["updated_at"]},
     )
     assert fresh.status_code == 201, fresh.text
 

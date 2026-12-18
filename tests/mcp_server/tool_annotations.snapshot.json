@@ -5,12 +5,6 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
-  "archive_project": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
   "broadcast_message": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -26,12 +20,6 @@
   "bulk_update_items": {
     "readOnlyHint": false,
     "destructiveHint": true,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
-  "comment_record": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
     "idempotentHint": false,
     "openWorldHint": null
   },
@@ -92,12 +80,6 @@
   "duplicate_item": {
     "readOnlyHint": false,
     "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
-  "edit_comment": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
@@ -166,12 +148,6 @@
     "destructiveHint": false,
     "idempotentHint": false,
     "openWorldHint": true
-  },
-  "link_record": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
   },
   "list_activity": {
     "readOnlyHint": true,
@@ -275,10 +251,10 @@
     "idempotentHint": false,
     "openWorldHint": true
   },
-  "unlink_record": {
+  "update_comment": {
     "readOnlyHint": false,
     "destructiveHint": true,
-    "idempotentHint": true,
+    "idempotentHint": false,
     "openWorldHint": null
   },
   "update_item": {

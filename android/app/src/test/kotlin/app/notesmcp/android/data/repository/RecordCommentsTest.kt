@@ -64,7 +64,7 @@ class RecordCommentsTest {
         comments.apply("r1", RecordCommentChange.Delete("c1"))
         comments.apply("r1", RecordCommentChange.Restore("c1"))
         assertEquals("GET /api/v1/records/r1/comments?limit=100 ", request())
-        assertEquals("""POST /api/v1/records/r1/comments {"body":"Called"}""", request())
+        assertEquals("""POST /api/v1/comments {"record_id":"r1","body":"Called"}""", request())
         assertEquals("""PATCH /api/v1/records/r1/comments/c1 {"body":"Called twice"}""", request())
         assertEquals("DELETE /api/v1/records/r1/comments/c1 ", request())
         assertEquals("POST /api/v1/records/r1/comments/c1/restore {}", request())

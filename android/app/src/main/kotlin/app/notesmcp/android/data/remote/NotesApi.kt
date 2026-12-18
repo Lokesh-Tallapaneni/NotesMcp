@@ -315,9 +315,9 @@ class NotesApi(private val client: ApiClient) {
         client.delete(Endpoints.attachment(id), strategy = JsonElement.serializer()).map { }
 
     suspend fun addComment(itemId: String, body: String, idempotencyKey: String): AppResult<Unit> = postJson(
-        Endpoints.itemComments(itemId),
+        Endpoints.COMMENTS,
         CommentRequestDto.serializer(),
-        CommentRequestDto(body, idempotencyKey)
+        CommentRequestDto(itemId, body, idempotencyKey)
     )
 
     suspend fun acceptChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeAccept(changeId))

@@ -415,8 +415,9 @@ async def _used_by(
 
 async def link_record(
     agg: AggregatorService, record_id: str, item_id: str, link_type: str, *, remove: bool = False
-) -> None:
-    """Link (or unlink) a record and an ordinary note or task."""
+) -> bool:
+    """Link (or unlink) a record and an ordinary note or task; False when unlinking found no
+    such link."""
     try:
         kind = LinkType(link_type).value
     except ValueError as exc:
@@ -427,6 +428,6 @@ async def link_record(
     await _require_any_record(agg, record_id)
     await require_item(agg, item_id)
     if remove:
-        await agg.cache.unlink_record_item(record_id, item_id, kind)
-    else:
-        await agg.cache.link_record_item(record_id, item_id, kind)
+        return await agg.cache.unlink_record_item(record_id, item_id, kind)
+    await agg.cache.link_record_item(record_id, item_id, kind)
+    return True

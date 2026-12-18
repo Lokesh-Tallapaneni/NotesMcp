@@ -26,8 +26,8 @@ class ProjectStarResponse(WireModel):
     starred: bool
 
 
-class ProjectRestoreResponse(ProjectResponse):
-    """A restored project; ``moved_to_root`` is true when its parent was archived or gone."""
+class ProjectEditResponse(ProjectResponse):
+    """An edited project; ``moved_to_root``: a restore found its parent archived or gone."""
 
     moved_to_root: bool
 

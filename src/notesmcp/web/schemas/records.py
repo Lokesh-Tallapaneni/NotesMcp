@@ -197,14 +197,6 @@ class RecordResponse(LooseModel):
     updated_at: str
 
 
-class RecordLinkResponse(WireModel):
-    """A record linked to a note or task."""
-
-    record_id: str
-    item_id: str
-    link_type: str
-
-
 class RecordWriteResponse(WireModel):
     # The user's own fields plus id, archived, created_at and updated_at.
     record: dict[str, Any]

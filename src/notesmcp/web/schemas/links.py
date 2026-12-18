@@ -28,9 +28,10 @@ class LinksListResponse(PageFields):
 
 
 class LinkResponse(WireModel):
-    """One typed link between two items."""
+    """One typed link from an item or a record (the other is null) to an item."""
 
-    from_item_id: str
+    from_item_id: str | None
+    from_record_id: str | None
     to_item_id: str
     link_type: str
 

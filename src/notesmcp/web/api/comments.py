@@ -7,6 +7,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.services import comments
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit
@@ -16,7 +17,8 @@ from notesmcp.web.schemas import CommentResponse, CommentsResponse, RecordCommen
 
 router = APIRouter(prefix="/items", tags=["comments"])
 record_router = APIRouter(prefix="/records", tags=["comments"])
-routers = (router, record_router)
+comment_router = APIRouter(prefix="/comments", tags=["comments"])
+routers = (comment_router, router, record_router)
 
 MAX_COMMENTS = comments.MAX_COMMENTS
 _DEFAULT_LIMIT = 50
@@ -60,46 +62,68 @@ async def list_comments(
     )
 
 
-@router.post(
-    "/{item_id}/comments",
+@comment_router.post(
+    "",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Create comment",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Comment on an item (a synced one posts to its provider, a local one is kept here). "
-        "idempotency_key: a retry posts once (other body: 409); expected_updated_at: 409 if "
-        "the item changed."
+        "Comment on an item (item_id; a synced one posts to its provider, a local one is kept "
+        "here) or a record (record_id): exactly one of them. @[Name](person:id) mentions "
+        "someone. idempotency_key: a retry posts once (other body: 409); "
+        "expected_updated_at: 409 if the item or record changed."
     ),
 )
 async def create_comment(
     request: Request,
-    svc: Agg,
-    item_id: str,
+    agg: Agg,
     body: Annotated[str, Body(embed=True)],
+    item_id: Annotated[str | None, Body(None, embed=True)] = None,
+    record_id: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> CommentResponse:
-    """Add a comment; a repeated ``idempotency_key`` posts nothing new."""
-    posted = await comments.add_item_comment(
-        svc,
-        item_id,
-        body,
-        idempotency_key=request_idempotency_key(request, idempotency_key),
-        expected_updated_at=parse_expected(expected_updated_at),
+    """Add a comment to an item or a record; a repeated ``idempotency_key`` posts nothing new."""
+    if (item_id is None) == (record_id is None):
+        raise ValidationError(field="item_id", reason="send exactly one of item_id and record_id")
+    key = request_idempotency_key(request, idempotency_key)
+    expected = parse_expected(expected_updated_at)
+    if record_id is None:
+        assert item_id is not None  # exactly one, checked above
+        posted = await comments.add_item_comment(
+            agg, item_id, body, idempotency_key=key, expected_updated_at=expected
+        )
+        answer_created()
+        return _response(posted)
+    on_record = record_id
+
+    async def post() -> CommentResponse:
+        return _response(
+            await comments.add_record_comment(agg, on_record, body, expected_updated_at=expected)
+        )
+
+    made = await create_once(
+        agg,
+        CommentResponse,
+        kind="record_comment",
+        key=key,
+        fields={"record_id": on_record, "body": body},
+        create=post,
+        id_of=lambda c: c.id or on_record,
     )
     answer_created()
-    return _response(posted)
+    return made
 
 
 @router.patch(
     "/{item_id}/comments/{comment_id}",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
-    summary="Edit comment",
-    mcp_description="Edit a kept comment (its author or the owner only).",
+    summary="Update comment",
+    mcp_description="Change a kept comment on an item (its author or the owner only).",
 )
-async def edit_comment(
+async def update_comment(
     agg: Agg, item_id: str, comment_id: str, body: Annotated[str, Body(embed=True)]
 ) -> CommentResponse:
     return _response(await comments.edit_comment(agg, "item", item_id, comment_id, body))
@@ -135,48 +159,8 @@ async def list_record_comments(
     )
 
 
-@record_router.post(
-    "/{record_id}/comments",
-    dependencies=[needs_scope("write")],
-    expose_as_mcp_tool=True,
-    summary="Comment on record",
-    mcp_description=(
-        "Comment on a record; @[Name](person:id) mentions someone. idempotency_key: a retry "
-        "posts once; expected_updated_at: 409 if the record changed."
-    ),
-)
-async def comment_record(
-    request: Request,
-    agg: Agg,
-    record_id: str,
-    body: Annotated[str, Body(embed=True)],
-    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> CommentResponse:
-    """Keep a comment on a record; a repeated ``idempotency_key`` posts nothing new."""
-    expected = parse_expected(expected_updated_at)
-
-    async def post() -> CommentResponse:
-        posted = await comments.add_record_comment(
-            agg, record_id, body, expected_updated_at=expected
-        )
-        return _response(posted)
-
-    made = await create_once(
-        agg,
-        CommentResponse,
-        kind="record_comment",
-        key=request_idempotency_key(request, idempotency_key),
-        fields={"record_id": record_id, "body": body},
-        create=post,
-        id_of=lambda c: c.id or record_id,
-    )
-    answer_created()
-    return made
-
-
 @record_router.patch("/{record_id}/comments/{comment_id}", dependencies=[needs_scope("write")])
-async def edit_record_comment(
+async def update_record_comment(
     agg: Agg, record_id: str, comment_id: str, body: Annotated[str, Body(embed=True)]
 ) -> CommentResponse:
     """Change a record's comment (its author's key or the owner only)."""

@@ -23,15 +23,15 @@ from tests.mcp_server._helpers import make_server, make_service
 # and down to 102,700 when get_today folded into get_agent_context (102,244 measured),
 # and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067),
 # and to 100,300 when get_health and check_source_health folded into list_sources and get_source,
-# and to 99,100 when drain_messages folded into receive_messages (98,683 measured).
-LISTING_MAX_CHARS = 99_100
+# and to 99,100 when drain_messages folded into receive_messages (98,683 measured),
+# and down to 96,400 when the record link and comment tools and archive_project folded into
+# create_link, delete_link, create_comment and update_project (95,999 measured).
+LISTING_MAX_CHARS = 96_400
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
     "find_records",
     "write_record",
-    "link_record",
-    "unlink_record",
     "bulk_records",
 }
 RECORD_TOOL_MAX_CHARS = 3_500
@@ -70,22 +70,19 @@ NEW_TOOL_MAX_CHARS = 3_000
 # duplicate_item 2,785, find_items 7,558, get_agent_context 5,313, the full listing 103,783.
 TOOL_MAX_CHARS = {
     "ack_messages": 1_100,
-    "archive_project": 1_200,
     "broadcast_message": 950,
     "bulk_records": 3_000,
     "bulk_update_items": 5_000,
-    "comment_record": 1_250,
-    "create_comment": 1_300,
+    "create_comment": 1_500,
     "create_dependency": 1_100,
     "create_item": 3_400,
-    "create_link": 1_050,
+    "create_link": 1_500,
     "create_project": 1_300,
     "create_tag": 700,
     "delete_dependency": 650,
-    "delete_link": 600,  # link_type is an enum
+    "delete_link": 750,  # link_type is an enum
     "delete_tag": 700,
     "duplicate_item": 2_950,
-    "edit_comment": 1_000,
     "find_items": 7_950,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
@@ -98,7 +95,6 @@ TOOL_MAX_CHARS = {
     "get_review": 3_800,
     "get_source": 1_900,  # live=true took check_source_health's ping
     "import_item": 2_650,
-    "link_record": 1_000,
     "list_activity": 3_050,  # the change log with item, review and day filters
     "list_agents": 1_450,
     "list_comments": 1_650,  # gained the cursor argument when kept threads began to page
@@ -115,9 +111,9 @@ TOOL_MAX_CHARS = {
     "send_message": 1_650,
     "summarize_items": 1_750,  # group_by is an enum
     "sync_sources": 1_450,
-    "unlink_record": 500,
+    "update_comment": 1_000,
     "update_item": 5_200,
-    "update_project": 1_650,
+    "update_project": 2_050,
     "write_record": 2_000,
 }
 

@@ -131,12 +131,13 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `archiving a project posts to its archive route`() = runTest {
+    fun `archiving a project patches it archived`() = runTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.ArchiveProject("p1"))
         val request = server.takeRequest()
-        assertEquals("POST", request.method)
-        assertEquals("/api/v1/projects/p1/archive", request.path)
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/v1/projects/p1", request.path)
+        assertEquals("""{"archived":true}""", request.body.readUtf8())
     }
 
     @Test
@@ -401,12 +402,13 @@ class CatalogEditorTest {
     }
 
     @Test
-    fun `restoring a project posts to its restore route and says when it went to the top level`() = runTest {
+    fun `restoring a project patches it unarchived and says when it went to the top level`() = runTest {
         reply(200, """{"id":"p1","name":"Ledger","archived":false,"moved_to_root":true}""")
         val result = editor.perform(CatalogAction.UnarchiveProject("p1", "Ledger"))
         assertEquals(AppResult.Success(CatalogDone.MOVED_TO_ROOT), result)
         val request = server.takeRequest()
-        assertEquals("/api/v1/projects/p1/restore", request.path)
+        assertEquals("PATCH /api/v1/projects/p1", "${request.method} ${request.path}")
+        assertEquals("""{"archived":false}""", request.body.readUtf8())
     }
 
     @Test

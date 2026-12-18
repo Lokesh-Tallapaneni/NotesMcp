@@ -230,16 +230,21 @@ class CatalogWrites(CallerCache):
         archived = await self._read_back_project(str(project_id), "between write and read-back")
         return row_to_project(archived)
 
-    async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
+    async def unarchive_project(
+        self, project_id: ProjectId, *, expected_updated_at: datetime | None = None
+    ) -> tuple[Project, bool]:
         """Restore one archived project (not its archived sub-projects).
 
         Under an archived or missing parent it comes back at the top level; the flag says so.
         """
         async with self._project_names:
-            return await self._unarchive_project_locked(project_id)
+            return await self._unarchive_project_locked(project_id, expected_updated_at)
 
-    async def _unarchive_project_locked(self, project_id: ProjectId) -> tuple[Project, bool]:
+    async def _unarchive_project_locked(
+        self, project_id: ProjectId, expected_updated_at: datetime | None
+    ) -> tuple[Project, bool]:
         row = await self._require_local_project(str(project_id))
+        check_expected(row, expected_updated_at, "project")
         if not row["archived"]:
             return row_to_project(row), False
         parent_id = str(row["parent_id"]) if row["parent_id"] else None

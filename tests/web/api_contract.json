@@ -58,11 +58,12 @@
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/links/{from_item_id}/{to_item_id}/{link_type}": {
+  "DELETE /api/v1/links": {
    "params": [
-    "path:from_item_id*",
-    "path:link_type*",
-    "path:to_item_id*"
+    "query:from_item_id",
+    "query:from_record_id",
+    "query:link_type*",
+    "query:to_item_id*"
    ],
    "body": [],
    "response": []
@@ -92,15 +93,6 @@
   "DELETE /api/v1/records/{record_id}/comments/{comment_id}": {
    "params": [
     "path:comment_id*",
-    "path:record_id*"
-   ],
-   "body": [],
-   "response": []
-  },
-  "DELETE /api/v1/records/{record_id}/links/{item_id}/{link_type}": {
-   "params": [
-    "path:item_id*",
-    "path:link_type*",
     "path:record_id*"
    ],
    "body": [],
@@ -1790,6 +1782,7 @@
     "path:project_id*"
    ],
    "body": [
+    "archived",
     "expected_updated_at",
     "name",
     "parent_id",
@@ -1799,6 +1792,7 @@
     "archived",
     "created_at",
     "id",
+    "moved_to_root",
     "name",
     "parent_id",
     "target_at",
@@ -2307,6 +2301,25 @@
     "review_state"
    ]
   },
+  "POST /api/v1/comments": {
+   "params": [],
+   "body": [
+    "body*",
+    "expected_updated_at",
+    "idempotency_key",
+    "item_id",
+    "record_id"
+   ],
+   "response": [
+    "author",
+    "author_kind",
+    "body",
+    "created_at",
+    "editable",
+    "edited",
+    "id"
+   ]
+  },
   "POST /api/v1/dependencies": {
    "params": [],
    "body": [
@@ -2511,25 +2524,6 @@
     "warnings"
    ]
   },
-  "POST /api/v1/items/{item_id}/comments": {
-   "params": [
-    "path:item_id*"
-   ],
-   "body": [
-    "body*",
-    "expected_updated_at",
-    "idempotency_key"
-   ],
-   "response": [
-    "author",
-    "author_kind",
-    "body",
-    "created_at",
-    "editable",
-    "edited",
-    "id"
-   ]
-  },
   "POST /api/v1/items/{item_id}/comments/{comment_id}/restore": {
    "params": [
     "path:comment_id*",
@@ -2590,12 +2584,14 @@
   "POST /api/v1/links": {
    "params": [],
    "body": [
-    "from_item_id*",
+    "from_item_id",
+    "from_record_id",
     "link_type",
     "to_item_id*"
    ],
    "response": [
     "from_item_id",
+    "from_record_id",
     "link_type",
     "to_item_id"
    ]
@@ -2689,23 +2685,6 @@
     "updated_at"
    ]
   },
-  "POST /api/v1/projects/{project_id}/archive": {
-   "params": [
-    "path:project_id*"
-   ],
-   "body": [
-    "expected_updated_at"
-   ],
-   "response": [
-    "archived",
-    "created_at",
-    "id",
-    "name",
-    "parent_id",
-    "target_at",
-    "updated_at"
-   ]
-  },
   "POST /api/v1/projects/{project_id}/people": {
    "params": [
     "path:project_id*"
@@ -2714,22 +2693,6 @@
     "name*"
    ],
    "response": []
-  },
-  "POST /api/v1/projects/{project_id}/restore": {
-   "params": [
-    "path:project_id*"
-   ],
-   "body": [],
-   "response": [
-    "archived",
-    "created_at",
-    "id",
-    "moved_to_root",
-    "name",
-    "parent_id",
-    "target_at",
-    "updated_at"
-   ]
   },
   "POST /api/v1/projects/{project_id}/updates": {
    "params": [
@@ -2868,25 +2831,6 @@
     "updated_at"
    ]
   },
-  "POST /api/v1/records/{record_id}/comments": {
-   "params": [
-    "path:record_id*"
-   ],
-   "body": [
-    "body*",
-    "expected_updated_at",
-    "idempotency_key"
-   ],
-   "response": [
-    "author",
-    "author_kind",
-    "body",
-    "created_at",
-    "editable",
-    "edited",
-    "id"
-   ]
-  },
   "POST /api/v1/records/{record_id}/comments/{comment_id}/restore": {
    "params": [
     "path:comment_id*",
@@ -2901,20 +2845,6 @@
     "editable",
     "edited",
     "id"
-   ]
-  },
-  "POST /api/v1/records/{record_id}/links": {
-   "params": [
-    "path:record_id*"
-   ],
-   "body": [
-    "item_id*",
-    "link_type"
-   ],
-   "response": [
-    "item_id",
-    "link_type",
-    "record_id"
    ]
   },
   "POST /api/v1/records/{record_id}/restore": {
@@ -3329,11 +3259,9 @@
  },
  "mcp_tools": [
   "ack_messages",
-  "archive_project",
   "broadcast_message",
   "bulk_records",
   "bulk_update_items",
-  "comment_record",
   "create_comment",
   "create_dependency",
   "create_item",
@@ -3344,7 +3272,6 @@
   "delete_link",
   "delete_tag",
   "duplicate_item",
-  "edit_comment",
   "find_items",
   "find_records",
   "get_agent_context",
@@ -3356,7 +3283,6 @@
   "get_review",
   "get_source",
   "import_item",
-  "link_record",
   "list_activity",
   "list_agents",
   "list_comments",
@@ -3374,7 +3300,7 @@
   "send_message",
   "summarize_items",
   "sync_sources",
-  "unlink_record",
+  "update_comment",
   "update_item",
   "update_project",
   "write_record"

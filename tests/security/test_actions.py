@@ -7,12 +7,16 @@ import pytest
 from notesmcp.security.actions import (
     ACTION_GROUPS,
     ARCHIVE_ITEM,
+    ARCHIVE_PROJECT,
     COMPLETE_ITEM,
     GROUP_LABELS,
+    LINK_RECORD,
     SERVER_WIDE,
+    UNLINK_RECORD,
     actions_for,
     all_action_names,
     expand_groups,
+    tool_actions,
 )
 from notesmcp.web.app import create_app
 from tests.mcp_server._helpers import make_service
@@ -38,7 +42,7 @@ def test_groups_have_labels_and_read_is_always_on() -> None:
     assert GROUP_LABELS.keys() == ACTION_GROUPS.keys()
     assert expand_groups([]) == ACTION_GROUPS["read"]
     assert expand_groups(["comments"]) == ACTION_GROUPS["read"] | ACTION_GROUPS["comments"]
-    assert {"create_comment", "edit_comment", "comment_record"} <= ACTION_GROUPS["comments"]
+    assert {"create_comment", "update_comment"} <= ACTION_GROUPS["comments"]
     with pytest.raises(KeyError):
         expand_groups(["everything"])
 
@@ -78,3 +82,42 @@ def test_bulk_action_names_its_own_action(action: str, needed: str) -> None:
 )
 def test_a_bulk_record_action_needs_the_single_action_it_repeats(action: str, needed: str) -> None:
     assert actions_for("bulk_records", {"action": action, "ids": []}) == {needed}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "needed"),
+    [
+        ({"project_id": "p", "archived": True}, {ARCHIVE_PROJECT}),
+        ({"project_id": "p", "archived": False}, {ARCHIVE_PROJECT}),
+        ({"project_id": "p", "name": "Q"}, {"update_project"}),
+        ({"project_id": "p"}, {"update_project"}),
+    ],
+    ids=["archive", "restore", "rename", "nothing"],
+)
+def test_archiving_a_project_is_its_own_action(
+    arguments: dict[str, object], needed: set[str]
+) -> None:
+    assert actions_for("update_project", arguments) == needed
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "needed"),
+    [
+        ("create_link", {"from_record_id": "r", "to_item_id": "i"}, LINK_RECORD),
+        ("create_link", {"from_item_id": "a", "to_item_id": "i"}, "create_link"),
+        ("delete_link", {"from_record_id": "r", "to_item_id": "i"}, UNLINK_RECORD),
+        ("delete_link", {"from_item_id": "a", "to_item_id": "i"}, "delete_link"),
+    ],
+    ids=["link-record", "link-item", "unlink-record", "unlink-item"],
+)
+def test_linking_a_record_keeps_its_records_action(
+    name: str, arguments: dict[str, object], needed: str
+) -> None:
+    assert actions_for(name, arguments) == {needed}
+
+
+def test_a_tool_shows_to_a_key_holding_any_action_it_can_need() -> None:
+    assert tool_actions("update_project") == {"update_project", ARCHIVE_PROJECT}
+    assert tool_actions("create_link") == {"create_link", LINK_RECORD}
+    assert tool_actions("update_item") == {"update_item", COMPLETE_ITEM, ARCHIVE_ITEM}
+    assert tool_actions("list_tags") == {"list_tags"}

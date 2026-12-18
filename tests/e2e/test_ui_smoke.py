@@ -2129,6 +2129,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
 
         page.route(f"**/api/ui/items/{made}/view", as_github)
         page.route(f"**/api/v1/items/{made}/comments", comments)
+        page.route("**/api/v1/comments", comments)
         page.goto(f"{base}/item/{made}")
         page.locator("#cm-note", has_text="as you").wait_for()
         out["note"] = page.locator("#cm-note").inner_text()

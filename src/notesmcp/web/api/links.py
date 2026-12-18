@@ -1,4 +1,4 @@
-"""Cross-source item linking operations."""
+"""Typed links: an item, or a record, to an item. One route creates either, one removes either."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from veloce import APIRouter, Body
 
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType, LinkTypeName
+from notesmcp.services import records
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
@@ -32,49 +33,83 @@ def _parse_link_type(raw: str | None) -> LinkType:
         raise ValidationError(field="link_type", reason=f"unknown link_type: {raw!r}") from e
 
 
+def _one_source(from_item_id: str | None, from_record_id: str | None) -> None:
+    if (from_item_id is None) == (from_record_id is None):
+        raise ValidationError(
+            field="from_item_id", reason="send exactly one of from_item_id and from_record_id"
+        )
+
+
 @router.post(
     "",
     expose_as_mcp_tool=True,
     summary="Create link",
     mcp_description=(
-        "Link two items (for example a design note and the PR that implements it). link_type "
-        "defaults to related_to. Linking twice is "
-        "idempotent."
+        "Link an item (from_item_id) or a record (from_record_id), exactly one, to an item: "
+        "for example a design note and the PR that implements it. link_type defaults to "
+        "related_to. Linking twice is idempotent. To point one record at another, set its "
+        "reference field with write_record (full toolset only)."
     ),
     dependencies=[needs_scope("write")],
 )
 async def create_link(
     svc: Agg,
-    from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
+    from_item_id: Annotated[str | None, Body(None, embed=True)] = None,
+    from_record_id: Annotated[str | None, Body(None, embed=True)] = None,
     link_type: Annotated[LinkTypeName | None, Body(None, embed=True)] = None,
 ) -> LinkResponse:
     """Add one typed link; 201 with the link."""
+    _one_source(from_item_id, from_record_id)
     kind = _parse_link_type(link_type)
-    await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
+    if from_record_id is not None:
+        await records.link_record(svc, from_record_id, to_item_id, kind.value)
+    else:
+        assert from_item_id is not None  # one of the two, checked above
+        await svc.link_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind)
     answer_created()
-    return LinkResponse(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind.value)
+    return LinkResponse(
+        from_item_id=from_item_id,
+        from_record_id=from_record_id,
+        to_item_id=to_item_id,
+        link_type=kind.value,
+    )
 
 
 @router.delete(
-    "/{from_item_id}/{to_item_id}/{link_type}",
+    "",
     expose_as_mcp_tool=True,
     summary="Delete link",
     mcp_annotations={"destructiveHint": True},
-    mcp_description="Remove one typed link between two items (404 when there is no such link).",
+    mcp_description=(
+        "Remove one typed link from an item (from_item_id) or a record (from_record_id), "
+        "exactly one, to an item (404 when there is no such link)."
+    ),
     status_code=204,
     dependencies=[needs_scope("write")],
 )
 async def delete_link(
     svc: Agg,
-    from_item_id: str,
     to_item_id: str,
     link_type: LinkTypeName,
+    from_item_id: str | None = None,
+    from_record_id: str | None = None,
 ) -> None:
     """Remove one typed link."""
+    _one_source(from_item_id, from_record_id)
     kind = _parse_link_type(link_type)
-    if not await svc.unlink_items(from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind):
-        raise NotFoundError(f"no {kind.value} link from {from_item_id} to {to_item_id}")
+    source = from_record_id or from_item_id
+    if from_record_id is not None:
+        removed = await records.link_record(
+            svc, from_record_id, to_item_id, kind.value, remove=True
+        )
+    else:
+        assert from_item_id is not None  # one of the two, checked above
+        removed = await svc.unlink_items(
+            from_item_id=from_item_id, to_item_id=to_item_id, link_type=kind
+        )
+    if not removed:
+        raise NotFoundError(f"no {kind.value} link from {source} to {to_item_id}")
 
 
 @items_router.get(

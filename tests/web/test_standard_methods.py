@@ -138,7 +138,7 @@ def test_get_projects_pages_and_includes_archived(client: TestClient) -> None:
     rest = client.get(f"{API}/projects?limit=2&cursor={first['next_cursor']}", headers=H).json()
     assert len(rest["items"]) == 1
     gone = first["items"][0]["id"]
-    client.post(f"{API}/projects/{gone}/archive", headers=H)
+    client.patch(f"{API}/projects/{gone}", json={"archived": True}, headers=H)
     assert client.get(f"{API}/projects", headers=H).json()["total"] == 2
     assert client.get(f"{API}/projects?include_archived=true", headers=H).json()["total"] == 3
 

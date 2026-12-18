@@ -131,7 +131,7 @@
       edit: editItem,
       history: function (id, limit, cursor) { return withQuery("/changes", { item_id: id, limit: limit, cursor: cursor }); },
       comments: function (id) { return get("/items/" + enc(id) + "/comments"); },
-      addComment: function (id, text) { return post("/items/" + enc(id) + "/comments", { body: text }); },
+      addComment: function (id, text) { return post("/comments", { item_id: id, body: text }); },
       // A kept comment (a local item's) is edited, deleted and restored by its author.
       editComment: function (id, cid, text) { return send("PATCH", "/items/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
       deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
@@ -146,7 +146,7 @@
     },
     links: {
       add: function (fromId, toId, linkType) { return post("/links", { from_item_id: fromId, to_item_id: toId, link_type: linkType || null }); },
-      remove: function (fromId, toId, linkType) { return send("DELETE", "/links/" + enc(fromId) + "/" + enc(toId) + "/" + enc(linkType)); }
+      remove: function (fromId, toId, linkType) { return send("DELETE", "/links?" + query({ from_item_id: fromId, to_item_id: toId, link_type: linkType })); }
     },
     nav: {
       counts: function () { return ui("/nav/counts"); },
@@ -164,8 +164,8 @@
       all: function (params) { return allPages("/projects", params, 500); },
       create: function (name, parentId) { return post("/projects", { name: name, parent_id: parentId || null }); },
       update: function (projectId, fields) { return send("PATCH", "/projects/" + enc(projectId), fields); },
-      archive: function (projectId) { return post("/projects/" + enc(projectId) + "/archive", {}); },
-      restore: function (projectId) { return post("/projects/" + enc(projectId) + "/restore", {}); },
+      archive: function (projectId) { return send("PATCH", "/projects/" + enc(projectId), { archived: true }); },
+      restore: function (projectId) { return send("PATCH", "/projects/" + enc(projectId), { archived: false }); },
       view: function (projectId) { return ui("/projects/" + enc(projectId) + "/view"); },
       people: function (projectId) { return get("/projects/" + enc(projectId) + "/people"); },
       addPerson: function (projectId, name) { return post("/projects/" + enc(projectId) + "/people", { name: name }); },
@@ -202,7 +202,7 @@
       archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
       comments: function (id) { return get("/records/" + enc(id) + "/comments"); },
-      addComment: function (id, text) { return post("/records/" + enc(id) + "/comments", { body: text }); },
+      addComment: function (id, text) { return post("/comments", { record_id: id, body: text }); },
       editComment: function (id, cid, text) { return send("PATCH", "/records/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
       deleteComment: function (id, cid) { return send("DELETE", "/records/" + enc(id) + "/comments/" + enc(cid)); },
       restoreComment: function (id, cid) { return post("/records/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },

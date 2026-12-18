@@ -19,9 +19,9 @@ def _post(client: TestClient, path: str, **body: Any):  # noqa: F811
     if path == "create":
         return client.post("/api/v1/projects", json=body, headers=H)
     url = f"/api/v1/projects/{body.pop('project_id')}"
-    if path in {"rename", "move"}:
-        return client.patch(url, json=body, headers=H)
-    return client.post(f"{url}/{path}", json=body, headers=H)
+    if path in {"archive", "restore"}:
+        body["archived"] = path == "archive"
+    return client.patch(url, json=body, headers=H)
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
