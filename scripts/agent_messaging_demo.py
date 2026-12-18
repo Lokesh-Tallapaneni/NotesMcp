@@ -164,7 +164,9 @@ async def main() -> None:
 
         # Claude polls for the reply (async - no wait).
         print("[demo] Claude polls inbox...")
-        claude_inbox = await _post(client, claude_token, "/api/v1/messages/receive", {"wait_secs": 0})
+        claude_inbox = await _post(
+            client, claude_token, "/api/v1/messages/receive", {"wait_secs": 0}
+        )
         reply = claude_inbox["messages"][0]
         assert reply["body"] == "hi back - codex here", reply
         assert reply["reply_to"] == msg["id"], reply

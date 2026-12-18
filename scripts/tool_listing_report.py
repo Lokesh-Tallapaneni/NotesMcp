@@ -2,7 +2,8 @@
 
 Sizes are characters of compact JSON, the measure ``tests/mcp_server/test_listing_budget.py`` uses;
 tokens are not measured. Per tool: total, description, input schema, the parameter ``description``
-text inside the input schema, and the output schema (built from the response model).
+text inside the input schema, the output schema (built from the response model) and the
+annotations (whose ``title`` repeats the tool's own).
 
     uv run python scripts/tool_listing_report.py            # all three toolsets
     uv run python scripts/tool_listing_report.py --toolset full --top 20
@@ -82,6 +83,7 @@ def _report(toolset: str, tools: list[dict[str, Any]], top: int | None) -> None:
                 _size(t.get("inputSchema", {})),
                 _param_description_chars(t.get("inputSchema", {})),
                 _size(t["outputSchema"]) if "outputSchema" in t else 0,
+                _size(t.get("annotations", {})),
             )
             for t in tools
         ),
@@ -89,15 +91,19 @@ def _report(toolset: str, tools: list[dict[str, Any]], top: int | None) -> None:
         reverse=True,
     )
     total = _size(tools)
-    desc, schema, params, output = (sum(r[i] for r in rows) for i in (2, 3, 4, 5))
+    desc, schema, params, output, notes = (sum(r[i] for r in rows) for i in (2, 3, 4, 5, 6))
     print(f"\n## {toolset}: {len(tools)} tools, {total} chars")
     print(
         f"description {desc}, input schema {schema} (parameter descriptions {params}), "
-        f"output schema {output}"
+        f"output schema {output} ({_share(output, total)}), annotations {notes}"
     )
     print(f"{'tool':28} {'total':>6} {'desc':>6} {'input':>6} {'p-desc':>6} {'output':>6}")
-    for name, size, d, s, p, o in rows[:top] if top else rows:
+    for name, size, d, s, p, o, _a in rows[:top] if top else rows:
         print(f"{name:28} {size:6} {d:6} {s:6} {p:6} {o:6}")
+
+
+def _share(part: int, total: int) -> str:
+    return f"{round(100 * part / total)} %" if total else "0 %"
 
 
 async def _main() -> None:

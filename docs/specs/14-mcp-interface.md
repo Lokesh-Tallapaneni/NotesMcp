@@ -12,7 +12,7 @@ AI clients need a structured way to discover and operate on NotesMCP information
 **Non-goals:** Run model inference inside NotesMCP, guarantee compatibility with every MCP host, or allow tools to bypass domain services.
 
 ## 3. Current behaviour
-The CLI default starts stdio MCP; `notesmcp --web` exposes HTTP and `/mcp`. Toolsets can be full, core or search. Search tool discovery supports `search_tools`, `describe_tools` and `run_tools`. API-key identity and scope apply to MCP calls. The README reports roughly 70 KB of full tool schemas and documents full ULID IDs.
+The CLI default starts stdio MCP; `notesmcp --web` exposes HTTP and `/mcp`. Toolsets can be full, core or search. Search tool discovery supports `search_tools`, `describe_tools` and `run_tools`. API-key identity and scope apply to MCP calls. The README reports the measured listing size (about 105 KB for the full set in 2026-12; `scripts/tool_listing_report.py` measures it) and documents full ULID IDs.
 
 ## 4. Requirements and acceptance criteria
 - **MCP-01:** Each published tool has a stable name, description, input schema and typed result/error behaviour.
