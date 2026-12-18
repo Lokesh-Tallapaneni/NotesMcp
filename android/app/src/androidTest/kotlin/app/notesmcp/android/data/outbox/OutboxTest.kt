@@ -24,6 +24,7 @@ import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.Problem
 import app.notesmcp.android.domain.outbox.QueuedChange
+import app.notesmcp.android.domain.outbox.WaitReason
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
@@ -924,5 +925,56 @@ class OutboxTest {
         now = now.plus(Duration.ofHours(48))
         remembering.processAll()
         assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun a_completion_that_waits_on_other_items_stops_for_the_user_and_never_holds_the_queue() = runBlocking {
+        savedItem("t1")
+        savedItem("t2")
+        on("/api/v1/items/t1", method = "PATCH") {
+            if (it.body.clone().readUtf8().contains("\"force\":true")) {
+                ok("{}")
+            } else {
+                MockResponse().setResponseCode(409)
+                    .setBody(
+                        """{"code":"blocked_by_dependencies","message":"blocked","details":{"blocker_ids":["a","b"]}}"""
+                    )
+            }
+        }
+        on("/api/v1/items/t2", method = "PATCH") { ok("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t2", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        val stuck = repository.actions.first().single()
+        assertEquals(Problem.Blocked(2), stuck.problem)
+        assertEquals("t1", stuck.change!!.itemId)
+        repository.completeAnyway(stuck.id)
+        assertTrue(processor.processAll().finished)
+        assertTrue(repository.actions.first().isEmpty())
+        assertTrue(bodies.last().contains("\"force\":true"))
+    }
+
+    @Test
+    fun a_server_answer_that_sending_again_cannot_change_does_not_hold_the_later_actions() = runBlocking {
+        savedItem("t1")
+        savedItem("t2")
+        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(405).setBody("{}") }
+        on("/api/v1/items/t2", method = "PATCH") { ok("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t2", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        assertEquals(Problem.Unexpected("HTTP 405"), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun a_change_waiting_to_be_tried_again_says_why() = runBlocking {
+        savedItem("t1")
+        on("/api/v1/items/t1", method = "PATCH") { MockResponse().setResponseCode(503).setBody("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        processor.processAll()
+        val waiting = repository.actions.first().single()
+        assertEquals(ActionState.PENDING, waiting.state)
+        assertNull(waiting.problem)
+        assertEquals(WaitReason.SERVER_UNAVAILABLE, waiting.waiting)
     }
 }

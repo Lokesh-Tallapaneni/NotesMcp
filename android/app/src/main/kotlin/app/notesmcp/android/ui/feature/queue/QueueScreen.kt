@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -21,6 +22,7 @@ import app.notesmcp.android.domain.outbox.ActionState
 import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.OutboxAction
 import app.notesmcp.android.domain.outbox.Problem
+import app.notesmcp.android.domain.outbox.WaitReason
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.message
@@ -122,7 +124,7 @@ private fun ActionCard(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
 
 @Composable
 private fun stateText(action: OutboxAction): String = when (val problem = action.problem) {
-    null -> stringResource(if (action.state == ActionState.SENDING) R.string.queue_sending else R.string.queue_waiting)
+    null -> stringResource(waitingText(action))
     is Problem.Scope -> stringResource(R.string.queue_problem_scope, problem.needed)
     is Problem.Refused -> stringResource(R.string.queue_problem_refused, problem.message)
     Problem.ProjectGone -> stringResource(R.string.queue_problem_project_gone)
@@ -132,6 +134,23 @@ private fun stateText(action: OutboxAction): String = when (val problem = action
     Problem.MaybeExists -> stringResource(R.string.queue_problem_maybe_exists)
     Problem.ReadOnly -> stringResource(R.string.queue_problem_read_only)
     is Problem.ServerFailed -> stringResource(R.string.queue_problem_server, problem.status)
+    is Problem.Blocked -> pluralStringResource(
+        R.plurals.queue_problem_blocked,
+        problem.blockerCount,
+        problem.blockerCount
+    )
+    is Problem.Unexpected -> stringResource(R.string.queue_problem_unexpected, problem.detail)
+}
+
+/** What a pending action is waiting for: sending now, or why the last try did not go through. */
+private fun waitingText(action: OutboxAction): Int = when {
+    action.state == ActionState.SENDING -> R.string.queue_sending
+    else -> when (action.waiting) {
+        null, WaitReason.OFFLINE -> R.string.queue_waiting
+        WaitReason.SERVER_SLOW -> R.string.queue_waiting_slow
+        WaitReason.SERVER_BUSY -> R.string.queue_waiting_busy
+        WaitReason.SERVER_UNAVAILABLE -> R.string.queue_waiting_unavailable
+    }
 }
 
 @Composable
@@ -146,8 +165,12 @@ private fun Buttons(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
                 AppButton(stringResource(R.string.queue_without_project), {
                     onEvent(QueueEvent.CreateWithoutProject(action.id))
                 })
+            is Problem.Blocked ->
+                AppButton(stringResource(R.string.force_complete_confirm), {
+                    onEvent(QueueEvent.CompleteAnyway(action.id))
+                })
             null, is Problem.Scope, is Problem.Refused, Problem.NotFound, is Problem.Conflict,
-            is Problem.ServerFailed ->
+            is Problem.ServerFailed, is Problem.Unexpected ->
                 AppButton(stringResource(R.string.banner_action_retry), { onEvent(QueueEvent.Retry(action.id)) })
             is Problem.Invalid, Problem.ReadOnly -> Unit
         }

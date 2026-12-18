@@ -53,6 +53,12 @@ sealed interface Problem {
     /** It was sent once and the answer was lost, and the server may have forgotten the key by now. */
     data object MaybeExists : Problem
 
+    /** A queued Complete on a task that still waits on [blockerCount] unfinished items; it can be completed anyway. */
+    data class Blocked(val blockerCount: Int) : Problem
+
+    /** The server answered in a way sending it again will not change; [detail] says what came back. */
+    data class Unexpected(val detail: String) : Problem
+
     companion object {
         fun encode(problem: Problem): String = when (problem) {
             is Scope -> "SCOPE:${problem.needed}"
@@ -64,25 +70,59 @@ sealed interface Problem {
             MaybeExists -> "MAYBE_EXISTS"
             ReadOnly -> "READ_ONLY"
             is ServerFailed -> "SERVER:${problem.status}"
+            is Blocked -> "BLOCKED:${problem.blockerCount}"
+            is Unexpected -> "UNEXPECTED:${problem.detail}"
         }
 
         private val withoutDetail: Map<String, Problem> by lazy {
             listOf(ProjectGone, NotFound, MaybeExists, ReadOnly).associateBy { encode(it) }
         }
 
+        private val withDetail: Map<String, (String) -> Problem?> = mapOf(
+            "SCOPE" to ::Scope,
+            "REFUSED" to ::Refused,
+            "CONFLICT" to ::Conflict,
+            "INVALID" to
+                { detail -> Invalid(detail.substringBefore(':').ifBlank { null }, detail.substringAfter(':', "")) },
+            "SERVER" to { detail -> detail.toIntOrNull()?.let(::ServerFailed) },
+            "BLOCKED" to { detail -> Blocked(detail.toIntOrNull() ?: 0) },
+            "UNEXPECTED" to ::Unexpected
+        )
+
         fun decode(text: String?): Problem? {
             if (text.isNullOrBlank()) return null
             val code = text.substringBefore(':')
-            val detail = text.substringAfter(':', "")
-            return when (code) {
-                "SCOPE" -> Scope(detail)
-                "REFUSED" -> Refused(detail)
-                "CONFLICT" -> Conflict(detail)
-                "INVALID" -> Invalid(detail.substringBefore(':').ifBlank { null }, detail.substringAfter(':', ""))
-                "SERVER" -> detail.toIntOrNull()?.let { ServerFailed(it) }
-                else -> withoutDetail[code]
-            }
+            return withDetail[code]?.invoke(text.substringAfter(':', "")) ?: withoutDetail[code]
         }
+    }
+}
+
+/** Why an action waits to be tried again by itself; stored as "WAIT:CODE" while it waits. */
+enum class WaitReason {
+    /** No connection. */
+    OFFLINE,
+
+    /** The server did not answer in time. */
+    SERVER_SLOW,
+
+    /** The server asked for a pause (rate limit). */
+    SERVER_BUSY,
+
+    /** A gateway or the server is down for now (502, 503, 504). */
+    SERVER_UNAVAILABLE;
+
+    fun encode(): String = "$PREFIX$name"
+
+    companion object {
+        private const val PREFIX = "WAIT:"
+
+        fun decode(text: String?): WaitReason? =
+            text?.takeIf { it.startsWith(PREFIX) }?.let { code ->
+                entries.firstOrNull {
+                    it.name ==
+                        code.removePrefix(PREFIX)
+                }
+            }
     }
 }
 
@@ -98,7 +138,9 @@ data class OutboxAction(
     /** True when a request for it already left the phone, so sending it again could make a duplicate. */
     val sentBefore: Boolean,
     /** Set for a queued change to an existing item. */
-    val change: QueuedChange? = null
+    val change: QueuedChange? = null,
+    /** Why a pending action waits to be tried again, when an attempt already failed. */
+    val waiting: WaitReason? = null
 )
 
 /** What "Check" found out about an action that may already exist on the server. */

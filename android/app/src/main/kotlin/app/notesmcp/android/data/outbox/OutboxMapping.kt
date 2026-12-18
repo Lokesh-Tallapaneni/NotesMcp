@@ -9,6 +9,7 @@ import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.OutboxAction
 import app.notesmcp.android.domain.outbox.Problem
 import app.notesmcp.android.domain.outbox.QueuedChange
+import app.notesmcp.android.domain.outbox.WaitReason
 import kotlinx.serialization.json.Json
 
 /** What the "Waiting to send" screen and the item overlay read from a stored outbox row. */
@@ -36,7 +37,8 @@ internal fun OutboxEntity.toAction(json: Json): OutboxAction {
         problem = Problem.decode(row.lastError),
         attempts = row.attempts,
         sentBefore = row.firstSentAt != null,
-        change = change?.let { QueuedChange(it.itemId, ChangeKind.valueOf(it.kind), it.value) }
+        change = change?.let { QueuedChange(it.itemId, ChangeKind.valueOf(it.kind), it.value) },
+        waiting = WaitReason.decode(row.lastError)
     )
 }
 

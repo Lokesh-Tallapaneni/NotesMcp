@@ -37,7 +37,9 @@ data class ItemChangePayload(
     val kind: String,
     val value: String? = null,
     val previousDone: Boolean? = null,
-    val previousDue: String? = null
+    val previousDue: String? = null,
+    /** A Complete the person chose to send although the task still waits on other items. */
+    val force: Boolean = false
 )
 
 /** A message to an agent chat, written on the phone; [chatTitle] names the chat in the queue. */

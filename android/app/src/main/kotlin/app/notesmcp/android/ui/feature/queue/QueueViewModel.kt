@@ -42,6 +42,8 @@ sealed interface QueueEvent {
 
     data class SendAnyway(val id: Long) : QueueEvent
 
+    data class CompleteAnyway(val id: Long) : QueueEvent
+
     data class CreateWithoutProject(val id: Long) : QueueEvent
 
     data class Rename(val localRef: String, val title: String) : QueueEvent
@@ -70,14 +72,19 @@ class QueueViewModel(private val outbox: OutboxRepository, private val discards:
                 is QueueEvent.Retry -> outbox.retry(event.id)
                 is QueueEvent.Discard, is QueueEvent.UndoDiscard, QueueEvent.DismissDiscarded -> Unit
                 is QueueEvent.SendAnyway -> outbox.sendAnyway(event.id)
+                is QueueEvent.CompleteAnyway -> outbox.completeAnyway(event.id)
                 is QueueEvent.CreateWithoutProject -> outbox.createWithoutProject(event.id)
                 is QueueEvent.Rename -> outbox.renamePending(event.localRef, event.title)
-                is QueueEvent.Check -> when (val result = outbox.check(event.id)) {
-                    is AppResult.Success -> message.update { result.value to null }
-                    is AppResult.Failure -> message.update { null to result.error }
-                }
+                is QueueEvent.Check -> check(event.id)
                 QueueEvent.DismissMessage -> message.update { null to null }
             }
+        }
+    }
+
+    private suspend fun check(id: Long) {
+        when (val result = outbox.check(id)) {
+            is AppResult.Success -> message.update { result.value to null }
+            is AppResult.Failure -> message.update { null to result.error }
         }
     }
 

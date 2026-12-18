@@ -863,6 +863,9 @@
     <string name="queue_open_label">Waiting to send</string>
     <string name="queue_waiting">Waiting for a connection. It will be sent as soon as there is one.</string>
     <string name="queue_sending">Sending…</string>
+    <string name="queue_waiting_slow">The server did not answer in time. It is tried again shortly.</string>
+    <string name="queue_waiting_busy">The server asked to wait a moment. It is tried again shortly.</string>
+    <string name="queue_waiting_unavailable">The server is unavailable right now. It is tried again shortly.</string>
     <string name="queue_kind_item">Item</string>
     <string name="queue_kind_project">Project</string>
     <string name="queue_kind_tag">Tag</string>
@@ -888,6 +891,11 @@
     <string name="queue_problem_invalid">The server rejected %1$s: %2$s</string>
     <string name="queue_problem_read_only">This belongs to a source that can\'t be changed from here, so it can\'t be sent.</string>
     <string name="queue_problem_server">The server failed on this (error %1$d). The actions after it were still sent. Try again later or discard it.</string>
+    <plurals name="queue_problem_blocked">
+        <item quantity="one">It still waits on %1$d unfinished item. Complete it anyway, or discard it.</item>
+        <item quantity="other">It still waits on %1$d unfinished items. Complete it anyway, or discard it.</item>
+    </plurals>
+    <string name="queue_problem_unexpected">The server could not take this (%1$s). The actions after it were still sent. Try again or discard it.</string>
     <string name="queue_problem_maybe_exists">This may already exist on the server. It was sent a while ago and the answer never arrived.</string>
     <string name="pending_item_title">Not sent yet</string>
     <string name="pending_item_name">Title</string>

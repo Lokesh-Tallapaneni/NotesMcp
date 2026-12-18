@@ -15,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.Problem
+import app.notesmcp.android.domain.outbox.WaitReason
 import java.time.Duration
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -152,7 +153,7 @@ class OutboxProcessor(
         )
         outbox.update(sending)
         val result: AppResult<Unit> = when (ChangeKind.valueOf(change.kind)) {
-            ChangeKind.COMPLETE -> api.markDone(change.itemId, false)
+            ChangeKind.COMPLETE -> api.markDone(change.itemId, change.force)
             ChangeKind.REOPEN -> api.reopen(change.itemId)
             ChangeKind.SNOOZE -> api.snooze(change.itemId, change.value.orEmpty())
             ChangeKind.UNSNOOZE -> api.unsnooze(change.itemId)
@@ -306,17 +307,19 @@ class OutboxProcessor(
             outbox.update(row.copy(state = OutboxState.PENDING.name))
             Step.Pause(ProcessOutcome.Pause.SERVER_TOO_OLD)
         }
-        is AppError.RateLimited -> retryLater(row, error.retryAfterSeconds * MILLIS, countAttempt = false)
+        is AppError.RateLimited ->
+            retryLater(row, error.retryAfterSeconds * MILLIS, WaitReason.SERVER_BUSY, countAttempt = false)
         else -> problemFor(error, createStep)?.let { needsAttention(row, it) }
-            ?: retryLater(row, backoffFor(row.attempts), countAttempt = true)
+            ?: retryLater(row, backoffFor(row.attempts), waitReasonFor(error), countAttempt = true)
     }
 
-    private suspend fun retryLater(row: OutboxEntity, delayMs: Long, countAttempt: Boolean): Step {
+    private suspend fun retryLater(row: OutboxEntity, delayMs: Long, reason: WaitReason, countAttempt: Boolean): Step {
         outbox.update(
             row.copy(
                 state = OutboxState.PENDING.name,
                 nextAttemptAt = now() + delayMs,
-                attempts = if (countAttempt) row.attempts else maxOf(0, row.attempts - 1)
+                attempts = if (countAttempt) row.attempts else maxOf(0, row.attempts - 1),
+                lastError = reason.encode()
             )
         )
         return Step.Stop(delayMs)
@@ -332,17 +335,41 @@ class OutboxProcessor(
 }
 
 /**
- * Why [error] stops an action until the user acts, or null when sending it again later can succeed. A stopped action
- * leaves the queue's order, so the actions after it are still sent; only a retryable failure holds them back.
+ * Why [error] stops an action until the user acts, or null when sending it again later can succeed: no connection,
+ * a slow or busy server, a gateway that is down. A retryable failure holds the actions after it back (the queue keeps
+ * its order), so every other answer stops the action instead and the rest are still sent; one doomed change can never
+ * hold the queue. The `when` names every error, so a new one has to choose.
  */
 internal fun problemFor(error: AppError, createStep: Boolean): Problem? = when (error) {
+    AppError.Offline, AppError.ServerNotAnswering, is AppError.RateLimited -> null
+    // Handled before this, by pausing the whole queue.
+    AppError.Unauthorized, AppError.RouteMissing -> null
+    is AppError.ServerTrouble ->
+        Problem.ServerFailed(error.status).takeUnless { error.status in TRANSIENT_SERVER_STATUS }
     is AppError.Forbidden -> Problem.Scope(error.neededScope)
     is AppError.Refused -> Problem.Refused(error.message)
     AppError.NotFound -> if (createStep) Problem.ProjectGone else Problem.NotFound
     is AppError.Conflict -> Problem.Conflict(error.message)
     is AppError.Validation -> Problem.Invalid(error.field, error.reason)
+    is AppError.RecordRejected -> Problem.Invalid(
+        error.errors.firstOrNull()?.path,
+        error.errors.firstOrNull()?.rule.orEmpty()
+    )
     AppError.ReadOnlyItem -> Problem.ReadOnly
-    is AppError.ServerTrouble ->
-        Problem.ServerFailed(error.status).takeUnless { error.status in TRANSIENT_SERVER_STATUS }
-    else -> null
+    is AppError.Blocked -> Problem.Blocked(error.blockerCount)
+    AppError.Cycle -> Problem.Unexpected("cycle_detected")
+    AppError.AlreadyReviewed -> Problem.Unexpected("already_reviewed")
+    is AppError.SyncFailed -> Problem.Unexpected(error.reason ?: error.outcome)
+    is AppError.TooLarge -> Problem.Unexpected("too large")
+    is AppError.BadResponse -> Problem.Unexpected(error.detail.ifBlank { "bad response" })
+    is AppError.NotAllowed -> Problem.Unexpected(error.reason.name.lowercase())
+    is AppError.Unknown -> Problem.Unexpected(error.cause::class.simpleName ?: "unexpected error")
+}
+
+/** Why a retryable [error] waits, for the queue to say. */
+private fun waitReasonFor(error: AppError): WaitReason = when (error) {
+    AppError.ServerNotAnswering -> WaitReason.SERVER_SLOW
+    is AppError.RateLimited -> WaitReason.SERVER_BUSY
+    is AppError.ServerTrouble -> WaitReason.SERVER_UNAVAILABLE
+    else -> WaitReason.OFFLINE
 }
