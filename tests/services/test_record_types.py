@@ -256,6 +256,46 @@ async def test_archive_type_hides_it_from_describe(agg: AggregatorService) -> No
         await record_types.require_type(agg, project, "Company")
 
 
+async def test_restore_type_brings_it_and_its_records_back(agg: AggregatorService) -> None:
+    project = await _project(agg)
+    row = await _define(agg, project, _company())
+    await _add_company(agg, row, {"name": "Acme"})
+    await record_types.archive_type(agg, row["id"])
+    restored = await record_types.restore_type(agg, row["id"])
+    assert not restored["archived"]
+    handle = await record_types.require_type(agg, project, "Company")
+    assert handle.row["id"] == row["id"]
+    assert await record_types.restore_type(agg, row["id"]) == await agg.cache.get_record_type(
+        row["id"]
+    )
+
+
+async def test_restore_is_refused_while_another_type_has_its_name(agg: AggregatorService) -> None:
+    project = await _project(agg)
+    old = await _define(agg, project, _company())
+    await record_types.archive_type(agg, old["id"])
+    await _define(agg, project, _company(name="company"))
+    with pytest.raises(ConflictError, match="another type is named Company"):
+        await record_types.restore_type(agg, old["id"])
+    assert (await agg.cache.get_record_type(old["id"]))["archived"]
+
+
+async def test_restore_is_refused_when_the_project_is_full(agg: AggregatorService) -> None:
+    project = await _project(agg)
+    old = await _define(agg, project, _company())
+    await record_types.archive_type(agg, old["id"])
+    field = (FieldDef("a", FieldKind.TEXT),)
+    for index in range(limits.MAX_RECORD_TYPES_PER_PROJECT):
+        await _define(agg, project, RecordTypeDef(name=f"T{index}", purpose="", fields=field))
+    with pytest.raises(ConflictError, match=str(limits.MAX_RECORD_TYPES_PER_PROJECT)):
+        await record_types.restore_type(agg, old["id"])
+
+
+async def test_restoring_an_unknown_type_is_not_found(agg: AggregatorService) -> None:
+    with pytest.raises(NotFoundError):
+        await record_types.restore_type(agg, "nope")
+
+
 async def test_require_type_caches_the_model_per_version(agg: AggregatorService) -> None:
     project = await _project(agg)
     row = await _define(agg, project, _company())

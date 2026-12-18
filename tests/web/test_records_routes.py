@@ -159,6 +159,21 @@ def test_edit_type_needs_confirmation_for_a_breaking_change_and_archive_hides_it
     assert type_id["items"]
 
 
+def test_an_archived_type_is_restored_with_its_records(client: TestClient) -> None:  # noqa: F811
+    row = _define(client, _project(client, "Restore"), "Company")
+    _write(client, row["project_id"], "Company", {"name": "Acme"})
+    path = f"/api/v1/record-types/{row['id']}"
+    assert client.post(f"{path}/archive", headers=H).status_code == 200
+    assert _find(client, row["project_id"], "Company").status_code == 404
+    restored = client.post(f"{path}/restore", headers=H)
+    assert restored.status_code == 200 and not restored.json()["archived"]
+    assert _find(client, row["project_id"], "Company").json()["total"] == 1
+    assert client.post(f"{path}/archive", headers=H).status_code == 200
+    _define(client, row["project_id"], "Company")
+    taken = client.post(f"{path}/restore", headers=H)
+    assert taken.status_code == 409 and "another type is named" in taken.json()["message"]
+
+
 def test_archive_record_and_link_it_to_a_note(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client)
     company = _write(client, project, "Company", {"name": "Google"}).json()["record"]["id"]

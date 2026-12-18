@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** `POST /api/v1/record-types/{id}/restore` brings an archived record type and its records back (409 while an active type has taken its name, or the project holds its limit of types); until now an archived type could not be restored.
 - **Breaking (API):** deleting archived items for good is `POST /api/v1/archive/purge` with `{"ids": [...]}` (up to 500) instead of `DELETE /api/v1/archive/items?ids=...`. 500 ids in a query string made a 15 KB request line, which nginx's default 8 KB buffer refuses with 414 behind a reverse proxy. Emptying the whole archive is still `DELETE /api/v1/archive?confirm=EMPTY ARCHIVE`.
 - **Breaking (API):** the page helpers moved from `/api/v1` to `/api/ui`: `graph`, `tasks/by-project`, `dates/parse` and `record-search`. The web pages and the Android app call the new paths. Like the other page read models they are free to change with the pages, are never MCP tools, and any key may read them within its fence, so migration 0075 drops their handler names from stored key action lists.
 - **Breaking (API):** `GET /api/v1/tasks/statuses` and `POST /api/v1/items/authors` are gone. `find_items` by `ids` now takes `with_status` and the new `with_made_by` (`made_by`: item id to the agent that created it, for agent-made items), and a list takes `with_made_by` too, so the Notes page reads its AI markers with the notes instead of a second request. Migration 0075 drops the removed routes' names from stored key action lists.

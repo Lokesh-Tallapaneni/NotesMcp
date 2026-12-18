@@ -2763,6 +2763,26 @@
     "version"
    ]
   },
+  "POST /api/v1/record-types/{type_id}/restore": {
+   "params": [
+    "path:type_id*"
+   ],
+   "body": [],
+   "response": [
+    "archived",
+    "created_at",
+    "created_by",
+    "id",
+    "key_fields",
+    "mode",
+    "name",
+    "project_id",
+    "purpose",
+    "summary_fields",
+    "updated_at",
+    "version"
+   ]
+  },
   "POST /api/v1/records": {
    "params": [],
    "body": [

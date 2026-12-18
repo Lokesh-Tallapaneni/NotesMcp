@@ -15,7 +15,6 @@ SERVICES = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "services"
 UNTYPED = frozenset(
     {
         "archive_record",
-        "archive_type",
         "build_export",
         "check_recurrence",
         "compact_record",

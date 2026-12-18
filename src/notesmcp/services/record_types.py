@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, TypedDict
 
 from pydantic import BaseModel
 
@@ -47,6 +47,24 @@ def remember_model(key: tuple[str, int], model: type[BaseModel]) -> None:
     while len(_MODELS) >= MAX_CACHED_MODELS:
         _MODELS.pop(next(iter(_MODELS)))
     _MODELS[key] = model
+
+
+class RecordTypeRow(TypedDict):
+    """A stored record type as archive and restore answer it."""
+
+    id: str
+    project_id: str
+    name: str
+    purpose: str
+    schema: dict[str, Any]
+    summary_fields: list[str]
+    key_fields: list[str]
+    mode: str
+    version: int
+    archived: bool
+    created_by: str
+    created_at: str
+    updated_at: str
 
 
 @dataclass(slots=True, frozen=True)
@@ -373,7 +391,7 @@ async def set_mode(
     return await edit_type(agg, type_id, replace(current, mode=chosen), author=author)
 
 
-async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
+async def archive_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
     """Hide a type and its records from default reads; answers the archived type.
 
     Refused while another type has a reference field pointing at it: those references would
@@ -402,10 +420,58 @@ async def archive_type(agg: AggregatorService, type_id: str) -> dict[str, Any]:
             details={"referrers": pointing},
         )
     await agg.cache.set_record_type_archived(type_id, True)
+    return await _stored_row(agg, type_id)
+
+
+async def restore_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
+    """Bring an archived type and its records back; answers the type.
+
+    Refused while an active type has taken its name, or the project already holds its limit.
+    """
+    missing = f"record type not found: {type_id}"
+    target = await agg.cache.get_record_type(type_id)
+    if target is None:
+        raise NotFoundError(missing)
+    scope.require_project(target["project_id"], "write", missing=missing)
+    if not target["archived"]:
+        return _typed_row(target)
+    async with agg.cache.transaction():
+        active = await agg.cache.list_record_types(target["project_id"])
+        if any(t["name"].lower() == target["name"].lower() for t in active):
+            raise ConflictError(
+                f"another type is named {target['name']}; rename or archive it first",
+                details={"name": target["name"]},
+            )
+        limit = limits.MAX_RECORD_TYPES_PER_PROJECT
+        if len(active) >= limit:
+            raise ConflictError(f"a project holds at most {limit} record types")
+        await agg.cache.set_record_type_archived(type_id, False)
+    return await _stored_row(agg, type_id)
+
+
+async def _stored_row(agg: AggregatorService, type_id: str) -> RecordTypeRow:
     row = await agg.cache.get_record_type(type_id)
     if row is None:
         raise NotFoundError(f"record type not found: {type_id}")
-    return row
+    return _typed_row(row)
+
+
+def _typed_row(row: dict[str, Any]) -> RecordTypeRow:
+    return RecordTypeRow(
+        id=row["id"],
+        project_id=row["project_id"],
+        name=row["name"],
+        purpose=row["purpose"],
+        schema=row["schema"],
+        summary_fields=row["summary_fields"],
+        key_fields=row["key_fields"],
+        mode=row["mode"],
+        version=row["version"],
+        archived=row["archived"],
+        created_by=row["created_by"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
 
 
 async def require_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeHandle:

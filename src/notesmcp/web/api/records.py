@@ -168,7 +168,13 @@ async def update_record_type(
 @types_router.post("/{type_id}/archive", dependencies=[needs_scope("write")])
 async def archive_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
     """Hide a type and its records from default reads; 409 while another type points at it."""
-    return RecordTypeRowResponse(**await type_service.archive_type(agg, type_id))
+    return RecordTypeRowResponse.model_validate(await type_service.archive_type(agg, type_id))
+
+
+@types_router.post("/{type_id}/restore", dependencies=[needs_scope("write")])
+async def restore_record_type(agg: Agg, type_id: str) -> RecordTypeRowResponse:
+    """Bring an archived type and its records back; 409 while an active type has its name."""
+    return RecordTypeRowResponse.model_validate(await type_service.restore_type(agg, type_id))
 
 
 @router.post(
