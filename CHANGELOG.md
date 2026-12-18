@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Android: moving to a new phone (Android 12 and later) no longer copies the app's cached notes, settings or sign-in. If the saved sign-in cannot be opened (its Keystore key is gone or damaged), the app now starts signed out instead of crashing at every launch.
+
 - The server no longer trusts the Host names `testserver` and `testclient`. A web page could answer one of those single-label names on a hostile network, point it at 127.0.0.1 and get the keyless admin trust this computer has. Declare any other name you use with `NOTESMCP_ALLOWED_HOSTS`.
 
 - A Claude Code session you run with `notesmcp agent channel` now reads each message fenced, as agents NotesMCP runs do: a fresh marker per message, invisible and bidi characters dropped, and `<<` broken up. A peer's message could otherwise imitate the channel's wrapper or the person. A sender's name can no longer end a fence's opening line on either path.
