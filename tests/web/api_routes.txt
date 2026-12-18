@@ -190,8 +190,6 @@ POST /api/v1/agents/rules
 POST /api/v1/agents/send
 POST /api/v1/bulk/apply
 POST /api/v1/dependencies
-POST /api/v1/desktop/quit
-POST /api/v1/desktop/show
 POST /api/v1/inbox/changes/accept-all
 POST /api/v1/inbox/changes/{change_id}/accept
 POST /api/v1/inbox/changes/{change_id}/restore
@@ -239,6 +237,8 @@ POST /api/v1/settings/webhooks/{webhook_id}/test
 POST /api/v1/sources/sync
 POST /api/v1/tags
 POST /api/v1/tags/{tag_id}/merge
+POST /desktop/quit
+POST /desktop/show
 POST /settings/login
 POST /settings/login/phone
 POST /settings/logout

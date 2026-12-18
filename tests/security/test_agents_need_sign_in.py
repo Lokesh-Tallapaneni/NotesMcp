@@ -10,11 +10,13 @@ import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from veloce import TestClient
 
 from notesmcp.agents import messaging
 from notesmcp.core.errors import ConfigError
+from notesmcp.desktop.instance import InstanceLock, ask_running
 from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
@@ -163,3 +165,30 @@ def test_the_sign_in_page_says_why_it_asks_on_this_computer(server: Server) -> N
     server.add_agent()
     after = server.client.get("/settings/login").text
     assert "Agents run on this computer" in after
+
+
+@pytest.mark.parametrize("action", ["show", "quit"])
+def test_the_desktop_app_is_still_controlled_from_a_second_launch_with_agents(
+    tmp_path: Path, action: str
+) -> None:
+    server = Server(tmp_path)
+    server.add_agent()
+    calls: list[str] = []
+    server.app.state.desktop_token = "t0k"
+    server.app.state.desktop_show = lambda: calls.append("show")
+    server.app.state.desktop_quit = lambda: calls.append("quit")
+    running = InstanceLock.acquire(tmp_path / "app")
+    assert running is not None
+    running.write_runtime(port=40123, token="t0k")
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = server.client.post(request.url.path, headers=dict(request.headers))
+        return httpx.Response(answer.status_code)
+
+    try:
+        assert ask_running(
+            tmp_path / "app", action, wait_secs=1, transport=httpx.MockTransport(forward)
+        )
+    finally:
+        running.release()
+    assert calls == [action]

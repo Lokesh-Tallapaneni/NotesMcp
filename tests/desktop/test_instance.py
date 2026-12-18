@@ -44,7 +44,7 @@ def test_a_second_launch_during_startup_waits_then_hands_over(tmp_path: Path) ->
     assert hand_over(tmp_path, wait_secs=5, transport=httpx.MockTransport(show)) is True
     assert time.monotonic() - started >= 0.25
     (request,) = asked
-    assert str(request.url) == "http://127.0.0.1:40123/api/v1/desktop/show"
+    assert str(request.url) == "http://127.0.0.1:40123/desktop/show"
     assert request.headers["X-NotesMCP-Desktop"] == "t0k"
     running.release()
     assert not (tmp_path / "runtime.json").exists()
@@ -59,7 +59,7 @@ def test_the_runtime_file_names_the_port_and_pid(tmp_path: Path) -> None:
     lock.release()
 
 
-@pytest.mark.parametrize("path", ["/api/v1/desktop/show", "/api/v1/desktop/quit"])
+@pytest.mark.parametrize("path", ["/desktop/show", "/desktop/quit"])
 def test_the_desktop_routes_need_the_running_apps_token(
     client: TestClient,  # noqa: F811
     path: str,
@@ -77,5 +77,5 @@ def test_the_desktop_routes_need_the_running_apps_token(
 def test_the_desktop_routes_are_refused_when_not_running_as_the_desktop_app(
     client: TestClient,  # noqa: F811
 ) -> None:
-    answer = client.post("/api/v1/desktop/show", headers={"X-NotesMCP-Desktop": "x"})
+    answer = client.post("/desktop/show", headers={"X-NotesMCP-Desktop": "x"})
     assert answer.status_code == 404

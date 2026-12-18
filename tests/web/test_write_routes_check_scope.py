@@ -28,7 +28,6 @@ API_ROOT = Path(api_pkg.__file__).resolve().parent
 WRITES = {"post", "put", "patch", "delete"}
 
 _SETTINGS_GATE = "SettingsAuthMiddleware: an admin key or a signed-in settings session"
-_DESKTOP_GATE = "web/api/desktop.py: the running desktop app's token, from this computer only"
 SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/settings/api-keys"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/api-keys/{prefix}"): _SETTINGS_GATE,
@@ -41,8 +40,6 @@ SCOPED_ELSEWHERE: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/settings/security"): _SETTINGS_GATE,
     ("DELETE", "/api/v1/settings/sessions"): _SETTINGS_GATE,
     ("PUT", "/api/v1/settings/sign-in-password"): _SETTINGS_GATE,
-    ("POST", "/api/v1/desktop/show"): _DESKTOP_GATE,
-    ("POST", "/api/v1/desktop/quit"): _DESKTOP_GATE,
 }
 
 

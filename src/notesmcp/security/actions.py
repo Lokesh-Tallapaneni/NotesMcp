@@ -60,8 +60,6 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "create_view",
         "delete_for_good",
         "delete_view",
-        "desktop_quit",
-        "desktop_show",
         "empty",
         "export_everything",
         "get_health",

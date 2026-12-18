@@ -66,7 +66,7 @@ async def test_a_good_sync_leaves_no_error(tmp_path) -> None:  # type: ignore[no
 
 
 async def test_a_foreign_errors_text_never_reaches_the_card(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    leaky = RuntimeError("GET https://api.example.com/x?sig=SECRET failed reading C:/Users/USER/key")
+    leaky = RuntimeError("GET https://api.example.com/x?sig=SECRET failed reading C:/Users/USER/k")
     source = _Source("github", explode=True, error=leaky)
     svc, cache = await _make_service(tmp_path, {"github": source})
     assert (await svc.sync_source("github")).outcome == "failed"

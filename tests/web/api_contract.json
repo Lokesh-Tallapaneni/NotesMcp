@@ -2409,20 +2409,6 @@
     "blocker_id"
    ]
   },
-  "POST /api/v1/desktop/quit": {
-   "params": [
-    "header:X-NotesMCP-Desktop"
-   ],
-   "body": [],
-   "response": []
-  },
-  "POST /api/v1/desktop/show": {
-   "params": [
-    "header:X-NotesMCP-Desktop"
-   ],
-   "body": [],
-   "response": []
-  },
   "POST /api/v1/inbox/changes/accept-all": {
    "params": [],
    "body": [],
@@ -3196,6 +3182,20 @@
     "item_count",
     "name"
    ]
+  },
+  "POST /desktop/quit": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
+  },
+  "POST /desktop/show": {
+   "params": [
+    "header:X-NotesMCP-Desktop"
+   ],
+   "body": [],
+   "response": []
   },
   "POST /settings/login": {
    "params": [],

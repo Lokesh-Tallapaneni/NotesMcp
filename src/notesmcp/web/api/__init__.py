@@ -5,7 +5,8 @@ creating the file. Modules declare paths relative to the prefix: ``routers`` (de
 module's ``router``) are the public API under ``API_PREFIX``, and routes marked
 ``expose_as_mcp_tool=True`` are also MCP tools; ``ui_routers`` are the page read models under
 ``UI_PREFIX``, read only by the web pages and the Android app; ``root_routers`` mount at ``/``
-(inbound webhooks, whose URLs providers already hold).
+(inbound webhooks, whose URLs providers already hold, and the desktop app's own controls, which
+carry their own token).
 """
 
 from __future__ import annotations

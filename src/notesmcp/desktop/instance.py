@@ -15,7 +15,7 @@ from typing import Final
 
 import httpx
 
-from notesmcp.core.paths import API_PREFIX
+from notesmcp.core.paths import DESKTOP_PREFIX
 from notesmcp.storage.file_lock import FileLock
 
 LOCK_FILE: Final[str] = "notesmcp.lock"
@@ -84,7 +84,7 @@ def _post_to_running(
     try:
         with httpx.Client(transport=transport, timeout=5.0) as http:
             answer = http.post(
-                f"http://127.0.0.1:{found['port']}{API_PREFIX}/desktop/{action}",
+                f"http://127.0.0.1:{found['port']}{DESKTOP_PREFIX}/{action}",
                 headers={TOKEN_HEADER: str(found["token"])},
             )
     except httpx.HTTPError:

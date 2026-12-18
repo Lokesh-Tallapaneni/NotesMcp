@@ -126,6 +126,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- A second launch of the desktop app, and `notesmcp --quit`, work again once you have agents. The desktop app's own controls moved from `/api/v1/desktop/{show,quit}` to `/desktop/{show,quit}`, outside the API-key gate, which refused a keyless call from this computer while agents exist; they still need a caller on this computer and the running app's per-run token.
+
 - Agents keep to Settings › Agents › Conversations at once when several chats are waiting at the same moment. A chat whose session was still starting did not count, so a burst of chats could start more agent processes than the limit allowed.
 
 - `notesmcp db copy --force` is now all or nothing. A copy that failed or was stopped part way (a full disk, a refused row, Ctrl-C) used to leave the target emptied and half filled; now the target stays exactly as it was. A copy onto a SQLite file that a NotesMCP server is running on is refused before anything is written, where before only the desktop app was noticed.
