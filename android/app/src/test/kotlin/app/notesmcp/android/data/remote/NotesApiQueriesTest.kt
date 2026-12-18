@@ -117,8 +117,12 @@ class NotesApiQueriesTest {
 
     @Test
     fun `a tag repeated by overlapping pages is listed once`() = runTest {
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"a"},{"name":"b"}],"next_cursor":"c2"}"""))
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b"},{"name":"c"}],"next_cursor":null}"""))
+        server.enqueue(
+            MockResponse().setBody("""{"items":[{"id":"ta","name":"a"},{"id":"tb","name":"b"}],"next_cursor":"c2"}""")
+        )
+        server.enqueue(
+            MockResponse().setBody("""{"items":[{"id":"tb","name":"b"},{"id":"tc","name":"c"}],"next_cursor":null}""")
+        )
         assertEquals(listOf("a", "b", "c"), (api.tags() as AppResult.Success).value.tags.map { it.name })
     }
 
@@ -210,9 +214,9 @@ class NotesApiQueriesTest {
     @Test
     fun `tags are read past the first page`() = runTest {
         server.enqueue(
-            MockResponse().setBody("""{"items":[{"name":"a","item_count":3}],"total":2,"next_cursor":"t1"}""")
+            MockResponse().setBody("""{"items":[{"id":"ta","name":"a","item_count":3}],"total":2,"next_cursor":"t1"}""")
         )
-        server.enqueue(MockResponse().setBody("""{"items":[{"name":"b","item_count":1}],"total":2}"""))
+        server.enqueue(MockResponse().setBody("""{"items":[{"id":"tb","name":"b","item_count":1}],"total":2}"""))
         assertEquals(listOf("a", "b"), (api.tags() as AppResult.Success).value.tags.map { it.name })
         server.takeRequest()
         assertEquals("t1", server.takeRequest().requestUrl!!.queryParameter("cursor"))

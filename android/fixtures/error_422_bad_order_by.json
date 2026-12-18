@@ -1,8 +1,0 @@
-{
-  "code": "validation",
-  "message": "order_by: must be one of ['created', 'due', 'title', 'updated']",
-  "details": {
-    "field": "order_by",
-    "reason": "must be one of ['created', 'due', 'title', 'updated']"
-  }
-}

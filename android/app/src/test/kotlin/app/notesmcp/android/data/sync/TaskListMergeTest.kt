@@ -11,7 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskListMergeTest {
-    private fun row(id: String, done: Boolean = false) = TaskRowDto(id, id, if (done) "done" else "open", done = done)
+    private fun row(
+        id: String,
+        done: Boolean = false
+    ) = TaskRowDto(id, id, if (done) "done" else "open", done = done, source = "local")
 
     /** [truncated]: the server has a next page of this list. */
     private fun list(rows: List<TaskRowDto>, doneTotal: Int = 0, truncated: Boolean = false) =

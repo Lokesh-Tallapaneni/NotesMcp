@@ -5,6 +5,8 @@ The web client is run for real: every operation in ``NM.server`` (static/api.js)
 with stand-in arguments and the request it builds is checked against ``/openapi.json``. The Android
 paths are read from the copy of ``Endpoints.kt`` under ``android/``. A server route that is renamed
 or removed, or a client that keeps calling it, fails here instead of in a browser or on a phone.
+The method each Android call sends is read from its API classes (``_android_calls.py``), so a
+route that moves from PATCH to PUT fails here too.
 The reviewed list of every route is checked by ``test_route_snapshot.py``, which needs no node.
 """
 
@@ -25,6 +27,7 @@ from veloce import TestClient
 
 from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
 from notesmcp.web.app import create_app
+from tests.web._android_calls import android_calls
 from tests.web.conftest import _build_aggregator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -179,6 +182,25 @@ def test_every_android_path_is_a_server_route(spec: dict[str, Any]) -> None:
         server_path = "/" + path
         if not any(r[1].match(server_path) for r in routes):
             problems.append(f"{name}: /{path} is not a server route")
+    assert not problems, "\n".join(problems)
+
+
+def test_every_android_call_uses_a_method_its_route_answers(spec: dict[str, Any]) -> None:
+    routes = _routes(spec)
+    paths = _android_paths()
+    calls, unsettled = android_calls()
+    assert not unsettled, "no HTTP method found for: " + ", ".join(unsettled)
+    assert len(calls) > 100, "the reading found too few calls"
+    problems: list[str] = []
+    for method, name in sorted(calls):
+        path = paths[name]
+        if path in OUTSIDE_THE_API:
+            continue
+        answers = {m for _, regex, methods in routes if regex.match("/" + path) for m in methods}
+        if method not in answers:
+            problems.append(
+                f"{method.upper()} {name} /{path} (the route answers {sorted(answers)})"
+            )
     assert not problems, "\n".join(problems)
 
 

@@ -14,7 +14,7 @@ import org.junit.Test
 
 /** The phone's Inbox is the web's: tasks with no project and no date, its badge the server's unsorted count. */
 class InboxTasksTest {
-    private fun row(id: String) = TaskRowDto(id, id, "open")
+    private fun row(id: String) = TaskRowDto(id, id, "open", source = "local")
 
     private val pages = mapOf(
         null to TaskListDto(listOf(row("c"), row("b")), total = 3, nextCursor = "p2"),

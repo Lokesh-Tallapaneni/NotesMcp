@@ -17,6 +17,7 @@ class CollectPagesTest {
     private fun item(id: String, archived: Boolean = false) = ItemDto(
         id = id,
         title = id,
+        source = "local",
         createdAt = "2026-11-26T00:00:00Z",
         updatedAt = "2026-11-26T00:00:00Z",
         archived = archived

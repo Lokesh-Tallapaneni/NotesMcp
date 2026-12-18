@@ -21,7 +21,7 @@ data class ItemDto(
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     val archived: Boolean = false,
-    val source: String = "local",
+    val source: String,
     /** This server's number for the item, and how people quote it ("#123", "repo#42"). */
     val number: Int? = null,
     val ref: String? = null,
@@ -60,7 +60,7 @@ data class TaskRowDto(
     @SerialName("assigned_to_me") val assignedToMe: Boolean = false,
     @SerialName("project_id") val projectId: String? = null,
     @SerialName("project_name") val projectName: String? = null,
-    val source: String = "local",
+    val source: String,
     /** How people quote the task: "#123", or its source's own number ("repo#42", "AB#1234"). */
     val ref: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
@@ -122,7 +122,7 @@ data class ProjectListDto(
 )
 
 @Serializable
-data class TagDto(val id: String = "", val name: String, @SerialName("item_count") val itemCount: Int = 0)
+data class TagDto(val id: String, val name: String, @SerialName("item_count") val itemCount: Int = 0)
 
 @Serializable
 data class TagListDto(

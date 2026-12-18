@@ -65,7 +65,7 @@ class TreeViewModelTest {
     private fun page(ids: List<String>, total: Int, next: String?, loose: Int? = null): MockResponse {
         val cursor = next?.let { "\"$it\"" } ?: "null"
         val rows = ids.joinToString(",") {
-            """{"id":"$it","title":"$it","status":"open","children":2,"total_below":2}"""
+            """{"id":"$it","title":"$it","status":"open","source":"local","children":2,"total_below":2}"""
         }
         return MockResponse().setBody(
             """{"total":$total,"next_cursor":$cursor,"loose_total":${loose ?: "null"},"items":[$rows]}"""

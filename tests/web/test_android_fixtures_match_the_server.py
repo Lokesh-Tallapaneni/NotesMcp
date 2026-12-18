@@ -57,6 +57,7 @@ MAPS = {
     "by_source",
     "by_status",
     "by_tag",
+    "priorities",
 }
 # Fields a route only sends when it has something to say.
 OPTIONAL = {

@@ -30,7 +30,8 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `a task row without project or tags maps to none`() {
-        val row = """{"items":[{"id":"a","title":"T","status":"open","project_name":null,"tag_names":[]}]}"""
+        val row = """{"items":[{"id":"a","title":"T","status":"open","source":"local",""" +
+            """"project_name":null,"tag_names":[]}]}"""
         val task = decode(row, TaskListDto.serializer()).tasks.single().toTaskSummary()
         assertNull(task.projectName)
         assertTrue(task.tags.isEmpty())
@@ -73,7 +74,8 @@ class OneNamePerFactMapperTest {
     @Test
     fun `a pinned item carries when it was pinned`() {
         val note = decode(
-            """{"id":"n","title":"t","body":"","is_task":false,"done":false,"created_at":"x","updated_at":"x",""" +
+            """{"id":"n","title":"t","source":"local","body":"","is_task":false,"done":false,""" +
+                """"created_at":"x","updated_at":"x",""" +
                 """"pinned":true,"pinned_at":"2026-11-12T08:00:00+00:00"}""",
             ItemDto.serializer()
         ).toNoteSummary()

@@ -17,7 +17,7 @@ data class ItemViewDto(
     @SerialName("project_name") val projectName: String? = null,
     @SerialName("tag_names") val tagNames: List<String> = emptyList(),
     @SerialName("external_url") val externalUrl: String = "",
-    val source: String = "local",
+    val source: String,
     @SerialName("last_changed") val lastChanged: LastChangedDto? = null,
     val links: LinksDto = LinksDto(),
     val relationships: RelationshipsDto? = null,
@@ -65,7 +65,7 @@ data class RelatedDto(
     val id: String,
     val title: String,
     val done: Boolean = false,
-    val source: String = "local",
+    val source: String,
     val status: String? = null
 )
 
@@ -200,7 +200,7 @@ data class GraphNodeDto(
     val status: String? = null,
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("days_overdue") val daysOverdue: Int = 0,
-    val source: String = "local",
+    val source: String,
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
     @SerialName("is_task") val isTask: Boolean = true,
@@ -302,7 +302,7 @@ data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 @Serializable
 data class NextDueDto(
     val id: String,
-    val title: String = "",
+    val title: String,
     @SerialName("due_at") val dueAt: String,
     @SerialName("days_overdue") val daysOverdue: Int = 0
 )
@@ -425,12 +425,12 @@ data class CommentsDto(@SerialName("items") val comments: List<CommentDto> = emp
 @Serializable
 data class TreeNodeDto(
     val id: String,
-    val title: String = "",
+    val title: String,
     val status: String? = null,
     @SerialName("is_task") val isTask: Boolean = true,
     @SerialName("due_at") val dueAt: String? = null,
     @SerialName("days_overdue") val daysOverdue: Int = 0,
-    val source: String = "local",
+    val source: String,
     val children: Int = 0,
     @SerialName("done_below") val doneBelow: Int = 0,
     @SerialName("total_below") val totalBelow: Int = 0,

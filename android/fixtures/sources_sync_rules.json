@@ -1,6 +1,0 @@
-{
-  "interval_secs": 30,
-  "background_sync": true,
-  "archive_retention_days": 90,
-  "env_var": "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS"
-}
