@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import PRIORITY_LEVELS
 from notesmcp.core.recurrence import parse_rule
 
 

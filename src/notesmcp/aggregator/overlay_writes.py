@@ -7,10 +7,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator.write_gate import WriteGate
-from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
-from notesmcp.core.models import is_local
+from notesmcp.core.models import PRIORITY_LEVELS, is_local
 from notesmcp.core.recurrence import parse_rule
 
 if TYPE_CHECKING:
