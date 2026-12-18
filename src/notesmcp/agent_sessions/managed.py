@@ -44,6 +44,7 @@ from notesmcp.agent_sessions.runtime import (
 )
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import DuplicateAskError, NotesMCPError
+from notesmcp.security import api_keys
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -824,6 +825,13 @@ class ManagedAgent:
         registered = await cache.list_agent_names([p for p in unique if p not in owners])
         return {p: _PERSON_NAME if p in owners else registered.get(p, p) for p in unique}
 
+    async def _mentioned(self, bodies: list[str], marker: str) -> str:
+        """The items the person named, read as this agent's key may read them."""
+        cache = self._host.cache
+        key_fence = await api_keys.key_fence(cache, self._prefix)
+        readable = cache if key_fence is None else cache.get_fenced_copy(key_fence)
+        return await mentioned_items(readable, bodies, marker=marker, fenced=key_fence is not None)
+
     async def _speakers(self, prefixes: list[str]) -> dict[str, str]:
         """Who wrote each quoted line: the person by key, never by name; an agent with its prefix,
         so a name made to look like the person's still reads as an agent's."""
@@ -975,7 +983,7 @@ class ManagedAgent:
         context = await self._members(batch.chat) + (handoff or await self._context(batch, marker))
         if batch.person:
             rows = [r.body for r in batch.rows]
-            context += await mentioned_items(self._host.cache, rows, marker=marker)
+            context += await self._mentioned(rows, marker)
         where = _WHICH_CHAT.format(where=await self._chat_place(batch.chat))
         where += await self._role_line()
         # Without this an agent hunts for a way to send its answer back.

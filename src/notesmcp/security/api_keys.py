@@ -364,6 +364,12 @@ async def expand_fence(cache: UnifiedCache, roots: Sequence[tuple[str, str]]) ->
     return Fence(roots=tuple(roots), read=frozenset(read), write=frozenset(write))
 
 
+async def key_fence(cache: UnifiedCache, prefix: str) -> Fence | None:
+    """The fence key ``prefix`` reads within today, or None when it is not fenced."""
+    roots = (await cache.list_api_key_projects([prefix])).get(prefix, ())
+    return await expand_fence(cache, roots) if roots else None
+
+
 async def key_actor(cache: UnifiedCache, key: APIKey) -> Actor:
     """The caller a verified key acts as for one call, its fence worked out for that call."""
     return Actor(
@@ -450,6 +456,7 @@ __all__ = [
     "expand_fence",
     "has_any_active_key",
     "key_actor",
+    "key_fence",
     "list_keys",
     "mint",
     "parse_token",

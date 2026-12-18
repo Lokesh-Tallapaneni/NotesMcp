@@ -30,8 +30,14 @@ MENTIONED_MAX_ITEMS: Final = 3
 MENTIONED_MAX_BYTES: Final = 4 * 1024
 
 
-async def mentioned_items(cache: UnifiedCache, bodies: Iterable[str], *, marker: str) -> str:
-    """The prompt section for every ``[[Title]]`` in ``bodies``; empty when none is named."""
+async def mentioned_items(
+    cache: UnifiedCache, bodies: Iterable[str], *, marker: str, fenced: bool = False
+) -> str:
+    """The prompt section for every ``[[Title]]`` in ``bodies``; empty when none is named.
+
+    ``cache`` is what the agent's key may read: a fenced agent gets only its projects' items,
+    as its tools would (``fenced`` words a miss for it).
+    """
     titles: list[str] = []
     for body in bodies:
         titles += [t for t in extract_wikilink_titles(body) if t.casefold() not in _folded(titles)]
@@ -44,7 +50,7 @@ async def mentioned_items(cache: UnifiedCache, bodies: Iterable[str], *, marker:
         for r in await cache.get_item_rows_by_ids(sorted({i for v in ids.values() for i in v}))
     }
     parts = [
-        _part(title, [rows[i] for i in ids.get(title.casefold(), []) if i in rows], marker)
+        _part(title, [rows[i] for i in ids.get(title.casefold(), []) if i in rows], marker, fenced)
         for title in sent
     ]
     parts += [
@@ -54,9 +60,10 @@ async def mentioned_items(cache: UnifiedCache, bodies: Iterable[str], *, marker:
     return MENTIONED_HEAD + "\n" + "\n\n".join(parts) + "\n\n"
 
 
-def _part(title: str, rows: list[dict[str, Any]], marker: str) -> str:
+def _part(title: str, rows: list[dict[str, Any]], marker: str, fenced: bool) -> str:
     if not rows:
-        return f"[[{title}]]: no note or task has this title."
+        where = " in your projects" if fenced else ""
+        return f"[[{title}]]: no note or task{where} has this title."
     row = max(rows, key=lambda r: str(r["updated_at"]))
     kind = "Task" if row["is_task"] else "Note"
     state = (" (done)" if row["done"] else "") if row["is_task"] else ""

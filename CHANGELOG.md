@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- An agent limited to some projects now receives a `[[Title]]` you name in a message only when the item is in its projects, as its tools would. Otherwise it reads that no note or task in its projects has that title.
+
 - Creating an agent from a phone no longer returns the command for attaching to its session, which for Codex carries its socket token. Only this computer sees it, as the list and the agent's page already did.
 
 - An agent can no longer register a name that only looks like the person or NotesMCP. "The person.", "The-person", "The person (owner)", accented or look-alike letters, and names starting with "NotesMCP" are all refused; names already registered keep working. In a group's missed-messages context and a runtime handoff, an agent's lines now carry its key ("Planner (nmcp_ab12): ..."), so a borrowed name never reads as the person's.

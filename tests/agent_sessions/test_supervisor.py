@@ -1713,6 +1713,31 @@ async def test_a_note_the_person_names_goes_to_the_agent_with_its_text(env: Env)
     assert "[[Nope]]: no note or task has this title." in shared
 
 
+async def test_a_fenced_agent_gets_only_its_projects_items(env: Env) -> None:
+    mine = await env.agg.create_project("Mine")
+    other = await env.agg.create_project("Other")
+    await env.agg.add_item(title="Plan", body="in my project", project_id=mine.id)
+    await env.agg.add_item(title="Secret", body="other project text", project_id=other.id)
+    planner = await env.add_agent("Planner")
+    await env.cache.insert_api_key(
+        prefix="nmcp_planner",
+        secret_sha256=b"x" * 32,
+        label="Planner",
+        created_at="2026-12-01T00:00:00+00:00",
+        scope="write",
+        expires_at=None,
+        kind="agent",
+    )
+    await env.cache.replace_api_key_limits("nmcp_planner", [(mine.id, "write")], None)
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "Read [[Plan]] and [[Secret]]")
+    await env.make_supervisor().start()
+    await until(lambda: _done(env, planner, 1))
+    shared = env.scripts["Planner"].texts[0].split(mentioned.MENTIONED_HEAD, 1)[1]
+    assert "in my project" in shared
+    assert "other project text" not in shared
+    assert "[[Secret]]: no note or task in your projects has this title." in shared
+
+
 async def test_a_note_an_agent_names_is_not_read_for_it(env: Env) -> None:
     await env.agg.add_item(title="Release plan", body="secret steps")
     planner = await env.add_agent("Planner", Script(behaviour=lambda text, n: NO_REPLY))
