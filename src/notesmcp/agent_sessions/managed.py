@@ -494,7 +494,9 @@ class ManagedAgent:
             if batch is None:
                 break
             chat_id = batch.chat.id
-            if chat_id not in self._convs and len(self._convs) >= cap and not await self._evict():
+            # A session still starting holds its slot too: it joins _convs only once it runs.
+            taken = self._convs.keys() | self._serving.keys()
+            if chat_id not in taken and len(taken) >= cap and not await self._evict():
                 held.add(chat_id)
                 continue
             busy.add(chat_id)

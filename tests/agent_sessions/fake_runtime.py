@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -34,6 +35,11 @@ class Script:
     texts: list[str] = field(default_factory=list)
     progress: list[Progress] = field(default_factory=list)
     stopped: int = 0
+    # Sessions alive now, and the most alive at once (the agent's conversation limit).
+    running: int = 0
+    most_running: int = 0
+    # How long ``start`` takes (a real CLI takes seconds before it answers).
+    start_s: float = 0.0
     turn: int = 0
     on_stop: Callable[[], object] | None = None
     # Set by ``InterruptibleRuntime.interrupt``; a behaviour waits on it to model a long turn.
@@ -70,7 +76,10 @@ class FakeRuntime:
     def start(self) -> None:
         if self._script.start_error is not None:
             raise self._script.start_error
+        time.sleep(self._script.start_s)
         self._alive = True
+        self._script.running += 1
+        self._script.most_running = max(self._script.most_running, self._script.running)
         self._ref = self._ref or f"s-{len(self._script.configs)}"
 
     def run_turn(
@@ -88,6 +97,8 @@ class FakeRuntime:
     def stop(self) -> None:
         if self._script.on_stop is not None:
             self._script.on_stop()
+        if self._alive:
+            self._script.running -= 1
         self._alive = False
         self._script.stopped += 1
 

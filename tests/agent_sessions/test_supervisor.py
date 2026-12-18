@@ -2166,6 +2166,22 @@ async def test_past_the_limit_a_conversation_waits_for_another_to_finish(env: En
     assert script.stopped >= 1
 
 
+async def test_a_burst_of_waiting_conversations_keeps_to_the_limit(env: Env) -> None:
+    # Three chats wait before the agent starts, so one dispatch pass sees them together; a chat
+    # whose session is still starting has to count against the limit.
+    await conversation_limits.save_limits(env.cache, idle_minutes=None, at_once=2)
+    script = Script(behaviour=lambda text, n: f"re:{n}", start_s=0.3)
+    agent = await env.add_agent("Planner", script)
+    await env.send(LOOPBACK_PREFIX, "nmcp_planner", "first")
+    for title in ("second", "third"):
+        chat = await _second_conversation(env, "nmcp_planner")
+        await _to(env, "nmcp_planner", chat, title)
+    sup = env.make_supervisor()
+    await sup.start()
+    await until(lambda: _done(env, agent, 3))
+    assert script.most_running <= 2
+
+
 async def test_an_idle_conversation_stops_and_resumes_its_own_session(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
