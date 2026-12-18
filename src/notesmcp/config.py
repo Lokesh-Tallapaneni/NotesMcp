@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
@@ -213,16 +214,47 @@ class _ProviderCredentialSource(PydanticBaseSettingsSource):
 
     def __call__(self) -> dict[str, Any]:
         wanted = _unflattened_credential_vars(self.settings_cls.model_fields)
+        toml = _read_toml(self._path)
+        if _secret_names(self.settings_cls.model_fields) & toml.keys():
+            _warn_when_others_can_read(self._path)
         if not wanted:
             return {}
         dotenv_vars: Mapping[str, str | None] = getattr(self._dotenv, "env_vars", {})
-        toml = _read_toml(self._path)
         found: dict[str, str] = {}
         for env_var in wanted:
             value = dotenv_vars.get(env_var.lower()) or toml.get(_settings_field(env_var))
             if isinstance(value, str) and value:
                 found[env_var] = value
         return {"provider_credentials": found} if found else {}
+
+
+def _secret_names(fields: Mapping[str, FieldInfo]) -> set[str]:
+    """``config.toml`` keys that hold a secret: a provider's secret field or a ``SecretStr``."""
+    declared = {
+        _settings_field(f.env_var)
+        for spec in lookup.specs()
+        for f in spec.credentials.fields
+        if f.kind == "secret"
+    }
+    typed = {
+        name for name, f in fields.items() if SecretStr in (f.annotation, *get_args(f.annotation))
+    }
+    return declared | typed
+
+
+def _warn_when_others_can_read(path: Path) -> None:
+    """A token in ``config.toml`` should be its owner's alone, as ``master.key`` is."""
+    if sys.platform == "win32":
+        return
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return
+    if mode & 0o077:
+        logger.warning(
+            "config_toml_readable_by_others",
+            extra={"path": str(path), "mode": oct(mode & 0o777), "fix": f"chmod 600 {path}"},
+        )
 
 
 class Settings(BaseSettings):

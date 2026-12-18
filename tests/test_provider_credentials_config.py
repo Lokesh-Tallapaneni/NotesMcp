@@ -8,6 +8,8 @@ the same three places, keyed by the variable its spec declares.
 
 from __future__ import annotations
 
+import logging
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -119,3 +121,35 @@ def test_the_settings_page_reports_a_config_toml_value_as_overriding(
     _config_dir(monkeypatch, clean, 'todoist_token = "tok"\n')
     schema = lookup.get("todoist").credentials
     assert env_overrides(schema, Settings()) == ["token"]
+
+
+POSIX_MODES = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+
+
+@POSIX_MODES
+@pytest.mark.parametrize(("mode", "warned"), [(0o644, True), (0o600, False)])
+def test_a_token_in_a_config_toml_others_can_read_is_warned_about(
+    clean: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: int,
+    warned: bool,
+) -> None:
+    path = _config_dir(monkeypatch, clean, 'todoist_token = "tok"\n')
+    path.chmod(mode)
+    with caplog.at_level(logging.WARNING, logger="notesmcp.config"):
+        Settings()
+    hits = [r for r in caplog.records if r.getMessage() == "config_toml_readable_by_others"]
+    assert bool(hits) is warned
+    if warned:
+        assert hits[0].__dict__["fix"] == f"chmod 600 {path}"
+
+
+@POSIX_MODES
+def test_a_config_toml_without_a_secret_is_not_warned_about(
+    clean: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _config_dir(monkeypatch, clean, "web_port = 8765\n").chmod(0o644)
+    with caplog.at_level(logging.WARNING, logger="notesmcp.config"):
+        Settings()
+    assert "config_toml_readable_by_others" not in caplog.text
