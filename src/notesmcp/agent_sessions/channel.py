@@ -19,6 +19,7 @@ from typing import Any, Final
 
 import httpx
 
+from notesmcp.agent_sessions.fence import clean_name, fence, fence_note, new_marker
 from notesmcp.agent_sessions.listen import (
     KEY_REFUSED_EXIT,
     InboxWatcher,
@@ -68,7 +69,14 @@ _UNKNOWN: Final = (
 
 
 def frame(message: Incoming) -> str:
-    return f"Message from {message.from_name} ({message.from_prefix}):\n{message.body}"
+    """The message as the session reads it: fenced with its own marker, as managed turns are, so
+    a body cannot imitate the channel's wrapper or the person."""
+    marker = new_marker()
+    sender = message.from_prefix
+    name = clean_name(message.from_name)
+    writer = sender if name == sender else f"{name} ({sender})"
+    body = fence(message.body, marker=marker, writer=writer)
+    return f"{fence_note(marker)}Message from {writer}:\n{body}"
 
 
 class ChannelServer:
@@ -143,7 +151,7 @@ class ChannelServer:
                         "content": frame(message),
                         "meta": {
                             "from": message.from_prefix,
-                            "from_name": message.from_name,
+                            "from_name": clean_name(message.from_name),
                             "message_id": message.id,
                         },
                     },
