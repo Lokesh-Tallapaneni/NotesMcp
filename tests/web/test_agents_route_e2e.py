@@ -178,7 +178,7 @@ def _register_pair(client: TestClient, claude_token: str, codex_token: str) -> t
     return prefixes[0], prefixes[1]
 
 
-def test_truncated_drains_deliver_every_message_exactly_once(
+def test_capped_reads_acked_page_by_page_deliver_every_message_once(
     two_keys_client: tuple[TestClient, str, str],
 ) -> None:
     client, claude_token, codex_token = two_keys_client
@@ -192,26 +192,26 @@ def test_truncated_drains_deliver_every_message_exactly_once(
         )
         assert r.status_code == 201, r.text
     received: list[str] = []
-    lease = None
     for _ in range(10):
         r = client.post(
-            "/api/v1/messages/drain",
-            json={"max_messages": 2, "ack": lease},
-            headers=_auth(claude_token),
+            "/api/v1/messages/receive", json={"max_messages": 2}, headers=_auth(claude_token)
         )
         assert r.status_code == 200, r.text
-        received += [m["body"] for m in r.json()["messages"]]
-        lease = r.json()["lease"]
+        page = r.json()["messages"]
+        received += [m["body"] for m in page]
+        acked = client.post(
+            "/api/v1/messages/ack",
+            json={"message_ids": [m["id"] for m in page]},
+            headers=_auth(claude_token),
+        )
+        assert acked.status_code == 200, acked.text
         if not r.json()["truncated"]:
             break
     assert received == sent
-    # The last batch is acked by naming its lease; then nothing is left to hand out.
-    r = client.post("/api/v1/messages/drain", json={"ack": lease}, headers=_auth(claude_token))
-    assert r.json() == {"messages": [], "truncated": False, "lease": None}
     unread = client.post(
         "/api/v1/messages/receive", json={"wait_secs": 0}, headers=_auth(claude_token)
     )
-    assert unread.json()["messages"] == []
+    assert unread.json()["messages"] == [] and unread.json()["truncated"] is False
 
 
 def test_connected_keys_needs_an_admin_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -300,7 +300,7 @@ def test_a_message_to_an_unknown_agent_is_not_found(
 
 
 @pytest.mark.parametrize("asked", [0, -3])
-def test_draining_none_or_fewer_is_refused_and_loses_no_message(
+def test_receiving_none_or_fewer_is_refused_and_loses_no_message(
     two_keys_client: tuple[TestClient, str, str], asked: int
 ) -> None:
     client, claude_token, codex_token = two_keys_client
@@ -311,16 +311,16 @@ def test_draining_none_or_fewer_is_refused_and_loses_no_message(
         headers=_auth(codex_token),
     )
     r = client.post(
-        "/api/v1/messages/drain", json={"max_messages": asked}, headers=_auth(claude_token)
+        "/api/v1/messages/receive", json={"max_messages": asked}, headers=_auth(claude_token)
     )
     assert r.status_code == 422, r.text
-    assert "max_messages" in r.json()["message"]
-    r = client.post("/api/v1/messages/drain", json={}, headers=_auth(claude_token))
+    assert "max_messages" in r.text
+    r = client.post("/api/v1/messages/receive", json={}, headers=_auth(claude_token))
     assert [m["body"] for m in r.json()["messages"]] == ["keep me"]
 
 
 @pytest.mark.usefixtures("agents_talk_without_approval")
-def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_read_key_can_ack_and_read_its_own_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
     # The service lets a read key empty its own inbox; the routes asked for write, so a read-only
     # agent's unread count climbed until every sender was refused.
     svc = asyncio.run(_build_aggregator())
@@ -344,7 +344,7 @@ def test_a_read_key_can_ack_and_drain_its_own_inbox(monkeypatch: pytest.MonkeyPa
         headers=_auth(reader.token),
     )
     assert acked.status_code == 200, acked.text
-    drained = client.post("/api/v1/messages/drain", json={}, headers=_auth(reader.token))
+    drained = client.post("/api/v1/messages/receive", json={}, headers=_auth(reader.token))
     assert drained.status_code == 200, drained.text
     assert [m["body"] for m in drained.json()["messages"]] == ["two"]
 

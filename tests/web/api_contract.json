@@ -2642,19 +2642,6 @@
     "skipped"
    ]
   },
-  "POST /api/v1/messages/drain": {
-   "params": [],
-   "body": [
-    "ack",
-    "ack_through",
-    "max_messages"
-   ],
-   "response": [
-    "lease",
-    "messages",
-    "truncated"
-   ]
-  },
   "POST /api/v1/messages/peers/me": {
    "params": [],
    "body": [
@@ -2676,11 +2663,13 @@
    "body": [
     "after_message_id",
     "from_prefix",
+    "max_messages",
     "wait_secs"
    ],
    "response": [
     "messages",
-    "next_cursor"
+    "next_cursor",
+    "truncated"
    ]
   },
   "POST /api/v1/projects": {
@@ -3354,7 +3343,6 @@
   "delete_dependency",
   "delete_link",
   "delete_tag",
-  "drain_messages",
   "duplicate_item",
   "edit_comment",
   "find_items",

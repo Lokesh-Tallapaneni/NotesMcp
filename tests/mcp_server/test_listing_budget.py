@@ -22,8 +22,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # when closed value sets became enums (the prose lists they replaced were shorter than the enums),
 # and down to 102,700 when get_today folded into get_agent_context (102,244 measured),
 # and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067),
-# and to 100,300 when get_health and check_source_health folded into list_sources and get_source.
-LISTING_MAX_CHARS = 100_300
+# and to 100,300 when get_health and check_source_health folded into list_sources and get_source,
+# and to 99,100 when drain_messages folded into receive_messages (98,683 measured).
+LISTING_MAX_CHARS = 99_100
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -83,7 +84,6 @@ TOOL_MAX_CHARS = {
     "delete_dependency": 650,
     "delete_link": 600,  # link_type is an enum
     "delete_tag": 700,
-    "drain_messages": 1_550,
     "duplicate_item": 2_950,
     "edit_comment": 1_000,
     "find_items": 7_950,
@@ -109,7 +109,7 @@ TOOL_MAX_CHARS = {
     "list_sources": 1_950,  # the page envelope, database and instance_id (from get_health)
     "list_tags": 1_250,
     "merge_tags": 850,
-    "receive_messages": 1_700,
+    "receive_messages": 2_000,  # max_messages and truncated, from drain_messages
     "register_agent": 1_600,
     "rename_tag": 900,
     "send_message": 1_650,

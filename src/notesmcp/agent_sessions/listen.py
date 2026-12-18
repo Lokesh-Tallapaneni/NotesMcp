@@ -1,7 +1,7 @@
 """``notesmcp agent listen``: one JSON line per message that arrives for a key.
 
 For a session you run yourself: in Claude Code, run it under the Monitor tool and each line wakes
-the session, which then reads with ``drain_messages`` and answers with ``send_message``. The
+the session, which then reads with ``receive_messages`` and answers with ``send_message``. The
 watcher pushes on the server's ``/api/v1/messages/ws`` and reads unread messages over REST, so a
 message sent while it was reconnecting still arrives.
 """

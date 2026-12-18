@@ -105,7 +105,6 @@ NOT_EXPORTED: dict[str, str] = {
     "agent_messages": "transient agent messaging",
     "agent_message_order": "transient agent messaging",
     "agent_message_seq": "the last sequence given to an agent message",
-    "agent_message_leases": "transient agent messaging",
     "agent_message_deliveries": "transient agent messaging",
     "agent_message_hops": "transient agent messaging",
     "agent_cards": "what registered agents say they do, tied to this server's keys",

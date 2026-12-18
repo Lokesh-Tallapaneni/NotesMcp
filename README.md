@@ -213,8 +213,8 @@ ways (both need `notesmcp --web` running, and take `--server URL` and `--key KEY
 
 - `notesmcp agent listen [--name NAME]` prints one JSON line per message that arrives
   (`{"id", "from", "from_name", "preview"}`, the first 200 characters). Run it under Claude
-  Code's Monitor tool, or any tool that wakes on a line, and answer with `drain_messages` and
-  `send_message`. `--name` registers the key so others can find it. It reconnects on its own,
+  Code's Monitor tool, or any tool that wakes on a line, read with `receive_messages`, ack with
+  `ack_messages` and answer with `send_message`. `--name` registers the key so others can find it. It reconnects on its own,
   and messages sent meanwhile are not lost.
 - `notesmcp agent channel` is a stdio MCP server for Claude Code's channels: each message arrives
   in the session as a `<channel>` event, answered with its `reply` tool (which also marks it
@@ -436,9 +436,9 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 51 tools is about 100 KB,
+Every tool schema is loaded into each agent session (the full set of 50 tools is about 99 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (20 everyday tools, including
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (19 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).

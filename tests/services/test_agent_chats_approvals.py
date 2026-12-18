@@ -289,9 +289,9 @@ async def test_once_an_agent_received_a_message_it_cannot_be_edited_or_taken_bac
     assert await _inbox(cache, wake, "amy") == ["first"]
 
 
-async def test_a_drained_message_cannot_be_edited(cache: UnifiedCache, wake: WakeRegistry) -> None:
+async def test_a_received_message_cannot_be_edited(cache: UnifiedCache, wake: WakeRegistry) -> None:
     queued = await _queued(cache, wake)
-    assert [m.id for m in await messaging.drain_inbox(cache, prefix="amy")] == [queued.id]
+    assert [m.id for m in await messaging.recv(cache, wake, recipient_prefix="amy")] == [queued.id]
     with pytest.raises(ConflictError):
         await agent_chats.edit_queued(cache, queued.id, "too late")
 

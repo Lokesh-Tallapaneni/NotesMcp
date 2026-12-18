@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The supervisor answers the agent's messages, so its key never reads or acks its own inbox.
-INBOX_ACTIONS: Final = frozenset({"receive_messages", "drain_messages", "ack_messages"})
+INBOX_ACTIONS: Final = frozenset({"receive_messages", "ack_messages"})
 MIN_TIMEOUT_S: Final = 10
 MAX_CAP_S: Final = 4 * 3600
 # A role is one line the agent reads on every turn ("Writes and runs tests").

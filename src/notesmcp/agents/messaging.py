@@ -64,8 +64,6 @@ ACKED_MESSAGE_RETENTION: Final[timedelta] = timedelta(days=90)
 # Unread messages to a recipient that can never read them (key revoked or expired, keyless
 # session gone quiet) are kept this long, so a reconnecting agent still finds recent ones.
 UNREAD_TO_GONE_RETENTION: Final[timedelta] = timedelta(days=30)
-# How long a drained message stays handed out before a drain gives it out again.
-DRAIN_LEASE: Final[timedelta] = timedelta(minutes=10)
 # An agent's identical message to the same agents within this window is refused, not sent
 # again (Hermes and Claude Code drop repeats too): a model that loses track resends its ask.
 DUPLICATE_ASK_WINDOW: Final[timedelta] = timedelta(minutes=10)
@@ -680,6 +678,14 @@ async def announce_delivery(
     await cache.defer_until_commit(announce)
 
 
+@dataclass(slots=True, frozen=True)
+class InboxPage:
+    """What one receive read: the oldest ``limit`` matching messages and whether more wait."""
+
+    messages: list[Message]
+    more: bool
+
+
 async def _select_inbox(
     cache: UnifiedCache,
     *,
@@ -687,15 +693,18 @@ async def _select_inbox(
     from_prefix: str | None,
     after_message_id: str | None,
     limit: int,
-) -> list[Message]:
+) -> InboxPage:
+    """The oldest ``limit`` matching messages, marked delivered; one more is read, not marked,
+    to tell whether more wait."""
     rows = await cache.list_inbox_messages(
         recipient_prefix=recipient_prefix,
         from_prefix=from_prefix,
         after_message_id=after_message_id,
-        limit=limit,
+        limit=limit + 1,
     )
-    await _mark_delivered(cache, rows, to_prefix=recipient_prefix)
-    return [_message(r) for r in rows]
+    shown = rows[:limit]
+    await _mark_delivered(cache, shown, to_prefix=recipient_prefix)
+    return InboxPage([_message(r) for r in shown], more=len(rows) > limit)
 
 
 async def _mark_delivered(
@@ -717,7 +726,33 @@ async def recv(
     wait_secs: int = 0,
     limit: int = DEFAULT_LIST_LIMIT,
 ) -> list[Message]:
+    """The messages of ``recv_page``."""
+    page = await recv_page(
+        cache,
+        wake,
+        recipient_prefix=recipient_prefix,
+        from_prefix=from_prefix,
+        after_message_id=after_message_id,
+        wait_secs=wait_secs,
+        limit=limit,
+    )
+    return page.messages
+
+
+async def recv_page(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    recipient_prefix: str,
+    from_prefix: str | None = None,
+    after_message_id: str | None = None,
+    wait_secs: int = 0,
+    limit: int = DEFAULT_LIST_LIMIT,
+) -> InboxPage:
     """Fetch (or wait for) inbox messages for ``recipient_prefix``.
+
+    Reading never consumes: a message stays unread until ``ack`` or ``ack_many``, so a reader
+    that stops before acking gets it again on its next read.
 
     Without ``after_message_id`` only unacked messages are returned; with it, every message
     after that id. ``wait_secs == 0`` → poll-only, returns immediately.
@@ -741,38 +776,38 @@ async def recv(
 
     await _touch_last_seen(cache, recipient_prefix)
 
-    rows = await _select_inbox(
+    page = await _select_inbox(
         cache,
         recipient_prefix=recipient_prefix,
         from_prefix=from_prefix,
         after_message_id=after_message_id,
         limit=limit,
     )
-    if rows or wait_secs == 0:
-        return rows
+    if page.messages or wait_secs == 0:
+        return page
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + wait_secs
     async with wake.waiting(recipient_prefix) as wakeup:
         while (remaining := deadline - loop.time()) > 0:
             # Re-read under the registered waiter so a send between select and wait is not lost.
-            rows = await _select_inbox(
+            page = await _select_inbox(
                 cache,
                 recipient_prefix=recipient_prefix,
                 from_prefix=from_prefix,
                 after_message_id=after_message_id,
                 limit=limit,
             )
-            if rows or wake.closing:  # on shutdown, answer with whatever is there now
-                return rows
+            if page.messages or wake.closing:  # on shutdown, answer with whatever is there now
+                return page
             if await is_key_dead(cache, recipient_prefix):
-                return []
+                return InboxPage([], more=False)
             # A wake may come from a sender the filter skips, so every wake loops to look again.
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     wakeup.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS)
                 )
-    return []
+    return InboxPage([], more=False)
 
 
 # Acking touches only the caller's own inbox, so a read key may do it; otherwise its unacked
@@ -813,77 +848,6 @@ async def ack_many(cache: UnifiedCache, *, prefix: str, message_ids: list[str]) 
     if missing:
         raise NotFoundError(f"agent message not found: {', '.join(missing[:5])}")
     return [_message(r) for r in rows]
-
-
-@dataclass(slots=True, frozen=True)
-class DrainPage:
-    """One drain: the leased messages, whether more wait, and the token that acks them."""
-
-    messages: list[Message]
-    more: bool
-    lease: str | None
-
-
-@requires_scope("read")
-async def drain_inbox(
-    cache: UnifiedCache,
-    *,
-    prefix: str,
-    max_messages: int | None = None,
-    ack: str | None = None,
-    ack_through: str | None = None,
-) -> list[Message]:
-    """Lease and return the oldest unread messages to ``prefix``; see ``drain_page``."""
-    page = await drain_page(
-        cache, prefix=prefix, max_messages=max_messages, ack=ack, ack_through=ack_through
-    )
-    return page.messages
-
-
-@requires_scope("read")
-async def drain_page(
-    cache: UnifiedCache,
-    *,
-    prefix: str,
-    max_messages: int | None = None,
-    ack: str | None = None,
-    ack_through: str | None = None,
-) -> DrainPage:
-    """Ack the batch the caller names, then lease the next messages under a new token.
-
-    One call for push handlers (Claude Monitor, Codex bridge). ``ack`` is the ``lease`` an earlier
-    drain returned: it acks exactly that batch, so a retry after a lost answer, which names no
-    lease, settles nothing it did not see. ``ack_through`` names the last message the caller
-    handled in a batch: that batch's messages up to it are acked and its later ones handed out
-    again at once. A batch nobody acks comes back once its lease (``DRAIN_LEASE``) runs out.
-    Acking frees the sender's per-pair budget.
-    """
-    if not prefix:
-        raise ValidationError(field="prefix", reason="prefix must be non-empty")
-    if max_messages is not None and max_messages < 1:
-        raise ValidationError(field="max_messages", reason="max_messages must be >= 1")
-    through: tuple[str, str] | None = None
-    if ack_through is not None:
-        ends = await cache.get_agent_message_ends(ack_through)
-        if ends is None or ends[1] != prefix:
-            raise NotFoundError(f"message not found in your inbox: {ack_through}")
-        lease, handed_out = await cache.get_agent_message_lease(ack_through)
-        if not handed_out:
-            raise NotFoundError(f"message was not delivered to you by a drain: {ack_through}")
-        through = (lease, ack_through) if lease is not None else None
-    now = datetime.now(UTC)
-    await _touch_last_seen(cache, prefix)
-    lease_id = new_ulid()
-    rows, more = await cache.mark_inbox_drained(
-        prefix,
-        now=now.isoformat(),
-        lease_until=(now + DRAIN_LEASE).isoformat(),
-        limit=max_messages if max_messages is not None else MAX_LIST_LIMIT,
-        lease_id=lease_id,
-        ack=ack,
-        ack_through=through,
-    )
-    return DrainPage([_message(r) for r in rows], more, lease_id if rows else None)
 
 
 async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
@@ -965,7 +929,6 @@ __all__ = [
     "CHAT_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
     "DISPLAY_NAME_MAX",
-    "DRAIN_LEASE",
     "DUPLICATE_ASK_WINDOW",
     "LOOPBACK_PREFIX",
     "MAX_BODY_BYTES",
@@ -975,8 +938,8 @@ __all__ = [
     "MAX_WAIT_SECS",
     "UNREAD_TO_GONE_RETENTION",
     "Agent",
-    "DrainPage",
     "EventPublisher",
+    "InboxPage",
     "Message",
     "SentPost",
     "ack",
@@ -984,8 +947,6 @@ __all__ = [
     "announce_chat",
     "announce_delivery",
     "check_body",
-    "drain_inbox",
-    "drain_page",
     "effective_list_limit",
     "has_unacked",
     "list_agents",
@@ -994,6 +955,7 @@ __all__ = [
     "prune_messages",
     "recent_messages",
     "recv",
+    "recv_page",
     "register",
     "send",
     "send_post",

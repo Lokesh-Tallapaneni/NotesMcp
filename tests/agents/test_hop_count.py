@@ -68,7 +68,7 @@ async def test_the_answer_past_the_limit_waits_for_the_owner(cache: UnifiedCache
     assert await chat_routing.delivery_status(cache, sent[-1]) == "waiting_for_approval"
     recipient = sent[-1].messages[0].to_prefix
     assert sent[-1].post_id not in [
-        m.id for m in await messaging.drain_inbox(cache, prefix=recipient)
+        m.id for m in await messaging.recv(cache, WakeRegistry(), recipient_prefix=recipient)
     ]
 
 

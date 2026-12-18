@@ -196,7 +196,6 @@ POST /api/v1/links
 POST /api/v1/messages
 POST /api/v1/messages/ack
 POST /api/v1/messages/broadcast
-POST /api/v1/messages/drain
 POST /api/v1/messages/peers/me
 POST /api/v1/messages/receive
 POST /api/v1/projects

@@ -27,8 +27,15 @@ MUST_MENTION: dict[str, tuple[str, ...]] = {
     "sync_sources": ("running", "wait=false", "admin key"),
     "get_source": ("live=true", "admin key"),
     "ack_messages": ("backpressure",),
-    "receive_messages": ("blocks", "max 60", "next_cursor"),
-    "drain_messages": ("ack", "truncated=true"),
+    # Reading never consumes, so an agent must know to ack.
+    "receive_messages": (
+        "blocks",
+        "max 60",
+        "next_cursor",
+        "never consumes",
+        "ack_messages",
+        "truncated=true",
+    ),
     "get_current_agent": ("review",),
     # The done window is calendar days in the server's zone, not a rolling 24 h.
     "get_agent_context": ("recently_done (since the start of yesterday)", "next_cursor"),

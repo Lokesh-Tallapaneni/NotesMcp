@@ -89,12 +89,6 @@
     "idempotentHint": true,
     "openWorldHint": null
   },
-  "drain_messages": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
   "duplicate_item": {
     "readOnlyHint": false,
     "destructiveHint": false,

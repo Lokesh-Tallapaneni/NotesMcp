@@ -20,7 +20,6 @@ from notesmcp.agents.messaging import (
     MAX_BODY_BYTES,
     MAX_WAIT_SECS,
     ack,
-    drain_inbox,
     list_agents,
     list_messages,
     recv,
@@ -423,35 +422,6 @@ async def test_send_without_publisher_is_silent(cache: UnifiedCache, wake: WakeR
     assert msg.body == "hi"
 
 
-@pytest.mark.asyncio
-async def test_drain_inbox_leases_what_it_returns(cache: UnifiedCache, wake: WakeRegistry) -> None:
-    """drain returns every unread message and holds it; a second call does not repeat it."""
-    await register(cache, prefix="a", display_name="A")
-    await register(cache, prefix="b", display_name="B")
-    m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="one")
-    m2 = await send(cache, wake, from_prefix="a", to_prefix="b", body="two")
-
-    drained = await drain_inbox(cache, prefix="b")
-    assert [m.id for m in drained] == [m1.id, m2.id]
-    # Second drain immediately after is empty: the first one's messages are still leased.
-    assert await drain_inbox(cache, prefix="b") == []
-    # Returned under lease, not yet acked: only naming the lease (ack=) acks them.
-    assert all(m.acked_at is None for m in drained)
-
-
-@pytest.mark.asyncio
-async def test_drain_inbox_empty_returns_empty_list(cache: UnifiedCache) -> None:
-    """No pending messages → empty list, not an error."""
-    await register(cache, prefix="b", display_name="B")
-    assert await drain_inbox(cache, prefix="b") == []
-
-
-@pytest.mark.asyncio
-async def test_drain_inbox_rejects_empty_prefix(cache: UnifiedCache) -> None:
-    with pytest.raises(ValidationError):
-        await drain_inbox(cache, prefix="")
-
-
 # --- N-002 regression: ULID monotonicity under same-millisecond bursts -----
 
 
@@ -598,7 +568,7 @@ async def test_an_agent_not_seen_for_a_week_leaves_the_roster(cache) -> None:
     assert {a.prefix for a in everyone} == {"stdio-old", "stdio-new"}
 
 
-async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
+async def test_a_read_key_can_ack_and_read_its_own_inbox(cache, wake) -> None:
     from notesmcp.security.scope import Actor, acting_as
 
     await messaging.register(cache, prefix="sender", display_name="Sender")
@@ -607,7 +577,7 @@ async def test_a_read_key_can_ack_and_drain_its_own_inbox(cache, wake) -> None:
     await messaging.send(cache, wake, from_prefix="sender", to_prefix="reader", body="2")
     with acting_as(Actor(prefix="reader", label="reader", scope="read")):
         acked = await messaging.ack(cache, prefix="reader", message_id=first.id)
-        drained = await messaging.drain_inbox(cache, prefix="reader")
+        drained = await messaging.recv(cache, wake, recipient_prefix="reader")
     assert acked.acked_at is not None
     assert [m.body for m in drained] == ["2"]
 

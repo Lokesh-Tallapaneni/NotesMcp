@@ -15,7 +15,6 @@ FORMER_NAMES = [
     "AgentBroadcastResponse",
     "AgentContextCountsResponse",
     "AgentContextResponse",
-    "AgentDrainResponse",
     "AgentListResponse",
     "AgentMessageResponse",
     "AgentMessagesHistoryResponse",

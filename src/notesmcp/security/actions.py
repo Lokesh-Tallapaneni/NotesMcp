@@ -230,7 +230,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "ack_messages",
             "agents_ws",
             "broadcast_message",
-            "drain_messages",
             "get_current_agent",
             "list_agents",
             "list_messages",

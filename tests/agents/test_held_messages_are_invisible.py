@@ -58,9 +58,9 @@ async def test_held_message_invisible_to_recv_with_cursor(cache: UnifiedCache, h
 
 
 @HELD
-async def test_held_message_invisible_to_drain_inbox(cache: UnifiedCache, held: str) -> None:
+async def test_held_message_invisible_to_an_unacked_read(cache: UnifiedCache, held: str) -> None:
     await _held_from_amy_to_zed(cache, held)
-    assert await messaging.drain_inbox(cache, prefix="zed") == []
+    assert await messaging.recv(cache, WakeRegistry(), recipient_prefix="zed") == []
     assert await messaging.has_unacked(cache, prefix="zed") is False
 
 

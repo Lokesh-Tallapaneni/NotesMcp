@@ -168,49 +168,6 @@ def test_ws_x_notesmcp_api_key_header_also_accepted() -> None:
         assert ws.receive_json()["id"]
 
 
-def test_ws_drain_race_no_lost_messages_under_concurrent_send() -> None:
-    """A send that lands during drain's SELECT window must not be silently acked.
-
-    Regression for the SELECT-then-UPDATE gap in the earlier drain_inbox impl:
-    an insert between the two statements previously matched the UPDATE's
-    ``acked_at IS NULL`` predicate without ever being returned to the caller.
-    The RETURNING-based rewrite makes ack + read one statement.
-    """
-    from notesmcp.agents.messaging import drain_inbox, register, send
-    from notesmcp.agents.wake_registry import WakeRegistry
-
-    async def _drive() -> None:
-        svc = await _build_aggregator()
-        wake = WakeRegistry()
-        await register(svc.cache, prefix="a", display_name="A")
-        await register(svc.cache, prefix="b", display_name="B")
-        # Two concurrent sends AND two concurrent drains, repeated 20 rounds.
-        # If either statement pair was racy, some message id would land in an
-        # UPDATE without ever appearing in a RETURNING output — the union of
-        # everything drained across all callers would then be a strict subset
-        # of everything sent.
-        all_sent: list[str] = []
-        all_drained: list[str] = []
-        for n in range(20):
-            msgs = await asyncio.gather(
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"x{n}"),
-                send(svc.cache, wake, from_prefix="a", to_prefix="b", body=f"y{n}"),
-            )
-            all_sent.extend(m.id for m in msgs)
-            drained = await asyncio.gather(
-                drain_inbox(svc.cache, prefix="b"),
-                drain_inbox(svc.cache, prefix="b"),
-            )
-            for batch in drained:
-                all_drained.extend(m.id for m in batch)
-        assert set(all_sent) == set(all_drained), (
-            f"lost {len(set(all_sent) - set(all_drained))} messages, "
-            f"double-returned {len(all_drained) - len(set(all_drained))}"
-        )
-
-    asyncio.run(_drive())
-
-
 def test_ws_closes_once_its_key_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
     """A key revoked after connecting is cut off while idle: the socket closes with 4001."""
     from notesmcp.web.api import agents_ws

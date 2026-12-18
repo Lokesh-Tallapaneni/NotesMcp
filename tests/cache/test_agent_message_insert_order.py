@@ -67,22 +67,12 @@ async def test_recent_messages_are_newest_written_first_and_page_by_it(
     assert [r["id"] for r in rest] == ["m9"]
 
 
-async def test_a_drain_hands_out_and_acks_in_written_order(cache: UnifiedCache) -> None:
+async def test_the_unread_inbox_is_read_in_written_order(cache: UnifiedCache) -> None:
     await _direct(cache)
-    rows, _ = await cache.mark_inbox_drained(
-        "zed", now=NOW, lease_until="2026-12-14T10:10:00+00:00", limit=2, lease_id="L1"
+    rows = await cache.list_inbox_messages(
+        recipient_prefix="zed", from_prefix=None, after_message_id=None, limit=2
     )
     assert [r["id"] for r in rows] == ["m9", "m5"]
-    # ack_through m9 acks only what was written up to it; m5 comes back now.
-    rows, _ = await cache.mark_inbox_drained(
-        "zed",
-        now=NOW,
-        lease_until="2026-12-14T10:10:00+00:00",
-        limit=5,
-        lease_id="L2",
-        ack_through=("L1", "m9"),
-    )
-    assert [r["id"] for r in rows] == ["m5", "m1"]
 
 
 async def test_chat_posts_are_in_written_order_and_page_by_it(cache: UnifiedCache) -> None:

@@ -103,17 +103,12 @@ class AgentRegisterResponse(AgentResponse):
 class AgentRecvResponse(WireModel):
     messages: list[AgentMessageResponse]
     next_cursor: str | None
+    # More unread messages wait past max_messages (unacked reads only).
+    truncated: bool
 
 
 class AgentAckResponse(WireModel):
     acked: list[str]
-
-
-class AgentDrainResponse(WireModel):
-    messages: list[AgentMessageResponse]
-    truncated: bool
-    # Pass as ``ack`` on the next drain to ack these messages; None when none were returned.
-    lease: str | None
 
 
 class AgentListResponse(PageFields):

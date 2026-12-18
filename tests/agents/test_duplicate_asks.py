@@ -44,7 +44,7 @@ async def _say(
 
 
 async def _inbox(cache: UnifiedCache, prefix: str) -> list[str]:
-    return [m.body for m in await messaging.drain_inbox(cache, prefix=prefix)]
+    return [m.body for m in await messaging.recv(cache, WakeRegistry(), recipient_prefix=prefix)]
 
 
 async def test_the_same_ask_again_is_refused_and_names_the_first(cache: UnifiedCache) -> None:

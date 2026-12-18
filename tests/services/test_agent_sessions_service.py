@@ -26,7 +26,7 @@ from notesmcp.services import agent_sessions as svc
 from tests.agent_sessions.fake_runtime import FakeRuntime, Script, SwitchingRuntime
 from tests.databases import make_cache
 
-KNOWN = frozenset({"send_message", "receive_messages", "drain_messages", "ack_messages", "find"})
+KNOWN = frozenset({"send_message", "receive_messages", "ack_messages", "find"})
 
 
 NOW = "2026-12-13T09:00:00+00:00"
