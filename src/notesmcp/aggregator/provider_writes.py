@@ -107,7 +107,7 @@ class ProviderWrites(WriteBase):
         await self._guard_row(row, "add_comment")
         key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
         request_hash = _fingerprint({"item_id": str(item_id), "body": body})
-        async with self._locks[str(row["source"])]:
+        async with self._writing(row):
             if key is not None:
                 record = await self._replayed_record("comment", key, request_hash)
                 if record is not None:
@@ -307,7 +307,7 @@ class ProviderWrites(WriteBase):
         source_name = str(row["source"])
         self._require_provider_item(row, "set_remote_status")
         await self._guard_row(row, "set_remote_status")
-        async with self._locks[source_name]:
+        async with self._writing(row):
             row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op="set_remote_status", status=status)
         # Best-effort post-write sync. Errors here must not mask the success
@@ -324,7 +324,7 @@ class ProviderWrites(WriteBase):
         self._require_provider_item(row, "set_remote_repeat")
         await self._guard_row(row, "set_remote_repeat")
         source_name = str(row["source"])
-        async with self._locks[source_name]:
+        async with self._writing(row):
             row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op="set_repeat", phrase=phrase)
             async with self._healing_drift("set_remote_repeat", source_name, str(item_id)):
@@ -335,8 +335,8 @@ class ProviderWrites(WriteBase):
     async def _current_row(
         self, item_id: ItemId, expected_updated_at: datetime | None
     ) -> dict[str, Any]:
-        """The row as it is now, under the source lock: a sync that held the lock may have
-        refiled it, and a write must reach the item where it now lives."""
+        """The row as it is now, under the write lock: a sync may have refiled it while the write
+        waited, and a write must reach the item where it now lives."""
         row = await self._require_item(str(item_id))
         self._check_expected(row, expected_updated_at)
         return row
@@ -359,7 +359,7 @@ class ProviderWrites(WriteBase):
         source_name = str(row["source"])
         self._require_provider_item(row, op)
         await self._guard_row(row, op)
-        async with self._locks[source_name]:
+        async with self._writing(row):
             row = await self._current_row(item_id, expected_updated_at)
             await self._remote_write(row, op=op, label=label)
             async with self._healing_drift(op, source_name, str(item_id), label=label):

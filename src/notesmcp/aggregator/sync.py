@@ -1,11 +1,12 @@
-"""Sync orchestration — per-source lock, staleness, rebuild, webhook dispatch."""
+"""Sync orchestration: one run per source at a time, staleness, rebuild, webhook dispatch."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -42,10 +43,12 @@ MAX_PARALLEL_SYNCS = 4
 
 
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
-# from queuing redundant syncs behind the per-source lock.
+# from queuing redundant syncs behind the source's run lock.
 ON_ACCESS_KICK_THROTTLE_SECS = 10
 # How long shutdown lets running syncs and their hooks finish before it cancels them.
 SHUTDOWN_DRAIN_SECS = 5.0
+# A sync run's own budget covers new changes; this caps the whole run, deletion sweeps included.
+SYNC_RUN_LIMIT_S = 15 * 60
 # A source reads stale once it has missed this many stale budgets in a row.
 _MISSED_CYCLES = 2
 
@@ -56,6 +59,10 @@ class SourceStatus:
 
     state: SyncState
     items_total: int
+
+
+def _duration(seconds: float) -> str:
+    return f"{seconds / 60:g} minutes" if seconds >= 60 else f"{seconds:g} seconds"
 
 
 class SyncCollaborator:
@@ -83,7 +90,9 @@ class SyncCollaborator:
         self._settings = settings
         self._credential_store = credential_store
         self._clock = clock
+        # Writes take ``locks``; a sync run takes only its own lock, so a write never waits for one.
         self._locks = locks
+        self._run_locks = LockRegistry()
         self._events = events
         self._hooks = hooks
         # One SQLite writer: at most this many provider syncs write at the same moment.
@@ -200,7 +209,7 @@ class SyncCollaborator:
             await asyncio.wait_for(self._hooks.drain(), max(0.0, deadline - loop.time()))
         await self._hooks.aclose()
         for name, source in list(self._sources.items()):
-            async with self._locks[name]:
+            async with self._holding_source(name):
                 await safe_close(source)
 
     async def sync_source(self, name: str, *, join_running: bool = False) -> SyncResult:
@@ -239,7 +248,7 @@ class SyncCollaborator:
 
         if name not in self._sources:
             raise NotConfiguredError(name)
-        async with self._locks[name]:
+        async with self._holding_source(name):
             new = await build_sources(
                 names=[name],
                 cache=self._cache,
@@ -400,8 +409,14 @@ class SyncCollaborator:
             await self._people.refresh_source(name)
         return result
 
+    @asynccontextmanager
+    async def _holding_source(self, name: str) -> AsyncIterator[None]:
+        """No sync run and no write of ``name`` while the provider object is swapped or closed."""
+        async with self._run_locks[name], self._locks[name]:
+            yield
+
     async def _sync_locked(self, name: str) -> SyncResult:
-        async with self._locks[name]:
+        async with self._run_locks[name]:
             # Read inside the lock: a rebuild holding it swaps the provider and closes the old one.
             source = self._sources[name]
             if is_unconfigured(source):
@@ -425,8 +440,11 @@ class SyncCollaborator:
             # Use "source" rather than "name" — "name" collides with the
             # built-in LogRecord.name attribute and logging will reject it.
             logger.info("source_sync_start", extra={"source": name})
+            store = self._cache.get_source_store(name)
+            limit = asyncio.timeout(SYNC_RUN_LIMIT_S)
+            store.begin_run()
             try:
-                async with self._sync_slots:
+                async with self._sync_slots, limit:
                     result = await source.sync(since=None, identity=self.identity_for(name) or None)
             except Exception as exc:
                 duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -437,7 +455,11 @@ class SyncCollaborator:
                     extra={"source": name, "duration_ms": duration_ms},
                 )
                 # Without this the source's own status says "no error" and its card stays green.
-                source.note_sync_failure(f"{type(exc).__name__}: {exc}")
+                source.note_sync_failure(
+                    f"The sync did not finish within {_duration(SYNC_RUN_LIMIT_S)}."
+                    if limit.expired()
+                    else f"{type(exc).__name__}: {exc}"
+                )
                 await self._persist_state(name)
                 return SyncResult(
                     items_upserted=0,
@@ -446,6 +468,8 @@ class SyncCollaborator:
                     outcome="failed",
                     error=type(exc).__name__,
                 )
+            finally:
+                store.end_run()
             logger.info(
                 "source_sync_finish",
                 extra={

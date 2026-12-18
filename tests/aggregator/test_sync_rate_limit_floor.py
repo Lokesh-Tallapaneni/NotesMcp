@@ -48,7 +48,9 @@ class _Source(BaseSource):
 
 class _Cache:
     def get_source_store(self, _name: str) -> Any:
-        return SimpleNamespace(take_changes=SyncChanges)
+        return SimpleNamespace(
+            take_changes=SyncChanges, begin_run=lambda: None, end_run=lambda: None
+        )
 
     async def find_item_rows(self, **_kwargs: Any) -> list[dict[str, Any]]:
         return []

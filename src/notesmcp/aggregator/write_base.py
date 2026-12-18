@@ -388,9 +388,9 @@ class WriteBase(WriteGate):
     ) -> Item:
         """Shared load -> merge -> branch -> reload -> enrich for state mutations.
 
-        On a remote source the per-source lock is held across the remote write
-        and the cache write so an in-flight sync cannot clobber the new row
-        with stale upstream data.
+        On a remote source the write lock is held across the remote write and the
+        cache write, and the item is held from a sync running meanwhile, so the
+        sync cannot clobber the new row with stale upstream data.
         """
 
         async def apply(row: dict[str, Any]) -> None:
