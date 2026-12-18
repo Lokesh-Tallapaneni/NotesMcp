@@ -84,9 +84,9 @@ class OneNamePerFactMapperTest {
     fun `a source card carries one state and the light follows it`() {
         fun card(state: String, remote: Boolean = true) =
             decode(
-                """{"sources":[{"name":"s","is_remote":$remote,"state":"$state","error":null}]}""",
+                """{"items":[{"name":"s","is_remote":$remote,"state":"$state","error":null}]}""",
                 SourceListDto.serializer()
-            ).sources.single().toSummary()
+            ).items.single().toSummary()
         val ok = card("ok")
         assertEquals("green", ok.health)
         assertFalse(ok.unconfigured)
@@ -100,7 +100,7 @@ class OneNamePerFactMapperTest {
 
     @Test
     fun `the recorded sources card reads as healthy`() {
-        val summary = decode(Fixtures.load("sources"), SourceListDto.serializer()).sources.single().toSummary()
+        val summary = decode(Fixtures.load("sources"), SourceListDto.serializer()).items.single().toSummary()
         assertEquals("green", summary.health)
         assertFalse(summary.unconfigured)
         assertEquals("Local notes", summary.title)

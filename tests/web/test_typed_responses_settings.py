@@ -18,7 +18,7 @@ API = "/api/v1/settings"
 
 ENV = {"field", "env_var"}
 CASES: list[tuple[str, str, set[str]]] = [
-    ("/sources", "get", {"locked", "sources"}),
+    ("/sources", "get", {"locked", "items", "next_cursor", "limit", "total"}),
     ("/sources/{name}", "post", {"ok", "latency_ms", "cleared", "warnings", "env_overrides"}),
     (
         "/sources/{name}",
@@ -97,7 +97,7 @@ def test_every_settings_route_names_its_fields(
 
 def test_the_nested_entries_name_their_fields(spec: dict[str, Any]) -> None:
     sources = response_schema(spec, f"{API}/sources", "get")
-    card = list_item(spec, fields(spec, sources)["sources"])
+    card = list_item(spec, fields(spec, sources)["items"])
     assert set(fields(spec, card)) == {"name", "title", "kind", "fields"}
     field = fields(spec, list_item(spec, fields(spec, card)["fields"]))
     assert set(field) == {"key", "label", "kind", "required", "help", "env_var", "state"}
@@ -137,4 +137,4 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     listed = client.get(f"{API}/api-keys", headers=H).json()["items"]
     assert any(k["prefix"] == minted["prefix"] for k in listed)
     assert client.delete(f"{API}/api-keys/{minted['prefix']}", headers=H).status_code == 204
-    assert "sources" in client.get(f"{API}/sources", headers=H).json()
+    assert "items" in client.get(f"{API}/sources", headers=H).json()

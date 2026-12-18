@@ -168,7 +168,7 @@ async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
 ) -> None:
     svc, http = app
     assert not svc.is_configured("acme")
-    cards = (await http.get("/api/v1/settings/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/settings/sources")).json()["items"]
     card = next(c for c in cards if c["name"] == "acme")
     assert card["title"] == "Acme Tasks"
     assert [(f["key"], f["env_var"], f["state"]) for f in card["fields"]] == [
@@ -186,7 +186,7 @@ async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
 
     await _connect(http)
     assert svc.is_configured("acme")
-    cards = (await http.get("/api/v1/settings/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/settings/sources")).json()["items"]
     states = {f["key"]: f["state"] for c in cards if c["name"] == "acme" for f in c["fields"]}
     assert states == {"token": "saved", "user": "saved", "webhook_secret": "saved"}
 
@@ -219,7 +219,7 @@ async def test_a_sync_lands_items_that_every_read_shows(
 
     status = (await http.get("/api/v1/sources/acme")).json()
     assert (status["name"], status["items_total"], status["error"]) == ("acme", 2, None)
-    cards = (await http.get("/api/v1/sources")).json()["sources"]
+    cards = (await http.get("/api/v1/sources")).json()["items"]
     card = next(c for c in cards if c["name"] == "acme")
     assert (card["state"], card["items_total"], card["assigned_to_me"]) == ("ok", 2, 1)
     assert card["identity"] == _USER

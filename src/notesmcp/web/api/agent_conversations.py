@@ -33,6 +33,7 @@ from notesmcp.web.schemas import (
     AgentConversationLimitsResponse,
     AgentGroupPageResponse,
     AgentGroupResponse,
+    AgentGroupsResponse,
     AgentGroupsViewResponse,
     AgentNewConversationResponse,
     AgentPageResponse,
@@ -62,10 +63,11 @@ async def _new(request: Request, made: NewConversation) -> AgentNewConversationR
 @router.get("/agent-groups", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_groups_list(
     request: Request, archived: Annotated[bool, Query()] = False
-) -> list[AgentGroupResponse]:
+) -> AgentGroupsResponse:
     """Every group of agents (or the archived ones), by name."""
     cache, _wake = get_cache_and_wake(request)
-    return [_group(g) for g in await service.list_groups(cache, archived=archived)]
+    groups = [_group(g) for g in await service.list_groups(cache, archived=archived)]
+    return AgentGroupsResponse(items=groups, next_cursor=None, limit=len(groups), total=len(groups))
 
 
 @router.post("/agent-groups", dependencies=[needs_scope("admin"), _PERSON])

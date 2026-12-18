@@ -90,7 +90,10 @@ def _filters(raw: list[Any] | None) -> list[record_reads.RecordFilter]:
 )
 async def list_record_types(agg: Agg, project_id: str) -> RecordTypesResponse:
     """A project's record types in the short form."""
-    return RecordTypesResponse(**await type_service.describe_types(agg, project_id))
+    types = (await type_service.describe_types(agg, project_id))["types"]
+    return RecordTypesResponse.model_validate(
+        {"items": types, "next_cursor": None, "limit": len(types), "total": len(types)}
+    )
 
 
 @project_types_router.get(

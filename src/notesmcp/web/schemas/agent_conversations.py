@@ -8,6 +8,7 @@ from notesmcp.web.schemas.agent_chats import (
     AgentChatResponse,
     AgentHeldMessageResponse,
 )
+from notesmcp.web.schemas.common import PageFields
 
 
 class AgentUsageResponse(WireModel):
@@ -92,6 +93,11 @@ class AgentGroupResponse(WireModel):
     mode: str
     archived: bool
     members: list[str]
+
+
+class AgentGroupsResponse(PageFields):
+    # By name; the whole list in one page.
+    items: list[AgentGroupResponse]
 
 
 class AgentNewConversationResponse(WireModel):

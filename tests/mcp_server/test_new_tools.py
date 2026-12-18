@@ -58,7 +58,7 @@ async def test_backend_info_for_local_source() -> None:
     # backend_info folded into sources(); it is no longer its own MCP tool.
     assert "backend_info" not in await list_tool_names(server)
     out = await mcp_call(server, "list_sources")
-    assert isinstance(out["sources"], list)
+    assert isinstance(out["items"], list)
 
 
 @pytest.mark.asyncio
@@ -74,7 +74,7 @@ async def test_list_sources_returns_local() -> None:
     svc = await make_service()
     server = await make_server(svc)
     out = await mcp_call(server, "list_sources")
-    names = {s["name"] for s in out["sources"]}
+    names = {s["name"] for s in out["items"]}
     assert "local" in names
 
 
@@ -93,7 +93,7 @@ async def test_get_source_counts_items_as_list_sources_does() -> None:
     gone = await add_item_via_service(svc, title="archived")
     await svc.archive_item(gone["id"])
     listed = await mcp_call(server, "list_sources")
-    card = next(s for s in listed["sources"] if s["name"] == "local")
+    card = next(s for s in listed["items"] if s["name"] == "local")
     one = await mcp_call(server, "get_source", name="local")
     assert one["items_total"] == card["items_total"] == 1
 

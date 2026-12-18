@@ -99,7 +99,10 @@ def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         fake = {
-            "sources": [
+            "next_cursor": None,
+            "limit": 2,
+            "total": 3,
+            "items": [
                 {"name": "github", "is_remote": True, "state": "not_configured"},
                 {
                     "name": "notion",
@@ -107,7 +110,7 @@ def _sources_on_a_phone(seeded: Seeded) -> dict[str, Any]:
                     "state": "failing",
                     "error": "boom",
                 },
-            ]
+            ],
         }
         page.route(
             "**/api/v1/sources",

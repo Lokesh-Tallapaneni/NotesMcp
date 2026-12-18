@@ -146,7 +146,12 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
 async def list_sources(agg: Agg) -> SourcesListResponse:
     """Every configured source as a card."""
     cards = await agg.list_sources()
-    return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
+    return SourcesListResponse(
+        items=[serialize_source_card(c) for c in cards],
+        next_cursor=None,
+        limit=len(cards),
+        total=len(cards),
+    )
 
 
 @router.get(

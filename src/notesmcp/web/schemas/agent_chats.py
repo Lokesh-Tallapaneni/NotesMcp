@@ -167,8 +167,8 @@ class AgentChatSearchHitResponse(WireModel):
     snippet: str
 
 
-class AgentChatSearchResponse(WireModel):
-    # Newest first, at most 30.
+class AgentChatSearchResponse(PageFields):
+    # Newest first, at most ``limit``; ``total`` is how many were found.
     items: list[AgentChatSearchHitResponse]
 
 

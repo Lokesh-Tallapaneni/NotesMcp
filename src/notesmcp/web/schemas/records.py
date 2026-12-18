@@ -24,8 +24,8 @@ class RecordTypeBriefResponse(WireModel):
     violations: int | None = omit_none()
 
 
-class RecordTypesResponse(WireModel):
-    types: list[RecordTypeBriefResponse]
+class RecordTypesResponse(PageFields):
+    items: list[RecordTypeBriefResponse]
 
 
 class RecordTypeDetailResponse(WireModel):

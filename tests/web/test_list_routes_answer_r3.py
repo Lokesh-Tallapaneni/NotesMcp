@@ -24,7 +24,12 @@ CAPPED = {
     "/api/v1/settings/webhooks/{webhook_id}/attempts",
     "/api/v1/projects/{project_id}/people",
     "/api/v1/agents",
+    "/api/v1/agents/runtimes",
     "/api/v1/agent-chats",
+    "/api/v1/agent-groups",
+    "/api/v1/record-types",
+    "/api/v1/sources",
+    "/api/v1/settings/sources",
 }
 # A ranked handful of matches for the command palette, not a list to page through.
 NOT_A_LIST = {"/api/ui/palette"}
@@ -87,3 +92,16 @@ def test_no_route_pages_by_offset_or_says_truncated_outside_a_grouped_view(
             if "next_offset" in top or ("truncated" in top and path not in GROUPED):
                 wrong.append(f"{path} answers {sorted(top & {'next_offset', 'truncated'})}")
     assert wrong == []
+
+
+def test_no_route_answers_a_bare_list(spec: dict[str, Any]) -> None:
+    bare = []
+    for path, ops in spec["paths"].items():
+        get = ops.get("get")
+        if not get or not path.startswith(("/api/v1/", "/api/ui/")):
+            continue
+        content = get["responses"].get("200", {}).get("content", {})
+        schema = content.get("application/json", {}).get("schema")
+        if schema is not None and resolve(spec, schema).get("type") == "array":
+            bare.append(path)
+    assert bare == []

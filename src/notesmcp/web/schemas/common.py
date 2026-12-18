@@ -32,7 +32,11 @@ class OkDetailResponse(WireModel):
 
 class PageFields(WireModel):
     """What every list answers beside ``items``: the cursor to the next page (null on the last),
-    the page size used, and the total when it is cheap to count."""
+    ``limit``, and the total when it is cheap to count.
+
+    ``limit`` is the most this page can hold: the asked size clipped to the route's cap, the cap
+    of a list answered in one capped page, or the count of a list always answered whole.
+    """
 
     next_cursor: str | None
     limit: int

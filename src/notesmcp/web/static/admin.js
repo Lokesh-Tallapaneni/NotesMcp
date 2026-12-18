@@ -288,7 +288,7 @@
       '<button type="button" class="btn quiet" data-src-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(NM.srcName(s.name)) + '">' + NM.MORE_ICON + "</button>";
   }
   function paintSources(r) {
-    var d = r[0], rules = r[1], rows = d.sources;
+    var d = r[0], rules = r[1], rows = d.items;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
     $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
     var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + NM.esc(NM.sourcesAttention(need)) + "</div></div>" : "";

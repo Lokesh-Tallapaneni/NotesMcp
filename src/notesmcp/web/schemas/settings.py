@@ -35,9 +35,9 @@ class SettingsSourceCardResponse(WireModel):
     fields: list[SettingsSourceFieldResponse]
 
 
-class SettingsSourcesResponse(WireModel):
+class SettingsSourcesResponse(PageFields):
     locked: bool
-    sources: list[SettingsSourceCardResponse]
+    items: list[SettingsSourceCardResponse]
 
 
 class SaveSourceResponse(WireModel):

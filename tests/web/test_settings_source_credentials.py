@@ -233,7 +233,7 @@ def test_a_source_status_warning_reaches_the_cards_and_status(
     source = _svc(client).get_source("github")
     assert source is not None
     monkeypatch.setattr(source, "status_warnings", lambda: ("pruning skipped",))
-    cards = client.get("/api/v1/sources").json()["sources"]
+    cards = client.get("/api/v1/sources").json()["items"]
     assert next(c for c in cards if c["name"] == "github")["warnings"] == ["pruning skipped"]
     status = client.get("/api/v1/sources/github").json()
     assert status["warnings"] == ["pruning skipped"]
@@ -242,7 +242,7 @@ def test_a_source_status_warning_reaches_the_cards_and_status(
 def test_without_warnings_the_lists_are_empty(client: TestClient) -> None:
     r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
     assert r.json()["warnings"] == []
-    cards = client.get("/api/v1/sources").json()["sources"]
+    cards = client.get("/api/v1/sources").json()["items"]
     assert all(c["warnings"] == [] for c in cards)
 
 

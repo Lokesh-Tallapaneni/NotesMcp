@@ -50,7 +50,7 @@ data class SourceDto(
 )
 
 @Serializable
-data class SourceListDto(val sources: List<SourceDto>)
+data class SourceListDto(val items: List<SourceDto>)
 
 /** Error body for every non-429 failure: a machine code, a message and optional details. */
 @Serializable

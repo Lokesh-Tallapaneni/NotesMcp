@@ -135,7 +135,7 @@ def test_a_wrong_json_type_is_a_4xx_never_a_500(client: TestClient) -> None:  # 
 def test_record_types_lists_two_levels(client: TestClient) -> None:  # noqa: F811
     project = _jobs(client)
     one = client.get(f"/api/v1/record-types?project_id={project}", headers=H).json()
-    assert [t["name"] for t in one["types"]] == ["Company", "Contact", "Job"]
+    assert [t["name"] for t in one["items"]] == ["Company", "Contact", "Job"]
     two = client.get(f"/api/v1/projects/{project}/record-types/Job", headers=H).json()
     assert two["name"] == "Job" and two["key_fields"] == ["company", "title"]
 
@@ -156,7 +156,7 @@ def test_edit_type_needs_confirmation_for_a_breaking_change_and_archive_hides_it
     applied = client.put(path, json={"definition": edited, "confirm_breaking": True}, headers=H)
     assert applied.status_code == 200 and applied.json()["version"] == 2
     assert client.post(f"{path}/archive", headers=H).status_code == 200
-    assert type_id["types"]
+    assert type_id["items"]
 
 
 def test_archive_record_and_link_it_to_a_note(client: TestClient) -> None:  # noqa: F811

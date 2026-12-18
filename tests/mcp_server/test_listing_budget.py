@@ -17,8 +17,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # and to 103,850 when item answers gained number and ref (the short id people quote, #123), and to
 # 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N), and
 # to 104,600 when write_record, comment_record and bulk_update_items took idempotency_key (an
-# agent's retry writes once).
-LISTING_MAX_CHARS = 104_600
+# agent's retry writes once), and to 105,000 when list_sources and list_record_types answered the
+# shared page envelope (items, next_cursor, limit, total) like every other list.
+LISTING_MAX_CHARS = 105_000
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -104,8 +105,8 @@ TOOL_MAX_CHARS = {
     "list_links": 1_850,
     "list_messages": 1_650,
     "list_projects": 1_600,
-    "list_record_types": 1_350,
-    "list_sources": 1_550,
+    "list_record_types": 1_500,  # the page envelope
+    "list_sources": 1_700,  # the page envelope
     "list_tags": 1_250,
     "merge_tags": 850,
     "receive_messages": 1_700,

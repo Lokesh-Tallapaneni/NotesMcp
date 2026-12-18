@@ -116,7 +116,7 @@
     return NM.server.settings.sources();
   }
   function paintConnect(d) {
-    var cards = d.sources.filter(function (s) { return s.fields.length; });
+    var cards = d.items.filter(function (s) { return s.fields.length; });
     var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
     if (!s) { chosen = null; stage = "choose"; }
     // A locked store refuses every sign-in, so a Reconnect link shows how to unlock it instead of the form.

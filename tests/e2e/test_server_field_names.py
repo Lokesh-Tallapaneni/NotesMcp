@@ -55,7 +55,11 @@ def _sources_page(seeded: Seeded) -> dict[str, Any]:
             {"name": "local", "is_remote": False, "state": "ok", "items_total": 4},
             {"name": "dropbox", "is_remote": True, "state": "never_synced", "items_total": 0},
         ]
-        _fulfil(page, "**/api/v1/sources", {"sources": cards})
+        _fulfil(
+            page,
+            "**/api/v1/sources",
+            {"items": cards, "next_cursor": None, "limit": len(cards), "total": len(cards)},
+        )
         page.goto(f"{seeded.base_url}/sources")
         page.wait_for_selector("table.grid tbody tr")
         out = {

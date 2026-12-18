@@ -229,7 +229,7 @@ class ReadMapperTest {
 
     @Test
     fun `sources agents graph and insights map`() {
-        assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().toSummary().name)
+        assertEquals("local", parse("sources", SourceListDto.serializer()).items.first().toSummary().name)
         val agents =
             overview(
                 parse("agents_connected_keys", AgentKeysDto.serializer()),

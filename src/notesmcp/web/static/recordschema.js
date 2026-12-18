@@ -280,7 +280,7 @@
     var lists = NM.server.records.types(ctx.projectId);
     var def = ctx.typeName ? NM.server.records.type(ctx.projectId, ctx.typeName) : Promise.resolve({ name: "", purpose: "", mode: "report", fields: [], summary_fields: [], key_fields: [] });
     Promise.all([lists, def]).then(function (r) {
-      schema.types = r[0].types.map(function (t) { return t.name; });
+      schema.types = r[0].items.map(function (t) { return t.name; });
       schema.def = r[1];
       schema.typeId = ctx.typeName ? r[1].id : "";
       if (schema.def.name && schema.types.indexOf(schema.def.name) < 0) schema.types.push(schema.def.name);

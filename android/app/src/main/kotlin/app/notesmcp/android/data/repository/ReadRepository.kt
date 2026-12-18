@@ -208,7 +208,7 @@ class ReadRepository(
         resource("tags", TagListDto.serializer(), { api.tags() }) { it.tags.map { tag -> tag.toSummary() } }
 
     fun sources(): Resource<List<SourceSummary>> =
-        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.sources.map { s -> s.toSummary() } }
+        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.items.map { s -> s.toSummary() } }
 
     fun inbox(): Resource<Inbox> = resource("inbox", InboxDto.serializer(), { api.inbox() }, InboxDto::toInbox)
 

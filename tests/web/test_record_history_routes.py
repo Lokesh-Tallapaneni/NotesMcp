@@ -62,7 +62,7 @@ def test_violations_list_what_a_report_mode_write_broke(client: TestClient) -> N
     by_rule = _get(client, "violations", project_id=project, type_name="Loose", rule="required")
     assert by_rule.json()["total"] == 0
     described = client.get(f"/api/v1/record-types?project_id={project}", headers=H).json()
-    assert described["types"][0]["violations"] == 1
+    assert described["items"][0]["violations"] == 1
 
 
 def test_a_rejected_write_is_logged_and_can_be_dismissed(client: TestClient) -> None:  # noqa: F811

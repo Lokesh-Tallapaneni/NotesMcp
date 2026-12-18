@@ -227,6 +227,6 @@ def test_resume_pair(server: Server) -> None:
 
 
 def test_runtimes_route(server: Server) -> None:
-    runtimes = server.local.get(f"{P}/runtimes", headers=H).json()
+    runtimes = server.local.get(f"{P}/runtimes", headers=H).json()["items"]
     assert [r["runtime"] for r in runtimes] == ["claude", "codex", "hermes"]
     assert all(isinstance(r["available"], bool) for r in runtimes)

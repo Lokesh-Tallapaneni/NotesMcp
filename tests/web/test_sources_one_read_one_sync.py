@@ -52,7 +52,7 @@ def test_the_routes_that_did_the_same_work_are_gone(
 def test_the_summary_is_the_default_read(client: TestClient) -> None:
     r = client.get("/api/v1/sources", headers=H)
     assert r.status_code == 200, r.text
-    assert [s["name"] for s in r.json()["sources"]] == ["local"]
+    assert [s["name"] for s in r.json()["items"]] == ["local"]
 
 
 def test_one_source_is_read_by_name(client: TestClient) -> None:
@@ -133,7 +133,7 @@ def test_a_sync_needs_an_admin_key(client: TestClient) -> None:
 
 
 def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClient) -> None:
-    card = client.get("/api/v1/sources", headers=H).json()["sources"][0]
+    card = client.get("/api/v1/sources", headers=H).json()["items"][0]
     status = client.get(f"/api/v1/sources/{card['name']}", headers=H).json()
     assert {"items_total", "error"} <= set(card) & set(status)
     assert not {"items_cached", "last_error"} & set(status)
@@ -141,12 +141,12 @@ def test_a_source_fact_has_one_name_in_the_card_and_the_status(client: TestClien
 
 def test_a_remote_source_that_has_never_synced_says_so() -> None:
     client = _client_with_stuck_source()
-    cards = client.get("/api/v1/sources", headers=H).json()["sources"]
+    cards = client.get("/api/v1/sources", headers=H).json()["items"]
     assert [(c["name"], c["state"]) for c in cards] == [("github", "never_synced")]
     counts = client.get("/api/ui/nav/counts", headers=H).json()
     assert counts["sources"][0]["state"] == "never_synced"
 
 
 def test_the_local_source_is_ok_without_ever_syncing(client: TestClient) -> None:
-    cards = client.get("/api/v1/sources", headers=H).json()["sources"]
+    cards = client.get("/api/v1/sources", headers=H).json()["items"]
     assert [(c["name"], c["state"]) for c in cards] == [("local", "ok")]

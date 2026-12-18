@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import Field
 
 from notesmcp.web.schemas._base import IsoDatetimeOpt, WireModel
+from notesmcp.web.schemas.common import PageFields
 
 
 class SourceStatusResponse(WireModel):
@@ -58,8 +59,8 @@ class HealthCheckResponse(WireModel):
     warnings: list[str] = Field(default=[])
 
 
-class SourcesListResponse(WireModel):
-    sources: list[SourceCardResponse]
+class SourcesListResponse(PageFields):
+    items: list[SourceCardResponse]
 
 
 class SyncResultsMapResponse(WireModel):

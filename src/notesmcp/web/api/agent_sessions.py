@@ -30,6 +30,7 @@ from notesmcp.web.schemas import (
     AgentModelResponse,
     AgentPausedThreadResponse,
     AgentRuntimeResponse,
+    AgentRuntimesResponse,
     AgentSessionResponse,
     AgentSessionsResponse,
 )
@@ -68,9 +69,10 @@ async def agent_sessions_list(request: Request, agg: Agg) -> AgentSessionsRespon
 
 
 @router.get("/runtimes", dependencies=[needs_scope("admin"), _PERSON])
-async def agent_sessions_runtimes() -> list[AgentRuntimeResponse]:
+async def agent_sessions_runtimes() -> AgentRuntimesResponse:
     """Claude Code, Codex and Hermes Agent, and whether each is installed here."""
-    return [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
+    found = [AgentRuntimeResponse(**asdict(r)) for r in service.runtimes_status()]
+    return AgentRuntimesResponse(items=found, next_cursor=None, limit=len(found), total=len(found))
 
 
 @router.post(

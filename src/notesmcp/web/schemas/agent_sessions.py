@@ -77,6 +77,10 @@ class AgentRuntimeResponse(WireModel):
     modes: list[str] = Field(default_factory=list)
 
 
+class AgentRuntimesResponse(PageFields):
+    items: list[AgentRuntimeResponse]
+
+
 class AgentSessionsResponse(PageFields):
     items: list[AgentSessionResponse]
     runtimes: list[AgentRuntimeResponse]

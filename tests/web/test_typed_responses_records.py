@@ -77,7 +77,12 @@ def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
 
 
 def test_record_types_publish_their_list_and_one_type(spec: dict[str, Any]) -> None:
-    assert set(fields(spec, response_schema(spec, f"{API}/record-types", "get"))) == {"types"}
+    assert set(fields(spec, response_schema(spec, f"{API}/record-types", "get"))) == {
+        "items",
+        "next_cursor",
+        "limit",
+        "total",
+    }
     one = response_schema(spec, f"{API}/projects/{{project_id}}/record-types/{{type_name}}", "get")
     assert {
         "id",
@@ -130,7 +135,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     hits = client.get(f"{API}/record-search?q=Goo", headers=H).json()
     assert hits["items"][0]["type"] == "Company"
     types = client.get(f"{API}/record-types?project_id={project}", headers=H).json()
-    assert types["types"][0]["name"] == "Company"
+    assert types["items"][0]["name"] == "Company"
     detail = client.get(f"{API}/projects/{project}/record-types/Company", headers=H).json()
     assert detail["name"] == "Company" and detail["fields"]
     overview = client.get(f"{UI_PREFIX}/record-types/overview", headers=H).json()

@@ -198,7 +198,10 @@
    ],
    "body": [],
    "response": [
-    "items"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/ui/agent-chats/{chat_id}/export": {
@@ -498,7 +501,12 @@
     "query:archived"
    ],
    "body": [],
-   "response": []
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
   },
   "GET /api/v1/agent-rules": {
    "params": [],
@@ -535,7 +543,12 @@
   "GET /api/v1/agents/runtimes": {
    "params": [],
    "body": [],
-   "response": []
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
   },
   "GET /api/v1/agents/usage": {
    "params": [],
@@ -1070,7 +1083,10 @@
    ],
    "body": [],
    "response": [
-    "types"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/records/{record_id}": {
@@ -1247,8 +1263,11 @@
    "params": [],
    "body": [],
    "response": [
+    "items",
+    "limit",
     "locked",
-    "sources"
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/settings/update": {
@@ -1294,7 +1313,10 @@
    "params": [],
    "body": [],
    "response": [
-    "sources"
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
    ]
   },
   "GET /api/v1/sources/sync-rules": {

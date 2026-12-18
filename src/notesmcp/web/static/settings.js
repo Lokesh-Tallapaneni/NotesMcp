@@ -44,7 +44,7 @@
   function fetchSources() {
     return Promise.all([NM.server.settings.sources(), NM.server.sources.list()]).then(function (r) {
       var held = {};
-      r[1].sources.forEach(function (s) { held[s.name] = s.items_total; });
+      r[1].items.forEach(function (s) { held[s.name] = s.items_total; });
       r[0].held = held;
       return r[0];
     });
@@ -60,7 +60,7 @@
     if (d.locked) pane.innerHTML = '<div class="panel u-pad-16" role="alert"><b>Your source credentials are locked.</b><p class="muted s-c1fafc2">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the <span class="mono">NOTESMCP_MASTER_KEY</span> setting or the <span class="mono">master.key</span> file.</p><ol class="s-51c2cdc"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
     else pane.innerHTML = "";
     // A source with nothing to fill in (Local notes) is not drawn.
-    var cards = d.sources.filter(function (s) { return s.fields.length > 0; });
+    var cards = d.items.filter(function (s) { return s.fields.length > 0; });
     if (!cards.length) { pane.innerHTML += '<div class="empty">No source needs a sign-in. <a class="link" href="/settings/connect">Connect a source</a></div>'; return; }
     pane.innerHTML += cards.map(function (s) {
       var st = sourceState(s), open = openSource === s.name;

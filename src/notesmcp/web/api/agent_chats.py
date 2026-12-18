@@ -68,7 +68,7 @@ async def agent_chats_list(
         found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
         chats = [*found.recent, *found.older]
     return AgentChatsResponse(
-        items=[_chat(c) for c in chats], next_cursor=None, limit=len(chats), total=len(chats)
+        items=[_chat(c) for c in chats], next_cursor=None, limit=views.MAX_CHATS, total=len(chats)
     )
 
 
@@ -297,7 +297,12 @@ async def agent_chats_search(
     ``within`` agents, groups, ``agent:<id>`` or ``group:<id>`` (a tab or one page's chats)."""
     cache, _wake = get_cache_and_wake(request)
     hits = await views.search_posts(cache, q, chat_id=chat_id, within=within)
-    return AgentChatSearchResponse(items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits])
+    return AgentChatSearchResponse(
+        items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits],
+        next_cursor=None,
+        limit=views.SEARCH_LIMIT,
+        total=len(hits),
+    )
 
 
 @ui_router.get("/{chat_id}/export", dependencies=[needs_scope("admin"), _PERSON])
