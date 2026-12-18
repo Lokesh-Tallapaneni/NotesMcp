@@ -1365,6 +1365,25 @@ async def test_start_and_restart_agent(env: Env) -> None:
     assert env.scripts["Planner"].configs[1].session_ref == "s-1"
 
 
+def _worker_tasks(name: str) -> list[asyncio.Task[Any]]:
+    return [t for t in asyncio.all_tasks() if t.get_name() == f"agent:{name}" and not t.done()]
+
+
+@pytest.mark.parametrize("racer", ["start_agent", "launch_enabled"])
+async def test_two_starts_at_once_run_one_worker(env: Env, racer: str) -> None:
+    # A double tap, the phone and the web together, or a start racing the server start.
+    agent = await env.add_agent("Planner", enabled=False)
+    sup = env.make_supervisor()
+    await sup.start()
+    await env.cache.update_managed_agent(agent, enabled=True)
+    other = sup.start_agent(agent) if racer == "start_agent" else sup._launch_enabled()
+    await asyncio.gather(sup.start_agent(agent), other)
+    await until(lambda: sup.state_of(agent) == "idle")
+    assert len(_worker_tasks("Planner")) == 1
+    await sup.stop_agent(agent)
+    await until(lambda: not _worker_tasks("Planner"))
+
+
 async def test_working_turn_retried_after_restart(env: Env) -> None:
     agent = await env.add_agent("Planner")
     msg = await env.send(LOOPBACK_PREFIX, "nmcp_planner", "hello")

@@ -289,8 +289,6 @@ class Supervisor:
     async def start_agent(self, agent_id: str) -> None:
         await self._require(agent_id)
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
-        if agent_id in self._workers and not self._workers[agent_id][1].done():
-            return
         await self._launch(agent_id)
 
     async def stop_agent(self, agent_id: str) -> None:
@@ -307,6 +305,8 @@ class Supervisor:
         await self._halt(agent_id, RESTARTED_MID_TURN)
         if before_start is not None:
             await before_start()
+            # A start that came in meanwhile read the old settings: it gives way to this one.
+            await self._halt(agent_id, RESTARTED_MID_TURN)
         await self._host.cache.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
@@ -340,9 +340,14 @@ class Supervisor:
             raise NotFoundError(f"managed agent not found: {agent_id}")
 
     async def _launch(self, agent_id: str) -> None:
+        """Run the agent's worker unless one already runs; checked under the lock, so two
+        starts at once never leave a worker no one tracks or stops."""
         if not self._claimed:
             raise ConfigError("agents run in another NotesMCP server on this database")
         async with self._lock:
+            running = self._workers.get(agent_id)
+            if running is not None and not running[1].done():
+                return
             row = await self._host.cache.get_managed_agent(agent_id)
             if row is None:
                 return
