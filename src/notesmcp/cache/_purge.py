@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.cache._protocols import writes
+
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
@@ -48,6 +50,7 @@ async def mark_archiving(db: Any, item_id: str, archived: bool, at: str) -> None
 class PurgeMixin(CacheHost):
     """Delete archived local items for good."""
 
+    @writes
     async def delete_archived_items(
         self, item_ids: list[str]
     ) -> tuple[list[str], list[dict[str, str]], list[str]]:
@@ -106,6 +109,7 @@ class PurgeMixin(CacheHost):
         async with db.query(sql, params) as cur:
             return [str(r["id"]) async for r in cur]
 
+    @writes
     async def remove_items_missing_upstream(
         self, *, source: str, present_external_ids: set[str]
     ) -> tuple[list[str], list[str]]:
@@ -131,6 +135,7 @@ class PurgeMixin(CacheHost):
             files.extend(await self._remove_item(item_id))
         return gone, files
 
+    @writes
     async def remove_source_items(self, source: str) -> tuple[list[str], list[str]]:
         """Drop every cached item of a remote ``source``; returns (ids, file names)."""
         if source == "local":
@@ -143,6 +148,7 @@ class PurgeMixin(CacheHost):
             files.extend(await self._remove_item(item_id))
         return gone, files
 
+    @writes
     async def remove_items_by_external_id(
         self, *, source: str, external_ids: set[str]
     ) -> tuple[list[str], list[str]]:
@@ -163,6 +169,7 @@ class PurgeMixin(CacheHost):
             files.extend(await self._remove_item(item_id))
         return gone, files
 
+    @writes
     async def remove_orphan_placeholders(self, *, source: str) -> list[str]:
         """Drop ``source``'s placeholder rows that no item, edge, link or user data points at.
 

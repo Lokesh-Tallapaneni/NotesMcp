@@ -39,6 +39,7 @@ from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_people import ProjectPeopleMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
+from notesmcp.cache._protocols import writes
 from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._record_history import RecordHistoryMixin
@@ -179,8 +180,7 @@ class UnifiedCache(
     def get_fenced_copy(self, fence: Fence) -> UnifiedCache:
         """This cache narrowed to a fenced key's projects: shares every connection, opens none.
 
-        Copies are kept for the last few fences, so a request that asks for the cache many times
-        builds one.
+        Copies are kept for the last few fences, so a request asking many times builds one.
         """
         root = cast(UnifiedCache, self._root)
         copy = root._fenced_copies.get(fence)
@@ -340,6 +340,7 @@ class UnifiedCache(
         async with self._db.query(sql) as cur:
             return [row["name"] async for row in cur]
 
+    @writes
     async def verify_write_path(self) -> str | None:
         """Insert, update and delete one probe item and roll everything back.
 
@@ -405,9 +406,8 @@ class UnifiedCache(
     async def get_item_by_external(self, *, source: str, external_id: str) -> dict[str, Any] | None:
         """Indexed lookup of a single item via the UNIQUE(source, external_id) key.
 
-        Unfiltered: returns archived and snoozed rows too, since the UNIQUE
-        index covers all rows. Callers reusing an internal id only need
-        identity, not visibility.
+        Unfiltered: archived and snoozed rows too, since the UNIQUE index covers all rows and
+        callers reusing an internal id need identity, not visibility.
         """
         db = self._db
         async with db.query(

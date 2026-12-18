@@ -226,6 +226,7 @@ class RelationshipsMixin(CacheHost):
         await number_item(db, id)
         return id
 
+    @writes
     async def replace_origin_dependencies(
         self,
         *,
@@ -269,6 +270,7 @@ class RelationshipsMixin(CacheHost):
                         },
                     )
 
+    @writes
     async def replace_origin_links(
         self,
         *,

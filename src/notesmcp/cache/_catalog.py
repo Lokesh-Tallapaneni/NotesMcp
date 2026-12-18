@@ -193,11 +193,13 @@ class CatalogMixin(CacheHost):
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
+    @writes
     async def rename_tag(self, tag_id: str, new_name: str) -> None:
         async with self.transaction() as db:
             await db.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
             await db.search.reindex_tag_items(tag_id)
 
+    @writes
     async def merge_tag(self, source_id: str, target_id: str) -> tuple[list[str], list[str]]:
         """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``.
 
@@ -216,6 +218,7 @@ class CatalogMixin(CacheHost):
             await db.search.reindex_tag_items(target_id)
         return carried, [i for i in carried if i not in had_target]
 
+    @writes
     async def delete_tag(self, tag_id: str) -> list[str]:
         """Remove the tag from every item; answers the items that carried it."""
         async with self.transaction() as db:
@@ -224,6 +227,7 @@ class CatalogMixin(CacheHost):
             await db.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
         return carried
 
+    @writes
     async def restore_tag(
         self,
         tag_id: str,
@@ -389,6 +393,7 @@ class CatalogMixin(CacheHost):
             (item_id, tag_id),
         )
 
+    @writes
     async def reconcile_provider_tags(self, *, item_id: str, tag_ids: set[str]) -> None:
         """Make ``tag_ids`` the tags the item's source owns; tags the user added are kept.
 

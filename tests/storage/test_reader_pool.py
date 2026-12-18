@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from notesmcp.core.errors import AdapterError
+from notesmcp.storage.base import ReaderPool as SqliteReaderPool
 from notesmcp.storage.postgres.driver import PostgresDatabase
 from notesmcp.storage.postgres.readers import ReaderPool
 from tests.databases import fresh_postgres_dsn
@@ -43,3 +44,14 @@ async def test_a_pool_whose_connections_stay_busy_names_the_wait(postgres_contai
     with pytest.raises(AdapterError, match="closed"):
         async with pool.connection():
             pass
+
+
+async def test_a_sqlite_read_waits_for_a_busy_reader_only_so_long() -> None:
+    # Before, a read waited for a free reader for ever, so held readers froze every read.
+    pool = SqliteReaderPool(["only"], label="sqlite", wait_s=0.1)
+    async with pool.lend():
+        with pytest.raises(AdapterError, match="all 1 read connections stayed busy for 0 s"):
+            async with pool.lend():
+                pass
+    async with pool.lend() as conn:
+        assert conn == "only"

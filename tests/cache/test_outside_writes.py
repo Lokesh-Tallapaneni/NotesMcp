@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import inspect
 import re
+import textwrap
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -16,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.agents.messaging import register
+from notesmcp.cache._host import RUNS_IN_TRANSACTION
 from notesmcp.cache.unified import UnifiedCache
 from tests.databases import make_cache
 
@@ -116,3 +119,74 @@ async def test_a_marked_write_joins_and_rolls_back_with_its_callers_block(
             await cache.pin_item("c")
             raise RuntimeError
     assert sorted(await cache.list_pinned_ids()) == ["a", "b"]
+
+
+def _writing_methods(cls: type) -> dict[str, bool]:
+    """Every method of ``cls`` that writes: opens a block, runs a write statement, or calls one."""
+    sources: dict[str, ast.AST] = {}
+    writes: dict[str, bool] = {}
+    for name in dir(cls):
+        method = inspect.getattr_static(cls, name)
+        if not inspect.iscoroutinefunction(method):
+            continue
+        writes[name] = bool(getattr(method, RUNS_IN_TRANSACTION, False))
+        sources[name] = ast.parse(textwrap.dedent(inspect.getsource(inspect.unwrap(method))))
+    changed = True
+    while changed:  # a method that calls a writing method writes too
+        changed = False
+        for name, tree in sources.items():
+            if writes[name]:
+                continue
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                    continue
+                called = node.func.attr
+                on_self = isinstance(node.func.value, ast.Name) and node.func.value.id == "self"
+                if called in ("execute", "executemany", "run_script") or (
+                    on_self and (called == "transaction" or writes.get(called, False))
+                ):
+                    writes[name] = changed = True
+                    break
+    return writes
+
+
+# Runs once at startup, before any read is served, and opens its own blocks per migration.
+_RUNS_BEFORE_SERVING = {"migrate"}
+
+
+def test_every_public_cache_method_that_writes_runs_on_the_writer() -> None:
+    # Without @writes a public method borrows a reader for the whole call, then waits for the
+    # write lock: four of them during a sync took every reader and froze all reads (PERF-001).
+    writing = _writing_methods(UnifiedCache)
+    borrowing = [
+        name
+        for name, writes in writing.items()
+        if writes
+        and not name.startswith("_")
+        and name not in _RUNS_BEFORE_SERVING
+        and not getattr(inspect.getattr_static(UnifiedCache, name), RUNS_IN_TRANSACTION, False)
+    ]
+    assert borrowing == [], f"mark these @writes: {borrowing}"
+
+
+async def test_reads_go_on_while_tag_writes_wait_for_the_write_lock(cache: UnifiedCache) -> None:
+    for n in range(4):
+        await cache.upsert_tag(id=f"t{n}", name=f"tag-{n}")
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        async with cache.transaction():
+            held.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold())
+    await held.wait()
+    # One more than the readers: each would hold a reader while it queues for the write lock.
+    renames = [asyncio.create_task(cache.rename_tag(f"t{n}", f"renamed-{n}")) for n in range(4)]
+    await asyncio.sleep(0.2)
+    try:
+        await asyncio.wait_for(cache.list_tag_rows(), timeout=2)
+    finally:
+        release.set()
+        await asyncio.gather(holder, *renames)

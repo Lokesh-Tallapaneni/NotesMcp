@@ -124,6 +124,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- Every read in the app could freeze while a write ran. Seventeen cache methods (tag rename, merge, delete and restore, provider tag reconcile, agent chat posts, link and dependency replacement, purges, a refusal log entry and a few more) borrowed one of the four read connections and then waited for the write lock. Four of them during a sync took every reader. They now run on the writer, and a test fails when a writing method does not. A read that cannot get a reader now gives up after 10 seconds with an error, as on Postgres, instead of waiting for ever.
+
 - Android: a change made offline that the server refuses no longer holds every later change back. One offline Complete on a task that still waits on other items used to be retried forever, and every later offline change waited behind it. Now only no connection, a slow or busy server, and a gateway that is down are retried. Any other answer stops that one change in Waiting to send with its reason, and the rest are still sent. A blocked Complete offers Complete anyway, and a change that waits to be tried again says why (no connection, server slow, busy or unavailable).
 
 - Starting an agent twice at once (a double tap, the phone and the web together, two quick messages to a stopped agent, or a start during server start) ran two workers for it. The second worker answered the same messages again and kept running after Stop. Now only one runs.

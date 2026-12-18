@@ -21,21 +21,12 @@ FENCE = Fence(roots=(("pa", "write"),), read=frozenset({"pa"}), write=frozenset(
 # Methods that read items for sync, purge or integrity work, never on a caller's behalf.
 SYNC_ONLY_SITES = {
     "_catalog.count_synced_items_with_tag",
-    "_catalog.reconcile_provider_tags",
-    "_changes.record_refusal",
-    "_catalog.restore_tag",  # an undone tag change, on the items its log entry names
-    "_purge.delete_archived_items",
     "_purge._remove_item",
     "_purge.list_archived_local_ids",
-    "_purge.remove_items_missing_upstream",
-    "_purge.remove_source_items",
-    "_purge.remove_items_by_external_id",
-    "_purge.remove_orphan_placeholders",
     "_relationships.is_self_or_ancestor",
     "_search.get_fts_status",
     "_types.search_filters_sql",
     "unified._index_cached_mentions",
-    "unified.verify_write_path",
     "unified.get_item_by_external",
     "unified.get_items_by_external_ids",
 }

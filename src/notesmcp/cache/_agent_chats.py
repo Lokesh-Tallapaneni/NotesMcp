@@ -52,10 +52,12 @@ class AgentChatsMixin(AgentMessagesMixin):
         assert chat is not None
         return chat
 
+    @writes
     async def ensure_direct_chat(self, prefix: str, *, now: str) -> StoredChat:
         """The owner's chat with one agent, created on first use (always Auto)."""
         return await self._ensure_chat(direct_chat_id(prefix), "direct", "auto", [prefix], now)
 
+    @writes
     async def ensure_pair_chat(self, a: str, b: str, *, mode: str, now: str) -> StoredChat:
         """The chat of two agents, created on first use in ``mode``."""
         return await self._ensure_chat(pair_chat_id(a, b), "pair", mode, sorted((a, b)), now)

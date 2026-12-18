@@ -23,6 +23,7 @@ from notesmcp.cache._types import contains_pattern, fold_function
 class AgentChatPostsMixin(AgentChatsMixin):
     """Posts in chats, on top of the chats themselves."""
 
+    @writes
     async def insert_post(
         self,
         *,

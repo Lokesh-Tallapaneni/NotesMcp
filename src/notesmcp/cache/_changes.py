@@ -156,6 +156,7 @@ class ChangesMixin(CacheHost):
             (cutoff.isoformat(),),
         )
 
+    @writes
     async def record_refusal(
         self,
         *,
