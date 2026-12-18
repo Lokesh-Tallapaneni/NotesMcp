@@ -245,3 +245,30 @@ def test_json_columns_are_named_by_convention() -> None:
 
     assert is_json_column("raw_payload") and is_json_column("data_json")
     assert is_json_column("payload") and not is_json_column("title")
+
+
+async def test_a_copy_stopped_part_way_leaves_the_target_as_it_was(
+    sqlite_source: UnifiedCache, tmp_path: Path
+) -> None:
+    target = await _opened(make_sqlite_cache(tmp_path / "target.db"))
+    try:
+        await target._db.execute("INSERT INTO tags (id, name) VALUES ('old', 'kept')")
+        before = await _tables(target)
+        done: list[str] = []
+
+        def stop_after_two(name: str, rows: int) -> None:
+            done.append(name)
+            if len(done) == 2:
+                raise KeyboardInterrupt  # Ctrl-C, a full disk or a refused row, part way
+
+        with pytest.raises(KeyboardInterrupt):
+            await copy_database(
+                sqlite_source._db,
+                target._db,
+                force=True,
+                confirm=lambda n: True,
+                on_table=stop_after_two,
+            )
+        assert await _tables(target) == before
+    finally:
+        await target.close()

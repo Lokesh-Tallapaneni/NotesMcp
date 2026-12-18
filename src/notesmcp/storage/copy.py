@@ -67,6 +67,9 @@ async def copy_database(
 
     A target holding rows is refused unless ``force``, and then replaced only after ``confirm``
     agrees to the number of rows it would delete. ``on_table`` hears each table as it is done.
+
+    The target changes in one transaction (each table a savepoint in it): a copy that fails or is
+    stopped part way leaves the target as it was, never emptied and half filled.
     """
     await _require_same_schema(source, target)
     tables = _in_parent_order(await _catalog(target))
@@ -84,14 +87,15 @@ async def copy_database(
         invalid = await _invalid_json(snapshot, tables)
         for name, key in invalid:
             logger.warning("copy_invalid_json", extra={"table": name, "key": key})
-        if held:
-            await _empty(target, tables)
-        for table in tables:
-            copied = await _copy_table(snapshot, target, table)
-            if on_table is not None:
-                on_table(table.name, copied)
-        await _reset_identities(target, tables)
-        await target.search.rebuild()
+        async with target.transaction():
+            if held:
+                await _empty(target, tables)
+            for table in tables:
+                copied = await _copy_table(snapshot, target, table)
+                if on_table is not None:
+                    on_table(table.name, copied)
+            await _reset_identities(target, tables)
+            await target.search.rebuild()
         counts = [
             (table.name, await _count(snapshot, table.name), await _count(target, table.name))
             for table in tables
