@@ -9,7 +9,7 @@ import pytest
 
 from notesmcp.agents.mcp_instructions import INSTRUCTIONS
 from notesmcp.mcp_surface import CORE_TOOLS
-from tests.mcp_server._helpers import make_server, make_service
+from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 MUST_MENTION: dict[str, tuple[str, ...]] = {
     "find_items": ("cursor=next_cursor", "next_cursor is null", "archived and snoozed", "422"),
@@ -43,6 +43,42 @@ INSTRUCTIONS_MUST_MENTION = (
     "expected_updated_at",
     "409",
 )
+
+
+# `tool(arg=...)` or `tool(arg=..., other=...)` as the prose shows a call.
+_CALL = re.compile(r"`([a-z_]+)\(([^`)]*)\)`")
+
+
+async def _input_names() -> dict[str, set[str]]:
+    server = await make_server(await make_service())
+    resp = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    )
+    return {t["name"]: set(t["inputSchema"].get("properties", {})) for t in resp["result"]["tools"]}
+
+
+def _wrong_calls(text: str, inputs: dict[str, set[str]]) -> list[str]:
+    """Each `tool(arg=...)` in ``text`` whose tool or argument does not exist."""
+    wrong = []
+    for tool, args in _CALL.findall(text):
+        if tool not in inputs:
+            wrong.append(f"{tool}: no such tool")
+            continue
+        for name in re.findall(r"([a-z_]+)=", args):
+            if name not in inputs[tool]:
+                wrong.append(f"{tool}({name}=): takes {sorted(inputs[tool])}")
+    return wrong
+
+
+async def test_every_call_the_prose_shows_names_a_real_tool_and_argument() -> None:
+    inputs = await _input_names()
+    server = await make_server(await make_service())
+    welcome = (await mcp_call(server, "register_agent", display_name="Probe"))["welcome"]
+    texts = {"instructions": INSTRUCTIONS, "welcome": welcome, **await _descriptions()}
+    shown = sum(len(_CALL.findall(text)) for text in texts.values())
+    wrong = {where: bad for where, text in texts.items() if (bad := _wrong_calls(text, inputs))}
+    assert shown >= 10
+    assert wrong == {}
 
 
 async def _descriptions() -> dict[str, str]:

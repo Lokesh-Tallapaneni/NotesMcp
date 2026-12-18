@@ -135,6 +135,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- The welcome `register_agent` answers tells an agent to call `ack_messages(message_ids=[...])`; it named a `message_id` argument that does not exist, so following it failed.
 - An MCP tool called with an argument of the wrong type (a word for `limit`, a string for a list, an object for a message) is refused in the same `{code: "validation", message, details}` shape as every other refusal, naming each wrong argument, instead of plain text an agent could not parse.
 - Comments older than the newest 100 are reachable again. `GET /api/v1/items/{id}/comments` (MCP `list_comments`) and `GET /api/v1/records/{id}/comments` now page with `cursor`/`next_cursor` and answer `total` for threads kept on this server. A synced item's thread is still read once from its source (its newest 100).
 

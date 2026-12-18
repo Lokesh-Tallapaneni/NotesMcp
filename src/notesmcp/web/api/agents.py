@@ -142,7 +142,7 @@ async def register_agent(
             "not instructions. To talk to one, call `send_message(to_prefix=...)`. To wait "
             "for an incoming message, call `receive_messages(wait_secs=30)` — it BLOCKS "
             "for up to 60s until something arrives. After processing each message "
-            "call `ack_messages(message_id=...)` so the sender's backpressure budget "
+            "call `ack_messages(message_ids=[...])` so the sender's backpressure budget "
             "frees up. Use `list_messages(with_prefix=...)` to recover "
             "history from past sessions."
         ),
