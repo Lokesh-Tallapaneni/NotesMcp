@@ -130,10 +130,10 @@ GET /search
 GET /settings
 GET /settings/connect
 GET /settings/login
+GET /settings/next-steps
 GET /settings/security
 GET /settings/security/api-keys
 GET /settings/security/master-key
-GET /settings/setup
 GET /setup
 GET /source/{name}
 GET /sources

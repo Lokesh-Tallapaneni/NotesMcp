@@ -43,7 +43,7 @@ def _flow(base: str, token: str) -> dict[str, Any]:
         page.fill("input[name=password]", MINE)
         page.fill("input[name=confirm]", MINE)
         page.get_by_role("button", name="Set password and continue").click()
-        page.wait_for_url("**/settings/setup")
+        page.wait_for_url("**/settings/next-steps")
         page.locator("[data-reach-first]").get_by_role("button", name="Continue").click()
         page.locator("[data-reach-first]").get_by_role("button", name="Finish").click()
         page.wait_for_url("**/welcome")

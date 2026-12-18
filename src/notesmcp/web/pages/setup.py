@@ -101,7 +101,7 @@ async def setup_post(request: Request) -> Any:
     await store.save(
         replace(snapshot, require_master_key_for_dashboard=form.get("gate") != "this-computer")
     )
-    resp = RedirectResponse(url="/settings/setup", status_code=303)
+    resp = RedirectResponse(url="/settings/next-steps", status_code=303)
     await start_session(request, resp, mk, remember=False)
     return resp
 

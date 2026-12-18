@@ -130,9 +130,9 @@ def test_s03_setup_sets_the_password_signs_in_and_goes_to_the_next_steps(
     r = c.post(
         "/setup", data={"token": token, "password": GOOD, "confirm": GOOD}, follow_redirects=False
     )
-    assert r.status_code == 303 and r.headers["location"] == "/settings/setup"
+    assert r.status_code == 303 and r.headers["location"] == "/settings/next-steps"
     assert "notesmcp_session" in (r.headers.get("set-cookie") or "")
-    steps = c.get("/settings/setup")
+    steps = c.get("/settings/next-steps")
     assert steps.status_code == 200 and "data-reach-first" in steps.text
     assert "/static/reach.js" in steps.text
     # Its own focused screen like sign-in: no app sidebar, and the step counter on step 2.
@@ -216,5 +216,5 @@ def test_c7_setup_refuses_when_there_is_no_master_key_to_sign_with(
 
 def test_the_next_steps_need_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     app, _svc, _token = _app(monkeypatch)
-    r = TestClient(app).get("/settings/setup", follow_redirects=False)
+    r = TestClient(app).get("/settings/next-steps", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/settings/login")

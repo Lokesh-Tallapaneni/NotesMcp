@@ -289,12 +289,6 @@ async def logout_post(request: Request) -> Any:
     return resp
 
 
-@router.get("/settings/security")
-async def security_get(request: Request) -> Any:
-    """The old Access control page is Settings, Sign-in now."""
-    return RedirectResponse(url="/settings?tab=signin", status_code=303)
-
-
 __all__ = [
     "_safe_next_path",
     "router",

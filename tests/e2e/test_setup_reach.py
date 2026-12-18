@@ -110,7 +110,7 @@ def _first_steps(page: Any, base: str, token: str) -> Any:
     page.fill("#password", PASSWORD)
     page.fill("#confirm", PASSWORD)
     page.get_by_role("button", name="Set password and continue").click()
-    page.wait_for_url("**/settings/setup")
+    page.wait_for_url("**/settings/next-steps")
     steps = page.locator("[data-reach-first]")
     steps.get_by_role("button", name="Continue").wait_for()
     return steps
@@ -262,7 +262,8 @@ async def test_continue_with_a_choice_that_cannot_be_saved_stays_and_says_why(
         ),
     )
     assert "must be an https address" in out["error"]
-    assert out["url"].endswith("/settings/setup") and out["step_after_save"] == "Network access"
+    assert out["url"].endswith("/settings/next-steps")
+    assert out["step_after_save"] == "Network access"
     assert out["done_enabled"] is True
     assert out["focused"] == "reach-url"
     config = tmp_path / "config.toml"

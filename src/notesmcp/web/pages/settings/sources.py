@@ -17,7 +17,7 @@ async def settings_index(request: Request) -> Any:
     return _page(request, "settingspage.html", "Settings", "settings")
 
 
-@router.get("/settings/setup")
+@router.get("/settings/next-steps")
 async def settings_setup_steps(request: Request) -> Any:
     """The steps after the first password: who can reach NotesMCP, sign-in start, AI tools."""
     from notesmcp.web.pages._render import render_page as _page
