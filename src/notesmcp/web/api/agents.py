@@ -292,7 +292,7 @@ async def receive_messages(
     request: Request,
     from_prefix: Annotated[str | None, Body(embed=True)] = None,
     after_message_id: Annotated[str | None, Body(embed=True)] = None,
-    wait_secs: Annotated[int, Body(embed=True)] = 0,
+    wait_secs: Annotated[int, Body(embed=True, ge=0, le=60)] = 0,
 ) -> AgentRecvResponse:
     """Receive (or wait for) messages for the caller."""
     optional_text(from_prefix, "from_prefix")

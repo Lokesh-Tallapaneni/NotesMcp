@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -144,7 +144,11 @@ class ViewsCollaborator(CallerCache):
         return tagged
 
     async def summarize(
-        self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
+        self,
+        dimensions: Sequence[str],
+        *,
+        source: str | None = None,
+        is_task: bool | None = None,
     ) -> list[dict[str, Any]]:
         day = self._day
         return await self._cache.count_grouped(

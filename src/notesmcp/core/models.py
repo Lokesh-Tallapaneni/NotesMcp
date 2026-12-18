@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 from notesmcp.core import limits
 from notesmcp.core.errors import ConflictError, ValidationError
@@ -231,6 +231,14 @@ OrderBy = Literal["created", "updated", "due", "title"]
 SearchSort = Literal["best", "updated", "due"]
 SEARCH_SORTS: tuple[SearchSort, ...] = ("best", "updated", "due")
 Order = Literal["asc", "desc"]
+# An item's local priority, most pressing first.
+PriorityLevel = Literal["urgent", "high", "medium", "low"]
+PRIORITY_LEVELS: tuple[PriorityLevel, ...] = get_args(PriorityLevel)
+# What find_items-style counts can be grouped by.
+SummaryDimension = Literal[
+    "source", "project", "status", "assignee", "tag", "due_week", "created_month", "done_week"
+]
+SUMMARY_DIMENSIONS: tuple[SummaryDimension, ...] = get_args(SummaryDimension)
 
 # Single source of truth for OrderBy → SQL column and Order → SQL keyword.
 # Adding a new OrderBy/Order literal value here forces a mypy error at every
@@ -245,6 +253,10 @@ ORDER_BY_COLUMN: Mapping[OrderBy, str] = MappingProxyType(
     }
 )
 ORDER_DIRECTION: Mapping[Order, str] = MappingProxyType({"asc": "ASC", "desc": "DESC"})
+
+
+# The wire names of LinkType, for arguments that publish them as an enum.
+LinkTypeName = Literal["related_to", "implements", "references", "duplicates"]
 
 
 class LinkType(StrEnum):

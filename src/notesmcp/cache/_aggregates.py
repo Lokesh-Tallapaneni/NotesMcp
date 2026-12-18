@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -16,6 +17,7 @@ from notesmcp.cache._types import (
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.fence import Fence
+from notesmcp.core.models import SUMMARY_DIMENSIONS
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -249,20 +251,11 @@ class AggregatesMixin(CacheHost):
         async with db.query(sql, params) as cur:
             return {str(r["day"]): int(r["n"]) async for r in cur}
 
-    SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = (
-        "source",
-        "project",
-        "status",
-        "assignee",
-        "tag",
-        "due_week",
-        "created_month",
-        "done_week",
-    )
+    SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = SUMMARY_DIMENSIONS
 
     async def count_grouped(
         self,
-        dimensions: list[str],
+        dimensions: Sequence[str],
         *,
         day_start: datetime,
         zone: str,

@@ -7,7 +7,7 @@ from typing import Annotated
 from veloce import APIRouter, Body
 
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
+from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType, LinkTypeName
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
@@ -37,8 +37,8 @@ def _parse_link_type(raw: str | None) -> LinkType:
     expose_as_mcp_tool=True,
     summary="Create link",
     mcp_description=(
-        "Link two items (for example a design note and the PR that implements it). link_type: "
-        "related_to (the default), implements, references or duplicates. Linking twice is "
+        "Link two items (for example a design note and the PR that implements it). link_type "
+        "defaults to related_to. Linking twice is "
         "idempotent."
     ),
     dependencies=[needs_scope("write")],
@@ -47,7 +47,7 @@ async def create_link(
     svc: Agg,
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str | None, Body(None, embed=True)] = None,
+    link_type: Annotated[LinkTypeName | None, Body(None, embed=True)] = None,
 ) -> LinkResponse:
     """Add one typed link; 201 with the link."""
     kind = _parse_link_type(link_type)
@@ -69,7 +69,7 @@ async def delete_link(
     svc: Agg,
     from_item_id: str,
     to_item_id: str,
-    link_type: str,
+    link_type: LinkTypeName,
 ) -> None:
     """Remove one typed link."""
     kind = _parse_link_type(link_type)

@@ -11,7 +11,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, PriorityLevel
 from notesmcp.core.paths import item_url
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
@@ -150,7 +150,7 @@ async def get_item_relationships(
     summary="Create item",
     mcp_description=(
         "Create a note or task. Without title, the first line of body is used. tags are names, "
-        "created if new. priority: urgent, high, medium or low. Pass idempotency_key (any "
+        "created if new. Pass idempotency_key (any "
         "unique string) so a retry returns the same item instead of a duplicate; reusing a "
         "key with different content is a 409. `warnings` lists [[Title]] links in the body "
         "that matched no item or several."
@@ -165,7 +165,7 @@ async def create_item(
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     is_task: Annotated[Flag, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
-    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
@@ -260,7 +260,7 @@ async def toggle_body_task(
     mcp_description=(
         "Edit an item; pass only the fields to change, and null to clear one (due, project_id, "
         "parent_id, snoozed_until wakes it, priority, plan, repeat, assignee).\n"
-        "- priority (urgent/high/medium/low), plan (today/tomorrow/a date; not a deadline), "
+        "- priority, plan (today/tomorrow/a date; not a deadline), "
         "repeat (daily, weekly, every weekday, every 2 weeks...)\n"
         "- done: true completes, false re-opens; a note or a task with open blockers is "
         "refused unless force=true. Applied first\n"
@@ -290,7 +290,7 @@ async def update_item(
     force: Annotated[Flag, Body(False, embed=True)] = False,
     snoozed_until: Annotated[str | None, Body(None, embed=True)] = None,
     pinned: Annotated[Flag, Body(None, embed=True)] = None,
-    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
     plan_evening: Annotated[Flag, Body(False, embed=True)] = False,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,

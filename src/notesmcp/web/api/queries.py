@@ -6,10 +6,11 @@ from veloce import APIRouter
 
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS
+from notesmcp.core.models import Order, OrderBy, SearchSort, SummaryDimension
+from notesmcp.core.views import REVIEW_BUCKETS, TODAY_BUCKETS, ReviewBucket, TodayBucket
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.guards import require_source
-from notesmcp.services.item_queries import read_items
+from notesmcp.services.item_queries import RemoteMode, read_items
 from notesmcp.services.pagination import (
     clip_limit,
 )
@@ -54,7 +55,7 @@ FIRST_READ_LIMIT = 20
 async def get_today(
     svc: Agg,
     limit: int = FIRST_READ_LIMIT,
-    bucket: str | None = None,
+    bucket: TodayBucket | None = None,
     cursor: str | None = None,
     compact: bool = True,
 ) -> TodayResponse:
@@ -85,7 +86,7 @@ async def get_review(
     since: str,
     limit: int = FIRST_READ_LIMIT,
     compact: bool = True,
-    bucket: str | None = None,
+    bucket: ReviewBucket | None = None,
     cursor: str | None = None,
 ) -> ReviewResponse:
     """Return the review buckets since the given timestamp, or one bucket's next page."""
@@ -120,8 +121,8 @@ async def get_review(
         "- q: full-text search (every word; `a OR b`, `NOT c`), best match first, with a "
         "`snippet` per item, "
         "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_item (full toolset only)). remote=off|auto|always. "
-        "sort=best|updated|due (rank, last edit, soonest due; paging keeps it). No `total`."
+        "bring one in with import_item (full toolset only)). sort: rank, last edit or soonest "
+        "due (paging keeps it). No `total`."
     ),
 )
 async def find_items(
@@ -136,8 +137,8 @@ async def find_items(
     include_archived: bool = False,
     ready_only: bool = False,
     limit: int = 100,
-    order_by: str = "updated",
-    order: str = "desc",
+    order_by: OrderBy = "updated",
+    order: Order = "desc",
     source: str | None = None,
     cursor: str | None = None,
     compact: bool = False,
@@ -155,8 +156,8 @@ async def find_items(
     ids: list[str] | None = None,
     external_id: str | None = None,
     q: str | None = None,
-    remote: str = "auto",
-    sort: str = "best",
+    remote: RemoteMode = "auto",
+    sort: SearchSort = "best",
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions, or read them by ids, provider id or words (q)."""
     params = {k: v for k, v in locals().items() if k != "svc"}
@@ -168,21 +169,20 @@ async def find_items(
     expose_as_mcp_tool=True,
     summary="Summarize items",
     mcp_description=(
-        "Counts grouped by one or two of: source, project, status, assignee, tag, due_week, "
-        "created_month, done_week (status: done, overdue, waiting, open, note). "
+        "Counts grouped by one or two dimensions (status: done, overdue, waiting, open, note). "
         "{group_by: ['project', 'status']} answers 'what is stuck in each project?'."
     ),
 )
 async def summarize_items(
     agg: Agg,
-    group_by: list[str],
+    group_by: list[SummaryDimension],
     source: str | None = None,
     is_task: bool | None = None,
 ) -> SummaryResponse:
     """Counts grouped by one or two dimensions."""
     require_source(agg, source)
     rows = await agg.summarize(group_by, source=source, is_task=is_task)
-    return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
+    return SummaryResponse(group_by=list(group_by), rows=[SummaryRowResponse(**r) for r in rows])
 
 
 @router.get(

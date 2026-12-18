@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks, fenced_items_sql
+from notesmcp.core.models import PRIORITY_LEVELS
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
 else:
     CacheHost = object
 
-PRIORITY_LEVELS = ("urgent", "high", "medium", "low")
+__all__ = ["PRIORITY_LEVELS", "PrioritiesMixin"]
 
 
 class PrioritiesMixin(CacheHost):

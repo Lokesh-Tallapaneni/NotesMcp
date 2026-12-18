@@ -18,8 +18,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N), and
 # to 104,600 when write_record, comment_record and bulk_update_items took idempotency_key (an
 # agent's retry writes once), and to 105,000 when list_sources and list_record_types answered the
-# shared page envelope (items, next_cursor, limit, total) like every other list.
-LISTING_MAX_CHARS = 105_000
+# shared page envelope (items, next_cursor, limit, total) like every other list, and to 105,400
+# when closed value sets became enums (the prose lists they replaced were shorter than the enums).
+LISTING_MAX_CHARS = 105_400
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -78,7 +79,7 @@ TOOL_MAX_CHARS = {
     "create_project": 1_300,
     "create_tag": 700,
     "delete_dependency": 650,
-    "delete_link": 550,
+    "delete_link": 600,  # link_type is an enum
     "delete_tag": 700,
     "drain_messages": 1_550,
     "duplicate_item": 2_950,
@@ -113,7 +114,7 @@ TOOL_MAX_CHARS = {
     "register_agent": 1_600,
     "rename_tag": 900,
     "send_message": 1_650,
-    "summarize_items": 1_550,
+    "summarize_items": 1_600,  # group_by is an enum
     "sync_sources": 1_450,
     "unlink_record": 500,
     "update_item": 5_200,

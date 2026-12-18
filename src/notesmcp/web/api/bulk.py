@@ -11,7 +11,7 @@ from notesmcp.aggregator.bulk import BulkResult
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
-from notesmcp.core.models import ItemQuery
+from notesmcp.core.models import ItemQuery, PriorityLevel
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
 from notesmcp.services.plans import resolve_day
@@ -91,7 +91,7 @@ async def bulk_update_items(
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     assignee: Annotated[str | None, Body(None, embed=True)] = None,
-    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     plan: Annotated[str | None, Body(None, embed=True)] = None,
     plan_evening: Annotated[bool, Body(False, embed=True)] = False,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,

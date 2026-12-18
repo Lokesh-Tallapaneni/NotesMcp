@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item, Order, OrderBy
@@ -51,8 +51,12 @@ class ItemView:
     blockers: tuple[ItemId, ...]
 
 
-TODAY_BUCKETS = ("overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today")
-REVIEW_BUCKETS = ("created", "completed", "still_open", "stale")
+TodayBucket = Literal[
+    "overdue", "due_today", "snoozed_waking_today", "recently_done", "planned_today"
+]
+TODAY_BUCKETS: tuple[TodayBucket, ...] = get_args(TodayBucket)
+ReviewBucket = Literal["created", "completed", "still_open", "stale"]
+REVIEW_BUCKETS: tuple[ReviewBucket, ...] = get_args(ReviewBucket)
 
 # How each Today and Review bucket is ordered; its cursor resumes after a row in this order.
 BUCKET_ORDER: Mapping[str, tuple[OrderBy, Order]] = {
