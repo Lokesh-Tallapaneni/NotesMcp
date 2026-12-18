@@ -43,10 +43,10 @@
       .then(function (out) { release(); return out; }, function (err) { release(); throw err; });
   };
 
-  /* POST /bulk/apply for `ids`. Resolves { ok: [ids], failed: [{id, error}], results } and never
+  /* POST /items/bulk for `ids`. Resolves { ok: [ids], failed: [{id, error}], results } and never
      rejects: when the whole request fails, every id fails with that error. */
   actions.bulk = function (body, ids) {
-    return NM.server.bulk.apply(Object.assign({ ids: ids }, body)).then(function (out) {
+    return NM.server.items.bulk(Object.assign({ ids: ids }, body)).then(function (out) {
       var res = { ok: [], failed: [], results: out.results };
       out.results.forEach(function (r) {
         if (r.ok) res.ok.push(r.id); else res.failed.push({ id: r.id, error: itemError(r) });

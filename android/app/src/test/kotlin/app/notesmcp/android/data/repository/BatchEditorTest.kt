@@ -136,7 +136,7 @@ class BatchEditorTest {
         )
         val result = batch(editor).perform(listOf("a", "b", "a"), ItemAction.Archive)
         val request = server.takeRequest()
-        assertEquals("POST /api/v1/bulk/apply", "${request.method} ${request.path}")
+        assertEquals("POST /api/v1/items/bulk", "${request.method} ${request.path}")
         assertEquals("""{"action":"archive","ids":["a","b"]}""", request.body.readUtf8())
         assertTrue(editor.seen.isEmpty())
         assertEquals(1, result.succeeded)

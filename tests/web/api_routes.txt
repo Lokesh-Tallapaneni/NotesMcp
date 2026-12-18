@@ -185,7 +185,6 @@ POST /api/v1/agents/recv
 POST /api/v1/agents/register
 POST /api/v1/agents/rules
 POST /api/v1/agents/send
-POST /api/v1/bulk/apply
 POST /api/v1/changes/accept-all
 POST /api/v1/changes/{change_id}/accept
 POST /api/v1/changes/{change_id}/restore
@@ -193,6 +192,7 @@ POST /api/v1/changes/{change_id}/revert
 POST /api/v1/dependencies
 POST /api/v1/items
 POST /api/v1/items/authors
+POST /api/v1/items/bulk
 POST /api/v1/items/import
 POST /api/v1/items/{item_id}/attachments
 POST /api/v1/items/{item_id}/body/task

@@ -119,12 +119,12 @@ def test_bulk_move_clears_the_project_with_null_only(client: TestClient) -> None
     added = client.patch(f"{P}/items/{item}", json={"add_tags": ["bulk-root"]}, headers=H)
     tag_id = added.json()["tag_ids"][0]
     null = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": None},
         headers=H,
     )
     empty = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": ""},
         headers=H,
     )

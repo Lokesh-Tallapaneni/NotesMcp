@@ -958,10 +958,10 @@ def _hidden_search(seeded: Seeded) -> str:
             for n in range(3)
         ]
         page.request.post(
-            f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": made[:1]}, headers=hdr
+            f"{base}/api/v1/items/bulk", data={"action": "archive", "ids": made[:1]}, headers=hdr
         )
         page.request.post(
-            f"{base}/api/v1/bulk/apply",
+            f"{base}/api/v1/items/bulk",
             data={"action": "snooze", "ids": made[1:], "until": "tomorrow 9am"},
             headers=hdr,
         )

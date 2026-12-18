@@ -141,6 +141,6 @@ def test_bulk_apply_covers_archive_snooze_and_tag(client: TestClient) -> None:
         {"action": "snooze", "query": query, "until": "2099-01-01"},
         {"action": "archive", "query": {"is_task": True, "include_snoozed": True}},
     ):
-        r = client.post("/api/v1/bulk/apply", json=body, headers=H)
+        r = client.post("/api/v1/items/bulk", json=body, headers=H)
         assert r.status_code == 200, (body["action"], r.text)
         assert r.json()["applied"] >= 1

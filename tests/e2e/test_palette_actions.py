@@ -225,7 +225,7 @@ async def test_an_assignee_set_from_the_palette_is_one_call_and_can_be_undone(
     await seeded.svc.set_assignee(item.id, "Sam")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _assign_undo(seeded, str(item.id)))
     assert out["after_set"] == "Robin" and out["after_undo"] == "Sam", out
-    assert [w.split("?")[0].rsplit("/api/v1", 1)[-1] for w in out["writes"]] == ["/bulk/apply"], out
+    assert [w.split("?")[0].rsplit("/api/v1", 1)[-1] for w in out["writes"]] == ["/items/bulk"], out
 
 
 def _place_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:

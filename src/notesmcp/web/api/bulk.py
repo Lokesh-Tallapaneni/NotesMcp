@@ -22,7 +22,7 @@ from notesmcp.web.schemas import (
 )
 from notesmcp.web.serialization import serialize_bulk_result
 
-router = APIRouter(prefix="/bulk", tags=["bulk"])
+router = APIRouter(prefix="/items", tags=["items"])
 
 # MCP tool bodies stay flat `Body(embed=True)` params: a BaseModel body would nest the
 # arguments under `body: {...}` on the wire.
@@ -63,7 +63,7 @@ class _Pick(TypedDict):
 
 
 @router.post(
-    "/apply",
+    "/bulk",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
     summary="Bulk update items",

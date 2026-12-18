@@ -48,6 +48,6 @@ def test_a_bulk_query_refuses_a_bad_order_naming_the_field(
     client: TestClient, key: str, value: str
 ) -> None:
     body = {"action": "archive", "query": {key: value}}
-    answer = client.post("/api/v1/bulk/apply", json=body, headers=H)
+    answer = client.post("/api/v1/items/bulk", json=body, headers=H)
     assert answer.status_code == 422
     assert answer.json()["code"] == "validation" and answer.json()["details"]["field"] == key

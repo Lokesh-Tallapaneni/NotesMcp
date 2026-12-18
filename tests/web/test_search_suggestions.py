@@ -86,11 +86,11 @@ def test_an_empty_search_counts_the_matches_the_lists_hide(client: TestClient) -
             "ids": ids,
             **({"until": "tomorrow 9am"} if action == "snooze" else {}),
         }
-        assert client.post("/api/v1/bulk/apply", json=body, headers=H).status_code == 200
+        assert client.post("/api/v1/items/bulk", json=body, headers=H).status_code == 200
     assert _search(client, "kestrel")["items"] and "hidden_matches" not in _search(
         client, "kestrel"
     )
-    client.post("/api/v1/bulk/apply", json={"action": "archive", "ids": made[2:]}, headers=H)
+    client.post("/api/v1/items/bulk", json={"action": "archive", "ids": made[2:]}, headers=H)
     data = _search(client, "kestrel")
     assert data["items"] == []
     assert data["hidden_matches"] == 3

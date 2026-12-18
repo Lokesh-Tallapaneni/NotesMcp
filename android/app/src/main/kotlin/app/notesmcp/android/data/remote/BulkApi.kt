@@ -22,7 +22,7 @@ class BulkApi(private val client: ApiClient) {
             putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } }
             action.fields.forEach { (name, value) -> put(name, value) }
         }
-        return client.post(Endpoints.BULK_APPLY, body.toString(), strategy = BulkResultDto.serializer())
+        return client.post(Endpoints.ITEMS_BULK, body.toString(), strategy = BulkResultDto.serializer())
     }
 }
 

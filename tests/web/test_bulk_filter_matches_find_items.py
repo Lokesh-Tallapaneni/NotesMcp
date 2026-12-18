@@ -35,7 +35,7 @@ def _make(client: TestClient, title: str, **fields: object) -> str:  # noqa: F81
 
 def _archive(client: TestClient, query: dict[str, object]) -> dict[str, Any]:  # noqa: F811
     response = client.post(
-        "/api/v1/bulk/apply", json={"action": "archive", "query": query}, headers=H
+        "/api/v1/items/bulk", json={"action": "archive", "query": query}, headers=H
     )
     assert response.status_code == 200, response.text
     return dict(response.json())
@@ -65,7 +65,7 @@ def test_bulk_apply_reads_tag_names_like_find_items(client: TestClient) -> None:
 def test_bulk_apply_refuses_an_unknown_tag_name(client: TestClient) -> None:  # noqa: F811
     _make(client, "plain")
     response = client.post(
-        "/api/v1/bulk/apply",
+        "/api/v1/items/bulk",
         json={"action": "archive", "query": {"tags": ["nope"]}},
         headers=H,
     )

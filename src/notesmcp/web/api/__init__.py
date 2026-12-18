@@ -7,6 +7,17 @@ module's ``router``) are the public API under ``API_PREFIX``, and routes marked
 ``UI_PREFIX``, read only by the web pages and the Android app; ``root_routers`` mount at ``/``
 (inbound webhooks, whose URLs providers already hold, and the desktop app's own controls, which
 carry their own token).
+
+Path scheme (``tests/web/test_route_layout.py`` holds new routes to it):
+
+- Collections are plural kebab nouns. A read is ``GET`` on the collection with filters; a read
+  that needs a body is ``POST /<collection>/query``, never a bare ``POST`` on a noun.
+- A command on one resource is ``POST /<collection>/{id}/<verb>`` (``archive``, ``restore``,
+  ``duplicate``, ``accept``); on many it is ``POST /<collection>/bulk``.
+- A sub-domain nests under its owner (``/items/{id}/comments``, ``/record-types/{id}/versions``).
+- Page read models live only under ``UI_PREFIX``.
+- Handler names are ``verb_noun``. A handler name is also its MCP tool and the action a key's
+  fence stores, so an existing name changes only with a migration of the stored key actions.
 """
 
 from __future__ import annotations

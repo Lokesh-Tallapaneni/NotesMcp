@@ -16,7 +16,7 @@ from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded 
 
 pytestmark = pytest.mark.e2e
 
-BULK = "**/api/v1/bulk/apply"
+BULK = "**/api/v1/items/bulk"
 STATE = """el => ({ glyph: el.querySelector('svg').getAttribute('class'),
                     waiting: el.getAttribute('aria-disabled'), disabled: el.disabled,
                     focused: document.activeElement === el })"""

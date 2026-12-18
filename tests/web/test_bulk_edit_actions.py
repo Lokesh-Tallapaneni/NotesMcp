@@ -19,7 +19,7 @@ def _make(client: TestClient, title: str, **fields: Any) -> str:  # noqa: F811
 
 
 def _bulk(client: TestClient, **body: Any) -> dict[str, Any]:  # noqa: F811
-    response = client.post("/api/v1/bulk/apply", json=body, headers=H)
+    response = client.post("/api/v1/items/bulk", json=body, headers=H)
     assert response.status_code == 200, response.text
     return dict(response.json())
 
@@ -90,19 +90,19 @@ def test_a_forgotten_field_never_clears_every_item(
     field: str,
 ) -> None:
     a = _make(client, "a", is_task=True)
-    r = client.post("/api/v1/bulk/apply", json={"action": action, "ids": [a]}, headers=H)
+    r = client.post("/api/v1/items/bulk", json={"action": action, "ids": [a]}, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == field
 
 
 def test_a_bad_priority_is_refused_once(client: TestClient) -> None:  # noqa: F811
     a = _make(client, "a", is_task=True)
     body = {"action": "set_priority", "ids": [a], "priority": "huge"}
-    r = client.post("/api/v1/bulk/apply", json=body, headers=H)
+    r = client.post("/api/v1/items/bulk", json=body, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == "priority"
 
 
 def test_the_old_tag_field_names_are_gone(client: TestClient) -> None:  # noqa: F811
     a = _make(client, "a", is_task=True)
     body = {"action": "tag", "ids": [a], "add": ["x"]}
-    r = client.post("/api/v1/bulk/apply", json=body, headers=H)
+    r = client.post("/api/v1/items/bulk", json=body, headers=H)
     assert r.status_code == 422 and r.json()["details"]["field"] == "add"

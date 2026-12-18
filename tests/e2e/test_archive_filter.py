@@ -19,7 +19,7 @@ HDR = {"X-Requested-With": "NotesMCP"}
 
 def _archive(page: Any, base: str, ids: list[str]) -> None:
     r = page.request.post(
-        f"{base}/api/v1/bulk/apply", data={"action": "archive", "ids": ids}, headers=HDR
+        f"{base}/api/v1/items/bulk", data={"action": "archive", "ids": ids}, headers=HDR
     )
     assert r.ok, r.text()
 

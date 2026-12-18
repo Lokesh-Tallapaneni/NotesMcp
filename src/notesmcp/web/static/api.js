@@ -102,10 +102,6 @@
       upload: function (itemId, body, onProgress) { return NM.upload(P + "/items/" + enc(itemId) + "/attachments", body, onProgress); },
       remove: function (id) { return send("DELETE", "/attachments/" + enc(id)); }
     },
-    bulk: {
-      // One action on many items: {action, ids | query, ...}; answers a result per item with its value before.
-      apply: function (body) { return post("/bulk/apply", body); }
-    },
     dates: {
       parse: function (text) { return get("/dates/parse?text=" + enc(text)); }
     },
@@ -127,6 +123,8 @@
       activity: function (limit, cursor) { return withQuery("/changes", { days: 30, limit: limit, cursor: cursor }); }
     },
     items: {
+      // One action on many items: {action, ids | query, ...}; answers a result per item with its value before.
+      bulk: function (body) { return post("/items/bulk", body); },
       get: function (id) { return get("/items/" + enc(id)); },
       view: function (id) { return ui("/items/" + enc(id) + "/view"); },
       create: function (body) { return post("/items", body); },

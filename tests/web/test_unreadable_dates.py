@@ -52,4 +52,4 @@ def test_find_items_accepts_a_readable_date_filter(client: TestClient, name: str
 def test_a_bulk_query_refuses_an_unreadable_date(client: TestClient, name: str) -> None:  # noqa: F811
     _task(client)
     body = {"action": "archive", "query": {name: "garbage"}}
-    assert client.post("/api/v1/bulk/apply", json=body, headers=H).status_code == 422
+    assert client.post("/api/v1/items/bulk", json=body, headers=H).status_code == 422

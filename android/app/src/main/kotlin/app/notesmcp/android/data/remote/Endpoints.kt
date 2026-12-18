@@ -58,7 +58,7 @@ internal object Endpoints {
     const val PROJECTS = "$API/projects"
     const val TAGS = "$API/tags"
 
-    const val BULK_APPLY = "$API/bulk/apply"
+    const val ITEMS_BULK = "$API/items/bulk"
     const val RECORDS = "$API/records"
     const val RECORDS_FIND = "$API/records/find"
     const val RECORDS_BULK = "$API/records/bulk"
@@ -106,7 +106,6 @@ internal object Endpoints {
     fun item(id: String) = "$ITEMS/$id"
 
     fun itemView(id: String) = "$UI/items/$id/view"
-
 
     fun itemComments(id: String) = "$ITEMS/$id/comments"
 

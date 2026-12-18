@@ -20,7 +20,7 @@ def _done(client: TestClient, item_id: str) -> bool:  # noqa: F811
 
 
 def _complete_all(client: TestClient, query: dict[str, object]):  # noqa: F811
-    return client.post("/api/v1/bulk/apply", json={"action": "complete", "query": query}, headers=H)
+    return client.post("/api/v1/items/bulk", json={"action": "complete", "query": query}, headers=H)
 
 
 def test_a_note_in_the_set_is_skipped_and_every_task_is_still_completed(
@@ -82,7 +82,7 @@ def test_completing_a_repeating_task_says_when_its_next_copy_is_due(
     patched = client.patch(f"/api/v1/items/{repeating}", json={"repeat": "daily"}, headers=H)
     assert patched.status_code == 200, patched.text
     body = client.post(
-        "/api/v1/bulk/apply",
+        "/api/v1/items/bulk",
         json={"action": "complete", "ids": [plain, repeating]},
         headers=H,
     ).json()

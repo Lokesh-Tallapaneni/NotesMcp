@@ -79,7 +79,7 @@ def test_a_bulk_move_over_mixed_items_moves_the_local_one(client: TestClient) ->
     tag_id = _shared_tag(client, local, synced)
     project = client.post(f"{P}/projects", json={"name": "Dest"}, headers=H).json()["id"]
     r = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "move", "query": {"tag_ids": [tag_id]}, "project_id": project},
         headers=H,
     )
@@ -91,7 +91,7 @@ def test_a_bulk_query_that_matches_nothing_changes_nothing(client: TestClient) -
     local = _local(client, "untouched")
     _synced_item(client)
     r = client.post(
-        f"{P}/bulk/apply",
+        f"{P}/items/bulk",
         json={"action": "archive", "query": {"tag_ids": ["NO-SUCH-TAG"]}},
         headers=H,
     )

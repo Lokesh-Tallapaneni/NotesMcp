@@ -40,7 +40,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.locator("#repeat-sel").select_option("weeks:1")
         expect(page.locator(".toast.show", has_text="Weekly")).to_be_visible()
         with page.expect_response(
-            lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/bulk/apply")
+            lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/items/bulk")
         ):
             page.get_by_role("button", name="Complete").first.click()
         page.goto(f"{seeded.base_url}/tasks")

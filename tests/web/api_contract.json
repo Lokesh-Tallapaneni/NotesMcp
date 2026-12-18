@@ -2323,40 +2323,6 @@
     "to_prefix"
    ]
   },
-  "POST /api/v1/bulk/apply": {
-   "params": [],
-   "body": [
-    "archived_only",
-    "assigned_to_me",
-    "created_after",
-    "done",
-    "done_after",
-    "due_after",
-    "due_before",
-    "has_due",
-    "include_archived",
-    "include_snoozed",
-    "is_task",
-    "limit",
-    "no_project",
-    "order",
-    "order_by",
-    "pinned",
-    "project_id",
-    "ready_only",
-    "source",
-    "tag_ids",
-    "tags",
-    "updated_before"
-   ],
-   "response": [
-    "applied",
-    "duration_ms",
-    "matched",
-    "results",
-    "skipped"
-   ]
-  },
   "POST /api/v1/changes/accept-all": {
    "params": [],
    "body": [],
@@ -2461,6 +2427,40 @@
    ],
    "response": [
     "authors"
+   ]
+  },
+  "POST /api/v1/items/bulk": {
+   "params": [],
+   "body": [
+    "archived_only",
+    "assigned_to_me",
+    "created_after",
+    "done",
+    "done_after",
+    "due_after",
+    "due_before",
+    "has_due",
+    "include_archived",
+    "include_snoozed",
+    "is_task",
+    "limit",
+    "no_project",
+    "order",
+    "order_by",
+    "pinned",
+    "project_id",
+    "ready_only",
+    "source",
+    "tag_ids",
+    "tags",
+    "updated_before"
+   ],
+   "response": [
+    "applied",
+    "duration_ms",
+    "matched",
+    "results",
+    "skipped"
    ]
   },
   "POST /api/v1/items/import": {
