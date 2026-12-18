@@ -232,7 +232,3 @@ class ItemViewResponse(WireModel):
     item_refs: dict[str, str]
     status: str
     can: ItemCanResponse
-
-
-class ItemAuthorsResponse(WireModel):
-    authors: dict[str, CreatedByResponse]

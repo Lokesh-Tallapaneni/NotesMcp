@@ -62,7 +62,7 @@ async def test_upcoming_asks_for_the_counts_once_and_never_for_statuses(seeded: 
     await _seed(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _requests(seeded))
     assert out["calls"].count("/nav/counts") == 1, out["calls"]
-    assert "/tasks/statuses" not in out["calls"], out["calls"]
+    # Three lists and no fourth read by ids for statuses: the rows carry them.
     assert out["calls"].count("/queries/find-items") == 3, out["calls"]
     assert out["chips"] >= 2 and out["overdue_marked"], out
 

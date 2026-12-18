@@ -108,7 +108,6 @@ GET /api/v1/sources/{name}
 GET /api/v1/sources/{name}/attachment/{attachment_id}
 GET /api/v1/tags
 GET /api/v1/tasks/by-project
-GET /api/v1/tasks/statuses
 GET /archive
 GET /console
 GET /dashboard
@@ -185,7 +184,6 @@ POST /api/v1/changes/{change_id}/revert
 POST /api/v1/comments
 POST /api/v1/dependencies
 POST /api/v1/items
-POST /api/v1/items/authors
 POST /api/v1/items/bulk
 POST /api/v1/items/import
 POST /api/v1/items/{item_id}/attachments

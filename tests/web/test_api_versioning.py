@@ -68,9 +68,11 @@ def test_a_static_items_route_is_not_swallowed_by_the_item_id_route(
     client: TestClient,  # noqa: F811
 ) -> None:
     made = client.post("/api/v1/items", json={"title": "T", "is_task": True}, headers=H).json()
-    r = client.post("/api/v1/items/authors", json={"ids": [made["id"]]}, headers=H)
-    assert r.status_code == 200 and made["id"] in r.json()["authors"]
-    assert client.post("/api/v1/items/authors", json={}, headers=H).status_code == 422
+    r = client.post(
+        "/api/v1/items/bulk", json={"action": "complete", "ids": [made["id"]]}, headers=H
+    )
+    assert r.status_code == 200, r.text
+    assert client.post("/api/v1/items/bulk", json={}, headers=H).status_code == 422
 
 
 def test_the_item_subresource_routers_share_the_items_prefix(

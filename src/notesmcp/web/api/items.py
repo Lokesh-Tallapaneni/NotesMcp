@@ -21,7 +21,7 @@ from notesmcp.services.item_updates import (
     update_item_fields,
 )
 from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
-from notesmcp.services.items import item_authors, item_detail, item_view
+from notesmcp.services.items import item_detail, item_view
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
@@ -33,7 +33,6 @@ from notesmcp.web.api._responses import (
 )
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
-    ItemAuthorsResponse,
     ItemDetailResponse,
     ItemResponse,
     ItemViewResponse,
@@ -374,15 +373,6 @@ async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     return ItemViewResponse(
         **{**view, "item": shown, "relationships": relationships, "can": item_can(view["source"])}
     )
-
-
-@router.post("/authors", dependencies=[needs_scope("read")])
-async def api_item_authors(
-    svc: Agg,
-    ids: Annotated[list[str], Body(embed=True)],
-) -> ItemAuthorsResponse:
-    """Who created each of up to 200 items (label, and whether an agent key did)."""
-    return ItemAuthorsResponse.model_validate({"authors": await item_authors(svc, ids)})
 
 
 __all__ = ["router", "routers", "ui_router", "ui_routers"]

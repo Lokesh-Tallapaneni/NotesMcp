@@ -85,10 +85,11 @@ def test_tasks_by_project_names_its_fields(spec: dict[str, Any]) -> None:
     }
 
 
-def test_task_statuses_is_a_map_of_named_entries(spec: dict[str, Any]) -> None:
-    schema = response_schema(spec, "/api/v1/tasks/statuses", "get")
-    entry = map_value(spec, schema)
-    assert set(fields(spec, entry)) == {"status", "days_overdue", "waiting_on"}
+def test_task_statuses_are_named_entries(spec: dict[str, Any]) -> None:
+    schema = response_schema(spec, "/api/v1/queries/find-items", "get")
+    assert "statuses" in fields(spec, schema)
+    entry = spec["components"]["schemas"]["TaskStatusResponse"]
+    assert set(entry["properties"]) == {"status", "days_overdue", "waiting_on"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -98,6 +99,6 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
     by_project = client.get("/api/v1/tasks/by-project", headers=H).json()
     figures = next(iter(by_project["projects"].values()))
     assert figures["open"] == 2 and figures["next_due"]["title"].startswith("T")
-    ids = ",".join(t["id"] for t in view["items"])
-    statuses = client.get(f"/api/v1/tasks/statuses?ids={ids}", headers=H).json()
-    assert {s["status"] for s in statuses.values()} == {"overdue"}
+    ids = "&".join(f"ids={t['id']}" for t in view["items"])
+    found = client.get(f"/api/v1/queries/find-items?{ids}&with_status=true", headers=H).json()
+    assert {s["status"] for s in found["statuses"].values()} == {"overdue"}

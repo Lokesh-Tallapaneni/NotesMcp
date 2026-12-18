@@ -65,3 +65,11 @@ async def test_an_upgrade_renames_the_old_tool_names_in_a_keys_actions(
         "update_record_comment",
     }
     assert await _actions(cache, "nmk_new") == {"create_comment", "update_comment"}
+
+
+async def test_an_upgrade_points_the_removed_side_reads_at_find_items(cache: UnifiedCache) -> None:
+    # Migration 0075: tasks/statuses and items/authors are now find_items with_status/with_made_by.
+    await _key(cache, "nmk_side", ["api_item_authors", "api_task_statuses", "list_tags"])
+    await cache._db.execute("DELETE FROM _schema_version WHERE version >= 75")
+    await cache.migrate()
+    assert await _actions(cache, "nmk_side") == {"find_items", "list_tags"}

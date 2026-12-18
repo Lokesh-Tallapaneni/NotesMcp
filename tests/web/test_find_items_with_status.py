@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 from veloce import TestClient
 
@@ -37,8 +38,9 @@ def test_the_statuses_match_what_the_statuses_endpoint_answers(client: TestClien
     )
     page = _find(client, with_status="true", is_task="true")
     ids = [i["id"] for i in page["items"]]
-    separate = client.get("/api/v1/tasks/statuses", params={"ids": ",".join(ids)}, headers=H).json()
-    assert page["statuses"] == separate
+    query = urlencode({"ids": ids, "with_status": "true"}, doseq=True)
+    by_ids = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()
+    assert page["statuses"] == by_ids["statuses"]
     assert page["statuses"][late]["status"] == "overdue"
     assert page["statuses"][blocked]["status"] == "waiting"
     assert page["statuses"][plain]["status"] == "open"

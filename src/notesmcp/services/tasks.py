@@ -30,7 +30,6 @@ from notesmcp.services.pagination import (
 )
 from notesmcp.services.project_updates import project_health
 
-MAX_STATUS_IDS = 100
 MAX_QUERY_LEN = 200
 # The most rows one tasks/view page returns (and its default page size).
 TASKS_PAGE_MAX = TASK_ROW_CAP
@@ -319,15 +318,8 @@ async def _health(agg: AggregatorService, figures: dict[str, dict[str, Any]]) ->
     return {pid: h for pid, h in health.items() if h != "on_track"}
 
 
-async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
-    if len(ids) > MAX_STATUS_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_STATUS_IDS} ids per request")
-    return await statuses_for(agg, ids)
-
-
 async def statuses_for(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """`task_statuses` without the request-size cap, for ids the server has just listed itself."""
+    """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
     rows = [r for r in await agg.cache.get_item_rows_by_ids(ids) if r["is_task"]]
     if not rows:
         return {}

@@ -162,6 +162,7 @@ async def serialize_item_rows(
         statuses=None
         if rows.statuses is None
         else {k: TaskStatusResponse.model_validate(v) for k, v in rows.statuses.items()},
+        made_by=rows.made_by,
         searched_sources=None
         if searched is None
         else [SearchedSourceResponse(**asdict(s)) for s in searched],

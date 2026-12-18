@@ -75,15 +75,14 @@ async def get_review(
     expose_as_mcp_tool=True,
     summary="Find items",
     mcp_description=(
-        "List items by filters; use it for any list read (search_items finds them by words). "
-        "Archived and snoozed items are hidden "
-        "by default. Paging: call again with the same filters and cursor=next_cursor until "
+        "List items by filters; use it for any list read (search_items finds by words). "
+        "Archived and snoozed items are hidden by default. Paging: cursor=next_cursor until "
         "next_cursor is null (stable while others edit). "
         "The Inbox is no_project=true&has_due=false; "
-        "tag_ids are ids from list_tags, tags are names; "
-        "an unknown tag or project is not_found. compact=true returns short body previews. "
-        "with_total=true adds `total`; with_status=true adds each task's status.\n"
-        "Two lookups, each used alone (mixing with filters is a 422):\n"
+        "tag_ids are ids from list_tags, tags are names. "
+        "compact=true: short bodies; with_total: `total`; with_status: task statuses; "
+        "with_made_by: `made_by`, the agent behind each item an agent made.\n"
+        "Two lookups, each alone (filters with them are a 422; with_ flags apply):\n"
         "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
         "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
         "empty when not synced"
@@ -116,6 +115,7 @@ async def find_items(
     archived_only: bool | None = None,
     with_total: bool = False,
     with_status: bool = False,
+    with_made_by: bool = False,
     pinned: bool | None = None,
     ids: list[str] | None = None,
     external_id: str | None = None,

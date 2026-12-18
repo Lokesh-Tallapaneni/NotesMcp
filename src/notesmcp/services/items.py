@@ -33,18 +33,6 @@ async def item_exists(svc: AggregatorService, item_id: str) -> bool:
     return True
 
 
-MAX_AUTHOR_IDS = 200
-
-
-async def item_authors(svc: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Who created each of up to 200 items, from the change log."""
-    from notesmcp.core.errors import ValidationError
-
-    if len(ids) > MAX_AUTHOR_IDS:
-        raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
-    return await svc.cache.get_creators_by_ids(ids)
-
-
 class Planning(TypedDict):
     """The planning an item carries beside its fields: each is null when not set."""
 

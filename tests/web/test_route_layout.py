@@ -94,8 +94,8 @@ UI_ROOTS = {
 # one needs a migration of api_key_limits.actions; they leave as their routes are consolidated.
 FROZEN_HANDLER_NAMES = {
     "api_close_the_day", "api_cmdk", "api_connected_keys", "api_events", "api_graph_view",
-    "api_item_authors", "api_item_view", "api_map_clusters", "api_map_view", "api_nav_about",
-    "api_nav_counts", "api_project_view", "api_sync_rules", "api_task_statuses",
+    "api_item_view", "api_map_clusters", "api_map_view", "api_nav_about",
+    "api_nav_counts", "api_project_view", "api_sync_rules",
     "api_tasks_by_project", "api_tasks_view", "api_today_view", "api_tree_level", "empty",
 }  # fmt: skip
 _KEBAB = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")

@@ -135,8 +135,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
         {
             "api_events",
             "api_graph_view",
-            "api_item_authors",
-            "api_task_statuses",
             "api_tasks_by_project",
             "find_items",
             "find_records",

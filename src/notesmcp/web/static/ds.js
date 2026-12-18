@@ -232,7 +232,7 @@
     var size = pageSize || 200, fetch = ask || NM.server.queries.findItems;
     function read(cursor, got) {
       return fetch(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
-        if (d.statuses) NM.seedStatuses(d.statuses);
+        if (d.statuses) NM.seedStatuses(d.statuses); if (d.made_by) NM.madeBy = Object.assign(NM.madeBy || {}, d.made_by);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.next_cursor || null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });

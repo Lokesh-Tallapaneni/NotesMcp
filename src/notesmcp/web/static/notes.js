@@ -3,7 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, authors: {} };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null };
 
   function bucket(iso) {
     var age = NM.daysBetween(NM.dayKey(new Date(iso)), NM.todayKey());
@@ -45,7 +45,7 @@
     NM.reconcile($("note-list"), list.map(function (i) {
       var b = i.pinned ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + NM.esc(i.id) + '" data-key="' + NM.esc(i.id) + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(madeBy(i.id)) + '<span class="meta clamp">' + NM.esc(snippet(i)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + widen + pager.footer());
   }
 
@@ -235,17 +235,10 @@
   }
 
   // Rows show a snippet and the filter reads title and preview; the full note loads when opened.
-  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true", 200);
+  // with_made_by marks an AI-written note in the list without a second request.
+  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true&with_made_by=true", 200);
+  function madeBy(id) { var agent = (NM.madeBy || {})[id]; return agent ? { actor: agent, is_agent: true } : null; }
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
-  /* Who made each note, so an AI-written one is marked in the list. One request per page of notes. */
-  function fetchAuthors(items) {
-    var missing = items.map(function (i) { return i.id; }).filter(function (id) { return !(id in state.authors); }).slice(0, 200);
-    if (!missing.length) return;
-    NM.server.items.authors(missing).then(function (r) {
-      missing.forEach(function (id) { state.authors[id] = r.authors[id] || null; });
-      renderList();
-    }).catch(function () { /* the chip is a hint; the list still works without it */ });
-  }
   function fetchNotes() { return pager.load(); }
   function paintNotes(r) {
     var d = r;
@@ -253,7 +246,6 @@
     // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
     if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
     renderList();
-    fetchAuthors(d.items);
     // Reopen the open note only when it changed: reopening re-renders it and puts the scroll back to the top.
     if (state.sel && !state.editing && openNoteChanged()) return open(state.sel);
     if (!state.sel && d.items.length && NM.atLeast("panes").matches) return open(d.items[0].id);

@@ -18,6 +18,11 @@ HITS = "#list a.title[href^='/item/']"
 FOCUSED = "() => document.activeElement && document.activeElement.getAttribute('href')"
 
 
+def _is_status_read(url: str) -> bool:
+    """The statuses read of the rows shown, by ids."""
+    return "/queries/find-items" in url and "with_status=true" in url and "ids=" in url
+
+
 def _wait_for(page: Any, held: list[Any], n: int) -> None:
     while len(held) < n:
         page.wait_for_timeout(50)
@@ -31,13 +36,13 @@ def _focus_through_statuses(seeded: Seeded) -> dict[str, Any]:
         expect(page.locator(HITS)).to_have_count(50)
         page.wait_for_load_state("networkidle")
         held: list[Any] = []
-        page.route("**/tasks/statuses**", lambda route: held.append(route))
+        page.route(_is_status_read, lambda route: held.append(route))
         page.get_by_role("button", name="Show more", exact=True).focus()
         page.keyboard.press("Enter")
         expect(page.locator(HITS)).to_have_count(60)
         landed = page.evaluate(FOCUSED)
         _wait_for(page, held, 1)
-        with page.expect_response("**/tasks/statuses**"):
+        with page.expect_response(lambda r: _is_status_read(r.url)):
             held[0].continue_()
         page.wait_for_timeout(200)
         out = {"landed": landed, "after": page.evaluate(FOCUSED)}

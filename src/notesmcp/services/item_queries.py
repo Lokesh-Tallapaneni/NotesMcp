@@ -128,7 +128,7 @@ LookupMode = Literal["list", "ids", "external"]
 # What each way of reading may be combined with; everything else must be left at its default.
 _LOOKUP_ALLOWS: dict[LookupMode, frozenset[str]] = {
     "list": frozenset(),
-    "ids": frozenset({"ids", "compact"}),
+    "ids": frozenset({"ids", "compact", "with_status", "with_made_by"}),
     "external": frozenset({"source", "external_id", "compact"}),
 }
 _DEFAULTS: dict[str, object] = {"limit": 100, "order_by": "updated", "order": "desc"}
@@ -348,7 +348,7 @@ async def find_items_page(
 MAX_BATCH_IDS = 100
 
 # find_items arguments that pick a way of reading or shape rows, not list filters.
-_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "ids", "external_id"})
+_NOT_LIST_FILTERS = frozenset({"compact", "with_status", "with_made_by", "ids", "external_id"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +360,7 @@ class ItemRows:
     next_cursor: str | None = None
     total: int | None = None
     statuses: dict[str, dict[str, Any]] | None = None
+    made_by: dict[str, str] | None = None
     snippets: dict[str, str] | None = None
     searched_sources: list[SearchedSource] | None = None
     remote_hits: list[RemoteHit] | None = None
@@ -376,22 +377,36 @@ async def read_items(svc: AggregatorService, params: dict[str, Any]) -> ItemRows
     """
     mode = lookup_mode(params)
     if mode == "ids":
-        return await _read_by_ids(svc, params["ids"])
-    if mode == "external":
+        rows = await _read_by_ids(svc, params["ids"])
+    elif mode == "external":
         return await _read_by_external(svc, params["source"], params["external_id"])
-    require_source(svc, params["source"])
-    filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
-    page = await find_items_page(svc, **filters)
-    statuses = None
-    if params["with_status"]:
-        statuses = await statuses_for(svc, [str(i.id) for i in page.items if i.is_task])
-    return ItemRows(
-        items=page.items,
-        limit=page.limit,
-        next_cursor=page.next_cursor,
-        total=page.total,
-        statuses=statuses,
+    else:
+        require_source(svc, params["source"])
+        filters = {k: v for k, v in params.items() if k not in _NOT_LIST_FILTERS}
+        page = await find_items_page(svc, **filters)
+        rows = ItemRows(
+            items=page.items, limit=page.limit, next_cursor=page.next_cursor, total=page.total
+        )
+    return await _with_row_facts(
+        svc, rows, status=params["with_status"], made_by=params["with_made_by"]
     )
+
+
+async def _with_row_facts(
+    svc: AggregatorService, rows: ItemRows, *, status: bool, made_by: bool
+) -> ItemRows:
+    """Add each task's status and the agent behind each agent-made item, read once per page."""
+    statuses = (
+        await statuses_for(svc, [str(i.id) for i in rows.items if i.is_task]) if status else None
+    )
+    agents = await _agent_creators(svc, rows.items) if made_by else None
+    return replace(rows, statuses=statuses, made_by=agents)
+
+
+async def _agent_creators(svc: AggregatorService, items: list[Item]) -> dict[str, str]:
+    """Item id to the agent's label, for each item an agent key created."""
+    creators = await svc.cache.get_creators_by_ids([str(i.id) for i in items])
+    return {item_id: c["actor"] for item_id, c in creators.items() if c["is_agent"]}
 
 
 async def _read_by_ids(svc: AggregatorService, ids: list[str]) -> ItemRows:

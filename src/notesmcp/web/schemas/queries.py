@@ -91,8 +91,10 @@ class ItemsListResponse(PageFields):
     bound to the words searched for a text search."""
 
     items: list[ItemResponse]
-    # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
+    # With with_status=true: status, days_overdue, waiting_on per task id.
     statuses: dict[str, TaskStatusResponse] | None = None
+    # With with_made_by=true: item id to the agent that created it, for agent-made items only.
+    made_by: dict[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     # A text search (find_items q=) adds the facts below; a plain listing leaves them out.
     searched_sources: list[SearchedSourceResponse] | None = Field(
         default=None, exclude_if=lambda value: value is None

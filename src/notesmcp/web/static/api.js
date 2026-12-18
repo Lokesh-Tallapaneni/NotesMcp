@@ -137,7 +137,6 @@
       deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
       restoreComment: function (id, cid) { return post("/items/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
-      authors: function (ids) { return post("/items/authors", { ids: ids }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
       plan: function (id, day, evening) { return editItem(id, { plan: day, plan_evening: !!evening }); },
       assignee: function (id, assignee) { return editItem(id, { assignee: assignee || null }); },
@@ -281,7 +280,7 @@
       remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }
     },
     tasks: {
-      statuses: function (ids) { return get("/tasks/statuses?ids=" + enc(ids.join(","))); },
+      statuses: function (ids) { return withQuery("/queries/find-items", { ids: ids, with_status: true, compact: true }).then(function (d) { return d.statuses || {}; }); },
       byProject: function () { return get("/tasks/by-project"); },
       view: function (params) { return uiQuery("/tasks/view", params); }
     },

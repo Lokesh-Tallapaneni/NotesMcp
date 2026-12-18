@@ -161,7 +161,7 @@ async def test_tasks_view_now_stays_utc(make: Any) -> None:
 async def test_days_overdue_counts_local_days(make: Any) -> None:
     agg = await make("Asia/Kolkata", AFTER_IST_MIDNIGHT)
     late = await _task(agg, "late", "2026-11-10")
-    status = (await tasks.task_statuses(agg, [str(late)]))[str(late)]
+    status = (await tasks.statuses_for(agg, [str(late)]))[str(late)]
     assert status["status"] == "overdue" and status["days_overdue"] == 4
 
 

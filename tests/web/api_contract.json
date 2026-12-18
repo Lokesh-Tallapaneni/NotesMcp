@@ -928,6 +928,7 @@
     "query:tag_ids",
     "query:tags",
     "query:updated_before",
+    "query:with_made_by",
     "query:with_status",
     "query:with_total"
    ],
@@ -938,6 +939,7 @@
     "hidden_matches",
     "items",
     "limit",
+    "made_by",
     "next_cursor",
     "remote_hits",
     "remote_status",
@@ -982,6 +984,7 @@
     "hidden_matches",
     "items",
     "limit",
+    "made_by",
     "next_cursor",
     "remote_hits",
     "remote_status",
@@ -1381,13 +1384,6 @@
     "open_tasks",
     "projects"
    ]
-  },
-  "GET /api/v1/tasks/statuses": {
-   "params": [
-    "query:ids"
-   ],
-   "body": [],
-   "response": []
   },
   "GET /archive": {
    "params": [],
@@ -2398,15 +2394,6 @@
     "title",
     "updated_at",
     "warnings"
-   ]
-  },
-  "POST /api/v1/items/authors": {
-   "params": [],
-   "body": [
-    "ids*"
-   ],
-   "response": [
-    "authors"
    ]
   },
   "POST /api/v1/items/bulk": {

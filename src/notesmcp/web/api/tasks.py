@@ -8,8 +8,6 @@ from notesmcp.services import tasks as tasks_service
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import (
     TasksByProjectResponse,
-    TaskStatusesResponse,
-    TaskStatusResponse,
     TasksViewResponse,
 )
 
@@ -17,14 +15,6 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 ui_router = APIRouter(prefix="/tasks", tags=["tasks"])
 routers = (router,)
 ui_routers = (ui_router,)
-
-
-@router.get("/statuses")
-async def api_task_statuses(agg: Agg, ids: str = "") -> TaskStatusesResponse:
-    """Status per task id (``ids`` is a comma-separated list), for rows that show a status icon."""
-    wanted = [i for i in (part.strip() for part in ids.split(",")) if i]
-    found = await tasks_service.task_statuses(agg, wanted)
-    return TaskStatusesResponse({i: TaskStatusResponse(**s) for i, s in found.items()})
 
 
 @router.get("/by-project")
