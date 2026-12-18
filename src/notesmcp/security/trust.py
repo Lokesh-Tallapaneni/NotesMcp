@@ -12,6 +12,8 @@ from typing import Any, Final
 
 from notesmcp.security._flags import env_flag
 
+# Peer addresses, never a Host header: over TCP a peer is an IP, so "testclient" (the in-process
+# test client's peer) cannot be claimed by a real caller.
 LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TRUSTED_PROXIES_ENV: Final = "NOTESMCP_TRUSTED_PROXIES"
 _TRUST_PROXY_ENV: Final = "NOTESMCP_TRUST_PROXY_HEADERS"

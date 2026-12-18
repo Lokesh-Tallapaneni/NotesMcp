@@ -41,6 +41,15 @@ async def test_a_foreign_host_name_is_refused_for_reads_and_writes(server: LiveS
     assert read.json()["code"] == "browser_request_refused"
 
 
+@pytest.mark.parametrize("name", ["testserver", "testclient"])
+async def test_the_test_clients_names_are_not_trusted_unless_declared(
+    server: LiveServer, name: str
+) -> None:
+    # Rebinding "testserver" to 127.0.0.1 gave a page keyless admin.
+    response = await server.get("/api/v1/agents/whoami", headers={"Host": name})
+    assert (response.status_code, response.json()["code"]) == (403, "browser_request_refused")
+
+
 async def test_a_declared_host_name_is_allowed(
     server: LiveServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:

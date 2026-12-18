@@ -20,9 +20,9 @@ from typing import Final
 from urllib.parse import urlparse
 
 ALLOWED_HOSTS_ENV: Final = "NOTESMCP_ALLOWED_HOSTS"
-_OWN_NAMES: Final[frozenset[str]] = frozenset(
-    {"localhost", "127.0.0.1", "::1", "testserver", "testclient"}
-)
+# Only names that always mean this machine: a single-label name such as "testserver" can be
+# answered on a hostile LAN (LLMNR, mDNS, a search suffix) and rebound to 127.0.0.1.
+_OWN_NAMES: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})
 _CROSS_SITE: Final[frozenset[str]] = frozenset({"cross-site", "same-site"})
 
 
