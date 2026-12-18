@@ -824,6 +824,18 @@ class ManagedAgent:
         registered = await cache.list_agent_names([p for p in unique if p not in owners])
         return {p: _PERSON_NAME if p in owners else registered.get(p, p) for p in unique}
 
+    async def _speakers(self, prefixes: list[str]) -> dict[str, str]:
+        """Who wrote each quoted line: the person by key, never by name; an agent with its prefix,
+        so a name made to look like the person's still reads as an agent's."""
+        cache = self._host.cache
+        unique = list(dict.fromkeys(prefixes))
+        owners = await chat_routing.owners_among(cache, unique)
+        names = await self._names(unique)
+        return {
+            p: _PERSON_NAME if p in owners else names[p] if names[p] == p else f"{names[p]} ({p})"
+            for p in unique
+        }
+
     async def _context(self, batch: Batch, marker: str) -> str:
         """The chat's messages this agent missed since it last spoke, newest kept within caps."""
         chat = batch.chat
@@ -838,7 +850,7 @@ class ManagedAgent:
         rows = await cache.list_chat_context(
             chat.id, self._prefix, after=seen, before=batch.first.id, limit=CONTEXT_MAX_POSTS
         )
-        names = await self._names([row.from_prefix for row in rows])
+        names = await self._speakers([row.from_prefix for row in rows])
         lines = _newest_within(
             [f"{names[row.from_prefix]}: {' '.join(row.body.split())}" for row in rows],
             CONTEXT_MAX_BYTES,
@@ -867,7 +879,7 @@ class ManagedAgent:
         posts = [p for p in posts if p.held is None and not p.notice]
         if not posts:
             return ""
-        names = await self._names([p.from_prefix for p in posts])
+        names = await self._speakers([p.from_prefix for p in posts])
         lines = _newest_within(
             [f"{names[p.from_prefix]}: {' '.join(p.body.split())}" for p in posts],
             HANDOFF_MAX_BYTES,

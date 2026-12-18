@@ -688,13 +688,34 @@ async def test_reply_to_a_message_in_the_same_chat_threads_it(
 
 
 @pytest.mark.parametrize(
-    "name", ["The person", "the  PERSON", "The person using NotesMCP on this computer", "NotesMCP"]
+    "name",
+    [
+        "The person",
+        "the  PERSON",
+        "The person using NotesMCP on this computer",
+        "NotesMCP",
+        "The person.",
+        "The-person",
+        "The person (owner)",
+        "Th\u0435 person",  # a Cyrillic e
+        "Th\u00e9 person",
+        "\uff34he person",  # a full-width T
+        "NotesMCP helper",
+        "You",
+    ],
 )
 async def test_an_agent_cannot_take_a_name_that_speaks_for_the_person_or_the_server(
     cache: UnifiedCache, name: str
 ) -> None:
     with pytest.raises(ValidationError, match="display_name"):
         await register(cache, prefix="a", display_name=name)
+
+
+@pytest.mark.parametrize("name", ["Personal helper", "Persona", "Young", "Ren\u00e9e", "Claude"])
+async def test_a_name_that_only_starts_like_a_reserved_word_is_free(
+    cache: UnifiedCache, name: str
+) -> None:
+    assert (await register(cache, prefix="a", display_name=name)).display_name == name
 
 
 async def _agent_key(cache: UnifiedCache, prefix: str) -> None:

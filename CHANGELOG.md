@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- An agent can no longer register a name that only looks like the person or NotesMCP. "The person.", "The-person", "The person (owner)", accented or look-alike letters, and names starting with "NotesMCP" are all refused; names already registered keep working. In a group's missed-messages context and a runtime handoff, an agent's lines now carry its key ("Planner (nmcp_ab12): ..."), so a borrowed name never reads as the person's.
+
 - Dismissing an entry in a record type's failure log now needs write access to its project. A key limited to other projects gets "not found", as it would for an id that does not exist.
 
 - A source's card no longer shows the raw text of an unexpected sync error, which could carry a request URL, part of a response or a file path. It shows the error's type ("sync failed: KeyError"), as a failed build already did; NotesMCP's own errors keep their words, and the server log keeps the rest. `--mcp-bridge --url` now refuses a plain `http://` address other than this computer when it would send a key; use `https://`, or pass `--insecure` on a network that is yours alone.

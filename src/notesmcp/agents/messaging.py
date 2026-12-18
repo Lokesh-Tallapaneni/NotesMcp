@@ -20,6 +20,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -172,14 +174,31 @@ async def register(
     return _agent(row, (await cache.list_agent_cards()).get(prefix))
 
 
-# Names that would let an agent's words pass for the person's or the server's in a prompt or chat.
-_RESERVED_NAMES: Final = frozenset(
-    {"the person", "person", "the person using notesmcp on this computer", "notesmcp", "you"}
+# Names that would let an agent's words pass for the person's or the server's in a prompt or chat,
+# as words: a name whose words begin with one of these is refused ("The person (owner)").
+_RESERVED_NAMES: Final = (("the", "person"), ("person",), ("notesmcp",), ("you",))
+# Cyrillic and Greek letters drawn like Latin ones, so "The person" typed with a Cyrillic e is
+# caught too.
+_LOOKALIKES: Final = str.maketrans(
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u04cf\u043a\u043c\u043d\u0442\u0432\u03bf\u03b1\u03b5\u03c1\u03c4\u03c5\u03bd\u03ba\u03b9\u03b7\u03c7",
+    "aeopcyxijsdlkmhtboaeptuvkinx",
 )
 
 
 def _name_key(name: str) -> str:
     return " ".join(name.casefold().split())
+
+
+def _name_words(name: str) -> tuple[str, ...]:
+    """The words a reader sees in ``name``, with width, case, lookalikes and punctuation folded."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    folded = plain.casefold().translate(_LOOKALIKES)
+    return tuple(re.findall(r"[^\W_]+", folded))
+
+
+def _is_reserved(name: str) -> bool:
+    words = _name_words(name)
+    return any(words[: len(reserved)] == reserved for reserved in _RESERVED_NAMES)
 
 
 async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> None:
@@ -188,7 +207,7 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
     A keyless MCP session holds no name: it cannot prove it is the client that used one before.
     """
     key = _name_key(name)
-    if key in _RESERVED_NAMES:
+    if _is_reserved(name):
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
