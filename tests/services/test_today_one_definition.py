@@ -39,7 +39,9 @@ async def _seed(agg: AggregatorService) -> None:
     await agg.cache.set_plan(str(slipped.id), (day.today() - timedelta(days=2)).isoformat())
     both = await add(title="Planned and due", is_task=True, due_at=start + timedelta(hours=3))
     await plans.set_plan(agg, str(both.id), "today")
-    await add(title="A note", is_task=False, due_at=start - timedelta(days=1))
+    # A note can still carry a date (set later, or synced from a source); no task list shows it.
+    note = await add(title="A note", is_task=False)
+    await agg.set_due(note.id, start - timedelta(days=1))
 
 
 async def test_the_page_and_the_api_list_the_same_tasks(agg: AggregatorService) -> None:

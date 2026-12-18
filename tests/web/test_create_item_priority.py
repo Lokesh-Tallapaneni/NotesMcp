@@ -109,7 +109,7 @@ def test_a_repeating_dated_capture_is_one_call_and_one_log_entry(client: TestCli
 @pytest.mark.parametrize(
     "body",
     [
-        {"title": "a note", "repeat": "daily"},
+        {"title": "a note", "is_task": False, "repeat": "daily"},
         {"title": "a task", "is_task": True, "repeat": "sometimes"},
     ],
 )
@@ -123,3 +123,31 @@ def test_a_repeat_that_cannot_be_kept_names_the_field_and_creates_nothing(
     assert r.json()["details"]["field"] == "repeat"
     after = client.get(f"{P}/queries/find-items", params={"limit": 50}, headers=H).json()
     assert len(after["items"]) == len(before["items"])
+
+
+def test_a_dated_create_without_is_task_is_a_task_that_shows_as_overdue(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="Renew licence", due="2020-01-01")
+    assert r.status_code == 201, r.text
+    assert r.json()["is_task"] is True
+    late = client.get(f"{P}/queries/search", params={"q": "is:overdue"}, headers=H).json()
+    assert r.json()["id"] in [i["id"] for i in late["items"]]
+
+
+def test_a_repeat_without_is_task_makes_a_task(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="Water plants", repeat="every day")
+    assert r.status_code == 201, r.text
+    assert r.json()["is_task"] is True
+
+
+def test_an_undated_create_is_still_a_note(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="Idea")
+    assert r.status_code == 201, r.text
+    assert r.json()["is_task"] is False
+
+
+def test_a_dated_note_is_refused_and_creates_nothing(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="Dated note", is_task=False, due="tomorrow")
+    assert r.status_code == 422, r.text
+    assert "due" in r.text and "is_task=false" in r.text
+    found = client.get(f"{P}/queries/search", params={"q": "Dated note"}, headers=H).json()
+    assert found["items"] == []

@@ -150,8 +150,8 @@ async def get_item_relationships(
     summary="Create item",
     mcp_description=(
         "Create a note or task. Without title, the first line of body is used. tags are names, "
-        "created if new. A task may take due, priority and repeat (daily, every 2 weeks...) in "
-        "the same call. Pass idempotency_key (any "
+        "created if new. due, priority and repeat (daily, every 2 weeks...) go in the same "
+        "call; due or repeat makes it a task. Pass idempotency_key (any "
         "unique string) so a retry returns the same item instead of a duplicate; reusing a "
         "key with different content is a 409. `warnings` lists [[Title]] links in the body "
         "that matched no item or several."
@@ -164,7 +164,7 @@ async def create_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[Flag, Body(False, embed=True)] = False,
+    is_task: Annotated[Flag, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     priority: Annotated[PriorityLevel | None, Body(None, embed=True)] = None,
     repeat: Annotated[str | None, Body(None, embed=True)] = None,
@@ -177,7 +177,7 @@ async def create_item(
         body=body,
         project_id=as_project_id(project_id),
         tags=list(tags or ()),
-        is_task=read_flag(is_task, "is_task", False),
+        is_task=is_task,
         due_at=due_at,
         idempotency_key=request_idempotency_key(request, idempotency_key),
         priority=priority,

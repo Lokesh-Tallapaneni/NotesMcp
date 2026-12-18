@@ -17,8 +17,8 @@ from notesmcp.aggregator._row import (
     row_to_item,
 )
 from notesmcp.aggregator.agent_rules import guard
+from notesmcp.aggregator.new_item import check_new_item
 from notesmcp.aggregator.write_gate import project_for_write
-from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
@@ -38,7 +38,6 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
-from notesmcp.core.recurrence import parse_rule
 
 if TYPE_CHECKING:
     pass
@@ -85,15 +84,6 @@ def _item_request_hash(
     return _fingerprint(fields)
 
 
-def _repeat_key(repeat: str | None, *, is_task: bool) -> str | None:
-    """The stored rule for a new item's ``repeat``, checked before anything is written."""
-    if repeat is None:
-        return None
-    if not is_task:
-        raise ValidationError(field="repeat", reason="only tasks can repeat; this item is a note")
-    return parse_rule(repeat).key()
-
-
 class ItemWrites(WriteBase):
     """Item writes that change this server's rows only (a synced item refuses them)."""
 
@@ -104,7 +94,7 @@ class ItemWrites(WriteBase):
         body: str | None = None,
         project_id: ProjectId | None = None,
         tags: Iterable[str] = (),
-        is_task: bool = False,
+        is_task: bool | None = False,
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
         idempotency_key: str | None = None,
@@ -112,12 +102,9 @@ class ItemWrites(WriteBase):
         repeat: str | None = None,
     ) -> Item:
         """Store a local item with its priority and repeat; a bad one refuses the whole create."""
+        shape = check_new_item(is_task=is_task, due_at=due_at, priority=priority, repeat=repeat)
+        is_task, rule = shape.is_task, shape.repeat_rule
         await guard(self._cache, "add_item", item_id="new", synced=False, is_note=not is_task)
-        if priority is not None and priority not in PRIORITY_LEVELS:
-            raise ValidationError(
-                field="priority", reason=f"must be one of {', '.join(PRIORITY_LEVELS)}"
-            )
-        rule = _repeat_key(repeat, is_task=is_task)
         if idempotency_key is None:
             item = await self._add_item(
                 title=title,

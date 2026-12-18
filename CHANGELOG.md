@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** `create_item` (`POST /api/v1/items`) with a `due` or `repeat` and no `is_task` now creates a task, so an agent's deadline shows in Today, Tasks and overdue; `is_task: false` with a `due` is a 422 on `due` instead of a note no due list shows.
 - **Breaking (API):** `GET /api/ui/nav/counts` names the Inbox count `inbox` (was `unsorted`), the term the page, the badge and agents use. The `find_items` tool now tells agents the Inbox is `no_project=true&has_due=false`, the list people see, instead of every item without a project.
 - **Changed:** a due date of "next week" (REST, MCP and the capture box) is now the Monday that starts next week, as on Android and in the snooze presets, instead of seven days from today. "tmrw" and ISO dates are read in a capture line on every surface, and the web capture reads "!med". One table, `android/fixtures/capture_phrases.json`, is checked against the server parser, the web capture box and the Android parser.
 - **Changed:** `create_item` (`POST /api/v1/items`) takes `repeat` beside `due` and `priority`, so a capture such as "Water plants tomorrow every 2 days !low" is one atomic call; a note with a repeat or an unknown phrase refuses the whole create. The web quick-add and the Android outbox send it that way (a create the phone queued with an older build still sends its follow-ups).
