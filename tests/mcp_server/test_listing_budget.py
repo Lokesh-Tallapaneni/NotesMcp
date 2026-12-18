@@ -14,8 +14,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # by 50 when send_message named the waiting_for_usage_limit status, and by 350 when the tag rename,
 # merge and delete answers gained change_id (the change that undoes them), and to 102,600 when
 # item answers gained archived_at (when the item was archived, which the purge countdown runs from),
-# and to 103,850 when item answers gained number and ref (the short id people quote, #123).
-LISTING_MAX_CHARS = 103_850
+# and to 103,850 when item answers gained number and ref (the short id people quote, #123), and to
+# 104,100 when bulk_update_items gained assign, set_priority, plan and pin (one call, not 2N).
+LISTING_MAX_CHARS = 104_100
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -64,7 +65,7 @@ TOOL_MAX_CHARS = {
     "archive_project": 1_200,
     "broadcast_message": 950,
     "bulk_records": 3_000,
-    "bulk_update_items": 4_550,
+    "bulk_update_items": 5_000,
     "check_source_health": 900,
     "comment_record": 1_000,
     "create_comment": 1_300,

@@ -52,7 +52,6 @@
   };
 
   function reload() { document.dispatchEvent(new CustomEvent("nm:changed")); NM.refreshNav(); }
-  function each(ids, call) { return NM.eachLimited(ids, call); }
   /* {id: the field's value before} for the items a bulk call changed. */
   function previousOf(res, field) {
     var out = {};
@@ -184,14 +183,15 @@
         apply: function (value) {
           ui.close();
           if (value === null) return Promise.resolve(); // the note line explains; it changes nothing
-          var before = {}, name = value ? names[value] || value : "";
-          return each(ids, function (itemId) { return NM.server.items.get(itemId).then(function (d) { before[itemId] = d.item.assignee_id || d.item.assignee || null; }); }).then(function () {
-            return each(ids, function (itemId) { return NM.server.items.assignee(itemId, value || null); });
-          }).then(function (res) {
+          var name = value ? names[value] || value : "";
+          // One request; each result carries who had the item before, which Undo puts back.
+          return NM.itemActions.bulk({ action: "assign", assignee: value || null }, ids).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             var what = res.ok.length === 1 && ctx.title ? NM.plainTitle(ctx.title) : plural(res.ok.length);
             NM.toast((name ? "Assigned to " + name + ": " : "Unassigned: ") + what + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), function () {
-              return each(res.ok, function (itemId) { return NM.server.items.assignee(itemId, before[itemId]); }).then(reload);
+              return NM.itemActions.restoreEach(previousOf(res, "assignee"), function (who, group) {
+                return NM.itemActions.bulk({ action: "assign", assignee: who }, group);
+              }).then(reload);
             });
             reload();
           });
@@ -211,13 +211,13 @@
           ui.close();
           var after = text ? NM.dateFor(text) : Promise.resolve(null);
           return after.then(function (when) {
-            return NM.itemActions.bulk({ action: "set_due", until: text && when ? when.iso : null }, ids);
+            return NM.itemActions.bulk({ action: "set_due", due: text && when ? when.iso : null }, ids);
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
             var what = res.ok.length === 1 && ctx.title ? ": " + NM.plainTitle(ctx.title) : " on " + plural(res.ok.length);
             NM.toast((text ? "Due date set" : "Due date cleared") + what, function () {
               return NM.itemActions.restoreEach(previousOf(res, "due"), function (due, group) {
-                return NM.itemActions.bulk({ action: "set_due", until: due }, group);
+                return NM.itemActions.bulk({ action: "set_due", due: due }, group);
               }).then(reload);
             });
             reload();
@@ -240,20 +240,15 @@
         },
         apply: function (tag) {
           ui.close();
-          // A local item keeps its tags here; a provider item's tags are its labels at the provider.
-          var labels = {};
-          var change = function (itemId, add) {
-            var body = {};
-            body[labels[itemId] ? (add ? "add_labels" : "remove_labels") : add ? "add_tags" : "remove_tags"] = [tag];
-            return NM.server.items.edit(itemId, body);
-          };
-          return each(ids, function (itemId) {
-            return NM.server.items.get(itemId).then(function (d) { labels[itemId] = !NM.can(d.item, "title"); return change(itemId, true); });
-          }).then(function (res) {
+          // One request; the server writes a synced item's tag as its label at the provider.
+          return NM.itemActions.bulk({ action: "tag", add_tags: [tag] }, ids).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast(res.ok.length === 1 && ctx.title ? "Tagged #" + tag + ": " + NM.plainTitle(ctx.title) : "Tagged " + plural(res.ok.length) + " #" + tag, function () {
-              return each(res.ok, function (itemId) { return change(itemId, false); }).then(reload);
-            });
+            // Undo takes the tag off only where this added it, not where it already was.
+            var before = previousOf(res, "tags");
+            var added = res.ok.filter(function (itemId) { return (before[itemId] || []).indexOf(tag) === -1; });
+            NM.toast(res.ok.length === 1 && ctx.title ? "Tagged #" + tag + ": " + NM.plainTitle(ctx.title) : "Tagged " + plural(res.ok.length) + " #" + tag, added.length ? function () {
+              return NM.itemActions.bulk({ action: "tag", remove_tags: [tag] }, added).then(reload);
+            } : null);
             reload();
           });
         },

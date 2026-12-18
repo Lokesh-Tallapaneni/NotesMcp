@@ -137,7 +137,7 @@ def test_bulk_apply_covers_archive_snooze_and_tag(client: TestClient) -> None:
     client.post("/api/v1/items", json={"title": "bulk me", "is_task": True}, headers=H)
     query = {"is_task": True}
     for body in (
-        {"action": "tag", "query": query, "add": ["triage"]},
+        {"action": "tag", "query": query, "add_tags": ["triage"]},
         {"action": "snooze", "query": query, "until": "2099-01-01"},
         {"action": "archive", "query": {"is_task": True, "include_snoozed": True}},
     ):

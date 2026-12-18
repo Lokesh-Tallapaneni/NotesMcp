@@ -86,7 +86,7 @@ def test_move_and_due_give_the_old_value_to_put_back(client: TestClient) -> None
         {"project_id": project},
         {"project_id": None},
     ]
-    due = _bulk(client, action="set_due", ids=[filed], until=None)
+    due = _bulk(client, action="set_due", ids=[filed], due=None)
     (previous,) = [r["previous"]["due"] for r in due["results"]]
     assert previous is not None and previous.startswith("2027-01-05")
     assert _item(client, filed)["due_at"] is None
@@ -94,7 +94,7 @@ def test_move_and_due_give_the_old_value_to_put_back(client: TestClient) -> None
 
 def test_tag_gives_the_tag_names_the_item_had(client: TestClient) -> None:  # noqa: F811
     a = _make(client, "a", tags=["home", "errand"])
-    out = _bulk(client, action="tag", ids=[a], add=["work"], remove=["home"])
+    out = _bulk(client, action="tag", ids=[a], add_tags=["work"], remove_tags=["home"])
     assert out["results"][0]["previous"] == {"tags": ["errand", "home"]}
 
 

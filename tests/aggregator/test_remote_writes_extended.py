@@ -270,6 +270,21 @@ async def test_remove_remote_label_routes_and_drops_local_tag(cache: UnifiedCach
 
 
 @pytest.mark.asyncio
+async def test_bulk_tag_writes_a_synced_items_tag_as_its_label(cache: UnifiedCache) -> None:
+    gh, local = _Source("github"), _Source("local", is_remote=False)
+    svc = _make_svc(cache, {"local": local, "github": gh})
+    await _seed_remote(cache)
+    await _seed_local(cache)
+    out = await svc.bulk_tag(add=("bug",), ids=["R1", "L1"])
+    assert out.applied == 2
+    assert gh.calls == [("add_remote_label", {"external_id": "42", "label": "bug"})]
+    tag_row = await cache.get_tag_by_name("bug")
+    assert tag_row is not None
+    assert str(tag_row["id"]) in await cache.get_item_tag_ids("L1")
+    assert local.calls == []
+
+
+@pytest.mark.asyncio
 async def test_label_local_item_rejected(cache: UnifiedCache) -> None:
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
     await _seed_local(cache)

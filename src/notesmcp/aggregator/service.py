@@ -131,6 +131,7 @@ class AggregatorService:
         )
         self._bulk = BulkCollaborator(
             clock=clock,
+            cache=cache,
             views=self._views,
             writes=self._writes,
             events=self._events,
@@ -442,6 +443,14 @@ class AggregatorService:
     bulk_set_due = Delegate("_bulk", BulkCollaborator.bulk_set_due)
 
     bulk_tag = Delegate("_bulk", BulkCollaborator.bulk_tag)
+
+    bulk_assign = Delegate("_bulk", BulkCollaborator.bulk_assign)
+
+    bulk_set_priority = Delegate("_bulk", BulkCollaborator.bulk_set_priority)
+
+    bulk_plan = Delegate("_bulk", BulkCollaborator.bulk_plan)
+
+    bulk_pin = Delegate("_bulk", BulkCollaborator.bulk_pin)
 
     # --- write delegates ------------------------------------------------
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, TypedDict
 
-from veloce import APIRouter, Body
+from veloce import APIRouter, Body, Request
 
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
@@ -12,6 +12,9 @@ from notesmcp.core.ids import as_project_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import resolve_tag_ids
+from notesmcp.services.plans import resolve_day
+from notesmcp.services.priorities import check_priority
+from notesmcp.web.api._responses import sent_fields
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import (
     BulkResultResponse,
@@ -32,8 +35,24 @@ def _refuse_blank(field: str, value: str | None) -> None:
 
 
 _Action = Literal[
-    "archive", "restore", "snooze", "wake", "tag", "complete", "reopen", "move", "set_due"
+    "archive",
+    "restore",
+    "snooze",
+    "wake",
+    "tag",
+    "complete",
+    "reopen",
+    "move",
+    "set_due",
+    "assign",
+    "set_priority",
+    "plan",
+    "pin",
+    "unpin",
 ]
+# The field each action changes; it must be sent (null clears), so a forgotten field never
+# clears it on every picked item.
+_CHANGES = {"set_due": "due", "assign": "assignee", "set_priority": "priority", "plan": "plan"}
 
 
 class _Pick(TypedDict):
@@ -50,26 +69,38 @@ class _Pick(TypedDict):
     summary="Bulk update items",
     mcp_annotations={"destructiveHint": True},
     mcp_description=(
-        "One action on many items: name them with ids, or pick them with query (find_items "
-        "filters). archive/restore; snooze (until)/wake; complete/reopen; tag (add/remove); move "
-        "(project_id, null = inbox); set_due (until, null clears). Over 1000 items is refused "
-        "unless query.limit takes the first N. results: one per item, ok with previous (the "
-        "value before) or error {code, message} (counted as skipped); the rest still apply."
+        "One action on items picked by ids or query (find_items filters): archive/restore, "
+        "snooze (until)/wake, complete/reopen, pin/unpin, tag (add_tags/remove_tags), move "
+        "(project_id), set_due (due), assign (assignee), set_priority (priority), plan (plan, "
+        "plan_evening); null clears. Over 1000 is refused unless query.limit takes the first N. "
+        "Each result has previous (the value before) or an error, counted in skipped."
     ),
 )
 async def bulk_update_items(
+    request: Request,
     action: Annotated[_Action, Body(embed=True)],
     svc: Agg,
     ids: Annotated[list[str] | None, Body(None, embed=True)] = None,
     query: Annotated[ItemQueryRequest | None, Body(None, embed=True)] = None,
     until: Annotated[str | None, Body(None, embed=True)] = None,
-    add: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    due: Annotated[str | None, Body(None, embed=True)] = None,
+    add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
+    assignee: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[str | None, Body(None, embed=True)] = None,
+    plan: Annotated[str | None, Body(None, embed=True)] = None,
+    plan_evening: Annotated[bool, Body(False, embed=True)] = False,
 ) -> BulkResultResponse:
-    """One action on the items named by ``ids`` or matched by ``query``, a result per item."""
+    """One action on the items named by ``ids`` or matched by ``query``, a result per item.
+
+    Each field is named as on the single edit (``PATCH /items/{id}``), so one vocabulary covers
+    both."""
     if (ids is None) == (query is None):
         raise ValidationError(field="ids", reason="send exactly one of ids or query")
+    changed = _CHANGES.get(action)
+    if changed is not None and changed not in await sent_fields(request):
+        raise ValidationError(field=changed, reason=f"required for action={action}; null clears")
     q: ItemQuery | None = None
     source: str | None = None
     limit: int | None = None
@@ -103,14 +134,30 @@ async def bulk_update_items(
         _refuse_blank("project_id", project_id)
         result = await svc.bulk_move(project_id=as_project_id(project_id), **pick)
     elif action == "set_due":
-        _refuse_blank("until", until)
+        _refuse_blank("due", due)
         result = await svc.bulk_set_due(
-            due=require_when("until", until, day=svc.local_day) if until else None, **pick
+            due=require_when("due", due, day=svc.local_day) if due else None, **pick
         )
+    elif action == "assign":
+        _refuse_blank("assignee", assignee)
+        result = await svc.bulk_assign(assignee=assignee, **pick)
+    elif action == "set_priority":
+        check_priority(priority)
+        result = await svc.bulk_set_priority(priority=priority, **pick)
+    elif action == "plan":
+        _refuse_blank("plan", plan)
+        day = resolve_day(plan, svc.local_day.today()).isoformat() if plan else None
+        result = await svc.bulk_plan(day=day, evening=plan_evening, **pick)
+    elif action in ("pin", "unpin"):
+        result = await svc.bulk_pin(pinned=action == "pin", **pick)
     else:  # action == "tag" — Literal narrows the exhaustive set.
-        if not add and not remove:
-            raise ValidationError(field="add/remove", reason="at least one required for action=tag")
-        result = await svc.bulk_tag(add=tuple(add or ()), remove=tuple(remove or ()), **pick)
+        if not add_tags and not remove_tags:
+            raise ValidationError(
+                field="add_tags", reason="add_tags or remove_tags is required for action=tag"
+            )
+        result = await svc.bulk_tag(
+            add=tuple(add_tags or ()), remove=tuple(remove_tags or ()), **pick
+        )
     return serialize_bulk_result(result)
 
 

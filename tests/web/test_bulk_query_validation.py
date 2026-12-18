@@ -24,7 +24,7 @@ def test_an_unknown_query_field_is_refused_on_bulk_apply_and_nothing_changes(
 ) -> None:
     first = _make(client, "one")
     second = _make(client, "two")
-    body = {"action": "tag", "query": {"tag": "nope"}, "add": ["oops"]}
+    body = {"action": "tag", "query": {"tag": "nope"}, "add_tags": ["oops"]}
     response = client.post("/api/v1/bulk/apply", json=body, headers=H)
     assert response.status_code == 422
     assert "oops" not in _tags_of(client, first) + _tags_of(client, second)
@@ -35,7 +35,7 @@ def test_a_known_query_field_still_selects_only_the_matching_items(
 ) -> None:
     keep = _make(client, "keep", ["triage"])
     other = _make(client, "other")
-    body = {"action": "tag", "query": {"is_task": True, "tag_ids": []}, "add": ["all-tasks"]}
+    body = {"action": "tag", "query": {"is_task": True, "tag_ids": []}, "add_tags": ["all-tasks"]}
     assert client.post("/api/v1/bulk/apply", json=body, headers=H).status_code == 200
     assert "all-tasks" in _tags_of(client, keep)
     assert "all-tasks" in _tags_of(client, other)

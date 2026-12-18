@@ -252,10 +252,10 @@ async def test_bulk_apply_complete_move_and_set_due() -> None:
     assert len((await mcp_call(server, "find_items", project_id=str(project.id)))["items"]) == 3
 
     due = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-    dated = await mcp_call(server, "bulk_update_items", action="set_due", query={}, until=due)
+    dated = await mcp_call(server, "bulk_update_items", action="set_due", query={}, due=due)
     assert dated["applied"] == 3
     assert len((await mcp_call(server, "find_items", has_due=True))["items"]) == 3
-    cleared = await mcp_call(server, "bulk_update_items", action="set_due", query={})
+    cleared = await mcp_call(server, "bulk_update_items", action="set_due", query={}, due=None)
     assert cleared["applied"] == 3
     assert (await mcp_call(server, "find_items", has_due=True))["items"] == []
 
@@ -269,7 +269,7 @@ async def test_bulk_apply_rejects_unknown_actions_and_bad_dates() -> None:
     with pytest.raises((McpToolError, ValueError)):
         await mcp_call(server, "bulk_update_items", action="explode", query={})
     with pytest.raises(McpToolError):
-        await mcp_call(server, "bulk_update_items", action="set_due", query={}, until="not a date")
+        await mcp_call(server, "bulk_update_items", action="set_due", query={}, due="not a date")
 
 
 async def test_bulk_complete_skips_blocked_tasks_instead_of_failing() -> None:

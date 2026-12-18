@@ -191,6 +191,43 @@ async def test_s05_a_due_date_set_from_the_palette_can_be_undone(seeded: Seeded)
     assert out["after_set"] is not None and out["after_undo"] is None
 
 
+def _assign_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Assign undo target")
+        requests: list[str] = []
+        page.on("request", lambda r: requests.append(r.method + " " + r.url))
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("assign")
+        page.locator("#palette-list .pal-row", has_text="Assign to").first.click()
+        page.locator("#palette-input").fill("Robin")
+        page.locator("#palette-list .pal-row", has_text="Add Robin").first.click()
+        expect(
+            page.locator(".toast.show", has_text="Assigned to Robin: Assign undo target")
+        ).to_be_visible()
+        read = f"fetch('/api/v1/items/{item_id}').then(r => r.json()).then(j => j.item.assignee)"
+        out["after_set"] = page.evaluate(read)
+        out["writes"] = [r for r in requests if not r.startswith("GET ")]
+        page.locator(".toast.show").get_by_role("button", name="Undo").click()
+        page.wait_for_timeout(800)
+        out["after_undo"] = page.evaluate(read)
+        browser.close()
+    return out
+
+
+async def test_an_assignee_set_from_the_palette_is_one_call_and_can_be_undone(
+    seeded: Seeded,
+) -> None:
+    item = await seeded.svc.add_item(title="Assign undo target", is_task=True)
+    await seeded.svc.set_assignee(item.id, "Sam")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _assign_undo(seeded, str(item.id)))
+    assert out["after_set"] == "Robin" and out["after_undo"] == "Sam", out
+    assert [w.split("?")[0].rsplit("/api/v1", 1)[-1] for w in out["writes"]] == ["/bulk/apply"], out
+
+
 def _place_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:
