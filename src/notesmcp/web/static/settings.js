@@ -108,7 +108,7 @@
       (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
       field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
       field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
-      '<p class="meta" id="password-relogin">Saving signs out every browser, this one included. Sign in again with the new password.</p>' +
+      '<p class="meta" id="password-relogin">Saving signs out every browser, this one included, and every phone that signed in with the password. Sign in again with the new password.</p>' +
       '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + " and sign in again</button></form>" +
       '<form id="codes-form" class="panel s-fa21ad4" aria-labelledby="h-codes"></form>';
     $("me-name").value = r[0].name;
@@ -175,7 +175,7 @@
       '<label class="s-f74eb22"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
       '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
       '<button class="btn primary" type="submit">Save</button></form>' +
-      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
+      '<div class="panel s-fa21ad4"><h2 class="h2">Signed-in browsers</h2><p class="meta s-c8ccf97">Signs out every browser signed in with the master key or the password, this one included, and every phone that signed in with the password. Use it after losing a device. The Sign out link in the sidebar ends only this browser. Other API keys keep working.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
   }
 
   /* ---------------- keys ---------------- */
@@ -193,7 +193,7 @@
   function confirmSignOutAll() {
     var dlg = $("revoke-dialog");
     dlg.innerHTML = '<h2 class="h2 u-text-18">Sign out every browser, this one included?</h2>' +
-      '<p class="meta u-my-8-12">Each one has to sign in again with the master key or the password. API keys keep working.</p>' +
+      '<p class="meta u-my-8-12">Each one, and every phone that signed in with the password, has to sign in again. Other API keys, such as a phone paired with the QR code, keep working.</p>' +
       '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-sign-out-go>Sign out every browser</button></div>';
     dlg.showModal();
     dlg.querySelector("[data-revoke-cancel]").focus();

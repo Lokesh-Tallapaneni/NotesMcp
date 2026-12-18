@@ -59,7 +59,8 @@ async def test_s08_set_a_password_then_only_it_signs_in(unlocked: Server) -> Non
     assert out["asks_for"] == "Master key" and out["asks_for_after"] == "Password"
     assert (
         out["warns"]
-        == "Saving signs out every browser, this one included. Sign in again with the new password."
+        == "Saving signs out every browser, this one included, and every phone that signed in "
+        "with the password. Sign in again with the new password."
     ), out
     assert "does not match" in out["mismatch_message"]
     assert out["signed_in_with_password"] is True

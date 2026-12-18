@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Changing the sign-in password, or Settings › Sign out everywhere, now also ends every phone key that was got by signing in with the password (they never expire); those phones sign in again. Phones paired with the QR code keep their keys, and Settings says so.
+
 - An agent limited to some projects now receives a `[[Title]]` you name in a message only when the item is in its projects, as its tools would. Otherwise it reads that no note or task in its projects has that title.
 
 - Creating an agent from a phone no longer returns the command for attaching to its session, which for Codex carries its socket token. Only this computer sees it, as the list and the agent's page already did.

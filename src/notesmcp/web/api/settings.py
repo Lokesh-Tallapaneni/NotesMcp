@@ -628,11 +628,13 @@ async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
 
 
 @router.delete("/sessions", status_code=204, dependencies=[needs_person("sign out the browsers")])
-async def settings_sessions_revoke(request: Request) -> None:
-    """Sign out every browser signed in to Settings, this one included."""
+async def settings_sessions_revoke(request: Request, svc: Agg) -> None:
+    """Sign out every browser signed in to Settings, this one included, and every phone that
+    signed in with the password."""
     from notesmcp.security.middleware import revoke_sessions
 
     await revoke_sessions(request)
+    await connect_phone.revoke_signed_in_phones(svc)
 
 
 # --- sign-in password ---------------------------------------------------------------------------
@@ -648,11 +650,13 @@ async def settings_password_state(request: Request) -> PasswordStateResponse:
 @router.put("/sign-in-password", dependencies=[needs_person("set the sign-in password")])
 async def settings_password_set(
     request: Request,
+    svc: Agg,
     current: Annotated[str, Body("", embed=True)],
     new_password: Annotated[str, Body(embed=True)],
     confirm: Annotated[str, Body(embed=True)],
 ) -> ReloginResponse:
-    """Set or change the sign-in password. Every browser is signed out afterwards."""
+    """Set or change the sign-in password. Every browser, and every phone that signed in with
+    the password, is signed out afterwards."""
     store = app_state.settings_store(request)
     if store is None:
         raise ConfigError("Access settings are unavailable in this configuration.")
@@ -666,6 +670,7 @@ async def settings_password_set(
         master_key=resolve_master_key(request),
     )
     await store.set_password_hash(encoded)
+    await connect_phone.revoke_signed_in_phones(svc)
     return ReloginResponse(ok=True, relogin=True)
 
 

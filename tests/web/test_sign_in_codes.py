@@ -209,3 +209,37 @@ def test_a_phone_cannot_sign_in_with_a_password_alone(monkeypatch: pytest.Monkey
 def test_a_malformed_phone_sign_in_is_a_400(monkeypatch: pytest.MonkeyPatch, body: Any) -> None:
     client, _ = _anonymous(monkeypatch)
     assert client.post(PHONE, json=body).status_code == 400
+
+
+@pytest.mark.parametrize("how", ["sign out everywhere", "change the password"])
+def test_ending_the_sign_ins_ends_the_phones_that_signed_in_with_the_password(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    from notesmcp.security import api_keys as ak
+    from notesmcp.services.connect_phone import mint_phone_key
+
+    client, svc, secret, recovery = _with_codes(monkeypatch)
+    set_password = {"new_password": PASSWORD, "confirm": PASSWORD}
+    assert client.put("/api/v1/settings/sign-in-password", json=set_password).status_code == 200
+    phone = TestClient(create_app(service=svc))
+    signed_in = phone.post(PHONE, json={"password": PASSWORD, "code": _code(secret, 1)}).json()
+    paired = asyncio.run(mint_phone_key(svc)).token
+    assert asyncio.run(ak.verify(svc.cache, token=signed_in["key"])) is not None
+    # Setting the password signed this browser out; it signs in again with the password and a code.
+    token = _TOKEN.search(_password_step(client, PASSWORD).text)
+    assert token is not None
+    assert _code_step(client, token.group(1), recovery[0]).status_code == 303
+    _attach_csrf(client, _TEST_PASSPHRASE)
+    if how == "sign out everywhere":
+        ended = client.delete("/api/v1/settings/sessions", headers={"X-Requested-With": "NotesMCP"})
+        assert ended.status_code == 204, ended.text
+    else:
+        changed = {
+            "current": PASSWORD,
+            "new_password": "another-one-I-chose",
+            "confirm": "another-one-I-chose",
+        }
+        assert client.put("/api/v1/settings/sign-in-password", json=changed).status_code == 200
+    ak.clear_verify_cache()
+    assert asyncio.run(ak.verify(svc.cache, token=signed_in["key"])) is None
+    assert asyncio.run(ak.verify(svc.cache, token=paired)) is not None  # paired on purpose: kept

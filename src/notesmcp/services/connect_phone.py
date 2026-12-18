@@ -10,6 +10,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 import segno
 
+from notesmcp.security import api_keys as ak
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.api_keys import ExistingKey, LabelledKey
 
@@ -58,6 +59,19 @@ async def signed_in_phone_key(agg: AggregatorService, *, admin: bool) -> MintedK
     """The key for a phone that signed in with the password and a code: a new one each time,
     listed under Keys beside QR-connected phones."""
     return await _make_phone_key(agg, admin=admin, label=SIGNED_IN_PHONE_LABEL)
+
+
+async def revoke_signed_in_phones(agg: AggregatorService) -> int:
+    """End every phone key got by signing in with the password; returns how many.
+
+    A password change or "sign out everywhere" must end what the old credentials gave, and those
+    keys never expire. Keys paired from the QR code were handed over on purpose and stay.
+    """
+    keys = await ak.list_keys(agg.cache)
+    phones = [k for k in keys if k.label == SIGNED_IN_PHONE_LABEL and k.revoked_at is None]
+    for key in phones:
+        await ak.revoke(agg.cache, prefix=key.prefix)
+    return len(phones)
 
 
 def _make_phone_key(
