@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol, Self
 
 from pydantic import Field
 
@@ -41,3 +41,19 @@ class PageFields(WireModel):
     next_cursor: str | None
     limit: int
     total: int | None = None
+
+    @classmethod
+    def paged(cls, page: PageLike, **fields: Any) -> Self:
+        """This response for one window of a list: ``page``'s cursor, limit and total."""
+        return cls(next_cursor=page.next_cursor, limit=page.limit, total=page.total, **fields)
+
+
+class PageLike(Protocol):
+    """What ``PageFields.paged`` reads from a window of a list."""
+
+    @property
+    def next_cursor(self) -> str | None: ...
+    @property
+    def limit(self) -> int: ...
+    @property
+    def total(self) -> int | None: ...

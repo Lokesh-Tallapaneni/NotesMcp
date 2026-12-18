@@ -11,6 +11,7 @@ from veloce import Request, Response, after_this_request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import StaleWriteError, ValidationError
+from notesmcp.security.scope import current_actor
 
 _M = TypeVar("_M", bound=BaseModel)
 
@@ -117,9 +118,16 @@ async def create_once(
     return model.model_validate_json(await once(kind, key, fields, run))
 
 
+def current_author() -> str:
+    """Who to name as the author of what this request writes; ``system`` off a request."""
+    actor = current_actor()
+    return actor.label if actor is not None else "system"
+
+
 __all__ = [
     "answer_created",
     "create_once",
+    "current_author",
     "expected_version",
     "if_match",
     "request_idempotency_key",

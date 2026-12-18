@@ -520,12 +520,10 @@ async def settings_keys_list(
     keys = await key_service.list_keys(svc)
     page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("api_keys"))
     limits = await key_service.describe_limits(svc, page.window)
-    return ApiKeysResponse(
+    return ApiKeysResponse.paged(
+        page,
         fence_notice=key_service.fence_notice(keys),
         group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
         items=[
             ApiKeyRowResponse(
                 prefix=k.prefix,

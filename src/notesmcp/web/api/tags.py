@@ -53,9 +53,7 @@ async def list_tags(
         TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
         for t in page.window
     ]
-    return TagsListResponse(
-        items=out, next_cursor=page.next_cursor, limit=page.limit, total=page.total
-    )
+    return TagsListResponse.paged(page, items=out)
 
 
 async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:

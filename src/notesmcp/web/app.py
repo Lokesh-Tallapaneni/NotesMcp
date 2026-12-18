@@ -60,7 +60,7 @@ from notesmcp.services.sources import health_report
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX, UI_PREFIX
-from notesmcp.web.api.events import BG_CONCURRENCY
+from notesmcp.web.background import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.pages import settings as routes_settings
 from notesmcp.whats_new import latest

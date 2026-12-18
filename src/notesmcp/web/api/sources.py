@@ -21,7 +21,7 @@ from veloce import APIRouter, Body, Request, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
-from notesmcp.web.api.events import _spawn_bg
+from notesmcp.web.background import spawn_background
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     ErrorResponse,
@@ -111,14 +111,14 @@ async def _sync_one(
 ) -> SyncResultResponse:
     """Sync one source; its result if quick (and ``wait``), else outcome ``running``."""
     service.require_known_source(agg, name)
-    task = _spawn_bg(request.app, agg.sync_source(name))
+    task = spawn_background(request.app, agg.sync_source(name))
     result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     return _RUNNING if result is None else serialize_sync_result(result)
 
 
 async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
-    task = _spawn_bg(request.app, agg.sync_all())
+    task = spawn_background(request.app, agg.sync_all())
     results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     if results is None:
         return SyncResultsMapResponse(results={"all": _RUNNING})

@@ -5,7 +5,7 @@ from __future__ import annotations
 from veloce import APIRouter, JSONResponse, Request, Response
 
 from notesmcp.services import webhooks as service
-from notesmcp.web.api.events import _spawn_bg
+from notesmcp.web.background import spawn_background
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse, WebhookAckResponse
 
@@ -46,7 +46,7 @@ async def webhook_receiver(
         # Acknowledge so the provider stops retrying.
         return JSONResponse(WebhookAckResponse(detail=outcome.detail, replay=True).model_dump())
     if outcome.triggered_sync:
-        _spawn_bg(request.app, agg.sync_source(source, join_running=True))
+        spawn_background(request.app, agg.sync_source(source, join_running=True))
         await agg.publish_event(
             {"type": "source_webhook", "source": source, "changed": outcome.changed_item_ids}
         )

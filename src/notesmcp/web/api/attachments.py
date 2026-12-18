@@ -8,12 +8,12 @@ from urllib.parse import quote
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.core.paths import attachment_file_url
-from notesmcp.security.scope import current_actor
 from notesmcp.services import attachments as service
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
+    current_author,
     request_idempotency_key,
 )
 from notesmcp.web.deps import Agg, needs_scope
@@ -52,7 +52,7 @@ async def upload_attachment(
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> AttachmentResponse:
     """Attach a file (base64 in JSON, up to 5 MiB) to an item; a repeated key stores it once."""
-    actor = current_actor()
+    author = current_author()
 
     async def store() -> AttachmentResponse:
         stored = await service.store(
@@ -60,7 +60,7 @@ async def upload_attachment(
             item_id,
             file_name=file_name,
             content_base64=content_base64,
-            added_by=actor.label if actor else "you",
+            added_by=author,
         )
         return AttachmentResponse(**stored)
 

@@ -6,11 +6,11 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.security.scope import current_actor
 from notesmcp.services import project_updates as service
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
+    current_author,
     request_idempotency_key,
 )
 from notesmcp.web.deps import Agg, needs_scope
@@ -40,8 +40,7 @@ async def post_update(
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectUpdateResponse:
     """Post a status update, optionally marking the project on track / at risk / off track."""
-    actor = current_actor()
-    author = actor.label if actor is not None else "web"
+    author = current_author()
 
     async def post() -> ProjectUpdateResponse:
         posted = await service.post_update(agg, project_id, body=body, health=health, author=author)

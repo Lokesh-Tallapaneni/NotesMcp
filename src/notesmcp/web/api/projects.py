@@ -57,11 +57,8 @@ async def list_projects(
     projects = await projects_service.list_projects(svc, include_archived=include_archived)
     query = query_fingerprint("projects", include_archived)
     page = paged_window(projects, cursor, clip_limit(limit), query)
-    return ProjectsListResponse(
-        items=[serialize_project(p.project, p.target_at) for p in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
+    return ProjectsListResponse.paged(
+        page, items=[serialize_project(p.project, p.target_at) for p in page.window]
     )
 
 

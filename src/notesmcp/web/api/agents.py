@@ -352,12 +352,10 @@ async def list_agents(
     cache, _ = get_cache_and_wake(request)
     agents = await msg_list_agents(cache)
     page = paged_window(agents, cursor, clip_limit(limit), query_fingerprint("agents"))
-    return AgentListResponse(
+    return AgentListResponse.paged(
+        page,
         you=get_identity(request),
         items=[AgentResponse(**asdict(a)) for a in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
     )
 
 

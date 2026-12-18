@@ -134,12 +134,7 @@ async def list_links(
         {**row, "direction": "incoming"} for row in payload.get("incoming", [])
     ]
     page = paged_window(rows, cursor, size, query_fingerprint("links", item_id))
-    return LinksListResponse(
-        items=[LinkedItemResponse(**row) for row in page.window],
-        next_cursor=page.next_cursor,
-        limit=page.limit,
-        total=page.total,
-    )
+    return LinksListResponse.paged(page, items=[LinkedItemResponse(**row) for row in page.window])
 
 
 __all__ = ["router"]

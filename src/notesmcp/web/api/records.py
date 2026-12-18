@@ -15,13 +15,13 @@ from notesmcp.core import limits
 from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
-from notesmcp.security.scope import current_actor
 from notesmcp.services import record_bulk, record_changes, record_pages, record_reads, records
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import (
     answer_created,
     create_once,
+    current_author,
     expected_version,
     request_idempotency_key,
     send_etag,
@@ -51,11 +51,6 @@ search_router = APIRouter(prefix="/record-search", tags=["records"])
 project_types_router = APIRouter(prefix="/projects", tags=["records"])
 routers = (types_router, router, project_types_router)
 ui_routers = (ui_types_router, search_router)
-
-
-def _author() -> str:
-    actor = current_actor()
-    return actor.label if actor is not None else "web"
 
 
 def _definition(data: dict[str, Any]) -> RecordTypeDef:
@@ -132,7 +127,8 @@ async def create_record_type(
     definition: Annotated[dict[str, Any], Body(embed=True)],
 ) -> RecordTypeRowResponse:
     """Define a record type in a project; 201 with the stored type."""
-    row = await type_service.define_type(agg, project_id, _definition(definition), author=_author())
+    type_def = _definition(definition)
+    row = await type_service.define_type(agg, project_id, type_def, author=current_author())
     answer_created()
     return RecordTypeRowResponse(**row)
 
@@ -149,7 +145,7 @@ async def replace_record_type(
         agg,
         type_id,
         _definition(definition),
-        author=_author(),
+        author=current_author(),
         confirm_breaking=read_flag(confirm_breaking, "confirm_breaking", False),
     )
     return RecordTypeRowResponse(**row)
@@ -161,7 +157,7 @@ async def update_record_type(
 ) -> RecordTypeRowResponse:
     """Switch a type between report and enforce."""
     return RecordTypeRowResponse(
-        **await type_service.set_mode(agg, type_id, mode, author=_author())
+        **await type_service.set_mode(agg, type_id, mode, author=current_author())
     )
 
 
@@ -271,7 +267,7 @@ async def write_record(
             values,
             record_id=record_id,
             upsert=upserting,
-            author=_author(),
+            author=current_author(),
             expected_updated_at=parse_expected(expected_text),
         )
         return RecordWriteResponse(
@@ -344,7 +340,7 @@ async def bulk_records(
             include_archived=archived,
             field=field,
             value=value,
-            author=_author(),
+            author=current_author(),
         )
         return serialize_bulk_result(result)
 
