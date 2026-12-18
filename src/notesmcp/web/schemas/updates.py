@@ -20,3 +20,5 @@ class UpdateStatusResponse(WireModel):
     checked_at: str | None
     # The desktop app can uninstall itself from Settings (Windows and the Linux AppImage).
     can_uninstall: bool
+    # Deleting the data along with the app is only for a person at this computer.
+    can_delete_data: bool

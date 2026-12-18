@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -11,6 +12,8 @@ from veloce import TestClient
 from notesmcp import __version__
 from notesmcp.core.updates import UpdateStatus
 from notesmcp.credentials.master_key import default_config_dir
+from notesmcp.security import api_keys as ak
+from notesmcp.security.public_listener import mark_remote
 
 API = "/api/v1/settings/update"
 
@@ -59,6 +62,7 @@ def test_from_source_the_status_says_not_packaged(authed_client: TestClient) -> 
         "error": None,
         "checked_at": None,
         "can_uninstall": False,
+        "can_delete_data": False,
     }
     refused = authed_client.post(f"{API}/check", json={})
     assert refused.status_code == 409
@@ -168,3 +172,24 @@ def test_deleting_the_data_needs_the_typed_count_of_local_items(
     assert right.status_code == 202
     _wait_for(calls)
     assert calls == [True]
+
+
+def test_only_a_person_at_this_computer_can_delete_the_data(authed_client: TestClient) -> None:
+    calls = _desktop_uninstall(authed_client)
+    assert authed_client.post("/api/v1/items", json={"title": "Pay rent"}).status_code == 201
+    phone = TestClient(mark_remote(authed_client.app, scheme="https"))
+    token = asyncio.run(
+        ak.mint(authed_client.app.state.service.cache, label="phone", scope="admin", kind="person")
+    ).token
+    headers = {"X-Requested-With": "NotesMCP", "Authorization": f"Bearer {token}"}
+    status = phone.get(API, headers=headers).json()
+    assert (status["can_uninstall"], status["can_delete_data"]) == (True, False)
+    assert authed_client.get(API).json()["can_delete_data"] is True
+    answer = phone.post(
+        "/api/v1/settings/uninstall",
+        json={"delete_data": True, "confirm": 1},
+        headers={"X-Requested-With": "NotesMCP", "Authorization": f"Bearer {token}"},
+    )
+    assert (answer.status_code, answer.json()["code"]) == (403, "local_only")
+    time.sleep(0.3)
+    assert calls == []

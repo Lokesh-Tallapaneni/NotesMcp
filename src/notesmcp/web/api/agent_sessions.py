@@ -179,11 +179,15 @@ async def agent_sessions_update(
 
 @router.delete(
     "/{agent_id}",
-    dependencies=[needs_scope("admin"), _PERSON, needs_local("delete agents")],
+    dependencies=[needs_scope("admin"), _PERSON],
     status_code=204,
 )
 async def agent_sessions_delete(request: Request, agg: Agg, agent_id: str) -> None:
-    """Stop the agent and revoke its key; messages sent to it stay unread."""
+    """Stop the agent and revoke its key; messages sent to it stay unread.
+
+    Allowed from any device: deleting takes power away, so a person away from this computer can
+    stop an agent that misbehaves (changing one stays local, since it can raise the mode).
+    """
     try:
         await service.delete_agent(agg, app_state.agent_supervisor(request.app), agent_id)
     finally:

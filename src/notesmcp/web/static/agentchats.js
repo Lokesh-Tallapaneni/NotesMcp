@@ -941,7 +941,7 @@
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);
-      if (agent && sessions.data() && sessions.data().can_manage) items.push(["delete", "Delete agent"]);
+      if (agent) items.push(["delete", "Delete agent"]);
       if (!items.length) { NM.toast("Nothing more to do here"); return; }
       var menu = document.createElement("div"), box = anchor.getBoundingClientRect();
       menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Actions for " + c.title);

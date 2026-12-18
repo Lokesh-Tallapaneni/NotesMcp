@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- Uninstalling NotesMCP and deleting its data can only be done at the computer it runs on; a phone or a stolen phone key can no longer erase the notes. Settings no longer offers the box on another device. Deleting an agent, on the other hand, now works from any device, so a person away from the computer can remove an agent that misbehaves; changing one still needs the computer.
+
 - A key fenced to some projects could read, through the item and record annotations, what an item or record outside its fence carries: tags, priority, plan, repeat rule, assignee, who changed or created it, kept comments, project target dates and record rule violations. No route reached those reads with an outside id; they now keep to the fence themselves, and a structural test requires every read of an item-, project- or record-scoped table to be fenced or listed with a reason.
 
 - An agent's permission mode is now the only thing that decides what it may run. Claude Code agents started by NotesMCP no longer load your own, the folder's or the local Claude settings files, or their hooks. Those could let a Read only agent run commands, or run a command on every tool call. And in Can edit files mode, an agent can no longer edit the folder's agent or git settings (`.claude/`, `.codex/`, `.hermes/`, `.git/`, `.mcp.json`) to give itself more on its next start. Ask me mode asks you first.

@@ -116,22 +116,21 @@ def test_missing_folder_is_422_on_workdir(server: Server) -> None:
     assert r.json()["details"]["field"] == "workdir"
 
 
-@pytest.mark.parametrize(
-    ("method", "suffix", "body"),
-    [
-        ("PATCH", "/{id}", {"name": "Renamed"}),
-        ("DELETE", "/{id}", None),
-    ],
-)
-def test_remote_caller_cannot_change_or_delete(
-    server: Server, method: str, suffix: str, body: object
-) -> None:
+def test_remote_caller_cannot_change_an_agent(server: Server) -> None:
     made = server.create()
-    r = server.remote.request(
-        method, P + suffix.format(id=made["id"]), json=body, headers=server.token()
+    r = server.remote.patch(
+        f"{P}/{made['id']}", json={"permission_mode": "edit"}, headers=server.token()
     )
     assert (r.status_code, r.json()["code"]) == (403, "local_only")
     assert "only on the computer NotesMCP runs on" in r.json()["message"]
+
+
+def test_a_person_away_from_this_computer_can_delete_an_agent(server: Server) -> None:
+    # Deleting takes power away: a phone can stop an agent that misbehaves.
+    made = server.create()
+    r = server.remote.delete(f"{P}/{made['id']}", headers=server.token())
+    assert r.status_code == 204, r.text
+    assert server.local.get(P, headers=H).json()["items"] == []
 
 
 @pytest.mark.parametrize("mode", ["read-only", "edit", "ask"])

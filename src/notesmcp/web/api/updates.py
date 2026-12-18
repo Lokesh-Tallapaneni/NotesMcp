@@ -14,11 +14,11 @@ from typing import Annotated, Final
 from veloce import APIRouter, Body, Request
 
 from notesmcp import __version__
-from notesmcp.core.errors import ConflictError, NotFoundError
+from notesmcp.core.errors import ConflictError, LocalOnlyError, NotFoundError
 from notesmcp.core.updates import UpdateChannel, UpdateStatus
 from notesmcp.desktop.uninstall import cleaned_folders
 from notesmcp.services import uninstall as uninstall_service
-from notesmcp.web.deps import Agg, needs_person, needs_scope
+from notesmcp.web.deps import Agg, is_local_caller, needs_person, needs_scope
 from notesmcp.web.schemas import UpdateStatusResponse
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -41,6 +41,7 @@ def _answer(updates: UpdateChannel | None, request: Request) -> UpdateStatusResp
         error=status.error,
         checked_at=status.checked_at.isoformat() if status.checked_at else None,
         can_uninstall=_uninstaller(request) is not None,
+        can_delete_data=_uninstaller(request) is not None and is_local_caller(request),
     )
 
 
@@ -100,7 +101,12 @@ async def settings_uninstall(
     delete_data: Annotated[bool, Body(embed=True)] = False,
     confirm: Annotated[int | None, Body(None, embed=True)] = None,
 ) -> None:
-    """Uninstall the desktop app; deleting the data needs the local item count as ``confirm``."""
+    """Uninstall the desktop app; deleting the data needs the local item count as ``confirm``.
+
+    Deleting the data is only for a person at this computer: a phone key cannot erase it.
+    """
+    if delete_data and not is_local_caller(request):
+        raise LocalOnlyError("delete NotesMCP's data")
     uninstall = _uninstaller(request)
     if uninstall is None:
         raise NotFoundError("uninstalling from Settings is part of the NotesMCP desktop app")
