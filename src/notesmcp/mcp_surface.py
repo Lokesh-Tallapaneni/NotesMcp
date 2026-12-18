@@ -123,10 +123,30 @@ ERROR_CODES: Final[dict[str, int]] = {
 class _RouteArguments:
     accepted: frozenset[str]
     required: tuple[str, ...]
+    # Body arguments the schema types as boolean: their value must be true, false or null. A read
+    # filter keeps taking a word for true, since some MCP clients send every argument as text.
+    booleans: frozenset[str]
     has_body: bool
     scope: str | None
     # The route's name in a key's action list; the page read models count as reading.
     action: str
+
+
+def _boolean_arguments(schema: dict[str, Any], body: frozenset[str]) -> frozenset[str]:
+    """The ``body`` properties a schema publishes as a boolean (alone or with null)."""
+
+    def types(prop: dict[str, Any]) -> set[str]:
+        kind = prop.get("type")
+        found = set(kind) if isinstance(kind, list) else {kind} if kind else set()
+        for option in prop.get("anyOf", ()):
+            found |= types(option)
+        return found
+
+    return frozenset(
+        name
+        for name, prop in schema.get("properties", {}).items()
+        if name in body and "boolean" in (found := types(prop)) and found <= {"boolean", "null"}
+    )
 
 
 def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
@@ -140,11 +160,17 @@ def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
             schema = build_input_schema(plan, {}, info.path_template)
         except TypeError:
             continue  # variadic handlers have no fixed argument list to check
-        has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
+        body = frozenset(
+            s.lookup_name or s.name
+            for s in plan.slots
+            if s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY
+        )
+        has_body = bool(body)
         template = info.path_template or path
         table[(method, template)] = _RouteArguments(
             frozenset(schema.get("properties", {})),
             tuple(schema.get("required", ())),
+            _boolean_arguments(schema, body),
             has_body,
             declared_scope(info.dependencies or ()),
             "read" if template.startswith(f"{UI_PREFIX}/") else info.handler.__name__,
@@ -171,7 +197,7 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             return
         if route.scope is not None:
             require_scope(route.scope)
-        checked = True
+        checked, from_json = True, True
         if request.is_mcp or (
             route.has_body and "json" in (request.headers.get("content-type") or "")
         ):
@@ -179,7 +205,7 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
             supplied = body if isinstance(body, dict) else {}
         elif request.path.startswith(api_prefixes):
             # A misspelt filter would otherwise be ignored and return everything.
-            supplied = dict.fromkeys(request.args.keys())
+            supplied, from_json = dict.fromkeys(request.args.keys()), False
         else:
             supplied, checked = {}, False
         if request.is_mcp or request.path.startswith(api_prefixes):
@@ -196,6 +222,16 @@ def install_argument_check(app: Veloce, *, api_prefixes: tuple[str, ...]) -> Non
                 reason=f"unknown argument {', '.join(unknown)}; accepted: "
                 f"{', '.join(sorted(route.accepted)) or 'none'}",
             )
+        if from_json:
+            _require_booleans(route.booleans, supplied)
+
+
+def _require_booleans(names: frozenset[str], supplied: dict[str, Any]) -> None:
+    """A boolean argument is a JSON true or false (or null), never a word or a number."""
+    for name in sorted(names & supplied.keys()):
+        value = supplied[name]
+        if value is not None and not isinstance(value, bool):
+            raise ValidationError(field=name, reason="must be true or false")
 
 
 def _require_route_action(action: str, arguments: dict[str, Any]) -> None:

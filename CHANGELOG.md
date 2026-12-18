@@ -126,6 +126,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- MCP and OpenAPI now publish true/false arguments as booleans. Twelve arguments on six tools (`update_item`'s `done`, `pinned` and `archived` among them) were advertised as strings, and a client that followed the schema and sent `"true"` was refused. Values are still only a JSON `true` or `false`, and a wrong value now gets the standard `{code, message, details}` error naming the argument. Read filters still take a word for true.
+
 - A second launch of the desktop app, and `notesmcp --quit`, work again once you have agents. The desktop app's own controls moved from `/api/v1/desktop/{show,quit}` to `/desktop/{show,quit}`, outside the API-key gate, which refused a keyless call from this computer while agents exist; they still need a caller on this computer and the running app's per-run token.
 
 - Agents keep to Settings › Agents › Conversations at once when several chats are waiting at the same moment. A chat whose session was still starting did not count, so a burst of chats could start more agent processes than the limit allowed.
