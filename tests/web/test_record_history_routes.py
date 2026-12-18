@@ -105,3 +105,30 @@ def test_a_read_only_key_can_read_the_history_but_not_change_anything(
     assert dismiss.status_code == 403
     mode = client.patch(f"/api/v1/record-types/{type_id}", json={"mode": "report"}, headers=reader)
     assert mode.status_code == 403
+
+
+def test_a_key_fenced_elsewhere_cannot_dismiss_a_projects_failures(client: TestClient) -> None:  # noqa: F811
+    project, _ = _setup(client, "enforce")
+    assert _write(client, project, {"n": -1}).status_code == 422
+    entry = _get(client, "failures", project_id=project).json()["items"][0]["id"]
+    other = client.post("/api/v1/projects", json={"name": "Other"}, headers=H).json()["id"]
+
+    def key(projects: list[tuple[str, str]]) -> dict[str, str]:
+        made = ak.mint(
+            client.app.state.service.cache, label="fenced", scope="write", projects=projects
+        )
+        return {**H, "Authorization": f"Bearer {asyncio.run(made).token}"}
+
+    outside = client.delete(
+        f"/api/v1/record-history/failures/{entry}", headers=key([(other, "write")])
+    )
+    assert outside.status_code == 404  # the same answer as an id that never existed
+    reader = client.delete(
+        f"/api/v1/record-history/failures/{entry}", headers=key([(project, "read")])
+    )
+    assert (reader.status_code, reader.json()["code"]) == (403, "insufficient_scope")
+    assert _get(client, "failures", project_id=project).json()["total"] == 1
+    writer = client.delete(
+        f"/api/v1/record-history/failures/{entry}", headers=key([(project, "write")])
+    )
+    assert writer.status_code == 204

@@ -197,6 +197,10 @@ def _next(
 
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:
-    """Remove one logged failure."""
+    """Remove one logged failure, which takes write access to its project."""
+    project_id = await agg.cache.get_failure_project(failure_id)
+    if project_id is None:
+        raise NotFoundError(f"failure not found: {failure_id}")
+    await require_project(agg, project_id, "write")
     if not await agg.cache.delete_failure(failure_id):
         raise NotFoundError(f"failure not found: {failure_id}")

@@ -305,6 +305,15 @@ class RecordHistoryMixin(CacheHost):
                 rows.append(data)
         return rows, total
 
+    async def get_failure_project(self, failure_id: str) -> str | None:
+        """The project a logged failure belongs to, or None when it is gone or outside the fence."""
+        fence, fence_params = fence_sql(self._fence, "project_id")
+        where = " AND ".join(["id = ?", *fence])
+        row = await self._db.fetch_one(
+            f"SELECT project_id FROM record_failures WHERE {where}", [failure_id, *fence_params]
+        )
+        return None if row is None else str(row["project_id"])
+
     @writes
     async def delete_failure(self, failure_id: str) -> bool:
         changed = await self._db.execute("DELETE FROM record_failures WHERE id = ?", (failure_id,))
