@@ -10,11 +10,18 @@ from typing import Any, Final
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import DATE_HELP, parse_when, require_when
-from notesmcp.core.errors import ConflictError, HeldByRuleError, NotesMCPError, ValidationError
+from notesmcp.core.errors import (
+    ConflictError,
+    HeldByRuleError,
+    NotesMCPError,
+    StaleWriteError,
+    ValidationError,
+)
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_names, require_text
 from notesmcp.services import pins, plans, priorities, recurrence
 from notesmcp.services._shared import require_item
+from notesmcp.services.markdown import toggle_task_line
 
 
 def parse_expected(value: str | None) -> datetime | None:
@@ -392,3 +399,20 @@ async def update_item_fields(
         )
     # Every change above is already persisted; return the item as it now stands.
     return (await svc.get_item(iid)).item
+
+
+async def toggle_body_task(
+    svc: AggregatorService, item_id: ItemId, line: int, checked: bool, expected: datetime
+) -> Item:
+    """Set the Markdown checkbox on a 0-based body ``line`` of the note as the caller read it.
+
+    A line number names a checkbox only in the version it was read from, so a note changed since
+    is refused (stale) before the line is looked at, never ticked on whatever line moved there.
+    """
+    current = (await svc.get_item(item_id)).item
+    if current.updated_at != expected:
+        raise StaleWriteError(
+            resource_id=str(item_id), current_updated_at=current.updated_at.isoformat()
+        )
+    updated = toggle_task_line(current.body, line, checked)
+    return await svc.set_body(item_id, updated, expected_updated_at=expected)

@@ -105,7 +105,7 @@ class DefaultItemEditor(
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clear = setOf(ClearableField.DUE)))
         is ItemAction.Comment -> api.addComment(itemId, action.body, action.idempotencyKey)
-        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
+        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked, action.expectedUpdatedAt)
         else -> sendRelation(itemId, action)
     }
 

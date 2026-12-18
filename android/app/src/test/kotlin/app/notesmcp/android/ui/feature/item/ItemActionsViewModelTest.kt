@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.item
 
+import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.ItemEditor
@@ -135,6 +136,14 @@ class ItemActionsViewModelTest {
         model.onEvent(ItemActionsEvent.Run(ItemAction.Rename("x", null)))
         assertTrue((model.state.value.notice as ActionNotice.Failed).error is AppError.Conflict)
         assertFalse(model.state.value.forceCompleteOffered)
+    }
+
+    @Test
+    fun `a tick on a note changed elsewhere says nothing was ticked`() = runTest {
+        editor.result = AppResult.Failure(AppError.Conflict("changed"))
+        val model = model().also { watch(it) }
+        model.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(2, true, "2026-12-18T09:00:00+00:00")))
+        assertEquals(R.string.notice_stale_tick, (model.state.value.notice as ActionNotice.Message).messageRes)
     }
 
     @Test

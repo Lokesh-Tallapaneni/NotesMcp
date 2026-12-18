@@ -41,8 +41,11 @@ sealed interface ItemAction {
 
     data class SetDue(val due: String) : ItemAction
 
-    /** Ticks or unticks the checkbox on the body's 0-based [line]. */
-    data class TickBodyTask(val line: Int, val checked: Boolean) : ItemAction
+    /**
+     * Ticks or unticks the checkbox on the body's 0-based [line] of the note as read at [expectedUpdatedAt]; a line
+     * number names a checkbox only in that version, so the server refuses the tick once the note has changed.
+     */
+    data class TickBodyTask(val line: Int, val checked: Boolean, val expectedUpdatedAt: String) : ItemAction
 
     data object ClearDue : ItemAction
 

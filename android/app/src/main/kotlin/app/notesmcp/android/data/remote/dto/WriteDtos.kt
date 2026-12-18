@@ -119,8 +119,13 @@ data class SyncResultDto(val outcome: String, val error: String? = null)
 @Serializable
 data class SyncResultsDto(val results: Map<String, SyncResultDto> = emptyMap())
 
+/** Ticks one checkbox line of the note as it was read: the server refuses it (409) once the note has changed. */
 @Serializable
-data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
+data class BodyTaskRequestDto(
+    val line: Int,
+    val checked: Boolean,
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String
+)
 
 @Serializable
 data class AttachmentUploadDto(

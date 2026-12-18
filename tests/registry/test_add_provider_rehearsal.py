@@ -250,7 +250,12 @@ async def test_a_declared_write_runs_and_an_undeclared_one_is_refused_by_title(
         assert api["reopen"].calls.last.request.url.path == "/v1/tasks/t-1/reopen"
         undeclared = [
             await http.post(
-                f"/api/v1/items/{row['id']}/body/task", json={"line": 0, "checked": True}
+                f"/api/v1/items/{row['id']}/body/task",
+                json={
+                    "line": 0,
+                    "checked": True,
+                    "expected_updated_at": undone.json()["updated_at"],
+                },
             ),
             await http.patch(f"/api/v1/items/{row['id']}", json={"assignee": "them"}),
         ]

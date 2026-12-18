@@ -153,7 +153,11 @@ fun ItemRoute(
         checklist = Checklist(
             available = canAct,
             onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
-            onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
+            onTick = { line, checked ->
+                detail?.let { read ->
+                    actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked, read.updatedAt)))
+                }
+            }
         ),
         relations = RelationEdits(
             removeLink = { id ->

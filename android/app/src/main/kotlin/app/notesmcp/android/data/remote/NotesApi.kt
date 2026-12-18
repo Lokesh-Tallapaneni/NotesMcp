@@ -293,11 +293,12 @@ class NotesApi(private val client: ApiClient) {
         JsonElement.serializer()
     ).map { }
 
-    suspend fun tickBodyTask(itemId: String, line: Int, checked: Boolean): AppResult<Unit> = postJson(
-        Endpoints.itemBodyTask(itemId),
-        BodyTaskRequestDto.serializer(),
-        BodyTaskRequestDto(line, checked)
-    )
+    suspend fun tickBodyTask(itemId: String, line: Int, checked: Boolean, expectedUpdatedAt: String): AppResult<Unit> =
+        postJson(
+            Endpoints.itemBodyTask(itemId),
+            BodyTaskRequestDto.serializer(),
+            BodyTaskRequestDto(line, checked, expectedUpdatedAt)
+        )
 
     suspend fun uploadAttachment(
         itemId: String,

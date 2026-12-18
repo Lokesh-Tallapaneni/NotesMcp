@@ -126,6 +126,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Fixed
 
+- Ticking a checkbox in a note can no longer tick a different one. `POST /api/v1/items/{id}/body/task` now requires the version the note was read at (`expected_updated_at` or `If-Match`) and refuses a changed note (409, or 412 with `If-Match`) before it looks at the line. The answer carries an `ETag`. The Android app now sends the version, and a refused tick says nothing was ticked, in the same words as the web.
+
 - MCP and OpenAPI now publish true/false arguments as booleans. Twelve arguments on six tools (`update_item`'s `done`, `pinned` and `archived` among them) were advertised as strings, and a client that followed the schema and sent `"true"` was refused. Values are still only a JSON `true` or `false`, and a wrong value now gets the standard `{code, message, details}` error naming the argument. Read filters still take a word for true.
 
 - A second launch of the desktop app, and `notesmcp --quit`, work again once you have agents. The desktop app's own controls moved from `/api/v1/desktop/{show,quit}` to `/desktop/{show,quit}`, outside the API-key gate, which refused a keyless call from this computer while agents exist; they still need a caller on this computer and the running app's per-run token.

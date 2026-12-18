@@ -97,10 +97,11 @@ def test_toggle_body_task_route_persists_checkbox() -> None:
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [ ] two"))
     r = c.post(
         f"/api/v1/items/{item.id}/body/task",
-        json={"line": 1, "checked": True},
+        json={"line": 1, "checked": True, "expected_updated_at": item.updated_at.isoformat()},
         headers={"X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 200
+    assert r.headers["ETag"] == '"' + r.json()["updated_at"] + '"'
     assert asyncio.run(svc.get_item(item.id)).item.body == "- [ ] one\n- [x] two"
 
 
@@ -255,3 +256,39 @@ def test_the_item_page_files_history_by_key_kind_not_by_label() -> None:
         Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "item.js"
     ).read_text(encoding="utf-8")
     assert "c.is_agent" in item_js and 'c.actor === "local" || c.actor === "web"' not in item_js
+
+
+def test_ticking_a_checkbox_without_the_version_read_is_refused(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    r = _toggle(client, item["id"])
+    assert r.status_code == 422 and r.json()["details"]["field"] == "expected_updated_at"
+    body = client.get(f"/api/ui/items/{item['id']}/view").json()["item"]["body"]
+    assert body == "- [ ] one"
+
+
+def test_a_stale_if_match_on_a_tick_is_a_412(client: TestClient) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new\n- [ ] one"})
+    r = client.post(
+        f"/api/v1/items/{item['id']}/body/task",
+        json={"line": 0, "checked": True},
+        headers={"X-Requested-With": "NotesMCP", "If-Match": f'"{item["updated_at"]}"'},
+    )
+    assert r.status_code == 412
+
+
+def test_a_stale_tick_is_reported_as_stale_even_when_its_line_is_gone(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post(
+        "/api/v1/items", json={"title": "list", "body": "intro\n- [ ] one\n- [ ] two"}
+    ).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] only"})
+    r = client.post(
+        f"/api/v1/items/{item['id']}/body/task",
+        json={"line": 2, "checked": True, "expected_updated_at": item["updated_at"]},
+        headers={"X-Requested-With": "NotesMCP"},
+    )
+    assert r.status_code == 409 and r.json()["code"] == "stale_write"

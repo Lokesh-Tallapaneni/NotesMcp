@@ -11,13 +11,19 @@ from veloce import APIRouter, Body, Request
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.change_log import actor_kind
 from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import Item
 from notesmcp.core.paths import item_url
 from notesmcp.services.catalog import item_can
 from notesmcp.services.guards import require_source
 from notesmcp.services.inbox import review_status
-from notesmcp.services.item_updates import fields_to_clear, parse_expected, update_item_fields
+from notesmcp.services.item_updates import (
+    fields_to_clear,
+    parse_expected,
+    update_item_fields,
+)
+from notesmcp.services.item_updates import toggle_body_task as toggle_body_task_line
 from notesmcp.services.items import item_authors, item_detail, item_view
 from notesmcp.services.pagination import (
     clip_limit,
@@ -271,24 +277,31 @@ async def duplicate_item(
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
 @router.post("/{item_id}/body/task", dependencies=[needs_scope("write")])
 async def toggle_body_task(
+    request: Request,
     svc: Agg,
     item_id: str,
     line: Annotated[int, Body(embed=True)],
     checked: Annotated[Flag, Body(embed=True)],
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
-    """Set the Markdown task checkbox on a 0-based body line.
+    """Set the Markdown task checkbox on a 0-based body line of the note as it was read.
 
-    With ``expected_updated_at`` the tick is refused (409) when the note changed since it was read,
-    since the line number may then point at another checkbox.
+    The version read (``expected_updated_at`` or ``If-Match``) is required: a line number means a
+    checkbox only in that version, so a changed note is refused (409, or 412 from ``If-Match``).
     """
-    from notesmcp.services.markdown import toggle_task_line
-
-    expected = parse_expected(expected_updated_at)
-    current = (await svc.get_item(as_item_id(item_id))).item
-    updated = toggle_task_line(current.body, line, read_flag(checked, "checked"))
-    saved = await svc.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
+    version, from_header = expected_version(request, expected_updated_at)
+    expected = parse_expected(version)
+    if expected is None:
+        raise ValidationError(
+            field="expected_updated_at",
+            reason="required: the note's updated_at as read, or an If-Match header",
+        )
+    async with version_checked(from_header):
+        saved = await toggle_body_task_line(
+            svc, as_item_id(item_id), line, read_flag(checked, "checked"), expected
+        )
     [row] = await serialize_rows(svc, [saved])
+    _send_etag(row)
     return row
 
 

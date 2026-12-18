@@ -911,6 +911,7 @@
     <string name="error_refused">The server refused this request. Check that your key is allowed to do it.</string>
     <string name="error_validation">The server could not accept that. Check what you entered and try again.</string>
     <string name="error_validation_field">%1$s: %2$s</string>
+    <string name="notice_stale_tick">This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to.</string>
     <string name="error_conflict">This changed somewhere else. Your edit was not saved; the latest version is shown.</string>
     <plurals name="error_blocked">
         <item quantity="one">It still waits on %1$d unfinished item.</item>

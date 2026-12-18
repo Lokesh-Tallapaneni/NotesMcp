@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.item
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.ItemEditor
@@ -136,9 +137,11 @@ class ItemActionsViewModel(
     }
 
     /** A request that could not reach the server reads as "needs a connection", like a control that was dimmed. */
-    private fun failureNotice(error: AppError): ActionNotice = when {
+    private fun failureNotice(error: AppError, action: ItemAction): ActionNotice = when {
         error == AppError.Offline -> ActionNotice.Unavailable(nextNoticeId++, offline = true)
         error == AppError.ReadOnlyItem && state.value.source != null -> readOnlyNotice()
+        error is AppError.Conflict && action is ItemAction.TickBodyTask ->
+            ActionNotice.Message(nextNoticeId++, R.string.notice_stale_tick)
         else -> ActionNotice.Failed(nextNoticeId++, error)
     }
 
@@ -160,7 +163,7 @@ class ItemActionsViewModel(
             is AppResult.Failure -> state.copy(
                 busy = false,
                 forceCompleteOffered = result.error is AppError.Blocked && action is ItemAction.Complete,
-                notice = failureNotice(result.error)
+                notice = failureNotice(result.error, action)
             )
         }
 }
