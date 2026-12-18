@@ -82,7 +82,7 @@ class NotesApiQueriesTest {
         assertTrue(api.search("check B") is AppResult.Success)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/api/v1/queries/find-items", request.requestUrl!!.encodedPath)
+        assertEquals("/api/v1/queries/search", request.requestUrl!!.encodedPath)
         assertEquals("check B", request.requestUrl!!.queryParameter("q"))
         assertEquals("true", request.requestUrl!!.queryParameter("compact"))
     }

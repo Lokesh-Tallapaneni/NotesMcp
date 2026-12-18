@@ -212,7 +212,7 @@ class NotesApi(private val client: ApiClient) {
         client.get(Endpoints.STATS, mapOf("days" to "14"), StatsDto.serializer())
 
     suspend fun search(text: String): AppResult<ItemPageDto> = client.get(
-        Endpoints.FIND_ITEMS,
+        Endpoints.SEARCH_ITEMS,
         mapOf("q" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
         ItemPageDto.serializer()
     )

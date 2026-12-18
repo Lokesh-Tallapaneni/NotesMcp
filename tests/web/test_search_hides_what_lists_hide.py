@@ -38,7 +38,7 @@ def _seed(client: TestClient) -> dict[str, str]:  # noqa: F811
 
 
 def _found(client: TestClient, q: str) -> set[str]:  # noqa: F811
-    r = client.get(f"/api/v1/queries/find-items?q={quote(q)}&limit=50&remote=off", headers=H)
+    r = client.get(f"/api/v1/queries/search?q={quote(q)}&limit=50&remote=off", headers=H)
     assert r.status_code == 200, r.text
     return {i["id"] for i in r.json()["items"]}
 

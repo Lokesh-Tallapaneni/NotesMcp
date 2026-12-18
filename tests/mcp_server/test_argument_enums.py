@@ -13,8 +13,8 @@ from tests.mcp_server._helpers import make_server, make_service
 CLOSED = {
     ("find_items", "order_by"): {"created", "updated", "due", "title"},
     ("find_items", "order"): {"asc", "desc"},
-    ("find_items", "remote"): {"auto", "off", "always"},
-    ("find_items", "sort"): {"best", "updated", "due"},
+    ("search_items", "remote"): {"auto", "off", "always"},
+    ("search_items", "sort"): {"best", "updated", "due"},
     ("get_agent_context", "bucket"): {
         "overdue",
         "due_today",
@@ -85,7 +85,7 @@ def test_the_link_type_names_match_the_link_types() -> None:
 @pytest.mark.parametrize(
     ("tool", "arguments", "field"),
     [
-        ("find_items", {"sort": "newest"}, "sort"),
+        ("search_items", {"q": "a", "sort": "newest"}, "sort"),
         ("create_item", {"title": "a", "priority": "p1"}, "priority"),
         ("summarize_items", {"group_by": ["colour"]}, "group_by"),
         ("receive_messages", {"wait_secs": 120}, "wait_secs"),

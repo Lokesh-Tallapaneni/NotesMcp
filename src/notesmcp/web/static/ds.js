@@ -226,12 +226,12 @@
     };
     return p;
   };
-  /* Pages of /queries/find-items for ``query`` (no limit or cursor in it), following next_cursor.
-     With ``keep``, rows it rejects are skipped and reading goes on until a page's worth is kept. */
-  NM.findItemsPager = function (query, pageSize, keep) {
-    var size = pageSize || 200;
+  /* Pages of /queries/find-items (or ``ask``, e.g. searchItems) for ``query`` (no limit or cursor in it),
+     following next_cursor. With ``keep``, rejected rows are skipped until a page's worth is kept. */
+  NM.findItemsPager = function (query, pageSize, keep, ask) {
+    var size = pageSize || 200, fetch = ask || NM.server.queries.findItems;
     function read(cursor, got) {
-      return NM.server.queries.findItems(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
+      return fetch(query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
         if (d.statuses) NM.seedStatuses(d.statuses);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.next_cursor || null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };

@@ -36,7 +36,7 @@ def _tag_names(client: TestClient) -> list[str]:  # noqa: F811
 
 def _hits(client: TestClient, text: str) -> set[str]:  # noqa: F811
     query = urlencode({"q": text, "limit": 50})
-    found = client.get(f"/api/v1/queries/find-items?{query}", headers=H).json()["items"]
+    found = client.get(f"/api/v1/queries/search?{query}", headers=H).json()["items"]
     return {item["title"] for item in found}
 
 

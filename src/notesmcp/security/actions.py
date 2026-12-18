@@ -164,6 +164,7 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "record_versions",
             "record_violations",
             "remote_image",
+            "search_items",
             "search_record_text",
             "serve_attachment",
             "summarize_items",

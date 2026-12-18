@@ -60,7 +60,7 @@ def _stale_page(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/search?q=zebra")
         expect(page.locator(HITS)).to_have_count(50)
         held: list[Any] = []
-        page.route("**/queries/find-items**", lambda route: held.append(route))
+        page.route("**/queries/search**", lambda route: held.append(route))
         page.get_by_role("button", name="Show more", exact=True).click()
         _wait_for(page, held, 1)
         page.fill("#q", "giraffe")

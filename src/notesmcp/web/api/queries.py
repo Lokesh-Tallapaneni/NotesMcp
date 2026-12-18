@@ -8,6 +8,7 @@ from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import Order, OrderBy, SearchSort, SummaryDimension
 from notesmcp.core.views import REVIEW_BUCKETS, ReviewBucket, TodayBucket
+from notesmcp.services import item_queries
 from notesmcp.services.agent_context import agent_context
 from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import RemoteMode, read_items
@@ -73,23 +74,18 @@ async def get_review(
     "/find-items",
     expose_as_mcp_tool=True,
     summary="Find items",
-    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "List or search items; use it for any list read. Archived and snoozed items are hidden "
+        "List items by filters; use it for any list read (search_items finds them by words). "
+        "Archived and snoozed items are hidden "
         "by default. Paging: call again with the same filters and cursor=next_cursor until "
         "next_cursor is null (stable while others edit). no_project=true is the inbox; "
         "tag_ids are ids from list_tags, tags are names; "
         "an unknown tag or project is not_found. compact=true returns short body previews. "
         "with_total=true adds `total`; with_status=true adds each task's status.\n"
-        "Three other modes, each used alone (mixing with other filters is a 422):\n"
+        "Two lookups, each used alone (mixing with filters is a 422):\n"
         "- ids: up to 100 items by id, in order; unknown ids are skipped\n"
         "- source + external_id: the local item for a provider id (github 'acme/web#501'); "
-        "empty when not synced\n"
-        "- q: full-text search (every word; `a OR b`, `NOT c`), best match first, with a "
-        "`snippet` per item, "
-        "`searched_sources`, `did_you_mean`, and `remote_hits` (unsynced provider results; "
-        "bring one in with import_item (full toolset only)). sort: rank, last edit or soonest "
-        "due (paging keeps it). No `total`."
+        "empty when not synced"
     ),
 )
 async def find_items(
@@ -122,13 +118,42 @@ async def find_items(
     pinned: bool | None = None,
     ids: list[str] | None = None,
     external_id: str | None = None,
-    q: str | None = None,
-    remote: RemoteMode = "auto",
-    sort: SearchSort = "best",
 ) -> ItemsListResponse:
-    """Filter items by the provided dimensions, or read them by ids, provider id or words (q)."""
+    """Filter items by the provided dimensions, or read them by ids or provider id."""
     params = {k: v for k, v in locals().items() if k != "svc"}
     return await serialize_item_rows(svc, await read_items(svc, params), compact)
+
+
+@router.get(
+    "/search",
+    expose_as_mcp_tool=True,
+    summary="Search items",
+    mcp_annotations={"openWorldHint": True},
+    mcp_description=(
+        "Find items by words in their title, body, tags or project: every word must match "
+        "(`a OR b`, `NOT c`; `#123` is an item number, `tag:x` and `is:open` narrow it), best "
+        "match first, with a `snippet` per item, `searched_sources` and `did_you_mean`. "
+        "remote: auto also asks the providers when nothing here matches, always asks them "
+        "anyway, off never; their unsynced results are `remote_hits` (bring one in with "
+        "import_item (full toolset only)). sort: best, updated (last edit) or due (soonest; "
+        "paging keeps it). Paging: cursor=next_cursor until it is null. No `total`."
+    ),
+)
+async def search_items(
+    svc: Agg,
+    q: str,
+    source: str | None = None,
+    limit: int = 100,
+    cursor: str | None = None,
+    remote: RemoteMode = "auto",
+    sort: SearchSort = "best",
+    compact: bool = False,
+) -> ItemsListResponse:
+    """Items matching the words ``q``, best match first, a page at a time."""
+    found = await item_queries.search_items(
+        svc, text=q, limit=limit, cursor=cursor, source=source, remote=remote, sort=sort
+    )
+    return await serialize_item_rows(svc, found, compact)
 
 
 @router.get(

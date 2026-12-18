@@ -116,7 +116,7 @@
   var FILTER_PAUSE_MS = 150, filterTimer = null;
   function filterList() {
     var q = state.q.trim();
-    pager = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200) : archive;
+    pager = q ? NM.findItemsPager("compact=true&remote=off&q=" + encodeURIComponent("is:archived " + q), 200, null, NM.server.queries.searchItems) : archive;
     if (pager === archive) { state.items = archive.items; render(); return; }
     var mine = pager;
     host.classList.add("is-searching");

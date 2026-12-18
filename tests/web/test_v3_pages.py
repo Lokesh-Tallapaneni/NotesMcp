@@ -261,9 +261,9 @@ def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  #
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
-    hits = client.get("/api/v1/queries/find-items?q=roadmap&limit=10").json()["items"]
+    hits = client.get("/api/v1/queries/search?q=roadmap&limit=10").json()["items"]
     assert hits and "[roadmap]" in hits[0]["snippet"].lower()
-    miss = client.get("/api/v1/queries/find-items?q=zzzzqqq&limit=10").json()
+    miss = client.get("/api/v1/queries/search?q=zzzzqqq&limit=10").json()
     assert miss["items"] == []
 
 

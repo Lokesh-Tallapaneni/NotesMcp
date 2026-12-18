@@ -35,6 +35,7 @@ CASES = [
     ("saved_views", "/api/v1/saved-views?scope=tasks"),
     ("queries_stats", "/api/v1/queries/stats"),
     ("find_items_page1_limit5", "/api/v1/queries/find-items?limit=5"),
+    ("search_no_hits", "/api/v1/queries/search?q=zzzqqx&remote=off"),
     ("inbox_changes", "/api/v1/changes?review=pending"),
     ("activity_feed", "/api/v1/changes?days=30"),
     ("settings_appearance", "/api/v1/settings/appearance"),
@@ -58,7 +59,16 @@ MAPS = {
     "by_tag",
 }
 # Fields a route only sends when it has something to say.
-OPTIONAL = {"next_cursor", "total", "error", "last_error", "warnings", "snippet"}
+OPTIONAL = {
+    "next_cursor",
+    "total",
+    "error",
+    "last_error",
+    "warnings",
+    "snippet",
+    "did_you_mean",
+    "did_you_mean_count",
+}
 
 
 @pytest.fixture(scope="module")

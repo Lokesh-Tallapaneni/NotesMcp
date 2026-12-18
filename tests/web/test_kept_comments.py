@@ -137,7 +137,7 @@ def test_a_mention_in_a_kept_comment_finds_the_item(client: TestClient) -> None:
     cid = _comment(client, path, json={"body": "Ask @[Mira](person:mira)"}, headers=H).json()["id"]
 
     def found() -> list[str]:
-        r = client.get("/api/v1/queries/find-items?q=mention:mira", headers=H).json()
+        r = client.get("/api/v1/queries/search?q=mention:mira", headers=H).json()
         return [i["id"] for i in r["items"]]
 
     assert found() == [item]

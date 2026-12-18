@@ -28,14 +28,14 @@ DESTRUCTIVE = (
     "write_record",
 )
 READ_ONLY = ("find_records",)
-# Tools that reach a provider: find_items text search asks providers live, get_agent_context
+# Tools that reach a provider: search_items asks providers live, get_agent_context
 # starts stale syncs, get_source(live=true) pings the provider. get_health only reads cached
 # state, so it stays closed-world.
 OPEN_WORLD = (
     "sync_sources",
     "import_item",
     "create_comment",
-    "find_items",
+    "search_items",
     "get_agent_context",
     "get_source",
 )

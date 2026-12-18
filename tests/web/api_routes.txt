@@ -74,6 +74,7 @@ GET /api/v1/projects/{project_id}/updates
 GET /api/v1/queries/agent-context
 GET /api/v1/queries/find-items
 GET /api/v1/queries/review
+GET /api/v1/queries/search
 GET /api/v1/queries/stats
 GET /api/v1/queries/summarize
 GET /api/v1/record-history/failures

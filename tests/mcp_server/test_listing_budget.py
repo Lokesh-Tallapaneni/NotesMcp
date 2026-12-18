@@ -25,8 +25,11 @@ from tests.mcp_server._helpers import make_server, make_service
 # and to 100,300 when get_health and check_source_health folded into list_sources and get_source,
 # and to 99,100 when drain_messages folded into receive_messages (98,683 measured),
 # and down to 96,400 when the record link and comment tools and archive_project folded into
-# create_link, delete_link, create_comment and update_project (95,999 measured).
-LISTING_MAX_CHARS = 96_400
+# create_link, delete_link, create_comment and update_project (95,999 measured),
+# and to 101,700 when text search left find_items for its own search_items: find_items went
+# from 7,558 to 7,170 and search_items is 5,746, 4,462 of it the item list output schema the
+# two share (101,269 measured).
+LISTING_MAX_CHARS = 101_700
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -83,7 +86,8 @@ TOOL_MAX_CHARS = {
     "delete_link": 750,  # link_type is an enum
     "delete_tag": 700,
     "duplicate_item": 2_950,
-    "find_items": 7_950,
+    "find_items": 7_550,
+    "search_items": 6_050,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
     "get_agent_context": 6_300,

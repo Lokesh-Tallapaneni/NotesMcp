@@ -176,10 +176,11 @@
     },
     queries: {
       findItems: function (queryString) { return get("/queries/find-items?" + queryString); },
+      searchItems: function (queryString) { return get("/queries/search?" + queryString); },
       /* ``page``: {sort: "best" | "updated" | "due", cursor} for the search page's own order and its next page. */
       search: function (text, limit, remote, compact, page) {
         page = page || {};
-        return withQuery("/queries/find-items", { q: text, limit: limit, remote: remote, compact: compact ? true : null, sort: page.sort && page.sort !== "best" ? page.sort : null, cursor: page.cursor || null });
+        return withQuery("/queries/search", { q: text, limit: limit, remote: remote, compact: compact ? true : null, sort: page.sort && page.sort !== "best" ? page.sort : null, cursor: page.cursor || null });
       },
       stats: function (days) { return get("/queries/stats" + (days === undefined ? "" : "?days=" + days)); },
       summarize: function (params) { return withQuery("/queries/summarize", params); },

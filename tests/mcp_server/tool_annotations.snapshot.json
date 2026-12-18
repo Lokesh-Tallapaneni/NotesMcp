@@ -87,7 +87,7 @@
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": true
+    "openWorldHint": false
   },
   "find_records": {
     "readOnlyHint": true,
@@ -232,6 +232,12 @@
     "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
+  },
+  "search_items": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
   },
   "send_message": {
     "readOnlyHint": false,

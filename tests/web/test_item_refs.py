@@ -11,7 +11,7 @@ from notesmcp.registry import lookup
 
 
 def _find(client: TestClient, q: str) -> list[str]:
-    body = client.get("/api/v1/queries/find-items", params={"q": q}).json()
+    body = client.get("/api/v1/queries/search", params={"q": q}).json()
     return [str(i["id"]) for i in body["items"]]
 
 

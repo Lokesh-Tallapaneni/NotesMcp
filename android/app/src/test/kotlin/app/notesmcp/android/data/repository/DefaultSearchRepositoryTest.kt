@@ -125,7 +125,7 @@ class DefaultSearchRepositoryTest {
     fun `an empty search carries the spelling the server suggests and how many it finds`() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.path.orEmpty().contains("find-items")) {
+                if (request.path.orEmpty().contains("queries/search")) {
                     MockResponse().setBody("""{"items":[],"did_you_mean":"osprey","did_you_mean_count":2}""")
                 } else {
                     MockResponse().setBody("""{"items":[]}""")

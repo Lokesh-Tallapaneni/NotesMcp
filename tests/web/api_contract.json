@@ -923,10 +923,7 @@
     "query:order_by",
     "query:pinned",
     "query:project_id",
-    "query:q",
     "query:ready_only",
-    "query:remote",
-    "query:sort",
     "query:source",
     "query:tag_ids",
     "query:tags",
@@ -966,6 +963,31 @@
     "still_open",
     "totals",
     "truncated"
+   ]
+  },
+  "GET /api/v1/queries/search": {
+   "params": [
+    "query:compact",
+    "query:cursor",
+    "query:limit",
+    "query:q*",
+    "query:remote",
+    "query:sort",
+    "query:source"
+   ],
+   "body": [],
+   "response": [
+    "did_you_mean",
+    "did_you_mean_count",
+    "hidden_matches",
+    "items",
+    "limit",
+    "next_cursor",
+    "remote_hits",
+    "remote_status",
+    "searched_sources",
+    "statuses",
+    "total"
    ]
   },
   "GET /api/v1/queries/stats": {
@@ -3297,6 +3319,7 @@
   "receive_messages",
   "register_agent",
   "rename_tag",
+  "search_items",
   "send_message",
   "summarize_items",
   "sync_sources",

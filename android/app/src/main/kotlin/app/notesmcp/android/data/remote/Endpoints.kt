@@ -36,6 +36,7 @@ internal object Endpoints {
     const val ARCHIVE = "$API/archive"
 
     const val FIND_ITEMS = "$API/queries/find-items"
+    const val SEARCH_ITEMS = "$API/queries/search"
     const val STATS = "$API/queries/stats"
 
     const val AGENT_CONNECTED_KEYS = "$API/api-keys/connected"

@@ -152,7 +152,7 @@ def test_archived_at_is_set_on_archiving_kept_while_archived_and_cleared_on_rest
 
     def archived_at() -> str | None:
         rows = client.get(
-            "/api/v1/queries/find-items?compact=true&remote=off&q=is:archived%20Dated", headers=H
+            "/api/v1/queries/search?compact=true&remote=off&q=is:archived%20Dated", headers=H
         ).json()["items"]
         return rows[0]["archived_at"] if rows else None
 

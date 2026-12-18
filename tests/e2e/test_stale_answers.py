@@ -195,7 +195,7 @@ def _search_twice(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.route("**/api/v1/queries/find-items*", handler)
+        page.route("**/api/v1/queries/search*", handler)
         page.goto(seeded.base_url + "/search?q=alpha")
         page.wait_for_timeout(600)
         page.fill("#q", "beta")
