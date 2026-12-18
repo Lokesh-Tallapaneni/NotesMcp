@@ -31,16 +31,17 @@ DESTRUCTIVE = (
 )
 READ_ONLY = ("find_records",)
 # Tools that reach a provider: find_items text search asks providers live, get_agent_context
-# starts stale syncs. get_health only reads cached state, so it stays closed-world.
+# starts stale syncs, get_source(live=true) pings the provider. get_health only reads cached
+# state, so it stays closed-world.
 OPEN_WORLD = (
     "sync_sources",
     "import_item",
     "create_comment",
     "find_items",
     "get_agent_context",
-    "check_source_health",
+    "get_source",
 )
-CLOSED_WORLD = ("get_health",)
+CLOSED_WORLD = ("list_sources",)
 
 
 @pytest.fixture

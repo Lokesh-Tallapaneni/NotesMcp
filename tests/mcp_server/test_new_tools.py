@@ -120,8 +120,8 @@ async def test_sync_all_returns_results_dict() -> None:
 async def test_source_health_check_local_is_healthy() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "check_source_health", name="local")
-    assert out["healthy"] is True
+    out = await mcp_call(server, "get_source", name="local", live=True)
+    assert out["live"]["healthy"] is True
 
 
 @pytest.mark.asyncio

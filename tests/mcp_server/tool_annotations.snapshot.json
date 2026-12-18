@@ -29,12 +29,6 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
-  "check_source_health": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": true
-  },
   "comment_record": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -137,12 +131,6 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
-  "get_health": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "get_item": {
     "readOnlyHint": true,
     "destructiveHint": false,
@@ -177,7 +165,7 @@
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": true
   },
   "import_item": {
     "readOnlyHint": false,

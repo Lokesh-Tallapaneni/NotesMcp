@@ -172,10 +172,10 @@ async def test_a_source_health_ping_needs_admin_but_summary_and_status_do_not(
     server, svc = live
     key = await ak.mint(svc.cache, label="reader", scope="read")
     headers = {"X-NotesMCP-API-Key": key.token}
-    health = await server.get("/api/v1/sources/local/health", headers=headers)
+    health = await server.get("/api/v1/sources/local?live=true", headers=headers)
     assert health.status_code == 403, health.text
     assert (await server.get("/api/v1/sources", headers=headers)).status_code == 200
     status = await server.get("/api/v1/sources/local", headers=headers)
     assert status.status_code == 200, status.text
-    over_mcp = await _call(server, key.token, "check_source_health", {"name": "local"})
+    over_mcp = await _call(server, key.token, "get_source", {"name": "local", "live": True})
     assert over_mcp.get("isError") is True

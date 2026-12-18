@@ -276,12 +276,14 @@ async def test_agent_broadcast_rejects_an_empty_body() -> None:
 # --- health ---------------------------------------------------------------------------------
 
 
-async def test_health_reports_database_and_sources() -> None:
+async def test_list_sources_reports_the_database_and_the_server() -> None:
+    # get_health and check_source_health folded into list_sources and get_source(live=true).
     server = await make_server(await make_service())
-    out = await mcp_call(server, "get_health")
-    assert out["database"] == "ok"
-    assert out["status"] in {"ready", "degraded"}
-    assert out["not_configured"] == []
+    names = await list_tool_names(server)
+    assert "get_health" not in names and "check_source_health" not in names
+    out = await mcp_call(server, "list_sources")
+    assert out["database"] == "ok" and len(out["instance_id"]) > 8
+    assert [s["name"] for s in out["items"]] == ["local"]
 
 
 async def test_get_comments_tool_reads_a_local_items_kept_thread() -> None:

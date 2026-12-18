@@ -1,7 +1,9 @@
 """Sources: list them, read one, ping one, sync, and the remote attachment proxy.
 
-* ``GET /api/v1/sources`` lists every source; ``GET /api/v1/sources/{name}`` is one source's
-  snapshot from the cache; ``GET /api/v1/sources/{name}/health`` pings its provider.
+* ``GET /api/v1/sources`` lists every source with the database's state and this server's id;
+  ``GET /api/v1/sources/{name}`` is one source's snapshot from the cache, and with ``live=true``
+  also pings its provider (admin key).
+* ``GET /api/v1/health`` is the HTTP-only health summary the Android app polls.
 * ``POST /api/v1/sources/sync`` syncs every source, or the one named in ``source``.
 * ``/api/v1/sources/{name}/attachment/{id}`` serves a provider's attachment (embedded Azure
   images).
@@ -17,6 +19,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
@@ -46,15 +49,8 @@ routers = (router, health_router)
 # --- Browser / dashboard helpers -------------------------------------------
 
 
-@health_router.get(
-    "",
-    expose_as_mcp_tool=True,
-    summary="Server health",
-    mcp_description=(
-        "Server health: database, each source's state, sources missing credentials, and "
-        "instance_id (the same value means the same server)."
-    ),
-)
+# Agents read the same facts from list_sources.
+@health_router.get("", summary="Server health")
 async def get_health(agg: Agg) -> HealthResponse:
     """Database and per-source health."""
     report = asdict(await service.health_report(agg))
@@ -140,17 +136,21 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     summary="List sources",
     mcp_description=(
         "Configured sources: every source with counts, last sync age and state (ok, stale, "
-        "failing, never_synced, not_configured)."
+        "failing, never_synced, not_configured), plus the database's state and instance_id "
+        "(the same value means the same server)."
     ),
 )
 async def list_sources(agg: Agg) -> SourcesListResponse:
-    """Every configured source as a card."""
+    """Every configured source as a card, the database's state and this server's id."""
+    database = await service.database_state(agg)
     cards = await agg.list_sources()
     return SourcesListResponse(
         items=[serialize_source_card(c) for c in cards],
         next_cursor=None,
         limit=len(cards),
         total=len(cards),
+        database=database,
+        instance_id=await service.instance_id(agg),
     )
 
 
@@ -158,35 +158,30 @@ async def list_sources(agg: Agg) -> SourcesListResponse:
     "/{name}",
     expose_as_mcp_tool=True,
     summary="Get a source",
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "One source's snapshot: cache counts, last sync and state, without calling the provider."
+        "One source's snapshot: cache counts, last sync and state. live=true also pings the "
+        "provider and answers `live` {healthy, latency_ms, exc_class, warnings} (admin key)."
     ),
 )
-async def get_source(agg: Agg, name: str) -> SourceStatusResponse:
-    """One source's status from the cache."""
+async def get_source(agg: Agg, name: str, live: bool = False) -> SourceStatusResponse:
+    """One source's status from the cache, and with ``live`` a ping of its provider."""
+    if live:
+        require_scope("admin")  # a live ping calls the provider, the same bar as sync
     service.require_known_source(agg, name)
-    return serialize_source_status(await agg.source_status(name))
-
-
-@router.get(
-    "/{name}/health",
-    expose_as_mcp_tool=True,
-    summary="Check a source's health",
-    mcp_annotations={"openWorldHint": True},
-    mcp_description="A live API ping of one source (needs an admin key).",
-    dependencies=[needs_scope("admin")],
-)
-async def check_source_health(agg: Agg, name: str) -> HealthCheckResponse:
-    """Ping the provider behind one source."""
-    # A live provider ping behind a GET: the same bar as sync (checked here, not as a route
-    # dependency, so MCP callers are covered too).
-    service.require_known_source(agg, name)
+    status = serialize_source_status(await agg.source_status(name))
+    if not live:
+        return status
     hc = await agg.source_health_check(name)
-    return HealthCheckResponse(
-        healthy=hc.healthy,
-        latency_ms=hc.latency_ms,
-        exc_class=hc.exc_class,
-        warnings=list(hc.warnings),
+    return status.model_copy(
+        update={
+            "live": HealthCheckResponse(
+                healthy=hc.healthy,
+                latency_ms=hc.latency_ms,
+                exc_class=hc.exc_class,
+                warnings=list(hc.warnings),
+            )
+        }
     )
 
 
@@ -196,9 +191,9 @@ async def check_source_health(agg: Agg, name: str) -> HealthCheckResponse:
     summary="Sync sources",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Sync every remote source (default) or the one named. A sync longer than about a "
-        "second continues in the background with outcome 'running' (wait=false returns that "
-        "at once); follow it with get_source."
+        "Sync every remote source (default) or the one named (admin key). A sync longer than "
+        "about a second continues in the background with outcome 'running' (wait=false "
+        "returns that at once); follow it with get_source."
     ),
     dependencies=[needs_scope("admin")],
 )

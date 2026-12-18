@@ -8,6 +8,15 @@ from notesmcp.web.schemas._base import IsoDatetimeOpt, WireModel
 from notesmcp.web.schemas.common import PageFields
 
 
+class HealthCheckResponse(WireModel):
+    """Live health-check result for one source."""
+
+    healthy: bool
+    latency_ms: int
+    exc_class: str | None
+    warnings: list[str] = Field(default=[])
+
+
 class SourceStatusResponse(WireModel):
     """Per-source diagnostic snapshot (source_status endpoint + backend_sync_status)."""
 
@@ -19,6 +28,8 @@ class SourceStatusResponse(WireModel):
     error: str | None
     next_retry_after: IsoDatetimeOpt
     warnings: list[str] = Field(default=[])
+    # get_source(live=true) only: the provider ping.
+    live: HealthCheckResponse | None = None
 
 
 class SourceCardResponse(WireModel):
@@ -50,17 +61,12 @@ class SyncResultResponse(WireModel):
     error: str | None
 
 
-class HealthCheckResponse(WireModel):
-    """Live health-check result for one source."""
-
-    healthy: bool
-    latency_ms: int
-    exc_class: str | None
-    warnings: list[str] = Field(default=[])
-
-
 class SourcesListResponse(PageFields):
     items: list[SourceCardResponse]
+    # "ok" once the database answered; an unreachable one fails the call.
+    database: str
+    # Stable random id of this server; unchanged by restarts, upgrades and a new address.
+    instance_id: str
 
 
 class SyncResultsMapResponse(WireModel):

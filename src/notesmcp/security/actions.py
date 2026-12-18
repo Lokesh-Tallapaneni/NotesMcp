@@ -57,7 +57,6 @@ SERVER_WIDE: Final[frozenset[str]] = frozenset(
         "accept_change",
         "api_connected_keys",
         "api_sync_rules",
-        "check_source_health",
         "create_view",
         "delete_for_good",
         "delete_view",

@@ -106,7 +106,6 @@ GET /api/v1/sources
 GET /api/v1/sources/sync-rules
 GET /api/v1/sources/{name}
 GET /api/v1/sources/{name}/attachment/{attachment_id}
-GET /api/v1/sources/{name}/health
 GET /api/v1/tags
 GET /api/v1/tasks/by-project
 GET /api/v1/tasks/statuses

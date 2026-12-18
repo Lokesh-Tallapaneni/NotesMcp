@@ -21,8 +21,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # shared page envelope (items, next_cursor, limit, total) like every other list, and to 105,400
 # when closed value sets became enums (the prose lists they replaced were shorter than the enums),
 # and down to 102,700 when get_today folded into get_agent_context (102,244 measured),
-# and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067).
-LISTING_MAX_CHARS = 101_500
+# and to 101,500 when get_stats folded into summarize_items' day dimensions (101,067),
+# and to 100,300 when get_health and check_source_health folded into list_sources and get_source.
+LISTING_MAX_CHARS = 100_300
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -72,7 +73,6 @@ TOOL_MAX_CHARS = {
     "broadcast_message": 950,
     "bulk_records": 3_000,
     "bulk_update_items": 5_000,
-    "check_source_health": 900,
     "comment_record": 1_250,
     "create_comment": 1_300,
     "create_dependency": 1_100,
@@ -91,13 +91,12 @@ TOOL_MAX_CHARS = {
     "find_records": 2_500,
     "get_agent_context": 6_300,
     "get_current_agent": 900,
-    "get_health": 1_100,
     "get_item": 5_850,
     "get_item_relationships": 2_700,
     "get_project": 1_050,
     "get_record_type": 1_650,
     "get_review": 3_800,
-    "get_source": 1_300,
+    "get_source": 1_900,  # live=true took check_source_health's ping
     "import_item": 2_650,
     "link_record": 1_000,
     "list_activity": 3_050,  # the change log with item, review and day filters
@@ -107,7 +106,7 @@ TOOL_MAX_CHARS = {
     "list_messages": 1_650,
     "list_projects": 1_600,
     "list_record_types": 1_500,  # the page envelope
-    "list_sources": 1_700,  # the page envelope
+    "list_sources": 1_950,  # the page envelope, database and instance_id (from get_health)
     "list_tags": 1_250,
     "merge_tags": 850,
     "receive_messages": 1_700,

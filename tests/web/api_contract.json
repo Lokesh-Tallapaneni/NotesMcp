@@ -1301,6 +1301,8 @@
    "params": [],
    "body": [],
    "response": [
+    "database",
+    "instance_id",
     "items",
     "limit",
     "next_cursor",
@@ -1319,13 +1321,15 @@
   },
   "GET /api/v1/sources/{name}": {
    "params": [
-    "path:name*"
+    "path:name*",
+    "query:live"
    ],
    "body": [],
    "response": [
     "error",
     "items_total",
     "last_sync_at",
+    "live",
     "name",
     "next_retry_after",
     "ratelimit_remaining",
@@ -1340,18 +1344,6 @@
    ],
    "body": [],
    "response": []
-  },
-  "GET /api/v1/sources/{name}/health": {
-   "params": [
-    "path:name*"
-   ],
-   "body": [],
-   "response": [
-    "exc_class",
-    "healthy",
-    "latency_ms",
-    "warnings"
-   ]
   },
   "GET /api/v1/tags": {
    "params": [
@@ -3352,7 +3344,6 @@
   "broadcast_message",
   "bulk_records",
   "bulk_update_items",
-  "check_source_health",
   "comment_record",
   "create_comment",
   "create_dependency",
@@ -3370,7 +3361,6 @@
   "find_records",
   "get_agent_context",
   "get_current_agent",
-  "get_health",
   "get_item",
   "get_item_relationships",
   "get_project",

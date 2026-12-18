@@ -111,8 +111,8 @@ class _ApiRateLimit(RateLimitMiddleware):
 
 
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
-    # A live health ping calls the provider: 30/min per client stops a scripted loop.
-    f"{API_PREFIX}/sources/{{name}}/health": FixedWindow(limit=30, window=60),
+    # get_source(live=true) pings the provider: 30/min per client stops a scripted loop.
+    f"{API_PREFIX}/sources/{{name}}": FixedWindow(limit=30, window=60),
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
     # steady-state rate is what pins the ceiling.
