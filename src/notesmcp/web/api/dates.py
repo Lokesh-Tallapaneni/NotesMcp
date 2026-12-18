@@ -1,4 +1,4 @@
-"""Date helpers for the web UI."""
+"""Date helpers for the web UI and the phone: a page read model under the UI prefix."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import DateParseResponse
 
 router = APIRouter(prefix="/dates", tags=["dates"])
+routers = ()
+ui_routers = (router,)
 
 
 @router.get("/parse")
@@ -37,4 +39,4 @@ async def parse_date(svc: Agg, text: str = "") -> DateParseResponse:
     )
 
 
-__all__ = ["router"]
+__all__ = ["router", "routers", "ui_routers"]

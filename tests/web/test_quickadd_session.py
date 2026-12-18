@@ -27,7 +27,7 @@ NM.api = function (path, opts) {
   var body = opts && opts.body;
   server.calls.push({ path: path, body: body });
   var wait = function (fn) { return new Promise(function (res, rej) { setTimeout(function () { try { res(fn()); } catch (e) { rej(e); } }, server.latency); }); };
-  if (path.indexOf("/api/v1/dates/parse") === 0) {
+  if (path.indexOf("/api/ui/dates/parse") === 0) {
     return wait(function () { if (!server.dateOk) { var e = new Error("text: not a date"); e.status = 422; throw e; } return { iso: "2026-11-27T09:00:00+00:00" }; });
   }
   if (path === "/api/v1/items") {
@@ -137,7 +137,7 @@ def test_s06_a_dated_tagged_prioritised_capture_is_one_request() -> None:
       var qa = NM.quickAdd.session();
       await qa.submit("Call Sam fri #payments !high");
       var c = creates()[0].body;
-      return { creates: creates().length, other: server.calls.filter(function (x) { return x.path !== "/api/v1/items" && x.path.indexOf("/api/v1/dates/parse") !== 0; }).length, body: c };
+      return { creates: creates().length, other: server.calls.filter(function (x) { return x.path !== "/api/v1/items" && x.path.indexOf("/api/ui/dates/parse") !== 0; }).length, body: c };
     """)
     assert out["creates"] == 1 and out["other"] == 0
     body = out["body"]

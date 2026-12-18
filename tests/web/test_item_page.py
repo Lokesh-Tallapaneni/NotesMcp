@@ -117,14 +117,14 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
     b = client.post("/api/v1/items", json={"title": "B", "is_task": True}).json()["id"]
     client.patch(f"/api/v1/items/{a}", json={"parent_id": epic})
     client.post("/api/v1/dependencies", json={"blocker_id": a, "blocked_id": b})
-    data = client.get("/api/v1/graph").json()
+    data = client.get("/api/ui/graph").json()
     nodes = {n["title"]: n for n in data["items"]}
     assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
     assert [a, b] in data["blocks"]
 
 
 def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
-    assert client.get("/api/v1/graph").json() == {
+    assert client.get("/api/ui/graph").json() == {
         "items": [],
         "blocks": [],
         "next_cursor": None,
@@ -157,7 +157,7 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
 def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
     client.post("/api/v1/items", json={"title": "Do it", "is_task": True})
     client.post("/api/v1/items", json={"title": "Write it", "is_task": False})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
+    nodes = {n["title"]: n for n in client.get("/api/ui/graph").json()["items"]}
     assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False
 
 
@@ -167,7 +167,7 @@ def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # no
         "/api/v1/items", json={"title": "In", "is_task": True, "project_id": proj}
     ).json()["id"]
     client.post("/api/v1/items", json={"title": "Out", "is_task": True})
-    nodes = {n["title"]: n for n in client.get("/api/v1/graph").json()["items"]}
+    nodes = {n["title"]: n for n in client.get("/api/ui/graph").json()["items"]}
     assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
     assert nodes["Out"]["project_id"] is None
 

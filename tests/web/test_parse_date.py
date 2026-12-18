@@ -1,4 +1,4 @@
-"""GET /api/v1/dates/parse: the date picker's plain-words preview."""
+"""GET /api/ui/dates/parse: the date picker's plain-words preview."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from tests.web.conftest import client  # noqa: F401
 
 
 def _parse(client: TestClient, text: str) -> dict:  # noqa: F811
-    response = client.get("/api/v1/dates/parse", params={"text": text})
+    response = client.get("/api/ui/dates/parse", params={"text": text})
     assert response.status_code == 200, response.text
     return response.json()
 
 
 def _refused(client: TestClient, text: str) -> dict:  # noqa: F811
-    response = client.get("/api/v1/dates/parse", params={"text": text})
+    response = client.get("/api/ui/dates/parse", params={"text": text})
     assert response.status_code == 422, response.text
     return response.json()["details"]
 

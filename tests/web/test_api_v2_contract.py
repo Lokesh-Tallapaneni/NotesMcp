@@ -22,6 +22,7 @@ from tests.web.conftest import _build_aggregator
 
 H = {"X-Requested-With": "NotesMCP"}
 API = "/api/v1"
+UI_PREFIX = "/api/ui"
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32).decode()
 
 
@@ -75,7 +76,7 @@ def test_a_wrong_json_type_names_the_field_in_details(client: TestClient) -> Non
 
 
 def test_an_unreadable_date_is_a_422_not_a_200(client: TestClient) -> None:
-    response = client.get(f"{API}/dates/parse", params={"text": "zzz qqq"}, headers=H)
+    response = client.get(f"{UI_PREFIX}/dates/parse", params={"text": "zzz qqq"}, headers=H)
     assert response.status_code == 422
     assert response.json()["details"]["field"] == "text"
 

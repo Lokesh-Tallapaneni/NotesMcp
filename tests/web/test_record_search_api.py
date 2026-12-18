@@ -44,7 +44,7 @@ def _world(client: TestClient) -> dict[str, str]:  # noqa: F811
 
 def _search(client: TestClient, q: str, **extra: Any) -> dict[str, Any]:  # noqa: F811
     query = "&".join([f"q={q}", *(f"{k}={v}" for k, v in extra.items())])
-    return dict(client.get(f"/api/v1/record-search?{query}", headers=H).json())
+    return dict(client.get(f"/api/ui/record-search?{query}", headers=H).json())
 
 
 def test_a_search_finds_records_in_any_project_by_their_text(client: TestClient) -> None:  # noqa: F811

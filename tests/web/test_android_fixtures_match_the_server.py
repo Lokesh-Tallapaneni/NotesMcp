@@ -236,7 +236,7 @@ def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
         json={"title": "Late", "is_task": True, "project_id": project, "due": "2020-01-02"},
         headers=H,
     )
-    live = client.get("/api/v1/tasks/by-project", headers=H).json()
+    live = client.get("/api/ui/tasks/by-project", headers=H).json()
     recorded = json.loads((FIXTURES / "tasks_by_project.json").read_text(encoding="utf-8"))
     # "projects" and "health" are keyed by project id; one recorded project is held against Dated.
     one = next(iter(recorded["projects"].values()))

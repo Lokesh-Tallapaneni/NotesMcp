@@ -102,4 +102,4 @@ def test_the_readme_names_every_credential_variable_of_every_source() -> None:
 
 
 def test_the_readme_says_records_turn_up_on_the_search_page() -> None:
-    assert "/api/v1/record-search" in README and "search page" in README
+    assert "/api/ui/record-search" in README and "search page" in README

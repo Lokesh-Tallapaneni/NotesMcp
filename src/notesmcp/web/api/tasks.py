@@ -11,13 +11,12 @@ from notesmcp.web.schemas import (
     TasksViewResponse,
 )
 
-router = APIRouter(prefix="/tasks", tags=["tasks"])
 ui_router = APIRouter(prefix="/tasks", tags=["tasks"])
-routers = (router,)
+routers = ()
 ui_routers = (ui_router,)
 
 
-@router.get("/by-project")
+@ui_router.get("/by-project")
 async def api_tasks_by_project(agg: Agg) -> TasksByProjectResponse:
     """Open, overdue, waiting and dated task counts and the next due task, per project."""
     return TasksByProjectResponse.model_validate(await tasks_service.tasks_by_project(agg))
@@ -64,4 +63,4 @@ async def api_tasks_view(
     return TasksViewResponse.model_validate(page)
 
 
-__all__ = ["router", "routers", "ui_router", "ui_routers"]
+__all__ = ["routers", "ui_router", "ui_routers"]

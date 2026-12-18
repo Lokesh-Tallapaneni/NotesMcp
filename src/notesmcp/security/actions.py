@@ -134,8 +134,6 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
     "read": frozenset(
         {
             "api_events",
-            "api_graph_view",
-            "api_tasks_by_project",
             "find_items",
             "find_records",
             "get_agent_context",
@@ -157,13 +155,11 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "list_record_types",
             "list_tags",
             "list_updates",
-            "parse_date",
             "record_failures",
             "record_versions",
             "record_violations",
             "remote_image",
             "search_items",
-            "search_record_text",
             "serve_attachment",
             "summarize_items",
         }

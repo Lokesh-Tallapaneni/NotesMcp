@@ -361,9 +361,9 @@ class ReadRepositoryTest {
 
     @Test
     fun theSavedTreeReadsEveryPageOfTheGraph() = runBlocking {
-        exact["/api/v1/graph?limit=2000"] =
+        exact["/api/ui/graph?limit=2000"] =
             ok("""{"items":[{"id":"a","title":"A","status":"open"}],"blocks":[],"next_cursor":"g2"}""")
-        exact["/api/v1/graph?limit=2000&cursor=g2"] =
+        exact["/api/ui/graph?limit=2000&cursor=g2"] =
             ok("""{"items":[{"id":"b","title":"B","status":"open"}],"blocks":[["a","b"]],"next_cursor":null}""")
         assertTrue(reads.graph().refresh() is AppResult.Success)
         val graph = reads.graph().observe().first()?.value!!

@@ -69,7 +69,7 @@ def _timed(client: TestClient, path: str) -> tuple[float, int, str]:
         "/api/v1/queries/stats",
         "/api/ui/tasks/view",
         "/api/ui/today/view",
-        "/api/v1/graph",
+        "/api/ui/graph",
         "/api/ui/nav/counts",
     ],
 )

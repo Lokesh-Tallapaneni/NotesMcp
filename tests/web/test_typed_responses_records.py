@@ -47,7 +47,12 @@ def names(spec: dict[str, Any], path: str, method: str = "get", prefix: str = AP
 
 def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     assert names(spec, "/record-types/overview", prefix=UI_PREFIX) == {"projects"}
-    assert names(spec, "/record-search") == {"items", "next_cursor", "limit", "total"}
+    assert names(spec, "/record-search", prefix=UI_PREFIX) == {
+        "items",
+        "next_cursor",
+        "limit",
+        "total",
+    }
     assert names(spec, "/records/find", "post") == {
         "items",
         "next_cursor",
@@ -70,7 +75,7 @@ def test_record_reads_name_their_envelopes(spec: dict[str, Any]) -> None:
     hit = fields(
         spec,
         list_item(
-            spec, fields(spec, response_schema(spec, f"{API}/record-search", "get"))["items"]
+            spec, fields(spec, response_schema(spec, f"{UI_PREFIX}/record-search", "get"))["items"]
         ),
     )
     assert set(hit) == {"id", "title", "type", "project"}
@@ -132,7 +137,7 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         f"{API}/records/find", json={"project_id": project, "type_name": "Company"}, headers=H
     ).json()
     assert found["total"] == 1 and found["items"][0]["name"] == "Google"
-    hits = client.get(f"{API}/record-search?q=Goo", headers=H).json()
+    hits = client.get(f"{UI_PREFIX}/record-search?q=Goo", headers=H).json()
     assert hits["items"][0]["type"] == "Company"
     types = client.get(f"{API}/record-types?project_id={project}", headers=H).json()
     assert types["items"][0]["name"] == "Company"

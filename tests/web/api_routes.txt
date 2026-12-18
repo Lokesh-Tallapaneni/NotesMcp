@@ -28,6 +28,8 @@ GET /api/ui/agent-groups/view
 GET /api/ui/agent-groups/{group_id}/view
 GET /api/ui/agents/view
 GET /api/ui/agents/{agent_id}/view
+GET /api/ui/dates/parse
+GET /api/ui/graph
 GET /api/ui/items/{item_id}/view
 GET /api/ui/map
 GET /api/ui/map/clusters
@@ -35,7 +37,9 @@ GET /api/ui/nav/about
 GET /api/ui/nav/counts
 GET /api/ui/palette
 GET /api/ui/projects/{project_id}/view
+GET /api/ui/record-search
 GET /api/ui/record-types/overview
+GET /api/ui/tasks/by-project
 GET /api/ui/tasks/view
 GET /api/ui/today/close
 GET /api/ui/today/view
@@ -52,10 +56,8 @@ GET /api/v1/agents/{agent_id}
 GET /api/v1/api-keys/connected
 GET /api/v1/attachments/{attachment_id}/file
 GET /api/v1/changes
-GET /api/v1/dates/parse
 GET /api/v1/events
 GET /api/v1/export
-GET /api/v1/graph
 GET /api/v1/health
 GET /api/v1/items/{item_id}
 GET /api/v1/items/{item_id}/attachments
@@ -80,7 +82,6 @@ GET /api/v1/queries/summarize
 GET /api/v1/record-history/failures
 GET /api/v1/record-history/versions
 GET /api/v1/record-history/violations
-GET /api/v1/record-search
 GET /api/v1/record-types
 GET /api/v1/records/{record_id}
 GET /api/v1/records/{record_id}/comments
@@ -107,7 +108,6 @@ GET /api/v1/sources/sync-rules
 GET /api/v1/sources/{name}
 GET /api/v1/sources/{name}/attachment/{attachment_id}
 GET /api/v1/tags
-GET /api/v1/tasks/by-project
 GET /archive
 GET /console
 GET /dashboard

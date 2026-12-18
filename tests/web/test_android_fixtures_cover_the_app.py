@@ -119,7 +119,7 @@ READS: list[tuple[str, Callable[[Seeded], Any]]] = [
     ("find_items_with_tag_names", _get(V1 + "/queries/find-items?limit=5")),
     ("search", _get(V1 + "/queries/search?q=Task&remote=off")),
     ("export", _get(V1 + "/export")),
-    ("graph", _get(V1 + "/graph")),
+    ("graph", _get(UI + "/graph")),
     ("health_api", _get(V1 + "/health")),
     ("palette", _get(UI + "/palette?q=Task")),
     ("project_get", _get(V1 + "/projects/{s.project}")),

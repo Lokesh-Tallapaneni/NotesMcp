@@ -99,7 +99,7 @@ def test_saved_view_archive_and_small_routes_name_their_fields(spec: dict[str, A
         "archive_retention_days",
         "env_var",
     }
-    assert names(spec, "/dates/parse") == {"date", "iso", "days_from_today"}
+    assert names(spec, "/dates/parse", prefix=UI_PREFIX) == {"date", "iso", "days_from_today"}
 
 
 def test_the_answers_are_unchanged(client: TestClient) -> None:
@@ -133,10 +133,10 @@ def test_the_answers_are_unchanged(client: TestClient) -> None:
         "archive_retention_days",
         "env_var",
     }
-    empty = client.get(f"{API}/dates/parse?text=", headers=H)
+    empty = client.get(f"{UI_PREFIX}/dates/parse?text=", headers=H)
     assert empty.status_code == 422
     assert empty.json()["details"] == {"field": "text", "reason": "type a date"}
-    parsed = client.get(f"{API}/dates/parse?text=2030-01-02", headers=H).json()
+    parsed = client.get(f"{UI_PREFIX}/dates/parse?text=2030-01-02", headers=H).json()
     assert set(parsed) == {"date", "iso", "days_from_today"}
     connected = client.get(f"{API}/api-keys/connected", headers=H).json()
     assert connected["items"] == [] and connected["pending_review"] == 0

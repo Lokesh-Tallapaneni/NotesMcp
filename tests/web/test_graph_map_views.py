@@ -82,14 +82,14 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
 
 def test_the_tree_graph_is_unchanged(client) -> None:  # noqa: F811
     _seed(client)
-    data = client.get("/api/v1/graph").json()
+    data = client.get("/api/ui/graph").json()
     assert len(data["items"]) == 5 and "view" not in data
     assert {"parent_id", "source", "ref", "is_task"} <= set(data["items"][0])
 
 
 def test_the_graph_has_one_shape_and_refuses_the_old_map_switches(client) -> None:  # noqa: F811
     for old in ("view=map", "clusters=1", "project_id=x"):
-        r = client.get(f"/api/v1/graph?{old}")
+        r = client.get(f"/api/ui/graph?{old}")
         assert r.status_code == 422 and r.json()["code"] == "validation", old
 
 

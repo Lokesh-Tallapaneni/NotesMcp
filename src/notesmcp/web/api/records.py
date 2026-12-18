@@ -49,8 +49,8 @@ ui_types_router = APIRouter(prefix="/record-types", tags=["records"])
 router = APIRouter(prefix="/records", tags=["records"])
 search_router = APIRouter(prefix="/record-search", tags=["records"])
 project_types_router = APIRouter(prefix="/projects", tags=["records"])
-routers = (types_router, router, search_router, project_types_router)
-ui_routers = (ui_types_router,)
+routers = (types_router, router, project_types_router)
+ui_routers = (ui_types_router, search_router)
 
 
 def _author() -> str:

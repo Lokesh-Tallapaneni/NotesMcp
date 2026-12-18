@@ -15,7 +15,7 @@ internal object Endpoints {
     const val NAV_COUNTS = "$UI/nav/counts"
     const val TODAY = "$UI/today/view"
     const val PALETTE = "$UI/palette"
-    const val GRAPH = "$API/graph"
+    const val GRAPH = "$UI/graph"
     const val MAP = "$UI/map"
     const val MAP_CLUSTERS = "$UI/map/clusters"
     const val TREE = "$UI/tree"
@@ -23,7 +23,7 @@ internal object Endpoints {
     const val SOURCES = "$API/sources"
     const val SYNC_SOURCES = "$API/sources/sync"
     const val TASKS = "$UI/tasks/view"
-    const val TASKS_BY_PROJECT = "$API/tasks/by-project"
+    const val TASKS_BY_PROJECT = "$UI/tasks/by-project"
     const val SAVED_VIEWS = "$API/saved-views"
     const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"
@@ -65,7 +65,7 @@ internal object Endpoints {
     const val RECORDS_FIND = "$API/records/find"
     const val RECORDS_BULK = "$API/records/bulk"
     const val RECORD_TYPES_OVERVIEW = "$UI/record-types/overview"
-    const val RECORD_SEARCH = "$API/record-search"
+    const val RECORD_SEARCH = "$UI/record-search"
 
     fun agentSessionStart(id: String) = "$AGENT_SESSIONS/$id/start"
 

@@ -1,4 +1,4 @@
-"""Migration 0074 renames the tools a stored key's action list names, so a key keeps its rights.
+"""Migrations 0074 and 0075 keep a stored key's action list naming only real actions.
 
 Comments on records moved into ``create_comment``, comment edits are ``update_comment``, and a
 project is restored with ``update_project`` (the ``archive_project`` action), so a key that held
@@ -67,9 +67,15 @@ async def test_an_upgrade_renames_the_old_tool_names_in_a_keys_actions(
     assert await _actions(cache, "nmk_new") == {"create_comment", "update_comment"}
 
 
-async def test_an_upgrade_points_the_removed_side_reads_at_find_items(cache: UnifiedCache) -> None:
-    # Migration 0075: tasks/statuses and items/authors are now find_items with_status/with_made_by.
-    await _key(cache, "nmk_side", ["api_item_authors", "api_task_statuses", "list_tags"])
+async def test_an_upgrade_drops_the_retired_actions_and_adds_none(cache: UnifiedCache) -> None:
+    # Migration 0075: side reads folded into find_items and page helpers moved to /api/ui.
+    await _key(cache, "nmk_mix", ["api_graph_view", "list_tags", "parse_date", "search_items"])
+    await _key(cache, "nmk_last", ["list_tags", "search_record_text"])
+    await _key(cache, "nmk_only", ["api_task_statuses"])
+    await _key(cache, "nmk_keep", ["api_item_view", "list_tags"])
     await cache._db.execute("DELETE FROM _schema_version WHERE version >= 75")
     await cache.migrate()
-    assert await _actions(cache, "nmk_side") == {"find_items", "list_tags"}
+    assert await _actions(cache, "nmk_mix") == {"list_tags", "search_items"}
+    assert await _actions(cache, "nmk_last") == {"list_tags"}
+    assert await _actions(cache, "nmk_only") == set()
+    assert await _actions(cache, "nmk_keep") == {"api_item_view", "list_tags"}

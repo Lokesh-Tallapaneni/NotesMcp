@@ -260,6 +260,31 @@
     "conversations"
    ]
   },
+  "GET /api/ui/dates/parse": {
+   "params": [
+    "query:text"
+   ],
+   "body": [],
+   "response": [
+    "date",
+    "days_from_today",
+    "iso"
+   ]
+  },
+  "GET /api/ui/graph": {
+   "params": [
+    "query:cursor",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "blocks",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
   "GET /api/ui/items/{item_id}/view": {
    "params": [
     "path:item_id*"
@@ -367,10 +392,33 @@
     "updates"
    ]
   },
+  "GET /api/ui/record-search": {
+   "params": [
+    "query:cursor",
+    "query:limit",
+    "query:q"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
   "GET /api/ui/record-types/overview": {
    "params": [],
    "body": [],
    "response": [
+    "projects"
+   ]
+  },
+  "GET /api/ui/tasks/by-project": {
+   "params": [],
+   "body": [],
+   "response": [
+    "health",
+    "open_tasks",
     "projects"
    ]
   },
@@ -623,17 +671,6 @@
     "total"
    ]
   },
-  "GET /api/v1/dates/parse": {
-   "params": [
-    "query:text"
-   ],
-   "body": [],
-   "response": [
-    "date",
-    "days_from_today",
-    "iso"
-   ]
-  },
   "GET /api/v1/events": {
    "params": [],
    "body": [],
@@ -643,20 +680,6 @@
    "params": [],
    "body": [],
    "response": []
-  },
-  "GET /api/v1/graph": {
-   "params": [
-    "query:cursor",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "blocks",
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
   },
   "GET /api/v1/health": {
    "params": [],
@@ -1068,20 +1091,6 @@
     "total"
    ]
   },
-  "GET /api/v1/record-search": {
-   "params": [
-    "query:cursor",
-    "query:limit",
-    "query:q"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/record-types": {
    "params": [
     "query:project_id*"
@@ -1374,15 +1383,6 @@
     "limit",
     "next_cursor",
     "total"
-   ]
-  },
-  "GET /api/v1/tasks/by-project": {
-   "params": [],
-   "body": [],
-   "response": [
-    "health",
-    "open_tasks",
-    "projects"
    ]
   },
   "GET /archive": {

@@ -75,7 +75,7 @@ async def api_tree_level(
     return TreeLevelResponse.model_validate(level)
 
 
-routers = (router,)
-ui_routers = (tree_router, map_router)
+routers = ()
+ui_routers = (router, tree_router, map_router)
 
 __all__ = ["map_router", "router", "routers", "tree_router", "ui_routers"]

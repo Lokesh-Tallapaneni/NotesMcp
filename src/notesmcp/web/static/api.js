@@ -103,7 +103,7 @@
       remove: function (id) { return send("DELETE", "/attachments/" + enc(id)); }
     },
     dates: {
-      parse: function (text) { return get("/dates/parse?text=" + enc(text)); }
+      parse: function (text) { return ui("/dates/parse?text=" + enc(text)); }
     },
     dependencies: {
       add: function (blockerId, blockedId) { return post("/dependencies", { blocker_id: blockerId, blocked_id: blockedId }); },
@@ -208,7 +208,7 @@
       restoreComment: function (id, cid) { return post("/records/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
       // One action on many records: { ids } or { filters, q }, a result per record.
       bulk: function (body) { return post("/records/bulk", body); },
-      search: function (text, limit, cursor) { return withQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
+      search: function (text, limit, cursor) { return uiQuery("/record-search", { q: text, limit: limit, cursor: cursor }); }
     },
     savedViews: {
       // A view belongs to one page: "tasks", or "record_type:<id>" for a record type's table.
@@ -281,7 +281,7 @@
     },
     tasks: {
       statuses: function (ids) { return withQuery("/queries/find-items", { ids: ids, with_status: true, compact: true }).then(function (d) { return d.statuses || {}; }); },
-      byProject: function () { return get("/tasks/by-project"); },
+      byProject: function () { return ui("/tasks/by-project"); },
       view: function (params) { return uiQuery("/tasks/view", params); }
     },
     today: {
