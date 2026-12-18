@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from notesmcp.agent_sessions.runtime import ToolAnswer, ToolAsk
+from notesmcp.agent_sessions.runtimes._acp import _tool_call as acp_call
 from notesmcp.agent_sessions.runtimes._permissions import ToolCall, answer, decide
+from notesmcp.agent_sessions.runtimes.claude.runtime import _tool_call as claude_call
 
 
 @pytest.mark.parametrize(
@@ -85,3 +87,36 @@ def test_reading_the_folders_tool_settings_and_editing_look_alikes_still_work(
     for path in ("docs/.claude/notes.md", ".claudeignore", ".github/workflows/ci.yml"):
         edit = ToolCall(kind="edit", paths=(str(tmp_path / path),))
         assert decide("edit", edit, tmp_path) == "allow", path
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("ask", "ask"), ("read-only", "deny")])
+@pytest.mark.parametrize("kind", ["read", "edit"])
+def test_a_call_that_names_no_path_is_not_inside_the_folder(
+    tmp_path: Path, mode: str, expected: str, kind: str
+) -> None:
+    call = ToolCall(kind=kind)  # type: ignore[arg-type]
+    assert decide(mode, call, tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "expected"),
+    [
+        ("Grep", {"pattern": "token"}, "allow"),  # no path: Claude's folder, the agent's own
+        ("Glob", {"pattern": "**/*.py"}, "allow"),
+        ("LS", {}, "allow"),
+        ("Glob", {"pattern": "/etc/*"}, "ask"),
+        ("Glob", {"pattern": "../**/*.key"}, "ask"),
+        ("Glob", {"pattern": "*.py", "path": "/"}, "ask"),
+        ("Grep", {"pattern": "token", "path": ".."}, "ask"),
+        ("Read", {}, "ask"),  # a read that names nothing is not trusted
+    ],
+)
+def test_claude_searches_are_judged_by_where_they_look(
+    tmp_path: Path, tool: str, args: dict[str, str], expected: str
+) -> None:
+    assert decide("ask", claude_call(tool, args), tmp_path) == expected
+
+
+def test_an_acp_read_must_name_what_it_reads_but_thinking_needs_nothing(tmp_path: Path) -> None:
+    assert decide("ask", acp_call({"kind": "search", "title": "search files"}), tmp_path) == "ask"
+    assert decide("ask", acp_call({"kind": "think", "title": "plan"}), tmp_path) == "allow"

@@ -21,6 +21,7 @@ class ToolCall:
     """A tool call as the policy sees it: what it does and the paths it touches."""
 
     kind: ToolKind
+    # A read or edit naming no path is judged outside the folder; "." is the folder itself.
     paths: tuple[str, ...] = ()
     # One of this server's own tools: always allowed, the agent talks through them.
     notesmcp: bool = False
@@ -58,7 +59,8 @@ def decide(mode: str, call: ToolCall, workdir: Path) -> Decision:
         return "allow"
     if call.kind == "edit" and any(is_tool_config(p, workdir) for p in call.paths):
         call = replace(call, kind="other")
-    within = all(inside(p, workdir) for p in call.paths)
+    # Fails closed: a call whose paths the runtime could not tell is not inside the folder.
+    within = bool(call.paths) and all(inside(p, workdir) for p in call.paths)
     if mode == "ask":
         return "allow" if call.kind == "read" and within else "ask"
     if not within:

@@ -57,7 +57,8 @@ _ACP_TOOLS: Final = {"read": "Read", "edit": "Edit", "delete": "Edit", "move": "
 def _tool_call(tool_call: dict[str, Any]) -> ToolCall:
     """An ACP tool call as the permission policy sees it."""
     kind = str(tool_call.get("kind") or "other")
-    paths = _paths(tool_call)
+    # Thinking touches no file; any other read or edit must name what it touches.
+    paths = _paths(tool_call) or ((".",) if kind == "think" else ())
     return ToolCall(
         kind="read" if kind in _READ_KINDS else "edit" if kind in _EDIT_KINDS else "other",
         paths=paths,

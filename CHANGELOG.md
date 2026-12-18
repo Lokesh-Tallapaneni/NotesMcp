@@ -483,6 +483,8 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Security
 
+- An agent's file search can no longer slip outside its folder without asking. A Glob with an absolute or `../` pattern now counts as outside the folder, and a read or edit that names no path is no longer trusted as inside it: ask mode asks, the other modes refuse. Searches without a folder still run in the agent's own folder.
+
 - A key that may only read a project can no longer change its target date by sending only `target` in `PATCH /api/v1/projects/{id}`; the write check now runs before anything is written.
 
 - `config.toml` is now written readable by its owner only (0600), like `master.key`; it may hold a provider's token. Before, every save from Settings or `--setup` reset it to the default (usually world-readable), even after you had tightened it. NotesMCP also logs a warning, with the `chmod` to run, when the file holds a secret and other users can read it.

@@ -59,6 +59,8 @@ _ISOLATED_SETTINGS: Final = ("--setting-sources", "",
 _READ_TOOLS: Final = frozenset({"Read", "Grep", "Glob", "LS", "NotebookRead"})
 _EDIT_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _PATH_KEYS: Final = ("file_path", "notebook_path", "path")
+# Searches without a ``path`` run in Claude's working folder, which is the agent's own.
+_SEARCH_TOOLS: Final = frozenset({"Grep", "Glob", "LS"})
 _INIT_ID: Final = "notesmcp-init"
 _SEND_TOOL: Final = f"mcp__{MCP_SERVER_NAME}__send_message"
 _DELTAS: Final[dict[str, tuple[ProgressKind, str]]] = {
@@ -401,6 +403,11 @@ def _turn_error(message: str, limit: _Limit | None) -> TurnError:
 def _tool_call(name: str, args: dict[str, Any]) -> ToolCall:
     """A Claude Code tool call as the permission policy sees it."""
     paths = tuple(str(args[k]) for k in _PATH_KEYS if isinstance(args.get(k), str) and args[k])
+    if name in _SEARCH_TOOLS and not paths:
+        paths = (".",)
+    pattern = args.get("pattern")
+    if name == "Glob" and isinstance(pattern, str) and pattern:
+        paths = (*paths, pattern)  # an absolute or ../ pattern reaches out of the folder
     kind: ToolKind = "read" if name in _READ_TOOLS else "edit" if name in _EDIT_TOOLS else "other"
     return ToolCall(kind=kind, paths=paths, notesmcp=name.startswith(f"mcp__{MCP_SERVER_NAME}__"))
 
