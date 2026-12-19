@@ -38,6 +38,9 @@ sealed interface CatalogNotice {
     /** The key can write but not administer. */
     data class NeedsAdmin(override val id: Long) : CatalogNotice
 
+    /** A control was tapped while an earlier action of this screen is still running. */
+    data class Busy(override val id: Long) : CatalogNotice
+
     /** Something done on another screen's dialog, already in words ("Created: Planner"). */
     data class Said(override val id: Long, val text: String) : CatalogNotice
 }
@@ -94,9 +97,14 @@ class CatalogActionsViewModel(
         }
     }
 
+    /** Why a dimmed control cannot be used: still busy, offline, or a key that can only view. */
     private fun unavailable(): CatalogNotice {
         val current = state.value
-        return CatalogNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        return if (current.canWrite && current.online && current.busy) {
+            CatalogNotice.Busy(nextNoticeId++)
+        } else {
+            CatalogNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+        }
     }
 
     private fun adminOrUnavailable(current: CatalogUiState): CatalogNotice =
@@ -108,7 +116,10 @@ class CatalogActionsViewModel(
             local.update { it.copy(notice = unavailable()) }
             return
         }
-        if (current.busy) return
+        if (current.busy) {
+            local.update { it.copy(notice = CatalogNotice.Busy(nextNoticeId++)) }
+            return
+        }
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = editor.perform(action)

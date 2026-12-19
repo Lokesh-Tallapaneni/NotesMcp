@@ -931,6 +931,7 @@
     <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; refresh to see the latest.</string>
     <string name="error_route_missing">The server needs an update for this feature.</string>
     <string name="error_needs_connection">You\'re offline. This needs a connection.</string>
+    <string name="error_catalog_busy">Still working on the last change. Try again when it is done.</string>
     <string name="error_view_only_key">This key can only view. Sign in with a key that can write to change things.</string>
     <string name="error_admin_only">This needs an admin key. Sign in with one from Settings.</string>
     <string name="error_pending_item">This item has not been sent yet. Edit it from Waiting to send.</string>

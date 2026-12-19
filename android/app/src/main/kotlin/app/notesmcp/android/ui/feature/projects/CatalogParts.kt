@@ -89,6 +89,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
             ?: notice.error.message()
         notice is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
+        notice is CatalogNotice.Busy -> stringResource(R.string.error_catalog_busy)
         notice is CatalogNotice.Said -> notice.text
         notice is CatalogNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
