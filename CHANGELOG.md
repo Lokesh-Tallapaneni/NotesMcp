@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** a failed action on Inbox, Review, Search, Tags, Projects, Records or Agents shows as a toast instead of a red line that stayed under the list after later actions worked. Settings and the Connect steps keep their message beside the form, and a page that fails to load says so where its list would be, with Retry.
 - **Changed:** Upcoming, Insights and Settings no longer send their own style block with every page view; their rules are in the cached ds.css under body[data-page=...], and no template carries a style block any more.
 - **Changed:** page templates: Inbox and Review, Search, Welcome and Connect, and Agents each have their own template in place of one template with branches; the Archive's template and script carry only the Archive, and the Save view dialog of Tasks and Records is one macro.
 - **Fixed:** opening note and comment editors no longer leaves a page-wide listener behind each time; the [[ and @ pickers share one.

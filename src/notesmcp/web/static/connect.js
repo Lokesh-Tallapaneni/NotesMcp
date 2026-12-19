@@ -5,7 +5,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var host = $("list");
   var kind = host.getAttribute("data-kind");
-  var fail = NM.showError;
+  // The connect steps are a form: the message stays above it until the next step clears it.
+  var fail = function (err) { $("err").textContent = (err && err.message) || String(err); };
 
   /* An agent counts however it connected: a key, the agent inbox (an agent on this computer needs no key),
      or one this server runs. A list the caller may not read (403) counts as empty; any other failure is shown. */
@@ -186,7 +187,6 @@
     host: function () { return host; },
     load: welcome ? fetchWelcome : fetchConnect,
     render: welcome ? paintWelcome : paintConnect,
-    failed: fail,
     // A live refresh would redraw the sign-in form and lose what was typed (say, while fetching a token in another tab).
     when: function () { return welcome || stage !== "signin"; },
   });

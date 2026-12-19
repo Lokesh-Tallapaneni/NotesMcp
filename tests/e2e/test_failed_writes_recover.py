@@ -28,9 +28,19 @@ def _star_after_a_failure(seeded: Seeded) -> dict[str, Any]:
         star = page.locator("#list tr", has_text="Starrable").locator("[data-star]")
         page.route("**/star", _refuse)
         star.click()
-        expect(page.locator("#err")).not_to_be_empty()
+        # The failure is a toast, like every other failed action.
+        expect(page.locator(".toast.show").last).to_be_visible()
         expect(star).to_be_enabled()
         out = {"pressed": star.get_attribute("aria-pressed")}
+        page.unroute("**/star")
+        star.click()
+        expect(page.locator(".toast.show", has_text="Starred: Starrable")).to_be_visible()
+        # Nothing on the page goes on saying it failed once the retry worked.
+        out["left"] = page.evaluate(
+            "() => [...document.querySelectorAll('[role=alert]')]"
+            ".filter((el) => !el.closest('.toast') && el.textContent.trim())"
+            ".map((el) => el.textContent.trim())"
+        )
         browser.close()
     return out
 
@@ -39,3 +49,4 @@ async def test_the_star_button_comes_back_after_a_failed_write(seeded: Seeded) -
     await seeded.svc.create_project("Starrable")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _star_after_a_failure(seeded))
     assert out["pressed"] == "false"
+    assert out["left"] == [], out

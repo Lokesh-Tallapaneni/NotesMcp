@@ -140,11 +140,8 @@
   });
 
   /* An error beside the page's own controls: into #err, and out of #ok. */
-  NM.showError = function (err) {
-    var ok = document.getElementById("ok"), box = document.getElementById("err");
-    if (ok) ok.textContent = "";
-    if (box) box.textContent = (err && err.message) || String(err);
-  };
+  // A failed action is a toast, so no error line outlives the next action that works; forms keep their own.
+  NM.showError = function (err) { NM.toast((err && err.message) || String(err)); };
 
   NM.reportError = function (err, retry) {
     NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");

@@ -114,7 +114,6 @@
   /* A changed sort keeps the tab and dims the list in place while the server answers; a new query starts over. */
   function doSearch(q, resorting) {
     var mine = ++newest;
-    $("err").textContent = "";
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     if (resorting && found) markSearching(true);
@@ -137,7 +136,7 @@
       markSearching(false);
       host.innerHTML = "";
       if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
-      else fail(e);
+      else NM.loadFailed(host, e, function () { doSearch(q, resorting); }, "results");
     });
   }
 

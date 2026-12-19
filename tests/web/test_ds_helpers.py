@@ -1232,24 +1232,35 @@ def test_the_failed_load_block_is_not_hand_written_per_page() -> None:
     assert offenders == []
 
 
-def test_a_page_error_goes_into_err_and_clears_ok() -> None:
+def test_a_failed_action_is_a_toast_not_a_line_on_the_page() -> None:
     out = run_ds(
-        "(function () { var els = { err: { textContent: '' }, ok: { textContent: 'Saved' } };"
-        " document.getElementById = function (id) { return els[id] || null; };"
-        " NM.showError(new Error('nope')); var a = [els.err.textContent, els.ok.textContent];"
-        " NM.showError('plain'); return a.concat([els.err.textContent]); })()"
+        "(function () { var said = [], err = { textContent: '' };"
+        " NM.toast = function (text) { said.push(text); };"
+        " document.getElementById = function (id) { return id === 'err' ? err : null; };"
+        " NM.showError(new Error('nope')); NM.showError('plain');"
+        " return said.concat([err.textContent]); })()"
     )
-    assert out == ["nope", "", "plain"]
+    assert out == ["nope", "plain", ""]
 
 
-def test_no_page_defines_its_own_fail_into_err() -> None:
-    offenders = [
-        f"{path.name}:{number}"
-        for path in sorted(DS.parent.glob("*.js"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if "function fail(e)" in line
-    ]
-    assert offenders == []
+# Forms keep a message beside them until the next try clears it; list pages use the toast.
+FORM_ERRORS = {"settings.js", "connect.js", "item.js", "graph.js"}
+FORM_PAGES = {"settingspage.html", "connectpage.html", "itempage.html", "graphpage.html"}
+
+
+def test_only_form_pages_write_an_error_line() -> None:
+    writers = {
+        path.name
+        for path in DS.parent.glob("*.js")
+        if path.name != "ds.js" and '"err"' in path.read_text(encoding="utf-8")
+    }
+    assert writers <= FORM_ERRORS, writers - FORM_ERRORS
+    pages = {
+        path.name
+        for path in (DS.parent.parent / "templates").glob("*.html")
+        if 'id="err"' in path.read_text(encoding="utf-8")
+    }
+    assert pages <= FORM_PAGES, pages - FORM_PAGES
 
 
 def test_local_date_keys_round_trip_through_one_pair_of_helpers() -> None:

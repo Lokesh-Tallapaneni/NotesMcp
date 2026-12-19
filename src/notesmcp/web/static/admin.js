@@ -9,7 +9,6 @@
   var state = { editing: null, confirm: null, openRepeats: {} };
 
   var fail = NM.showError;
-  function clear() { $("err").textContent = ""; }
   function emptyMsg(m) { host.innerHTML = '<div class="empty">' + m + "</div>"; }
 
   /* ---------------- projects ---------------- */
@@ -147,7 +146,6 @@
   state.tagFilter = "";
   /* A tag change is logged; Undo reverts that entry, so Delete and Merge need no confirm. */
   function runTagChange(call, said) {
-    clear();
     return call.then(function (r) {
       state.editing = null;
       if (r && r.change_id != null) NM.toast(said(r), function () { return NM.server.changes.revert(r.change_id).then(function () { return load(); }).then(NM.refreshNav).catch(fail); });
@@ -366,7 +364,6 @@
   function loadActivity(more) { return load(more); }
 
   function run(call, ok) {
-    clear();
     return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(fail);
   }
 
@@ -423,7 +420,6 @@
     if ((a = t.closest("[data-restore-project]"))) {
       var rid = a.getAttribute("data-restore-project"), rname = projectName(a);
       a.disabled = true;
-      clear();
       // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
       NM.server.projects.restore(rid).then(function (r) {
         NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {

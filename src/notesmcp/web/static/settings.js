@@ -8,7 +8,8 @@
   var minted = null;
 
   function clearMessages() { $("err").textContent = ""; $("ok").textContent = ""; }
-  var fail = NM.showError;
+  // Settings is a form: its message stays beside the form until the next action clears it.
+  var fail = function (err) { $("ok").textContent = ""; $("err").textContent = (err && err.message) || String(err); };
   function field(label, html, help) { return '<label class="s-110d163"><span class="u-weight-500">' + label + "</span>" + html + (help ? '<span class="meta">' + help + "</span>" : "") + "</label>"; }
 
   /* ---------------- mcp server ---------------- */

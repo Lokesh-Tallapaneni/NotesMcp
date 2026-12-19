@@ -223,7 +223,8 @@ def _welcome_with(server: Server, status: int) -> dict[str, Any]:
         page.wait_for_url("**/welcome")
         page.wait_for_load_state("networkidle")
         out = {
-            "error": page.locator("#err").inner_text(),
+            # A failed load is said where the list would be, with Retry.
+            "error": " ".join(page.locator("#list .load-failed").all_inner_texts()),
             "steps": page.locator("#list .row .title").all_inner_texts(),
         }
         browser.close()

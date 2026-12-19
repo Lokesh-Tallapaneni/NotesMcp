@@ -2093,7 +2093,7 @@ def _new_tag_ui(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{seeded.base_url}/tags")
         page.get_by_label("New tag", exact=True).wait_for()
         page.get_by_role("button", name="New tag").click()
-        out["blank"] = page.locator("#err").inner_text()
+        out["blank"] = page.locator(".toast.show").last.inner_text()
         page.get_by_label("New tag", exact=True).fill("Fresh Idea")
         page.get_by_role("button", name="New tag").click()
         page.locator("tbody tr", has_text="#fresh-idea").wait_for()
