@@ -1135,3 +1135,32 @@ async def test_the_editor_offers_the_servers_key_and_list_rules(world: World) ->
     }
     assert out["key_ticks_required"] is True and out["many_key"] == [False, False]
     assert out["long_in_lists"] == [False, False] and out["long_key"] is True
+
+
+def _draft_survives(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        page.goto(f"{world.base_url}/record/{world.ids['job']}")
+        expect(page.locator("#cm-text")).to_be_visible()
+        page.locator("#cm-text").fill("Half a thought")
+        out: dict[str, Any] = {"unsaved": page.evaluate("NM.unsaved && NM.unsaved()")}
+        page.locator("#rec-edit").click()
+        page.locator('#record-form [name="status"]').select_option("offer")
+        page.locator("#record-save").click()
+        expect(page.locator('[data-field="status"]')).to_contain_text("offer")
+        out["after_edit"] = page.locator("#cm-text").input_value()
+        page.locator("#cm-text").fill("Half a thought")
+        page.locator("#rec-archive").click()
+        expect(page.locator("#rec-archive")).to_have_text("Restore")
+        out["after_archive"] = page.locator("#cm-text").input_value()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_editing_or_archiving_a_record_keeps_the_comment_being_typed(world: World) -> None:
+    out = await asyncio.to_thread(_draft_survives, world)
+    assert out == {
+        "unsaved": True,
+        "after_archive": "Half a thought",
+        "after_edit": "Half a thought",
+    }

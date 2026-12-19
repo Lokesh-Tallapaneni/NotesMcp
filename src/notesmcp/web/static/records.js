@@ -990,24 +990,32 @@
       out += '<table class="grid"><tbody>' + rows + "</tbody></table>";
       if (page.referenced_by.length) out += '<div class="u-pad-16" data-section="pointed-by"><h2 class="h2">Pointed to by</h2>' + page.referenced_by.map(function (g) { return "<div><span class=\"meta\">" + esc(human(g.type)) + " · " + esc(human(g.field)) + " (" + g.count + ")</span> " + g.items.map(function (i) { return '<a href="' + recordUrl(i.id) + '">' + esc(i.title) + "</a>"; }).join(", ") + "</div>"; }).join("") + "</div>";
       if (page.links.length) out += '<div class="u-pad-16" data-section="links"><h2 class="h2">Notes and tasks</h2>' + page.links.map(function (l) { return '<div><a href="/item/' + enc(l.item_id) + '">' + esc(l.title) + "</a></div>"; }).join("") + "</div>";
-      body.innerHTML = out + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
-      paintHistory();
+      // After an edit, archive or live change only the fields are redrawn: the comment being typed,
+      // the comment list and the chosen History tab stay as they are.
+      var fields = $("rec-main"), first = !fields;
+      if (first) {
+        body.innerHTML = '<div id="rec-main"></div>' + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+        fields = $("rec-main");
+      }
+      fields.innerHTML = out;
+      if (first) paintHistory();
       loadHistory(page).catch(function (e) { $("rec-hist").innerHTML = '<p class="due-over">Could not load the history: ' + esc(e.message || "try again") + "</p>"; });
-      recordThread(page);
+      if (first) recordThread();
     }).catch(function (e) { notFound(e, "Record"); });
   }
 
   // The record's comments; @ suggests the people of its project.
-  function recordThread(page) {
+  function recordThread() {
     var people = null, api = NM.server.records;
+    NM.unsaved = function () { var text = $("cm-text"); return !!text && text.value.trim() !== ""; };
     NM.comments.mount({
-      title: function () { return page.title; },
+      title: function () { return rec.page.title; },
       list: function () { return api.comments(recordId); },
       add: function (text) { return api.addComment(recordId, text); },
       edit: function (cid, text) { return api.editComment(recordId, cid, text); },
       remove: function (cid) { return api.deleteComment(recordId, cid); },
       restore: function (cid) { return api.restoreComment(recordId, cid); },
-      people: function () { return people || (people = NM.server.projects.people(page.project.id)); }
+      people: function () { return people || (people = NM.server.projects.people(rec.page.project.id)); }
     }).load();
   }
 
