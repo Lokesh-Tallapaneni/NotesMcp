@@ -26,6 +26,7 @@ from notesmcp.services.agent_chats import (
     unstarted_direct_agent,
 )
 from notesmcp.services.markdown import render_markdown_off_loop
+from notesmcp.services.pagination import item_cursor, read_item_cursor
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -285,10 +286,80 @@ def _unstarted_direct(prefix: str, name: str, agents: Agents) -> ChatSummary:
     )
 
 
-async def list_archived(cache: UnifiedCache) -> list[ChatSummary]:
-    """Archived chats, newest activity first."""
+async def _summaries(
+    cache: UnifiedCache, agents: Agents, chats: Sequence[StoredChat], sup: Supervisor | None
+) -> list[ChatSummary]:
+    """List rows for ``chats`` alone, as :func:`list_chats` builds them (archived ones never wait
+    or count as unread there either)."""
+    rows = await _ChatRows.load(cache, chats)
+    await agents.learn_owners([post.from_prefix for post in rows.last.values()])
+    waiting = _held_counts(await cache.agents.list_held(None))
+    unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
+    return [
+        await _summary(agents, c, rows, 0)
+        if c.archived_at is not None
+        else await _summary(agents, c, rows, waiting.get(c.id, 0), unread.get(c.id), sup)
+        for c in chats
+    ]
+
+
+async def member_conversations(
+    cache: UnifiedCache, sup: Supervisor | None, prefix: str, name: str
+) -> tuple[list[ChatSummary], list[ChatSummary]]:
+    """Every direct and pair chat of one agent, (open, archived), the latest activity first;
+    its direct chat is shown before anything was said in it, as in the list."""
     require_sees_chats()
-    return await _archived(cache, await Agents.load(cache))
+    agents = await Agents.load(cache)
+    open_ = await cache.agents.list_member_conversations(prefix)
+    archived = await cache.agents.list_member_conversations(prefix, archived=True)
+    shown = await _summaries(cache, agents, open_, sup)
+    if f"{DIRECT_PREFIX}{prefix}" not in {c.id for c in [*open_, *archived]}:
+        shown.append(_unstarted_direct(prefix, name, agents))
+    return shown, await _summaries(cache, agents, archived, sup)
+
+
+async def group_conversations(
+    cache: UnifiedCache, sup: Supervisor | None, group_id: str
+) -> tuple[list[ChatSummary], list[ChatSummary]]:
+    """Every chat of one group, (open, archived), the latest activity first."""
+    require_sees_chats()
+    agents = await Agents.load(cache)
+    open_ = await cache.agents.list_group_conversations(group_id)
+    archived = await cache.agents.list_group_conversations(group_id, archived=True)
+    return (
+        await _summaries(cache, agents, open_, sup),
+        await _summaries(cache, agents, archived, sup),
+    )
+
+
+async def page_chats(
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    *,
+    archived: bool,
+    limit: int,
+    cursor: str | None,
+) -> tuple[list[ChatSummary], str | None]:
+    """One page of chats, the latest activity first, and the cursor of the next page (the
+    archived ones alone with ``archived``)."""
+    require_sees_chats()
+    query = f"agent_chats:archived={archived}"
+    after = read_item_cursor(cursor, query)
+    found: list[StoredChat] = []
+    while len(found) <= limit:
+        batch = await cache.agents.list_chats(
+            before=after, limit=limit + 1, include_archived=archived
+        )
+        found += [c for c in batch if (c.archived_at is not None) == archived]
+        if len(batch) <= limit:
+            break
+        after = (batch[-1].last_activity_at, batch[-1].id)
+    page = found[:limit]
+    more = len(found) > limit
+    agents = await Agents.load(cache)
+    last = page[-1] if page else None
+    following = item_cursor(last.last_activity_at, last.id, query) if more and last else None
+    return await _summaries(cache, agents, page, sup), following
 
 
 async def _archived(cache: UnifiedCache, agents: Agents) -> list[ChatSummary]:
@@ -613,7 +684,9 @@ __all__ = [
     "chat_view",
     "count_waiting",
     "get_chat_summary",
-    "list_archived",
+    "group_conversations",
     "list_chats",
+    "member_conversations",
+    "page_chats",
     "read_post",
 ]

@@ -70,3 +70,17 @@ async def test_the_query_count_does_not_grow_with_the_chats(cache: UnifiedCache)
     assert len(rows) == len([*before.recent, *before.older]) + 6
     assert {r.preview for r in rows} >= {"hello 7", "all of you"}
     assert many == few
+
+
+async def test_chats_with_the_same_activity_time_page_without_loss(cache: UnifiedCache) -> None:
+    for name in ("One", "Two", "Three"):
+        await cache.agents.create_group_chat(name, [], mode="auto", now="2026-12-15T10:00Z")
+    seen: list[str] = []
+    before = None
+    while True:
+        [*page] = await cache.agents.list_chats(before=before, limit=1, include_archived=False)
+        if not page:
+            break
+        seen.append(page[0].id)
+        before = (page[0].last_activity_at, page[0].id)
+    assert len(seen) == len(set(seen)) == 3

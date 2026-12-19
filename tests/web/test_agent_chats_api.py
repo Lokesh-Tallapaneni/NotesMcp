@@ -421,10 +421,9 @@ def test_chat_list_hides_person_keys_and_moves_stale_agents_to_older(server: Ser
     listed = server.client.get(f"{UI}/list", headers=H).json()
     assert {c["id"] for c in listed["recent"]} == {"direct:nmcp_live", "direct:nmcp_new"}
     assert [c["id"] for c in listed["older"]] == ["direct:nmcp_old"]
+    # The paged list holds stored chats; the page above adds the agents not yet talked to.
     api = server.client.get(P, headers=H).json()
-    assert {c["id"] for c in api["items"]} == {
-        "direct:nmcp_live", "direct:nmcp_new", "direct:nmcp_old",
-    }  # fmt: skip
+    assert [c["id"] for c in api["items"]] == ["direct:nmcp_old"]
     assert api["next_cursor"] is None
 
 

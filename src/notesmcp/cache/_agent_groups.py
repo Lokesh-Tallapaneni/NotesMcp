@@ -216,6 +216,36 @@ class AgentGroupsMixin(AgentChatsMixin):
         ) as cur:
             return [_chat(r) async for r in cur]
 
+    async def list_member_conversations(
+        self, prefix: str, *, archived: bool = False
+    ) -> list[StoredChat]:
+        """One agent's direct and pair chats, the latest activity first."""
+        where = "c.archived_at IS NOT NULL" if archived else "c.archived_at IS NULL"
+        async with self._db.query(
+            f"SELECT {_prefixed(_CHAT_COLUMNS, 'c')} FROM agent_chats c "
+            "JOIN agent_chat_members m ON m.chat_id = c.id "
+            f"WHERE c.kind IN ('direct', 'pair') AND m.prefix = ? AND {where} "
+            "ORDER BY c.last_activity_at DESC, c.id DESC",
+            (prefix,),
+        ) as cur:
+            return [_chat(r) async for r in cur]
+
+    async def count_conversations(self) -> tuple[dict[str, int], dict[str, int]]:
+        """How many open conversations each agent (direct and pair, by prefix) and each group
+        has, for the Agents and Groups lists, which show only the latest chats."""
+        async with self._db.query(
+            "SELECT m.prefix AS k, COUNT(*) AS n FROM agent_chat_members m JOIN agent_chats c "
+            "ON c.id = m.chat_id WHERE c.archived_at IS NULL AND c.kind IN ('direct', 'pair') "
+            "GROUP BY m.prefix"
+        ) as cur:
+            by_member = {str(r["k"]): int(r["n"]) async for r in cur}
+        async with self._db.query(
+            "SELECT g.group_id AS k, COUNT(*) AS n FROM agent_chat_groups g JOIN agent_chats c "
+            "ON c.id = g.chat_id WHERE c.archived_at IS NULL GROUP BY g.group_id"
+        ) as cur:
+            by_group = {str(r["k"]): int(r["n"]) async for r in cur}
+        return by_member, by_group
+
     async def list_group_conversations(
         self, group_id: str, *, archived: bool = False
     ) -> list[StoredChat]:

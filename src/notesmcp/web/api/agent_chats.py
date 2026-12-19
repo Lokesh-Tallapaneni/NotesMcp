@@ -20,6 +20,7 @@ from notesmcp.services import agent_chat_search as chat_search
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
 from notesmcp.services.agent_chat_views import ChatSummary
+from notesmcp.services.pagination import clip_limit
 from notesmcp.web import state as app_state
 from notesmcp.web.api._responses import answer_created, create_once, request_idempotency_key
 from notesmcp.web.deps import (
@@ -59,17 +60,24 @@ def _chat(summary: ChatSummary) -> AgentChatResponse:
 
 @router.get("", dependencies=[needs_scope("admin"), _PERSON])
 async def agent_chats_list(
-    request: Request, archived: Annotated[bool, Query()] = False
+    request: Request,
+    archived: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query()] = 50,
+    cursor: Annotated[str | None, Query()] = None,
 ) -> AgentChatsResponse:
-    """Every chat with the agents, newest activity first, then the older ones (or the archived)."""
+    """Chats with the agents, newest activity first, a page at a time (the archived ones alone
+    with ``archived``); ``next_cursor`` reads the next page."""
     cache, _wake = get_cache_and_wake(request)
-    if archived:
-        chats = await views.list_archived(cache)
-    else:
-        found = await views.list_chats(cache, app_state.agent_supervisor(request.app))
-        chats = [*found.recent, *found.older]
+    size = clip_limit(limit, views.MAX_CHATS)
+    chats, next_cursor = await views.page_chats(
+        cache,
+        app_state.agent_supervisor(request.app),
+        archived=archived,
+        limit=size,
+        cursor=cursor,
+    )
     return AgentChatsResponse(
-        items=[_chat(c) for c in chats], next_cursor=None, limit=views.MAX_CHATS, total=len(chats)
+        items=[_chat(c) for c in chats], next_cursor=next_cursor, limit=size, total=None
     )
 
 

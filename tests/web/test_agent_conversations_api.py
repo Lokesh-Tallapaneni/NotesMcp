@@ -182,3 +182,61 @@ def test_a_conversation_with_one_agent_can_be_renamed(server: Server) -> None:
     chat = new.json()["chat"]["id"]
     r = server.client.patch(f"{V1}/agent-chats/{chat}", json={"name": "Budget"}, headers=H)
     assert r.json()["title"] == "Budget"
+
+
+def _conversations(server: Server, agent: str, count: int) -> None:
+    for n in range(count):
+        r = server.client.post(
+            f"{V1}/agents/{agent}/conversations", json={"title": f"C{n}"}, headers=H
+        )
+        assert r.status_code == 201, r.text
+
+
+def test_an_agents_page_and_count_hold_every_conversation_past_the_list_cap(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.post("direct:nmcp_plan", "first")
+    _conversations(server, agent, 3)
+    monkeypatch.setattr(agent_chat_views, "MAX_CHATS", 2)
+    page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
+    assert len(page["conversations"]) == 4
+    [row] = server.client.get(f"{UIV}/agents/view", headers=H).json()["agents"]
+    assert row["conversations"] == 4
+
+
+def test_a_groups_page_and_count_hold_every_conversation_past_the_list_cap(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.services import agent_chat_views
+
+    server.agent("nmcp_a", "A", managed=True)
+    server.agent("nmcp_b", "B", managed=True)
+    group = _group(server, "Pair", ["nmcp_a", "nmcp_b"])
+    for _ in range(2):
+        r = server.client.post(f"{V1}/agent-groups/{group}/conversations", json={}, headers=H)
+        assert r.status_code == 201, r.text
+    monkeypatch.setattr(agent_chat_views, "MAX_CHATS", 1)
+    page = server.client.get(f"{UIV}/agent-groups/{group}/view", headers=H).json()
+    assert len(page["conversations"]) == 3
+    [row] = server.client.get(f"{UIV}/agent-groups/view", headers=H).json()["groups"]
+    assert row["conversations"] == 3
+
+
+def test_the_chat_list_pages_through_every_chat_once(server: Server) -> None:
+    agent = server.agent("nmcp_plan", "Planner", managed=True)
+    server.post("direct:nmcp_plan", "first")
+    _conversations(server, agent, 4)
+    seen: list[str] = []
+    cursor = None
+    while True:
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        body = server.client.get(f"{V1}/agent-chats", params=params, headers=H).json()
+        assert len(body["items"]) <= 2
+        seen += [c["id"] for c in body["items"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert len(seen) == len(set(seen)) == 5

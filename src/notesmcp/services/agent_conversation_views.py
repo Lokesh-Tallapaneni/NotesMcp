@@ -162,12 +162,15 @@ def _agent_row(
     row: StoredManagedAgent,
     convs: list[ChatSummary],
     live: _Live,
+    count: int | None = None,
 ) -> AgentRow:
+    """``convs`` are the chats it shows from; ``count``, when given, is how many it has in all
+    (the list holds only the latest chats)."""
     latest = max(convs, key=lambda c: c.last_activity_at or "", default=None)
     return AgentRow(
         agent=member,
         runtime_label=runtime_registry.label(row.runtime),
-        conversations=len(convs),
+        conversations=len(convs) if count is None else max(count, len(convs)),
         running=len(live.running(row.id)),
         waiting=sum(c.waiting + (1 if c.asking else 0) for c in convs),
         unread=any(c.unread for c in convs),
@@ -185,8 +188,11 @@ async def agents_view(cache: UnifiedCache, sup: Supervisor | None) -> AgentsView
     rows = {r.key_prefix: r for r in await cache.agents.list_managed_agents()}
     live = _Live(sup)
     members = await chats.managed_members(cache)
+    counts, _ = await cache.agents.count_conversations()
     agents = [
-        _agent_row(m, rows[m.prefix], [c for c in every if _with(c, m.prefix)], live)
+        _agent_row(
+            m, rows[m.prefix], [c for c in every if _with(c, m.prefix)], live, counts.get(m.prefix)
+        )
         for m in members
     ]
     others = [
@@ -206,15 +212,14 @@ async def agent_view(cache: UnifiedCache, sup: Supervisor | None, agent_id: str)
     row = await cache.agents.get_managed_agent(agent_id)
     if row is None:
         raise NotFoundError(f"managed agent not found: {agent_id}")
-    found = await chats.list_chats(cache, sup)
-    mine = [c for c in [*found.recent, *found.older] if _with(c, row.key_prefix)]
+    mine, archived = await chats.member_conversations(cache, sup, row.key_prefix, row.name)
     mine.sort(key=lambda c: c.last_activity_at or "", reverse=True)
     member = next(m for m in await chats.managed_members(cache) if m.agent_id == agent_id)
     live = _Live(sup)
     return AgentPage(
         agent=_agent_row(member, row, mine, live),
         conversations=[live.row(c, row.name) for c in mine],
-        archived=[c for c in found.archived if _with(c, row.key_prefix)],
+        archived=archived,
     )
 
 
@@ -224,6 +229,7 @@ def _group_row(
     members: dict[str, MemberView],
     remembers: list[str],
     live: _Live,
+    count: int | None = None,
 ) -> GroupRow:
     latest = max(convs, key=lambda c: c.last_activity_at or "", default=None)
     return GroupRow(
@@ -232,7 +238,7 @@ def _group_row(
         mode=group.mode,
         archived=group.archived_at is not None,
         members=[members[p] for p in group.members if p in members],
-        conversations=len(convs),
+        conversations=len(convs) if count is None else max(count, len(convs)),
         running=sum(1 for c in convs if live.row(c).running),
         waiting=sum(c.waiting + (1 if c.asking else 0) for c in convs),
         unread=any(c.unread for c in convs),
@@ -251,13 +257,14 @@ async def _groups(
     members = {m.prefix: m for c in [*every, *found.archived] for m in c.members}
     members.update({m.prefix: m for m in await chats.managed_members(cache)})
     live = _Live(sup)
+    _, counts = await cache.agents.count_conversations()
     rows = []
     for group in await cache.agents.list_agent_groups(archived=archived):
         convs = [c for c in every if c.group_id == group.id]
         remembers = sorted(
             managed[p].name for p in group.members if p in managed and can_remember(managed[p])
         )
-        rows.append(_group_row(group, convs, members, remembers, live))
+        rows.append(_group_row(group, convs, members, remembers, live, counts.get(group.id, 0)))
     rows.sort(key=lambda g: g.last_activity_at or "", reverse=True)
     return rows, every, found.archived, live
 
@@ -276,17 +283,13 @@ async def group_view(cache: UnifiedCache, sup: Supervisor | None, group_id: str)
     if group is None:
         raise NotFoundError(f"agent group not found: {group_id}")
     found = await chats.list_chats(cache, sup)
-    rows, every, archived, live = await _groups(
-        cache, sup, found, archived=group.archived_at is not None
-    )
+    rows, _, _, live = await _groups(cache, sup, found, archived=group.archived_at is not None)
     row = next(r for r in rows if r.id == group_id)
-    convs = sorted(
-        (c for c in every if c.group_id == group_id),
-        key=lambda c: c.last_activity_at or "",
-        reverse=True,
-    )
+    # Every conversation of the group, not only those among the list's latest chats.
+    convs, archived = await chats.group_conversations(cache, sup, group_id)
+    convs.sort(key=lambda c: c.last_activity_at or "", reverse=True)
     return GroupPage(
         group=row,
         conversations=[live.row(c, group.name) for c in convs],
-        archived=[c for c in archived if c.group_id == group_id],
+        archived=archived,
     )

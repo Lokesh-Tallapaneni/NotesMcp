@@ -35,7 +35,7 @@ def wake() -> WakeRegistry:
 
 
 async def _archived_ids(cache: UnifiedCache) -> list[str]:
-    return [c.id for c in await agent_chat_views.list_archived(cache)]
+    return [c.id for c in (await agent_chat_views.list_chats(cache)).archived]
 
 
 @pytest.mark.parametrize("kind", ["direct", "pair"])

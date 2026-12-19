@@ -86,16 +86,21 @@ class AgentChatsMixin(AgentMessagesMixin):
         return _chat(row) if row is not None else None
 
     async def list_chats(
-        self, *, before: str | None, limit: int, include_archived: bool
+        self,
+        *,
+        before: tuple[str, str] | None,
+        limit: int,
+        include_archived: bool,
     ) -> list[StoredChat]:
-        """Chats by latest activity, newest first; ``before`` is a ``last_activity_at`` cursor."""
+        """Chats by latest activity, newest first, after the ``(last_activity_at, id)`` cursor
+        ``before``."""
         sql = [f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE TRUE"]
         params: list[object] = []
         if not include_archived:
             sql.append("AND archived_at IS NULL")
         if before is not None:
-            sql.append("AND last_activity_at < ?")
-            params.append(before)
+            sql.append("AND (last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
+            params.extend([before[0], before[0], before[1]])
         sql.append("ORDER BY last_activity_at DESC, id DESC LIMIT ?")
         params.append(limit)
         async with self._db.query(" ".join(sql), params) as cur:
