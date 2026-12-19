@@ -52,6 +52,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.put
 
 /** The server's read calls, one function per endpoint. Paths come from [Endpoints]. */
+/** What emptying the archive must send, so a stray call cannot empty it. */
+const val EMPTY_ARCHIVE_CONFIRM = "EMPTY ARCHIVE"
+
 class NotesApi(private val client: ApiClient) {
     suspend fun health(): AppResult<HealthDto> =
         client.get(Endpoints.HEALTH, strategy = HealthDto.serializer(), authenticated = false)
@@ -356,7 +359,7 @@ class NotesApi(private val client: ApiClient) {
         postJson(Endpoints.ARCHIVE_PURGE, PurgeRequestDto.serializer(), PurgeRequestDto(ids))
 
     suspend fun emptyArchive(): AppResult<Unit> =
-        client.delete(Endpoints.ARCHIVE, listOf("confirm" to "EMPTY ARCHIVE"), JsonElement.serializer()).map { }
+        client.delete(Endpoints.ARCHIVE, listOf("confirm" to EMPTY_ARCHIVE_CONFIRM), JsonElement.serializer()).map { }
 
     suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
 
