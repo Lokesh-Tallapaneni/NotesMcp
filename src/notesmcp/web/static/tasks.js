@@ -689,7 +689,7 @@
   var KEYS_USED = "nm-task-keys-used";
   function keysUsed() { try { return localStorage.getItem(KEYS_USED) === "1"; } catch (_) { return false; } }
   function rememberKeysUsed() { try { localStorage.setItem(KEYS_USED, "1"); } catch (_) { /* nothing to keep it in */ } }
-  var roomForHints = !window.matchMedia || window.matchMedia("(min-width: 840px)").matches;
+  var roomForHints = NM.atLeast("panes").matches;
   if (keysUsed() || !roomForHints) {
     document.getElementById("task-keys").hidden = true;
     document.querySelector("[data-open-keymap]").hidden = false;

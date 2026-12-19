@@ -1124,48 +1124,7 @@
     link.textContent = "Image: " + (img.getAttribute("alt") || link.getAttribute("href"));
   }, true);
 
-  /* --- sidebar: counts and source states ------------------------------------------------- */
-  function setCount(key, n) {
-    document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
-      el.textContent = n > 0 ? n : "";
-    });
-    document.querySelectorAll('[data-count-label="' + key + '"]').forEach(function (el) {
-      el.textContent = NM.countLabel(key, n);
-    });
-  }
-  function renderSources(list) {
-    var host = document.getElementById("side-sources");
-    if (!host) return;
-    host.innerHTML = list
-      .map(function (s) {
-        var words = NM.sourceState(s), shape = words.shape;
-        var note = words.note || (s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs, true) : s.is_remote ? "" : "live");
-        return (
-          '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
-          '<span class="src-name">' + NM.esc(NM.srcName(s.name)) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
-        );
-      })
-      .join("");
-  }
-  /* The busiest projects under the five views, each one click away; the one open is marked. */
-  function renderProjects(list) {
-    var host = document.getElementById("side-projects");
-    if (!host) return;
-    var here = location.pathname;
-    host.innerHTML = list
-      .map(function (p) {
-        var href = "/projects/" + encodeURIComponent(p.id);
-        return '<a class="nav-link nav-project" href="' + href + '"' + (here === href ? ' aria-current="page"' : "") +
-          ' title="' + NM.esc(p.name) + '"><span class="nav-project-dot" aria-hidden="true"></span><span class="side-label">' + NM.esc(p.name) + "</span></a>";
-      })
-      .join("");
-  }
-  /* Review, Agents and Records join the sidebar once they hold something; the open page always shows. */
-  function showPagesInUse(inUse) {
-    document.querySelectorAll("[data-in-use]").forEach(function (link) {
-      link.hidden = inUse.indexOf(link.getAttribute("data-in-use")) < 0 && link.getAttribute("aria-current") !== "page";
-    });
-  }
+  /* --- sidebar counts (drawn by chrome.js) ---------------------------------------------- */
   /* The sidebar counts, asked once per page: a request on its way is shared, and a page that shows the same numbers
      (Welcome, an item, Settings) reuses the last answer even when its own data came back after it. Only a refresh
      ({ fresh: true }, the sidebar after a change) asks the server again. */
@@ -1178,28 +1137,6 @@
     asked.then(function () { countsInFlight = null; lastCounts = asked; }, function () { countsInFlight = null; });
     return asked;
   };
-  NM.refreshNav = function () {
-    return NM.navCounts({ fresh: true })
-      .then(function (d) {
-        setCount("inbox", d.inbox);
-        setCount("review", d.review);
-        setCount("today", d.today);
-        setCount("agents", d.agents);
-        var dot = document.getElementById("src-dot");
-        if (dot) dot.hidden = !d.sources_attention;
-        // A provider that was never connected holds nothing; Sources is where it is set up.
-        var connected = d.sources.filter(function (s) { return s.state !== "not_configured"; });
-        NM.sourceNames = connected.map(function (s) { return s.name; });
-        renderSources(connected);
-        renderProjects(d.projects || []);
-        showPagesInUse(d.pages_in_use || []);
-      })
-      .catch(function () {
-        var s = document.getElementById("side-sources");
-        if (s && !s.children.length) s.innerHTML = '<p class="meta s-594705a">Could not load sources.</p>';
-      });
-  };
-
   /* --- one shortcut label per platform: Cmd on a Mac, Ctrl elsewhere ------------------------- */
   NM.isMac = function (nav) {
     nav = nav || (typeof navigator !== "undefined" ? navigator : {});

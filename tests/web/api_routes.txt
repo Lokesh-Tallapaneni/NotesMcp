@@ -10,6 +10,7 @@ DELETE /api/v1/record-history/failures/{failure_id}
 DELETE /api/v1/records/{record_id}
 DELETE /api/v1/records/{record_id}/comments/{comment_id}
 DELETE /api/v1/saved-views/{view_id}
+DELETE /api/v1/settings/api-keys/current
 DELETE /api/v1/settings/api-keys/{prefix}
 DELETE /api/v1/settings/sessions
 DELETE /api/v1/settings/sources/{name}
@@ -135,6 +136,7 @@ GET /settings/security
 GET /settings/security/api-keys
 GET /settings/security/master-key
 GET /setup
+GET /setup/later
 GET /source/{name}
 GET /sources
 GET /tag/{name}
