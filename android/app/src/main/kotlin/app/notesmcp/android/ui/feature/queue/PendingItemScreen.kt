@@ -3,7 +3,8 @@ package app.notesmcp.android.ui.feature.queue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -30,6 +31,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
  * An item that exists only on this phone. It is the one thing that can be edited with no connection: change the
  * title, or throw it away. Once its create has been sent the title can no longer be changed here.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PendingItemRoute(viewModel: QueueViewModel, localRef: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -55,7 +57,10 @@ fun PendingItemRoute(viewModel: QueueViewModel, localRef: String, onBack: () -> 
                         title = it
                     }, label = stringResource(R.string.pending_item_name), enabled = !action.sentBefore)
                     if (action.sentBefore) MutedText(stringResource(R.string.pending_item_locked))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
                         AppButton(
                             stringResource(R.string.pending_item_save),
                             { viewModel.onEvent(QueueEvent.Rename(localRef, title)) },
@@ -71,6 +76,6 @@ fun PendingItemRoute(viewModel: QueueViewModel, localRef: String, onBack: () -> 
                 }
             }
         }
-        DiscardedToast(state.discarded, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
+        QueueToast(state, viewModel::onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }

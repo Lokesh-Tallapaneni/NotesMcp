@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android's Waiting to send list keeps every button at large font sizes, shows an empty list like the other lists, and says "Trying again: <item>" after Retry and "Title saved" after renaming a pending item.
 - **Fixed:** on Android's Tree, opening an item no longer rebuilds every row below it (the list keeps its place), and pulling to refresh keeps the extra pages you had loaded.
 - **Fixed:** Android times follow the phone's 12- or 24-hour setting; a failed chat export and a QR code that is not a NotesMCP link are said in the app instead of a system pop-up; a yes/no record change says Yes or No in the phone's language; sign-out says "1 item is" for one waiting change.
 - **Fixed:** Android checkboxes with words (Let this phone run agents, Allow http, yes/no record fields, picking agents for a new group) toggle when the words are tapped and are read once by TalkBack; the new group's agent picks now show the agents' names.

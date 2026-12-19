@@ -3,6 +3,8 @@ package app.notesmcp.android.ui.feature.queue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +25,6 @@ import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.OutboxAction
 import app.notesmcp.android.domain.outbox.Problem
 import app.notesmcp.android.domain.outbox.WaitReason
-import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -31,6 +32,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.PendingBadge
 import app.notesmcp.android.ui.designsystem.components.ToastHost
@@ -52,40 +54,70 @@ fun QueueScreen(state: QueueUiState, onEvent: (QueueEvent) -> Unit, onBack: () -
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             PageHeader(stringResource(R.string.queue_title), onBack = onBack)
             CheckMessage(state, onEvent)
-            if (state.actions.isEmpty()) MutedText(stringResource(R.string.queue_empty))
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = Spacing.lg,
-                    top = Spacing.lg,
-                    end = Spacing.lg,
-                    bottom = listBottomPadding()
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                items(state.actions.size, key = { state.actions[it].id }, contentType = { "action" }) { index ->
-                    ActionCard(state.actions[index], onEvent)
-                }
+            if (state.actions.isEmpty()) {
+                EmptyState(stringResource(R.string.queue_empty), Modifier.padding(Spacing.lg))
+            } else {
+                ActionList(state, onEvent)
             }
         }
-        DiscardedToast(state.discarded, onEvent, Modifier.align(Alignment.BottomCenter))
+        QueueToast(state, onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** "Discarded: Buy milk" with Undo; the change is dropped only when the Undo window ends. */
 @Composable
-internal fun DiscardedToast(discarded: Discarded?, onEvent: (QueueEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun ActionList(state: QueueUiState, onEvent: (QueueEvent) -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = Spacing.lg,
+            top = Spacing.lg,
+            end = Spacing.lg,
+            bottom = listBottomPadding()
+        ),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
+        items(state.actions.size, key = { state.actions[it].id }, contentType = { "action" }) { index ->
+            ActionCard(state.actions[index], onEvent)
+        }
+    }
+}
+
+/**
+ * "Discarded: Buy milk" with Undo (the change is dropped only when the Undo window ends), else what Retry or Save
+ * just did. A discard wins: its Undo is the one that matters.
+ */
+@Composable
+internal fun QueueToast(state: QueueUiState, onEvent: (QueueEvent) -> Unit, modifier: Modifier = Modifier) {
+    val discarded = state.discarded
+    val notice = state.notice
+    val message = when {
+        discarded != null -> ToastMessage(
+            discarded.id,
+            stringResource(R.string.queue_discarded, discarded.title),
+            undo = { onEvent(QueueEvent.UndoDiscard(discarded.id)) }
+        )
+        // Negative ids keep a notice from sharing an id with a discarded action.
+        notice != null -> ToastMessage(-notice.id, stringResource(notice.words(), notice.title))
+        else -> null
+    }
     ToastHost(
-        message = discarded?.let {
-            ToastMessage(
-                it.id,
-                stringResource(R.string.queue_discarded, it.title),
-                undo = { onEvent(QueueEvent.UndoDiscard(it.id)) }
-            )
+        message = message,
+        onDismiss = {
+            if (discarded !=
+                null
+            ) {
+                onEvent(QueueEvent.DismissDiscarded)
+            } else {
+                notice?.let { onEvent(QueueEvent.NoticeShown(it.id)) }
+            }
         },
-        onDismiss = { onEvent(QueueEvent.DismissDiscarded) },
         modifier = modifier
     )
+}
+
+private fun QueueNotice.words(): Int = when (kind) {
+    QueueNotice.Kind.RETRYING -> R.string.queue_retrying
+    QueueNotice.Kind.RENAMED -> R.string.queue_renamed
 }
 
 @Composable
@@ -154,9 +186,14 @@ private fun waitingText(action: OutboxAction): Int = when {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Buttons(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    // Wraps rather than clipping Discard off the card at large font sizes.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
         when (action.problem) {
             Problem.MaybeExists -> {
                 AppButton(stringResource(R.string.queue_check), { onEvent(QueueEvent.Check(action.id)) })
