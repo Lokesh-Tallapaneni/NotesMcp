@@ -41,7 +41,7 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-private fun GraphNode.itemStatus(): ItemStatus = when (status) {
+internal fun GraphNode.itemStatus(): ItemStatus = when (status) {
     TaskStatus.DONE -> ItemStatus.DONE
     TaskStatus.OVERDUE -> ItemStatus.OVERDUE
     TaskStatus.WAITING -> ItemStatus.WAITING

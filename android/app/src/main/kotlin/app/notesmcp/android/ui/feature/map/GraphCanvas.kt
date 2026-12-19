@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -46,6 +47,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphLayout
 import app.notesmcp.android.domain.task.GraphPlacement
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.designsystem.icons.statusGlyph
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.AppColors
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -68,6 +70,8 @@ private const val ARROW_DP = 7f
 private const val CORNER_DP = 6f
 private const val BORDER_DP = 2f
 private const val LINE_DP = 1.5f
+private const val GLYPH_DP = 14f
+private const val GLYPH_GAP_DP = 6f
 private const val TITLE_LINES = 2
 private const val HALF = 2
 
@@ -81,6 +85,10 @@ internal class GraphGeometry(unit: Float, val nodeHeight: Float = NODE_HEIGHT_DP
     val gapY = GAP_Y_DP * unit
     val margin = MARGIN_DP * unit
     val padding = TEXT_PADDING_DP * unit
+    val glyph = GLYPH_DP * unit
+
+    /** Where a node's title starts: after the padding, the status glyph and its gap. */
+    val textInset = padding + glyph + GLYPH_GAP_DP * unit
 
     fun bounds(placement: GraphPlacement): Rect {
         val left = margin + placement.column * (nodeWidth + gapX)
@@ -263,7 +271,9 @@ private fun measureTitle(
     style,
     overflow = TextOverflow.Ellipsis,
     maxLines = TITLE_LINES,
-    constraints = Constraints(maxWidth = (geometry.bounds(placement).width - HALF * geometry.padding).toInt())
+    constraints = Constraints(
+        maxWidth = (geometry.bounds(placement).width - geometry.textInset - geometry.padding).toInt()
+    )
 )
 
 private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, text: TextLayoutResult, paint: NodePaint) {
@@ -278,7 +288,14 @@ private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, text: TextL
     val corner = CornerRadius(CORNER_DP * density, CORNER_DP * density)
     drawRoundRect(colors.surface, box.topLeft, box.size, corner)
     drawRoundRect(accent, box.topLeft, box.size, corner, style = Stroke(width = BORDER_DP * density))
-    drawText(text, topLeft = Offset(box.left + geometry.padding, box.top + (box.height - text.size.height) / HALF))
+    // Status by shape as well as colour, the list rows' glyph, so it reads without telling colours apart.
+    translate(box.left + geometry.padding, box.top + (box.height - geometry.glyph) / HALF) {
+        val saved = drawContext.size
+        drawContext.size = Size(geometry.glyph, geometry.glyph)
+        statusGlyph(placement.node.itemStatus(), accent, colors.surface)
+        drawContext.size = saved
+    }
+    drawText(text, topLeft = Offset(box.left + geometry.textInset, box.top + (box.height - text.size.height) / HALF))
 }
 
 /** Zoom out, Zoom in and Fit, the web map's buttons, in a corner of the graph. */

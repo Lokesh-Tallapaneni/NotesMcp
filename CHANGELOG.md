@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Android graph nodes show each task's status by shape (the list rows' glyph), not by border colour alone.
 - **Added:** Android can disconnect a source from its sheet, with the web's confirmation and an opt-in to delete its items.
 - **Changed:** an Android record page is headed by its title, Edit explains itself when it cannot work, and leaving a record form with typed changes asks first.
 - **Changed:** Android's Agents tab is shorter: connected keys, review rules and the week's figures moved to a Keys and rules page in its header.
