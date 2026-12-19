@@ -22,6 +22,7 @@ import androidx.glance.text.TextStyle
 import app.notesmcp.android.MainActivity
 import app.notesmcp.android.NotesApp
 import app.notesmcp.android.R
+import app.notesmcp.android.core.settings.isAppLocked
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.widget.WidgetState
 import app.notesmcp.android.domain.widget.widgetState
@@ -32,7 +33,7 @@ class TodayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as NotesApp).container
         val content = runCatching { container.sync.today.observe().first() }.getOrNull()
-        val state = widgetState(content, container.settings.lockEnabled.value)
+        val state = widgetState(content, container.settings.isAppLocked)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse(DeepLink.goUri("today")), context, MainActivity::class.java)
         provideContent { Body(context, state, actionStartActivity(open)) }
     }

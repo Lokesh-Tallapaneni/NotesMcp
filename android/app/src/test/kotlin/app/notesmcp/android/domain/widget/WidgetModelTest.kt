@@ -36,7 +36,7 @@ class WidgetModelTest {
 
     @Test
     fun `the first few titles are shown with the full count`() {
-        val state = widgetState(today(6), lockEnabled = false)
+        val state = widgetState(today(6), locked = false)
         assertEquals(6, state.count)
         assertEquals(listOf("Task 1", "Task 2", "Task 3", "Task 4"), state.titles)
         assertFalse(state.hidden)
@@ -44,19 +44,19 @@ class WidgetModelTest {
 
     @Test
     fun `with the app lock on only the count is shown`() {
-        val state = widgetState(today(3), lockEnabled = true)
+        val state = widgetState(today(3), locked = true)
         assertEquals(3, state.count)
         assertTrue(state.titles.isEmpty() && state.hidden)
     }
 
     @Test
     fun `nothing due, or no data yet, is an empty widget and never hidden`() {
-        assertEquals(WidgetState(0, emptyList(), false), widgetState(today(0), lockEnabled = true))
-        assertEquals(WidgetState(0, emptyList(), false), widgetState(null, lockEnabled = false))
+        assertEquals(WidgetState(0, emptyList(), false), widgetState(today(0), locked = true))
+        assertEquals(WidgetState(0, emptyList(), false), widgetState(null, locked = false))
     }
 
     @Test
     fun `the count includes overdue tasks the server left out of the list`() {
-        assertEquals(46, widgetState(today(6).copy(actNowHidden = 40), lockEnabled = false).count)
+        assertEquals(46, widgetState(today(6).copy(actNowHidden = 40), locked = false).count)
     }
 }

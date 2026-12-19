@@ -1,8 +1,11 @@
 package app.notesmcp.android.core.settings
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private const val KEY_LOCK = "lock_enabled"
 private const val KEY_LOCK_REQUIRED = "lock_required"
@@ -209,3 +212,13 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
         prefs.edit().remove(KEY_NOTIFIED).apply()
     }
 }
+
+/** The app is locked: the person turned the lock on, or the signed-in key runs agents and requires it. */
+fun appLocked(lockEnabled: Flow<Boolean>, lockRequired: Flow<Boolean>): Flow<Boolean> =
+    combine(lockEnabled, lockRequired) { enabled, required -> enabled || required }.distinctUntilChanged()
+
+/** [appLocked] for these settings, as a flow. */
+fun AppSettings.appLocked(): Flow<Boolean> = appLocked(lockEnabled, lockRequired)
+
+/** [appLocked] for these settings, now. */
+val AppSettings.isAppLocked: Boolean get() = lockEnabled.value || lockRequired.value

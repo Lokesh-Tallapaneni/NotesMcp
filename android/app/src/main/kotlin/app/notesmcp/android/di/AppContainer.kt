@@ -17,6 +17,8 @@ import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SharedPrefsSettings
+import app.notesmcp.android.core.settings.appLocked
+import app.notesmcp.android.core.settings.isAppLocked
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
@@ -251,7 +253,7 @@ class AppContainer(context: Context) {
         clock
     )
 
-    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value || settings.lockRequired.value }
+    val appLock: AppLock = AppLock(clock) { settings.isAppLocked }
 
     val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
 
@@ -295,9 +297,9 @@ class AppContainer(context: Context) {
         reminderScheduler.apply(settings.remindersEnabled.value)
         outbox.kick.kick()
         appScope.launch {
-            // The widget redraws when Today's "act now" list or the lock setting changes.
+            // The widget redraws when Today's "act now" list changes or the app locks or unlocks.
             val rows = sync.today.observe().map { today -> today.actNow.map { it.id to it.title } }
-            combine(rows, settings.lockEnabled) { list, lock -> list to lock }
+            combine(rows, settings.appLocked()) { list, lock -> list to lock }
                 .distinctUntilChanged()
                 .collect { TodayWidget().updateAll(appContext) }
         }

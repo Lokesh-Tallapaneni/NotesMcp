@@ -15,6 +15,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.core.lock.PinCheck
 import app.notesmcp.android.core.logging.AppLog
+import app.notesmcp.android.core.settings.appLocked
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.lock.LockGate
@@ -23,7 +24,6 @@ import app.notesmcp.android.ui.lock.LockScreen
 import app.notesmcp.android.ui.navigation.AppRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,9 +89,7 @@ class MainActivity : FragmentActivity() {
             }
         }
         lifecycleScope.launch {
-            combine(container.settings.lockEnabled, container.settings.lockRequired) { on, required ->
-                on || required
-            }.collect { on ->
+            container.settings.appLocked().collect { on ->
                 if (on) {
                     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
