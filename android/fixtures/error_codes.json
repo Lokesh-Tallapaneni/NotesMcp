@@ -18,6 +18,7 @@
     "csrf_blocked": 403,
     "csrf_failed": 403,
     "cycle_detected": 409,
+    "database_busy": 503,
     "duplicate_ask": 409,
     "forbidden": 403,
     "held_by_rule": 403,
