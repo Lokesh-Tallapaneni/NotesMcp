@@ -6,6 +6,8 @@ finds "runs" and a word English drops as too common ("the") is still found, as o
 
 from __future__ import annotations
 
+from typing import Any
+
 from notesmcp.storage.contract import Database, SearchClause, SearchMatch, is_whole_word_only
 
 # The query becomes the tsquery ``m.q`` once for the whole statement.
@@ -82,6 +84,10 @@ class PostgresSearch:
             rank=_RANK,
             snippet=_SNIPPET,
         )
+
+    def title_candidates(self, text: str) -> tuple[str, tuple[Any, ...]] | None:
+        # items_search_title_trgm (migration 0081) serves lower(title) LIKE as it stands.
+        return None
 
     async def rebuild(self) -> None:
         await self._db.execute("DELETE FROM items_search")

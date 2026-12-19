@@ -173,7 +173,9 @@ async def _postgres_catalog(cache: UnifiedCache) -> Catalog:
         tables[table] = {
             "columns": {r[0]: (r[1], r[2] == "NO") for r in columns},
             "index": {
-                str(r[0]): _index_keys(str(r[1])) for r in await _rows(cache, _PG_INDEXES, (table,))
+                str(r[0]): _index_keys(str(r[1]))
+                for r in await _rows(cache, _PG_INDEXES, (table,))
+                if not _SEARCH.match(str(r[0]))
             },
             "default": {r[0]: _default(r[3]) for r in columns},
             "pk": tuple(r[0] for r in await _rows(cache, _PG_PK, (table,))),

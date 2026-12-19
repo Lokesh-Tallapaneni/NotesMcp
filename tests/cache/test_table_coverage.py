@@ -117,6 +117,7 @@ NOT_EXPORTED: dict[str, str] = {
     "graph_version": "a counter for cached graph reads",
     "item_recurrence_spawn": "a marker that a completion already created its follow-up",
     "record_refs": "derived from records.data_json on every write",
+    "record_search_text": "derived from records.data_json by triggers, for record search",
     "record_violations": "recomputed from records against their type",
     "record_failures": "the rejected-write log, may hold rejected payloads",
     "record_changes": "change history stays on this server, as item_changes does",

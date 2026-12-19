@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 BATCH_ROWS = 1_000
 # Rebuilt or kept by the target itself; never copied.
-DERIVED_TABLES = frozenset({"graph_version", "_schema_version"})
+DERIVED_TABLES = frozenset({"graph_version", "_schema_version", "record_search_text"})
 _SEARCH_TABLE = re.compile(r"^items_search")
 _JSON_COLUMN = re.compile(r"^(raw_payload|payload|\w+_json)$")
 

@@ -417,6 +417,7 @@ class AggregatorService:
     find_assigned_to_me = Delegate("_views", ViewsCollaborator.find_assigned_to_me)
 
     today = Delegate("_views", ViewsCollaborator.today)
+    title_vocabulary = Delegate("_views", ViewsCollaborator.title_vocabulary)
     today_to_act_on = Delegate("_views", ViewsCollaborator.today_to_act_on)
 
     inbox = Delegate("_views", ViewsCollaborator.inbox)

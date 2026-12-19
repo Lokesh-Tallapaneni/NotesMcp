@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, replace
@@ -74,6 +75,8 @@ STALE_DAYS = 14
 # Live item rows (shared: callers must not mutate them), dependency edges, and their graph.
 RelationshipSnapshot = tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]
 _FENCED_SNAPSHOTS_KEPT = 8
+# A word a spelling suggestion may offer: four or more letters or digits.
+_WORD = re.compile(r"[^\W_]{4,}")
 
 
 def _snapshot_of(rows: list[dict[str, Any]], edges: list[tuple[str, str]]) -> RelationshipSnapshot:
@@ -119,6 +122,25 @@ class ViewsCollaborator(CallerCache):
         self._snapshot: tuple[int, RelationshipSnapshot] | None = None
         self._snapshot_build = asyncio.Lock()  # one rebuild at a time; the others reuse it
         self._fenced_snapshots: OrderedDict[tuple[int, Fence], RelationshipSnapshot] = OrderedDict()
+        self._vocabularies: OrderedDict[tuple[int, Fence | None], frozenset[str]] = OrderedDict()
+
+    async def title_vocabulary(self, *, rows: int) -> frozenset[str]:
+        """The lower-cased words of the ``rows`` most recently updated visible titles.
+
+        Kept until an item title changes (the change stamp moves), so a search that finds
+        nothing does not read the titles again for its spelling suggestion.
+        """
+        key = (await self._base_cache.get_change_stamp(), self._cache._fence)
+        words = self._vocabularies.get(key)
+        if words is None:
+            titles = await self._cache.list_item_titles(limit=rows)
+            words = frozenset(w.lower() for title in titles for w in _WORD.findall(title))
+            self._vocabularies[key] = words
+            while len(self._vocabularies) > _FENCED_SNAPSHOTS_KEPT:
+                self._vocabularies.popitem(last=False)
+        else:
+            self._vocabularies.move_to_end(key)
+        return words
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None

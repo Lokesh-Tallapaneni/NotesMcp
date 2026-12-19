@@ -363,6 +363,10 @@ class SearchMixin(CacheHost):
             # for ASCII text (no per-row Python call on SQLite), else by ulower() everywhere.
             fold = fold_function(text)
             if title_only:
+                narrowed = db.search.title_candidates(text) if fold == "lower" else None
+                if narrowed is not None:
+                    sql += f" AND {narrowed[0]}"
+                    params.extend(narrowed[1])
                 sql += f" AND {fold}(title) LIKE {fold}(?) ESCAPE '\\'"
                 params.append(like)
             else:

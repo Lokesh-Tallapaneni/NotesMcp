@@ -85,6 +85,15 @@ class SearchIndex(Protocol):
         """
         ...
 
+    def title_candidates(self, text: str) -> tuple[str, tuple[Any, ...]] | None:
+        """A clause on ``items`` keeping the rows whose title may contain ``text``, or None.
+
+        A narrowing step for a substring search through a trigram index: the caller still checks
+        the title itself. None when the backend's own ``lower(title) LIKE`` already uses an index
+        or the text cannot narrow (too short, wildcards, not ASCII).
+        """
+        ...
+
     async def rebuild(self) -> None:
         """Index every item again from scratch, inside the caller's block."""
         ...

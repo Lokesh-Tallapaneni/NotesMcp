@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from notesmcp.storage.contract import Database, SearchClause, SearchMatch, is_whole_word_only
 
 # The same projection the items_search triggers keep; used to index rows again from scratch.
@@ -21,6 +23,8 @@ SELECT i.rowid, i.title, i.body,
 FROM items i
 """
 _JOIN = "JOIN items_search ON items_search.rowid = items.rowid"
+# items_search_titles (migration 0081) reads titles from items; this runs one of its commands.
+_TITLES_COMMAND = "INSERT INTO items_search_titles(items_search_titles) VALUES (?)"
 # Column weights: title, body, ids, tags, project, meta.
 _RANK = "bm25(items_search, 5.0, 1.0, 8.0, 2.0, 1.0, 1.0)"
 _SNIPPET = "snippet(items_search, -1, char(2), char(3), '…', 12)"
@@ -71,13 +75,25 @@ class SqliteSearch:
             snippet=_SNIPPET,
         )
 
+    def title_candidates(self, text: str) -> tuple[str, tuple[Any, ...]] | None:
+        # A trigram LIKE needs three literal characters and takes no ESCAPE; it folds case
+        # beyond ASCII, so for ASCII text it keeps every row lower(title) LIKE would.
+        if not text.isascii() or len(text) < 3 or any(c in text for c in "%_\\"):
+            return None
+        return (
+            "rowid IN (SELECT rowid FROM items_search_titles WHERE title LIKE ?)",
+            (f"%{text}%",),
+        )
+
     async def rebuild(self) -> None:
         await self._db.execute("DELETE FROM items_search")
         await self._db.execute(_REINDEX_SQL)
+        await self._db.execute(_TITLES_COMMAND, ("rebuild",))
 
     async def optimize(self) -> None:
         # Merges FTS segments; keeps queries fast as the index grows.
         await self._db.execute("INSERT INTO items_search(items_search) VALUES ('optimize')")
+        await self._db.execute(_TITLES_COMMAND, ("optimize",))
 
     async def indexed_count(self) -> int:
         # docsize holds one row per indexed document.

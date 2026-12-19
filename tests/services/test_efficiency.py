@@ -452,3 +452,39 @@ async def test_a_word_that_finds_items_gets_no_other_spelling(agg: AggregatorSer
     await agg.add_item(title="Quarterly report", is_task=True)
     await agg.add_item(title="Export the ledger", is_task=True)
     assert await search.did_you_mean(agg, "report OR", None) == (None, None)
+
+
+async def test_the_spelling_vocabulary_is_read_once_until_a_title_changes(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await agg.add_item(title="Quarterly planning", is_task=True)
+    reads: list[int] = []
+    real = agg.cache.list_item_titles
+
+    async def counted(*, limit: int) -> list[str]:
+        reads.append(limit)
+        return await real(limit=limit)
+
+    monkeypatch.setattr(agg.cache, "list_item_titles", counted)
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert len(reads) == 1
+    await agg.update_item(item.id, title="Yearly planning")
+    assert (await search.did_you_mean(agg, "yearlly", None))[0] == "yearly"
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize(
+    ("title", "typed"), [("Pay the rent", "PAY THE"), ("Äpfel kaufen", "äPFEL KAU")]
+)
+async def test_the_title_fallback_follows_renames_and_deletes(
+    agg: AggregatorService, title: str, typed: str
+) -> None:
+    item = await agg.add_item(title="Something else", is_task=True)
+    found = await agg.cache._list_matching(typed, limit=5, source=None, title_only=True)
+    assert found == []
+    await agg.update_item(item.id, title=title)
+    found = await agg.cache._list_matching(typed, limit=5, source=None, title_only=True)
+    assert [r["title"] for r in found] == [title]
+    await agg.update_item(item.id, title="Gone")
+    assert await agg.cache._list_matching(typed, limit=5, source=None, title_only=True) == []
