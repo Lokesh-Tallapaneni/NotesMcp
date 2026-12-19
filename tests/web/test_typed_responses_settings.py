@@ -26,7 +26,7 @@ CASES: list[tuple[str, str, set[str]]] = [
         {"ok", "removed_fields", "items_purged", "items_kept", "configured", "env_overrides"},
     ),
     ("/mcp", "get", {"toolset", "core_tools", "http_config", "stdio_config"}),
-    ("/connect-ai", "get", {"clients"}),
+    ("/connect-ai", "get", {"clients", "group_choices"}),
     (
         "/connect-ai",
         "post",

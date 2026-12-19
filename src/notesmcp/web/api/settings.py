@@ -240,7 +240,8 @@ async def settings_connect_ai_clients(svc: Agg) -> ConnectClientsResponse:
                 id=c.id, title=c.title, where=c.where, local_text=connect.snippet(c, local, None)
             )
             for c in connect.CLIENTS
-        ]
+        ],
+        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
     )
 
 

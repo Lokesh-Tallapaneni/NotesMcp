@@ -76,6 +76,8 @@ class ConnectClientResponse(WireModel):
 
 class ConnectClientsResponse(WireModel):
     clients: list[ConnectClientResponse]
+    # The action groups a tool's key may be limited to, as in the API keys list.
+    group_choices: list[KeyGroupChoiceResponse]
 
 
 class KeptKeyResponse(WireModel):

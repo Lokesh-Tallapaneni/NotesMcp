@@ -244,7 +244,7 @@
       setPhoneTabs: function (tabs) { return send("PUT", "/settings/phone-tabs", { tabs: tabs }); },
       setMe: function (name) { return send("PUT", "/settings/me", { name: name }); },
       // existing: "keep" (the default: a tool that uses its key keeps it), "replace" or "another".
-      connectAi: function (client, kind, existing, replaces) { return post("/settings/connect-ai", { client: client, kind: kind || "agent", existing: existing || "keep", replaces: replaces || null }); },
+      connectAi: function (client, kind, existing, replaces, limits) { return post("/settings/connect-ai", Object.assign({ client: client, kind: kind || "agent", existing: existing || "keep", replaces: replaces || null }, limits || {})); },
       connectAiClients: function () { return get("/settings/connect-ai"); },
       reach: function () { return get("/settings/reach"); },
       setReach: function (body) { return send("PUT", "/settings/reach", body); },

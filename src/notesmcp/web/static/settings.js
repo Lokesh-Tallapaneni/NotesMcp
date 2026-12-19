@@ -223,40 +223,12 @@
       return Object.assign({}, r[0], { projects: r[1].items.filter(function (p) { return !p.archived; }) });
     });
   }
-  /* Limits of an agent key: projects (each read or read and write) and, optionally, action groups.
-     No project rows reach every project; leaving "Only some actions" off allows every action. */
   var keyData = null, showDead = false;
-  function limitRow(projects, pick) {
-    var write = !pick || pick.access === "write";
-    return '<div class="hstack wrap" data-limit-row><select class="field" data-limit-project aria-label="Project">' + NM.projectOptions(projects, pick ? pick.project_id : "") + "</select>" +
-      '<div class="seg" role="group" aria-label="Access"><button type="button" data-access="read" aria-pressed="' + !write + '">Read</button><button type="button" data-access="write" aria-pressed="' + write + '">Read and change</button></div>' +
-      '<button type="button" class="btn quiet" data-limit-remove aria-label="Remove this project">Remove</button></div>';
-  }
-  function limitsFields(d, key, legend) {
-    var held = key && key.action_groups ? key.action_groups.reduce(function (m, g) { m[g.key] = g.state !== "none"; return m; }, {}) : null;
-    return '<fieldset class="key-limits" data-limits><legend class="' + (legend ? "s-22f4c29" : "sr-only") + '">Limit what it reaches (optional)</legend>' +
-      '<p class="meta">With no projects listed, the key reaches every project. Anything outside its projects looks missing to it.</p>' +
-      '<div data-limit-rows>' + (key ? key.projects.map(function (p) { return limitRow(d.projects, p); }).join("") : "") + "</div>" +
-      (d.projects.length ? '<button type="button" class="btn" data-limit-add>Add a project</button>' : '<p class="meta">Create a project first to limit a key to it.</p>') +
-      '<label class="hstack"><input type="checkbox" data-limit-actions' + (held ? " checked" : "") + "> Only some actions</label>" +
-      '<div data-limit-groups' + (held ? "" : " hidden") + ">" + d.group_choices.map(function (g) {
-        var read = g.key === "read";
-        return '<label class="hstack"><input type="checkbox" value="' + NM.esc(g.key) + '"' + (read || (held && held[g.key]) ? " checked" : "") + (read ? " disabled" : "") + "> " + NM.esc(g.label) + (read ? ' <span class="meta">(always on)</span>' : "") + "</label>";
-      }).join("") + "</div></fieldset>";
-  }
-  function readLimits(root) {
-    var projects = Array.prototype.map.call(root.querySelectorAll("[data-limit-row]"), function (row) {
-      return { project_id: row.querySelector("[data-limit-project]").value, access: row.querySelector('[data-access][aria-pressed="true"]').getAttribute("data-access") };
-    });
-    var only = root.querySelector("[data-limit-actions]").checked;
-    var groups = only ? Array.prototype.map.call(root.querySelectorAll("[data-limit-groups] input:checked:not(:disabled)"), function (i) { return i.value; }) : null;
-    return { projects: projects, action_groups: groups };
-  }
   function editLimits(prefix) {
     var key = keyData.items.filter(function (k) { return k.prefix === prefix; })[0];
     if (!key) return;
     var dlg = $("limits-dialog");
-    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18" id="limits-dialog-h">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key, false) +
+    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18" id="limits-dialog-h">What ' + NM.esc(key.label) + " can reach</h2>" + NM.keyLimits.fields(keyData, key, false) +
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="dialog-actions"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
@@ -269,7 +241,7 @@
       '<fieldset class="s-31706c9" id="mint-scope"><legend class="s-22f4c29">What may it do?</legend>' + choiceCards("scope", SCOPE_CHOICES, "write") + "</fieldset>" +
       '<div class="mint-name-row">' + field("Name", '<input class="field" name="label" autocomplete="off" required placeholder="Claude on my laptop">') +
       field("Expires", '<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select>') + "</div>" +
-      '<details class="mint-limits" data-limits-more><summary>Limit to some projects or actions</summary>' + limitsFields(keyData, null, false) + "</details>" +
+      '<details class="mint-limits" data-limits-more><summary>Limit to some projects or actions</summary>' + NM.keyLimits.fields(keyData, null, false) + "</details>" +
       '<p class="due-over" role="alert" data-form-err></p>' +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-mint-cancel>Cancel</button><button type="submit" class="btn primary">Create key</button></div></form>';
     dlg.showModal();
@@ -489,12 +461,7 @@
     if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
-    var fs = e.target.closest("fieldset[data-limits]");
-    if (fs && e.target.closest("[data-limit-add]")) { fs.querySelector("[data-limit-rows]").insertAdjacentHTML("beforeend", limitRow(keyData.projects, null)); fs.querySelector("[data-limit-row]:last-child select").focus(); return; }
-    if (fs && e.target.closest("[data-limit-remove]")) { e.target.closest("[data-limit-row]").remove(); return; }
-    var acc = fs && e.target.closest("[data-access]");
-    if (acc) { acc.parentNode.querySelectorAll("[data-access]").forEach(function (b) { b.setAttribute("aria-pressed", b === acc ? "true" : "false"); }); return; }
-    if (fs && e.target.matches("[data-limit-actions]")) { fs.querySelector("[data-limit-groups]").hidden = !e.target.checked; return; }
+    if (keyData && NM.keyLimits.click(e, keyData.projects)) return;
     if (e.target.closest("[data-mint-open]")) { openMint(); return; }
     var mdlg = $("mint-dialog");
     if (e.target.closest("[data-mint-cancel]") || e.target === mdlg) { mdlg.close(); return; }
@@ -581,7 +548,7 @@
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       var body = { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days };
-      if (body.kind === "agent" && body.scope !== "admin") Object.assign(body, readLimits(f));
+      if (body.kind === "agent" && body.scope !== "admin") Object.assign(body, NM.keyLimits.read(f));
       NM.server.settings.mintApiKey(body).then(function (m) {
         // Closing gives focus back to New key, so Copy takes it once the dialog has gone.
         var dlg = $("mint-dialog"), gone = new Promise(function (ok) { dlg.addEventListener("close", ok, { once: true }); });
@@ -596,7 +563,7 @@
     } else if (f.id === "limits-form") {
       var save = f.querySelector('[type="submit"]');
       save.disabled = true;
-      NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), readLimits(f)).then(function (k) { $("limits-dialog").close(); NM.toast("Limits saved: " + k.label); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
+      NM.server.settings.setKeyLimits(f.getAttribute("data-prefix"), NM.keyLimits.read(f)).then(function (k) { $("limits-dialog").close(); NM.toast("Limits saved: " + k.label); return keys(); }).catch(function (err) { save.disabled = false; fail(err); });
     } else if (f.id === "codes-form") {
       codesStep(f, fail);
     } else if (f.id === "password-form") {

@@ -130,3 +130,47 @@ async def test_n3_a_server_on_this_computer_only_warns_and_makes_no_key(
     assert "My home network" in out["warning"] and "NOTESMCP_WEB_HOST" not in out["warning"]
     assert out["access_link"] == "/settings?tab=network"
     assert out["qr_shown"] is False and out["phone_key_made"] is False
+
+
+def _limited(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dmcp")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=mcp")
+        made = page.request.post(
+            f"{server.base_url}/api/v1/projects", data={"name": "Ops"}, headers=hdr
+        )
+        assert made.ok, made.text()
+        ops = made.json()["id"]
+        page.reload()
+        more = page.locator("[data-ai-limits]")
+        # A key acting as you cannot be limited, so the choice hides while that is ticked.
+        page.get_by_label("Apply its changes directly").check()
+        out["hidden_when_direct"] = more.is_hidden()
+        page.get_by_label("Apply its changes directly").uncheck()
+        more.locator("summary").click()
+        more.get_by_role("button", name="Add a project").click()
+        more.get_by_role("button", name="Read", exact=True).click()
+        remote = page.get_by_role("group", name="AI tool on another computer")
+        remote.get_by_role("button", name="Cursor").click()
+        out_box = page.locator("[data-ai-out]")
+        expect(out_box).to_contain_text("Bearer nmcp_")
+        out["said"] = out_box.inner_text()
+        keys = page.request.get(f"{server.base_url}/api/v1/settings/api-keys", headers=hdr)
+        cursor = next(k for k in keys.json()["items"] if k["label"].startswith("Cursor"))
+        out["projects"] = [(p["project_id"], p["access"]) for p in cursor["projects"]]
+        out["ops"] = ops
+        browser.close()
+    return out
+
+
+async def test_a_tool_can_be_connected_with_limits_in_one_place(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _limited(unlocked))
+    assert out["hidden_when_direct"] is True, out
+    assert "Reaches only Ops (read)." in out["said"], out
+    assert out["projects"] == [(out["ops"], "read")], out

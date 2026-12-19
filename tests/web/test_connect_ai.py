@@ -166,3 +166,11 @@ def test_limits_are_only_for_an_ai_tools_key(authed_client: TestClient) -> None:
         API, json={"client": "cursor", "kind": "person", "action_groups": ["read"]}
     )
     assert answer.status_code == 422 and answer.json()["details"]["field"] == "kind"
+
+
+def test_s02_the_list_carries_the_action_groups_a_tool_key_may_be_limited_to(
+    authed_client: TestClient,
+) -> None:
+    groups = authed_client.get(API).json()["group_choices"]
+    keys = authed_client.get("/api/v1/settings/api-keys").json()["group_choices"]
+    assert groups == keys and groups[0]["key"] == "read"
