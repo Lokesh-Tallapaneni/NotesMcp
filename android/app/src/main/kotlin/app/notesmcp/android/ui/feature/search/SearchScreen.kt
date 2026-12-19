@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.search
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -46,12 +48,14 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.Spinner
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.revealFromEnd
@@ -130,6 +134,12 @@ fun SearchScreen(
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 focusRequester = focus,
                 trailing = {
+                    // A refined search keeps the rows; the turning ring in the box says a newer answer is coming.
+                    if ((state as? SearchUiState.Results)?.searching ==
+                        true
+                    ) {
+                        Spinner(Modifier.padding(end = Spacing.sm))
+                    }
                     ClearButton(text.isNotEmpty()) {
                         onTextChanged("")
                         focus.requestFocus()
@@ -192,7 +202,9 @@ private fun Results(
     onScope: (SearchScope) -> Unit,
     onSuggest: (String) -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
+    // The rows dim in place while a newer query is asked for; they are not tapped by mistake as stale ones.
+    val dim by animateFloatAsState(if (state.searching) SEARCHING_ALPHA else 1f, Motion.feedback(), label = "searching")
+    LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = dim }, contentPadding = listContentPadding()) {
         searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest)
     }
 }
@@ -391,3 +403,4 @@ private fun hiddenMatchesLine(count: Int): String =
     )
 
 private const val HIDDEN_MATCHES_CAP = 100
+private const val SEARCHING_ALPHA = 0.55f

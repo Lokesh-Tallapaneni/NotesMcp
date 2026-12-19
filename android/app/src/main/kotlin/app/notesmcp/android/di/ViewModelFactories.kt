@@ -85,7 +85,14 @@ fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
 
 /** Search as a screen: it also keeps recent searches on this phone. */
 fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { SearchViewModel(searchRepository, settings.recentSearches, settings::setRecentSearches) }
+    initializer {
+        SearchViewModel(
+            searchRepository,
+            settings.recentSearches,
+            savedState = createSavedStateHandle(),
+            saveRecent = settings::setRecentSearches
+        )
+    }
 }
 
 /** The viewer for one attachment: cached copy or download, previews read on the default dispatcher. */

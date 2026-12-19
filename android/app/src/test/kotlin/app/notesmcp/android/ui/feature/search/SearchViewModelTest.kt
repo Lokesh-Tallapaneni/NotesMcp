@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.search
 
+import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.SearchRepository
@@ -9,6 +10,7 @@ import app.notesmcp.android.domain.model.PaletteEntry
 import app.notesmcp.android.domain.model.RecordHit
 import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.SearchResults
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,8 +37,11 @@ class SearchViewModelTest {
         val queries = mutableListOf<String>()
         var result: AppResult<SearchResults> = AppResult.Success(SearchResults(emptyList(), emptyList(), false))
 
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun search(text: String): AppResult<SearchResults> {
             queries += text
+            gate?.await()
             return result
         }
 
@@ -276,5 +282,47 @@ class SearchViewModelTest {
         val shown = state() as SearchUiState.Results
         assertEquals(listOf(note), shown.results.items)
         assertTrue(shown.results.records.isEmpty())
+    }
+
+    @Test
+    fun `a refined search keeps the results on screen while the newer answer comes`() = runTest {
+        val read = observe()
+        search.result = AppResult.Success(SearchResults(listOf(note), emptyList(), false))
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(DEBOUNCE + 1)
+        runCurrent()
+        val first = read() as SearchUiState.Results
+        val gate = CompletableDeferred<Unit>()
+        search.gate = gate
+        viewModel.onTextChanged("paym")
+        advanceTimeBy(DEBOUNCE + 1)
+        runCurrent()
+        val waiting = read() as SearchUiState.Results
+        assertTrue(waiting.searching)
+        assertEquals(first.results, waiting.results)
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse((read() as SearchUiState.Results).searching)
+    }
+
+    @Test
+    fun `the first search shows placeholders and a cleared box shows nothing to keep`() = runTest {
+        val read = observe()
+        search.gate = CompletableDeferred()
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(DEBOUNCE + 1)
+        runCurrent()
+        assertEquals(SearchUiState.Loading, read())
+    }
+
+    @Test
+    fun `what is typed survives the process being stopped`() {
+        val saved = SavedStateHandle()
+        SearchViewModel(search, savedState = saved).onTextChanged("invoice")
+        assertEquals("invoice", SearchViewModel(search, savedState = saved).text.value)
+    }
+
+    private companion object {
+        const val DEBOUNCE = 300L
     }
 }

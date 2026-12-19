@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.search
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 
 private const val DEBOUNCE_MS = 300L
 private const val STOP_TIMEOUT_MS = 5_000L
+private const val TEXT_KEY = "search.text"
 
 sealed interface SearchUiState {
     /** Nothing typed yet. */
@@ -32,9 +34,16 @@ sealed interface SearchUiState {
 
     data object Loading : SearchUiState
 
-    /** [loadingMore] while the next page of records is asked for; [moreError] when that failed. */
-    data class Results(val results: SearchResults, val loadingMore: Boolean = false, val moreError: AppError? = null) :
-        SearchUiState
+    /**
+     * [loadingMore] while the next page of records is asked for; [moreError] when that failed; [searching] while a
+     * newer query is asked for, these results staying on screen until its answer replaces them.
+     */
+    data class Results(
+        val results: SearchResults,
+        val loadingMore: Boolean = false,
+        val moreError: AppError? = null,
+        val searching: Boolean = false
+    ) : SearchUiState
 
     data class Error(val error: AppError) : SearchUiState
 }
@@ -45,9 +54,11 @@ class SearchViewModel(
     private val repository: SearchRepository,
     /** Recent searches and where to keep them; the item picker passes none. */
     val recent: StateFlow<List<String>> = MutableStateFlow(emptyList()),
+    /** Keeps what is typed across process death, as Tasks keeps its query. */
+    private val savedState: SavedStateHandle = SavedStateHandle(),
     private val saveRecent: (List<String>) -> Unit = {}
 ) : ViewModel() {
-    private val mutableText = MutableStateFlow("")
+    private val mutableText = MutableStateFlow(savedState.get<String>(TEXT_KEY).orEmpty())
     val text: StateFlow<String> = mutableText
 
     private val retries = MutableStateFlow(0)
@@ -62,6 +73,9 @@ class SearchViewModel(
 
     private val more = MutableStateFlow<MoreRecords?>(null)
 
+    /** The last answer shown, kept on screen (dimmed) while a refined query is asked for. */
+    private var lastResults: SearchUiState.Results? = null
+
     /** A fresh answer for the results on screen (origin to answer), asked for on coming back. */
     private val refreshed = MutableStateFlow<Pair<SearchResults, SearchResults>?>(null)
 
@@ -72,15 +86,16 @@ class SearchViewModel(
         .flatMapLatest { query ->
             flow {
                 if (query.isEmpty()) {
+                    lastResults = null
                     emit(SearchUiState.Idle)
                 } else {
-                    emit(SearchUiState.Loading)
-                    emit(
-                        when (val result = repository.search(query)) {
-                            is AppResult.Success -> SearchUiState.Results(result.value)
-                            is AppResult.Failure -> SearchUiState.Error(result.error)
-                        }
-                    )
+                    // Only the first search shows placeholders; a refinement keeps the rows where they are.
+                    emit(lastResults?.copy(searching = true) ?: SearchUiState.Loading)
+                    val answer = when (val result = repository.search(query)) {
+                        is AppResult.Success -> SearchUiState.Results(result.value).also { lastResults = it }
+                        is AppResult.Failure -> SearchUiState.Error(result.error).also { lastResults = null }
+                    }
+                    emit(answer)
                 }
             }
         }
@@ -88,10 +103,12 @@ class SearchViewModel(
 
     val state: StateFlow<SearchUiState> = combine(found, more, refreshed) { base, extra, fresh ->
         val shown = (base as? SearchUiState.Results)?.results?.let { if (fresh?.first === it) fresh.second else it }
+        val searching = (base as? SearchUiState.Results)?.searching == true
         when {
             shown == null -> base
-            extra != null && extra.origin === shown -> SearchUiState.Results(extra.shown, extra.loading, extra.error)
-            else -> SearchUiState.Results(shown)
+            extra != null && extra.origin === shown ->
+                SearchUiState.Results(extra.shown, extra.loading, extra.error, searching)
+            else -> SearchUiState.Results(shown, searching = searching)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SearchUiState.Idle)
 
@@ -141,6 +158,7 @@ class SearchViewModel(
 
     fun onTextChanged(value: String) {
         mutableText.value = value
+        savedState[TEXT_KEY] = value
     }
 
     /** Keeps what is typed as a recent search (the person pressed Search or opened a result). */

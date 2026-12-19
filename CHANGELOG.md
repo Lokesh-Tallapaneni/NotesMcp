@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Android Search keeps the results in place (dimmed, with a spinner in the box) while a refined search loads, instead of blanking to placeholders, and keeps what you typed if Android stops the app.
 - **Changed:** empty Upcoming, Review and Search screens on Android are a designed empty state like the other lists; Upcoming says how to fill it and offers Add a task, with the same words on the web.
 - **Added:** a record type can be archived from its schema page on the web ("Archive type…", naming its record count), with Undo and Restore.
 - **Fixed:** Activity's Everyone/People/Agents tabs and action filter search the whole change log on the server, not only the 50 changes loaded; `GET /changes` (`list_activity`) takes `who` and `op` (`op=refused` for refused writes).
