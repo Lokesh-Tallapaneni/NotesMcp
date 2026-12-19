@@ -21,7 +21,7 @@ import uuid
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -79,6 +79,8 @@ class _Delta:
 
     deleted: int = 0
     completed: list[dict[str, Any]] = field(default_factory=list)
+    # Open tasks added or edited since the token.
+    changed: list[dict[str, Any]] = field(default_factory=list)
     # True when there was no usable token: completions since the last run are unknown.
     from_scratch: bool = False
     # Stored only after the run that applies this delta has finished.
@@ -87,6 +89,10 @@ class _Delta:
 
 # Stored as "todoist:sync_token"; the store adds the source name.
 _SYNC_TOKEN = "sync_token"
+# When the whole active task list was last read; deltas carry the changes in between, and the
+# full listing every few hours catches anything a delta missed.
+_FULL_LISTED_AT = "full_listed_at"
+_FULL_LISTING_EVERY = timedelta(hours=6)
 
 
 class TodoistSource(BaseSource):
@@ -101,6 +107,7 @@ class TodoistSource(BaseSource):
         self._settings = ctx.settings
         self._user_id = ctx.cred("user_id")
         self._zone = ctx.zone
+        self._clock = ctx.clock
         self._client = TodoistClient(
             token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout, clock=ctx.clock
         )
@@ -130,7 +137,9 @@ class TodoistSource(BaseSource):
             await self._ensure_open()
             delta = await self._read_delta()
             state.deleted += delta.deleted
-            resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
+            full_listing = delta.from_scratch or await self._full_listing_due()
+            types = [t for t in _RESOURCE_TYPES if full_listing or t != "items"]
+            resp = await self._client.sync(sync_token="*", resource_types=types)
             # Read again each run, so a new collaborator's name shows.
             self._people = _names_of(resp)
             # Projects first: tasks reference projects by id, so the mapping
@@ -139,7 +148,8 @@ class TodoistSource(BaseSource):
             listed: set[str] = set()
             tasks: list[dict[str, Any]] = []
             # A full sync lists active tasks only; completions come from the delta.
-            for task in [*(resp.get("items", []) or []), *delta.completed]:
+            active = (resp.get("items", []) or []) if full_listing else delta.changed
+            for task in [*active, *delta.completed]:
                 if task.get("is_deleted") or str(task["id"]) in listed:
                     continue
                 listed.add(str(task["id"]))
@@ -158,6 +168,8 @@ class TodoistSource(BaseSource):
             # Last, so a run that fails anywhere above (or here) re-reads the same delta.
             if delta.next_token and not state.partial:
                 await self._store.set_checkpoint(_SYNC_TOKEN, delta.next_token)
+                if full_listing:
+                    await self._store.set_checkpoint(_FULL_LISTED_AT, self._clock().isoformat())
         if state.synced_at is not None:
             self._last_sync_at = state.synced_at
         self._last_error = state.last_error
@@ -190,8 +202,21 @@ class TodoistSource(BaseSource):
                 str(t["id"]) for t in items if t.get("is_deleted")
             )
         )
-        completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
-        return _Delta(deleted=removed, completed=completed, next_token=next_token)
+        kept = [t for t in items if not t.get("is_deleted")]
+        return _Delta(
+            deleted=removed,
+            completed=[t for t in kept if _is_done(t)],
+            changed=[t for t in kept if not _is_done(t)],
+            next_token=next_token,
+        )
+
+    async def _full_listing_due(self) -> bool:
+        """Whether the whole active task list should be read again on this run."""
+        last = await self._store.checkpoint(_FULL_LISTED_AT)
+        if last is None:
+            return True
+        elapsed = self._clock() - datetime.fromisoformat(last)
+        return not timedelta(0) <= elapsed < _FULL_LISTING_EVERY
 
     async def _settle_unlisted(
         self, listed: set[str], identity: str | None, budget: SyncBudget
