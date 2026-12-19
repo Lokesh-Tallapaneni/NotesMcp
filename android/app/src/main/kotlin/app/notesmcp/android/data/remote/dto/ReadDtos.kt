@@ -26,9 +26,14 @@ data class ItemViewDto(
     val priority: String? = null,
     val status: String? = null,
     val repeat: RepeatDto? = null,
+    /** The day the task is planned for, and whether for that evening; null when it is not planned. */
+    val plan: PlanDto? = null,
     /** Each "#123" the body quotes that names an item, to its id; other numbers are not links. */
     @SerialName("item_refs") val itemRefs: Map<String, String> = emptyMap()
 )
+
+@Serializable
+data class PlanDto(val day: String, val evening: Boolean = false)
 
 /** How a task repeats: [label] is the server's phrase ("Weekly"); [managedBy] names a source that repeats it. */
 @Serializable

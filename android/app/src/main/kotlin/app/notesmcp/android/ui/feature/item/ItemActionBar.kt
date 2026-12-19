@@ -215,16 +215,26 @@ private fun ActionSheets(
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
+        // The current plan is marked, as Priority marks its level; Clear is an action, never marked.
+        val plan = PlanChoice.of(detail, clock.now.atZone(clock.zone).toLocalDate())
         SheetTitle(stringResource(R.string.plan_title))
-        ChoiceButton(stringResource(R.string.plan_today)) { choose(ItemAction.SetPlan("today")) }
-        ChoiceButton(stringResource(R.string.plan_evening)) { choose(ItemAction.SetPlan("today", true)) }
-        ChoiceButton(stringResource(R.string.plan_tomorrow)) { choose(ItemAction.SetPlan("tomorrow")) }
+        ChoiceButton(stringResource(R.string.plan_today), plan == PlanChoice.TODAY) {
+            choose(ItemAction.SetPlan("today"))
+        }
+        ChoiceButton(stringResource(R.string.plan_evening), plan == PlanChoice.EVENING) {
+            choose(ItemAction.SetPlan("today", true))
+        }
+        ChoiceButton(stringResource(R.string.plan_tomorrow), plan == PlanChoice.TOMORROW) {
+            choose(ItemAction.SetPlan("tomorrow"))
+        }
         ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null)) }
     }
     BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
         SheetTitle(stringResource(R.string.repeat_title))
         RepeatChoice.entries.forEach { repeat ->
-            ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
+            ChoiceButton(stringResource(repeat.label), repeat.rule == detail.repeatRule) {
+                choose(ItemAction.SetRepeat(repeat.rule))
+            }
         }
     }
 }

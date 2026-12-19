@@ -149,7 +149,10 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     backlinks = links.incoming.map { it.toLink() },
     assignee = item.assignee?.trim()?.ifBlank { null },
     pinned = item.pinned,
-    repeatLabel = repeat?.label?.ifBlank { null }
+    repeatLabel = repeat?.label?.ifBlank { null },
+    repeatRule = repeat?.rule,
+    planDay = plan?.day,
+    planEvening = plan?.evening == true
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =

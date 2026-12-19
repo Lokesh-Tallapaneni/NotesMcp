@@ -2,6 +2,8 @@ package app.notesmcp.android.ui.feature.item
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -236,6 +238,7 @@ fun ItemRoute(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.itemContent(
     detail: ItemDetail,
     onOpenItem: (String) -> Unit,
@@ -244,7 +247,10 @@ fun LazyListScope.itemContent(
     actionBar: @Composable () -> Unit = {}
 ) {
     item(key = "headline", contentType = "headline") { Headline(detail, extras.edits) }
-    item(key = "actions", contentType = "actions") { actionBar() }
+    // Pinned under the header once scrolled past, so Complete and Due stay in reach at the end of a long note.
+    stickyHeader(key = "actions", contentType = "actions") {
+        Box(Modifier.fillMaxWidth().background(AppTheme.colors.bg)) { actionBar() }
+    }
     notes(detail, extras, onOpenItem)
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }

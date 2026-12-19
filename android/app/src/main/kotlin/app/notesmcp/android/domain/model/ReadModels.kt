@@ -146,7 +146,12 @@ data class ItemDetail(
     val assignee: String? = null,
     val pinned: Boolean = false,
     /** The server's phrase for how the task repeats ("Weekly"); null when it does not. */
-    val repeatLabel: String? = null
+    val repeatLabel: String? = null,
+    /** The stored rule ("weeks:1"), so the Repeat sheet can mark the current choice. */
+    val repeatRule: String? = null,
+    /** The day planned for (ISO date) and whether for its evening, so the Plan sheet can mark it. */
+    val planDay: String? = null,
+    val planEvening: Boolean = false
 )
 
 data class ProjectSummary(
