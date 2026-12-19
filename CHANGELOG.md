@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** the web's Console palette now squares every corner it should: the + button, the Tasks sheets, tags, code, the Upcoming calendar and checkboxes follow the palette's corner sizes.
 - **Fixed:** a leaving toast or row on the web now finishes its fade before it is removed, and the web and the Android app share one set of animation timings and one curve.
 - **Fixed:** Android's Complete and Snooze buttons on a reminder are stored and sent in the background, so they are not lost when the notification's short time runs out, and signing out no longer waits behind a slow background check.
 - **Fixed:** Android remembers where the server's time zone came from across restarts, forgets the reminders notified longest ago rather than random ones, clears its saved copies when the same address now answers from a reinstalled server, and snoozes from a reminder in the same zone as Today.

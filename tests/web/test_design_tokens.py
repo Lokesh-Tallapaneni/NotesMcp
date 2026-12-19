@@ -346,3 +346,38 @@ def test_an_off_switch_shows_its_edge(theme: str, tokens: dict[str, str]) -> Non
     off = _rule('body.v3 input[type="checkbox"][role="switch"]')
     assert "box-shadow: inset 0 0 0 1px var(--line-ctl)" in off
     assert _contrast(tokens["--line-ctl"], tokens["--surface"]) >= 3, theme
+
+
+_WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+# Below every palette's --r-sm (Console's is 2px), so a hairline corner never breaks a palette.
+_RADIUS_LITERALS_ALLOWED = {"0", "1px", "2px", "999px", "50%"}
+
+
+def _web_sources() -> list[Path]:
+    static = _WEB / "static"
+    templates = sorted((_WEB / "templates").glob("*.html"))
+    return [static / "ds.css", *sorted(static.glob("*.js")), *templates]
+
+
+def test_every_custom_property_the_styles_use_is_defined() -> None:
+    """A var() of an undefined name silently falls back; Upcoming's grid kept 12px corners so."""
+    sources = "".join(p.read_text(encoding="utf-8") for p in _web_sources())
+    used = set(re.findall(r"var\((--[\w-]+)", CSS))
+    defined = set(re.findall(r"(--[\w-]+)\s*:", sources)) | set(
+        re.findall(r"setProperty\(\s*['\"](--[\w-]+)", sources)
+    )
+    assert sorted(used - defined) == []
+
+
+def test_corner_radii_come_from_the_palette_tokens() -> None:
+    """Literal radii ignore the palette: Console's square corners missed the FAB, sheets, tags."""
+    offenders = []
+    for path in _web_sources():
+        for value in re.findall(r"border-radius:\s*([^;\"'}]+)", path.read_text(encoding="utf-8")):
+            if "calc(" in value:
+                continue
+            parts = value.replace("!important", "").split()
+            literal = [p for p in parts if "var(" not in p and p not in _RADIUS_LITERALS_ALLOWED]
+            if literal:
+                offenders.append(f"{path.name}: {value.strip()}")
+    assert offenders == []

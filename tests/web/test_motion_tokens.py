@@ -45,8 +45,19 @@ def test_the_motion_tokens_exist() -> None:
 
 ROOT = WEB.parents[2]
 MOTION_KT = (
-    ROOT / "android" / "app" / "src" / "main" / "kotlin" / "app" / "notesmcp" / "android"
-    / "ui" / "designsystem" / "tokens" / "Motion.kt"
+    ROOT
+    / "android"
+    / "app"
+    / "src"
+    / "main"
+    / "kotlin"
+    / "app"
+    / "notesmcp"
+    / "android"
+    / "ui"
+    / "designsystem"
+    / "tokens"
+    / "Motion.kt"
 )
 
 
@@ -64,7 +75,7 @@ def _kotlin_const(name: str) -> int:
 
 
 def test_web_js_and_android_share_one_set_of_durations_and_one_curve() -> None:
-    """A JS timer that removes a node before its CSS fade ends cuts the fade off; Android drifting is the same bug."""
+    """A JS timer that removes a node before its CSS fade ends cuts the fade off."""
     ds_js = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
     steps_js = (WEB / "static" / "liststeps.js").read_text(encoding="utf-8")
     toast_exit = int(re.search(r"TOAST_TIMING = \{[^}]*exit: (\d+)", ds_js).group(1))
@@ -75,5 +86,6 @@ def test_web_js_and_android_share_one_set_of_durations_and_one_curve() -> None:
     assert _css_ms("--t-loop") == _kotlin_const("SHIMMER_LOOP")
     css = (WEB / "static" / "ds.css").read_text(encoding="utf-8")
     web_curve = re.search(r"--ease: cubic-bezier\(([^)]*)\);", css).group(1).replace(" ", "")
-    kt_curve = re.search(r"CubicBezierEasing\(([^)]*)\)", MOTION_KT.read_text(encoding="utf-8")).group(1)
+    kotlin = MOTION_KT.read_text(encoding="utf-8")
+    kt_curve = re.search(r"CubicBezierEasing\(([^)]*)\)", kotlin).group(1)
     assert web_curve == kt_curve.replace("f", "").replace(" ", "")
