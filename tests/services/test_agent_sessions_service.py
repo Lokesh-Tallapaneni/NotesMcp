@@ -432,6 +432,35 @@ async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
     assert [m.to_prefix for m in sent.messages] == [planner.key_prefix]
 
 
+async def test_a_delete_that_fails_part_way_leaves_the_agent_whole(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, the key was revoked and the memberships gone while the agent stayed listed.
+    planner = await env.create("Planner")
+    builder = await env.create("Builder")
+    cache = env.agg.cache
+    group = await agent_chats.create_group(
+        cache, name="Team", members=[planner.key_prefix, builder.key_prefix]
+    )
+
+    async def broken(source: str, key: str) -> None:
+        raise RuntimeError("disk full")
+
+    store = env.agg.credential_store
+    working = store.delete
+    monkeypatch.setattr(store, "delete", broken)
+    with pytest.raises(RuntimeError, match="disk full"):
+        await svc.delete_agent(env.agg, env.sup, builder.id)
+    members = {m.prefix for m in await cache.agents.list_chat_members(group.id)}
+    assert members == {planner.key_prefix, builder.key_prefix}
+    keys = {k["prefix"]: k for k in await cache.list_api_keys()}
+    assert not keys[builder.key_prefix]["revoked_at"]
+    assert await cache.agents.get_managed_agent(builder.id) is not None
+    monkeypatch.setattr(store, "delete", working)
+    await svc.delete_agent(env.agg, env.sup, builder.id)
+    assert await cache.agents.get_managed_agent(builder.id) is None
+
+
 async def test_an_untagged_message_skips_an_agent_whose_key_was_revoked(env: Env) -> None:
     planner = await env.create("Planner")
     builder = await env.create("Builder")
