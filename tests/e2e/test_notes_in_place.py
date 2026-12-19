@@ -196,3 +196,39 @@ async def test_finishing_a_note_leaves_the_next_notes_editor_alone(seeded: Seede
     assert "First note" in out["toast"], out
     assert out["b_still_editing"], out
     assert (out["first"], out["second"]) == ("Alpha", "Bravo"), out
+
+
+# Count the page-wide mousedown listeners added after the page loaded.
+COUNT_MOUSEDOWN = """(() => { window.__mousedowns = 0;
+  const add = Document.prototype.addEventListener;
+  Document.prototype.addEventListener = function (type, fn, opts) {
+    if (type === 'mousedown') window.__mousedowns++;
+    return add.call(this, type, fn, opts); }; })()"""
+
+
+def _reopen(seeded: Seeded, first: str, second: str) -> int:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={first}")
+        reading = page.locator("#note-pane article.doc")
+        expect(reading).to_contain_text("Alpha")
+        page.evaluate(COUNT_MOUSEDOWN)
+        for note, text in ((first, "Alpha"), (second, "Bravo"), (first, "Alpha")):
+            page.locator(f'[data-note="{note}"]').click()
+            expect(reading).to_contain_text(text)
+            reading.get_by_text(text).click()
+            expect(page.locator("#note-body")).to_be_visible()
+        added: int = page.evaluate("() => window.__mousedowns")
+        browser.close()
+    return added
+
+
+async def test_opening_note_editors_adds_no_page_listeners(seeded: Seeded) -> None:
+    first = await seeded.svc.add_item(title="First note", body="Alpha", is_task=False)
+    second = await seeded.svc.add_item(title="Second note", body="Bravo", is_task=False)
+    added = await asyncio.to_thread(
+        _in_browser_thread, lambda: _reopen(seeded, str(first.id), str(second.id))
+    )
+    # Each editor used to add a document mousedown listener that held its old textarea forever.
+    assert added == 0

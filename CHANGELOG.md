@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** opening note and comment editors no longer leaves a page-wide listener behind each time; the [[ and @ pickers share one.
 - **Fixed:** Upcoming's calendar no longer claims to be an ARIA grid it cannot be moved through. Each day is a group named like "Fri 19 Dec, 3 tasks", and in a month "+N more" is a button that shows the day's other tasks in place (focus lands on the first of them) and folds them again with Show less.
 - **Changed:** on Tags, the filter asks only for the tag list (the per-tag counts are kept from the last full read), and Rename opens in place with the cursor in the name. Cancel puts focus back on the row's menu button.
 - **Changed:** typing costs fewer requests. A date phrase's meaning is kept for 30 seconds, and the capture box asks the server after a 150 ms pause, so typing past "tomorrow" asks once instead of on every key. The palette's Due question waits for a pause, and Move and Add tag read the project or tag list once per question and filter it as you type.
