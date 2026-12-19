@@ -147,3 +147,31 @@ async def test_record_failures_are_pruned_by_age_and_cap_in_every_project(
     async with conn.execute("SELECT project_id, signature FROM record_failures") as cur:
         left = {(str(r[0]), str(r[1])) async for r in cur}
     assert left == {("p1", "n0"), ("p1", "n1"), ("p1", "n2"), ("p2", "keep")}
+
+
+async def test_a_slow_job_holds_up_neither_the_others_nor_the_next_tick(
+    cache: UnifiedCache,
+) -> None:
+    import asyncio
+
+    release = asyncio.Event()
+    started: list[str] = []
+    runs: list[str] = []
+
+    @every(name="a_download", minutes=1)
+    async def slow(ctx: JobContext) -> None:
+        started.append(ctx.name)
+        await release.wait()
+
+    jobs = ScheduledJobs((slow, _counting("b_deliver", runs)), cache=cache, context=_context)
+    first = asyncio.create_task(jobs.run_due(NOW))
+    for _ in range(200):
+        if runs:
+            break
+        await asyncio.sleep(0.01)
+    assert runs == ["b_deliver"]
+    # A later tick runs what is due again and leaves the job still running alone.
+    assert await jobs.run_due(NOW + timedelta(hours=2)) == ["b_deliver"]
+    assert started == ["a_download"]
+    release.set()
+    assert await first == ["a_download", "b_deliver"]

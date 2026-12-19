@@ -275,3 +275,52 @@ async def test_a_process_without_the_background_work_runs_only_what_it_was_asked
     finally:
         elsewhere.release()
         await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_sync_holds_up_neither_another_source_nor_the_next_tick(  # type: ignore[no-untyped-def]
+    tmp_path,
+) -> None:
+    import asyncio
+
+    from notesmcp.aggregator.background_sync import BackgroundSync
+
+    release = asyncio.Event()
+
+    class _Slow(_FakeSource):
+        async def sync(self, *, since, identity):  # type: ignore[no-untyped-def]
+            self.sync_calls += 1
+            await release.wait()
+            return await super().sync(since=since, identity=identity)
+
+    class _StaysStale(_FakeSource):
+        async def sync(self, *, since, identity):  # type: ignore[no-untyped-def]
+            self.sync_calls += 1
+            return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    stale = datetime.now(UTC) - timedelta(seconds=2000)
+    slow, quick = _Slow("github", last_sync_at=stale), _StaysStale("todoist", last_sync_at=stale)
+    svc, cache = await _make_service(
+        tmp_path,
+        {"github": slow, "todoist": quick},
+        {
+            "github_stale_secs": 600,
+            "todoist_stale_secs": 600,
+            "github_ratelimit_floor": 0,
+            "todoist_ratelimit_floor": 0,
+            "background_sync_interval_secs": 1,
+        },
+    )
+    bg = BackgroundSync(service=svc)
+    try:
+        bg.start()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if quick.sync_calls >= 2:
+                break
+        # The loop went on ticking while github's first sync still ran, and never started another.
+        assert quick.sync_calls >= 2 and slow.sync_calls == 1
+    finally:
+        release.set()
+        await bg.stop()
+        await cache.close()

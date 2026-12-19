@@ -23,7 +23,9 @@ LAST_RUN_PREFIX = "job_last_run:"
 class ScheduledJobs:
     """Each job runs once ``every`` has passed since its last run, with its own timeout.
 
-    A failing or slow job is logged by name and counted; it never stops the others or a sync.
+    Due jobs run side by side, so a slow one (an update download) never holds up the others; a
+    job still running from an earlier tick is not started again. A failing or slow job is logged
+    by name and counted; it never stops the others or a sync.
     """
 
     def __init__(
@@ -37,6 +39,7 @@ class ScheduledJobs:
         self._cache = cache
         self._context = context
         self.failures: Counter[str] = Counter()
+        self._running: set[str] = set()
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -44,22 +47,30 @@ class ScheduledJobs:
 
     async def run_due(self, now: datetime, *, wanted: frozenset[str] = frozenset()) -> list[str]:
         """Run the jobs due at ``now`` and the ``wanted`` ones early; returns the names run."""
-        ran: list[str] = []
+        due: list[JobSpec] = []
         for spec in self._specs:
-            key = LAST_RUN_PREFIX + spec.name
-            last = await self._cache.get_app_setting(key)
+            if spec.name in self._running:
+                continue
+            last = await self._cache.get_app_setting(LAST_RUN_PREFIX + spec.name)
             # A last run in the future means the clock went back: run rather than wait it out.
             early = spec.name in wanted
             if not early and last is not None and _not_due(datetime.fromisoformat(last), now, spec):
                 continue
-            try:
-                await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)
-            except Exception:
-                self.failures[spec.name] += 1
-                logger.exception("scheduled_job_failed", extra={"job": spec.name})
-            await self._cache.set_app_setting(key, now.isoformat())
-            ran.append(spec.name)
-        return ran
+            due.append(spec)
+        self._running.update(spec.name for spec in due)
+        await asyncio.gather(*(self._run_one(spec, now) for spec in due))
+        return [spec.name for spec in due]
+
+    async def _run_one(self, spec: JobSpec, now: datetime) -> None:
+        try:
+            await asyncio.wait_for(spec.run(self._context(spec, now)), spec.timeout_secs)
+        except Exception:
+            self.failures[spec.name] += 1
+            logger.exception("scheduled_job_failed", extra={"job": spec.name})
+        finally:
+            self._running.discard(spec.name)
+        # A failed run still counts, so a broken job is not retried on every tick.
+        await self._cache.set_app_setting(LAST_RUN_PREFIX + spec.name, now.isoformat())
 
 
 def _not_due(last: datetime, now: datetime, spec: JobSpec) -> bool:

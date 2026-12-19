@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** background syncs and scheduled jobs no longer wait for each other: a slow source sync or an update download no longer holds up webhook delivery, the purges or the other sources; a source still syncing is not started again, and a sync asked for meanwhile runs after it.
 - **Changed:** the Today page no longer reads every task finished since yesterday and every task back from snooze only to drop them; it reads the lists it shows, and only as many snooze returns as it lists.
 - **Changed:** a search that finds nothing no longer searches the same word again before suggesting another spelling, and the title and body fallback folds ASCII text with the database's own lower() instead of a per-row Python call.
 - **Changed:** the sidebar's project order reads each project's latest change from an index (migration 0078) instead of grouping every item on each page.
