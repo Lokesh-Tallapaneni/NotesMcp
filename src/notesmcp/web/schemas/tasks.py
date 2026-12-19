@@ -42,8 +42,6 @@ class TabCountsResponse(WireModel):
 
 class TasksViewResponse(PageFields):
     items: list[TaskRowResponse]
-    # Rows on this page per status word, plus all, no_due and due_today.
-    counts: dict[str, int]
     tab_counts: TabCountsResponse
     done_total: int
     now: str

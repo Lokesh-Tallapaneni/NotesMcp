@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections import defaultdict
 from datetime import UTC, date, timedelta
 from typing import Any, Literal, TypedDict, get_args
 
@@ -15,7 +15,6 @@ from notesmcp.services._shared import (
     TASK_ROW_CAP,
     TaskRow,
     days_overdue,
-    parse_time,
     tag_names,
     task_row,
     task_status,
@@ -49,7 +48,6 @@ _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "no
 class TasksView(PageFields):
     items: list[TaskRow]
     total: int
-    counts: dict[str, int]
     tab_counts: dict[str, int]
     done_total: int
     now: str
@@ -151,22 +149,12 @@ async def tasks_view(
         task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
         for r in rows
     ]
-    counts: dict[str, int] = defaultdict(int)
-    for it in items:
-        counts["all"] += 1
-        counts[it["status"]] += 1
-        if it["due_at"] is None:
-            counts["no_due"] += 1
-        due = parse_time(it["due_at"])
-        if due is not None and due.astimezone(now.tzinfo).date() == now.date() and not it["done"]:
-            counts["due_today"] += 1
     # What "Show done" adds: the list's own filters (search, assignee, source), done only.
     done_total = await agg.cache.count_item_rows(
         **{"is_task": True, "done": True, "include_snoozed": True, **narrowed}
     )
     return {
         "items": items,
-        "counts": dict(counts),
         "tab_counts": await _tab_counts(agg, narrowed),
         "done_total": done_total,
         "total": total,
@@ -261,10 +249,11 @@ async def _tab_counts(agg: AggregatorService, narrowed: dict[str, Any]) -> dict[
     assignee (if any), so the counts follow them.
     """
     base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True, **narrowed}
-    return {
-        tab: await agg.cache.count_item_rows(**_both(base, _tab_filters(agg, tab)))
-        for tab in _COUNTED_TABS
-    }
+    # Each read borrows its own reader connection, so the counts run side by side.
+    counted = await asyncio.gather(
+        *(agg.cache.count_item_rows(**_both(base, _tab_filters(agg, tab))) for tab in _COUNTED_TABS)
+    )
+    return dict(zip(_COUNTED_TABS, counted, strict=True))
 
 
 async def tasks_by_project(agg: AggregatorService) -> TasksByProject:

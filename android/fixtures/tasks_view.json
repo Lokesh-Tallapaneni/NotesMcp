@@ -450,14 +450,6 @@
       "updated_at": "2026-11-13T18:38:28.119454+00:00"
     }
   ],
-  "counts": {
-    "all": 23,
-    "open": 14,
-    "no_due": 4,
-    "overdue": 3,
-    "due_today": 1,
-    "waiting": 6
-  },
   "done_total": 4,
   "now": "2026-11-13T18:38:30.469365+00:00",
   "next_cursor": null,

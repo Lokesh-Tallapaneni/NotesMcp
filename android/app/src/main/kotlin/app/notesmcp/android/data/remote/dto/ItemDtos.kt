@@ -75,7 +75,6 @@ data class TaskRowDto(
 @Serializable
 data class TaskListDto(
     @SerialName("items") val tasks: List<TaskRowDto>,
-    val counts: Map<String, Int> = emptyMap(),
     @SerialName("done_total") val doneTotal: Int = 0,
     /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row. */
     @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null,

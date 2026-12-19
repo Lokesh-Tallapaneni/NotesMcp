@@ -64,7 +64,7 @@ async def test_tab_counts_ignore_the_page(agg: AggregatorService) -> None:
     first = await tasks_service.tasks_view(agg, limit=4)
     page = await tasks_service.tasks_view(agg, limit=2, cursor=first["next_cursor"])
     assert [t["title"] for t in page["items"]] == ["t03", "t04"]
-    assert page["tab_counts"]["all"] == 6 and page["counts"]["all"] == 2
+    assert page["tab_counts"]["all"] == 6 and "counts" not in page
 
 
 @pytest.mark.parametrize(("asked", "used"), [(5000, tasks_service.TASKS_PAGE_MAX), (1, 1)])

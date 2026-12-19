@@ -57,10 +57,9 @@ class DtoParsingTest {
     }
 
     @Test
-    fun `task list carries counts and priority`() {
+    fun `task list carries rows and priority`() {
         val tasks = parse("tasks_view", TaskListDto.serializer())
         assertTrue(tasks.tasks.isNotEmpty())
-        assertTrue(tasks.counts.isNotEmpty())
         assertNull(tasks.tasks.first { it.title == "Collect PCI evidence for the audit" }.priority)
     }
 
