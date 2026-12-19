@@ -19,7 +19,9 @@ import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.components.LocalRefresh
 import app.notesmcp.android.ui.designsystem.components.Skeleton
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
@@ -134,12 +136,31 @@ fun FreshnessFooter(freshness: Freshness, modifier: Modifier = Modifier) {
         is Freshness.HoursAgo -> stringResource(R.string.updated_hours_ago, freshness.hours)
         is Freshness.DaysAgo -> stringResource(R.string.updated_days_ago, freshness.days)
     }
-    AppText(
-        text,
-        modifier = modifier.fillMaxWidth().padding(Spacing.lg),
-        style = AppTheme.type.caption,
-        color = AppTheme.colors.ink3
-    )
+    val refresh = LocalRefresh.current
+    if (refresh == null) {
+        AppText(
+            text,
+            modifier = modifier.fillMaxWidth().padding(Spacing.lg),
+            style = AppTheme.type.caption,
+            color = AppTheme.colors.ink3
+        )
+        return
+    }
+    // The pull is the gesture; this is the same refresh as a button, for TalkBack, a keyboard or switch access.
+    TouchTarget(onClick = refresh, modifier = modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            AppText(text, style = AppTheme.type.caption, color = AppTheme.colors.ink3)
+            AppText("·", style = AppTheme.type.caption, color = AppTheme.colors.ink3)
+            AppText(
+                stringResource(R.string.action_refresh),
+                style = AppTheme.type.caption,
+                color = AppTheme.colors.accent
+            )
+        }
+    }
 }
 
 /** "5 items" heading counts with the right plural. */

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** an Android list can be refreshed without a pull: its "Updated 3 min ago" footer ends in a Refresh button, which TalkBack, a keyboard and switch access can reach.
 - **Fixed:** Android page titles and section headings (Today's sections, Tasks' groups, Upcoming's days, every PageHeader) are marked as headings, so TalkBack can jump through a screen by heading.
 - **Fixed:** Android bottom sheets are modal: drawn in their own window, so TalkBack no longer walks into the screen behind, announced as a pane, with a scrim that reads "Close sheet"; the grabber can be dragged down to close, and a tall sheet stops below the status bar.
 - **Changed:** on Android tablets the rail shows the same tabs as the phone bar plus Menu (which opens the Menu sheet), and the sidebar groups its pages under Workspace and System with your projects under Projects, as the phone's Menu and the web sidebar do.

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,12 @@ private const val ARC_SWEEP = 270f
 private const val SETTLE_MS = 180
 
 const val REFRESH_RING_TAG = "refresh-ring"
+
+/**
+ * Refreshes the list it is read in, for a control that does not need a pull (TalkBack, a keyboard or switch access
+ * never start one); null outside a [PullToRefreshBox] and while it refreshes.
+ */
+val LocalRefresh = compositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * Pull down on a scrolled-to-top list to refresh it. A ring follows the finger and spins while [refreshing].
@@ -108,7 +116,7 @@ fun PullToRefreshBox(
                 IntOffset(0, if (reduce) 0 else pull.value.roundToInt().coerceAtMost(trigger.roundToInt()))
             }
         ) {
-            content()
+            CompositionLocalProvider(LocalRefresh provides onRefresh.takeUnless { refreshing }, content = content)
         }
         if (pull.value > 0f || refreshing) {
             RefreshRing(
