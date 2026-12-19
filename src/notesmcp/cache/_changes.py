@@ -335,6 +335,30 @@ class ChangesMixin(CacheHost):
         async with db.query(LIST_CHANGES_SQL.format(where=where), (*params, limit)) as cur:
             return [dict(r) async for r in cur]
 
+    async def count_changes_by_who_since(self, since: datetime) -> dict[str, int]:
+        """Changes logged at or after ``since``: by agents and by people here (a source's own sync
+        is neither), and where the agents' reviewable ones stand. Refused writes are not changes."""
+        db = self._db
+        fence, fence_params = fenced_items_sql(self._fence, "item_id")
+        reviewable = "by_agent = 1 AND diff IS NOT NULL"
+        async with db.query(
+            "SELECT "
+            "COALESCE(SUM(CASE WHEN by_agent = 1 THEN 1 ELSE 0 END), 0) AS agents, "
+            "COALESCE(SUM(CASE WHEN by_agent = 0 AND actor_prefix NOT LIKE ? THEN 1 ELSE 0 END), 0)"
+            " AS you, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NOT NULL "
+            "AND review_state = 'accepted' THEN 1 ELSE 0 END), 0) AS kept, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NULL THEN 1 ELSE 0 END), 0)"
+            " AS waiting, "
+            f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NOT NULL "
+            "AND review_state = 'reverted' THEN 1 ELSE 0 END), 0) AS undone "
+            f"FROM item_changes WHERE at >= ? AND op NOT LIKE 'refused:%'{fence}",
+            (f"{SOURCE_ACTOR_PREFIX}%", since.isoformat(), *fence_params),
+        ) as cur:
+            row = await cur.fetchone()
+        keys = ("agents", "you", "kept", "waiting", "undone")
+        return {key: int(row[key]) if row else 0 for key in keys}
+
     async def list_changes_by_actor_since(self, since: datetime) -> dict[str, int]:
         """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
         db = self._db

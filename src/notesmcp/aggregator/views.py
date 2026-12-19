@@ -188,6 +188,9 @@ class ViewsCollaborator(CallerCache):
                 "done_at", since=since, zone=self._day.zone_name, source=source
             ),
             "done_unreviewed": await self._cache.count_unreviewed_completions(since),
+            "changes_this_week": await self._cache.count_changes_by_who_since(
+                self._clock() - timedelta(days=7)
+            ),
         }
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:

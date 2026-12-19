@@ -58,3 +58,44 @@ def test_stats_count_what_find_items_lists() -> None:
     assert stats["total"] == listed["total"] == 1
     assert stats["by_source"]["local"]["open_tasks"] == 1
     assert set(stats["by_project"]) == {project_id}
+
+
+def _a_busy_week() -> AggregatorService:
+    async def build() -> AggregatorService:
+        svc = await _build_aggregator()
+
+        async def log(op: str, actor: str, *, agent: bool, diff: bool = True) -> int:
+            return await svc.cache.record_item_change(
+                item_id="i1",
+                op=op,
+                actor_prefix=actor,
+                actor_label=actor,
+                request_id=None,
+                by_agent=agent,
+                diff={"title": ["a", "b"]} if diff else None,
+            )
+
+        # More than the 200 rows the panel used to read from the feed.
+        for _ in range(250):
+            await log("update_item", "k1", agent=True)
+        await svc.cache.mark_change_reviewed(await log("update_item", "k1", agent=True), "accepted")
+        await svc.cache.mark_change_reviewed(await log("update_item", "k1", agent=True), "reverted")
+        await log("refused:mark_done:write", "k1", agent=True, diff=False)
+        await log("update_item", "local", agent=False)
+        await log("sync_update", "source:todoist", agent=False)
+        old = await log("update_item", "local", agent=False)
+        async with svc.cache.transaction():
+            await svc.cache._db.execute(
+                "UPDATE item_changes SET at = ? WHERE id = ?",
+                ((datetime.now(UTC) - timedelta(days=8)).isoformat(), old),
+            )
+        return svc
+
+    return asyncio.run(build())
+
+
+def test_stats_count_the_whole_week_of_changes_by_who() -> None:
+    client = TestClient(create_app(service=_a_busy_week()))
+    week = client.get("/api/v1/queries/stats", headers=H).json()["changes_this_week"]
+    # A refused write, a source's own sync and a change older than a week are not counted.
+    assert week == {"agents": 252, "you": 1, "kept": 1, "waiting": 250, "undone": 1}

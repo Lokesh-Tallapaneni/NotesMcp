@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Insights "Who changed things this week" counts every change of the last 7 days on the server (`changes_this_week` on `/queries/stats`) instead of only the newest 200, so a busy week no longer shows wrong agent, you, kept, waiting and undone figures; a source's own sync is no longer counted as yours.
 - **Fixed:** in Windows High Contrast (forced colours) the selected tab and segment, the J/K cursor row, and focus in menus, the date picker, Inbox and Review rows and the item title are marked with the system highlight colour instead of vanishing.
 - **Changed:** on Android the full sidebar now appears from 1200 dp, as on the web; windows from 600 to 1199 dp (most tablets in portrait, a 1024-wide tablet) show the navigation rail on both surfaces.
 - **Fixed:** the key, key limits, revoke, webhook, new group, chat mode and agent dialogs keep their buttons at the bottom edge while a tall form scrolls (for example Create key with limits open on a phone held sideways), like every other dialog.

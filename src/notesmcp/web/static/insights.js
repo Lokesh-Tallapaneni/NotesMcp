@@ -119,18 +119,11 @@
     document.querySelector('[data-week="overdue"]').classList.toggle("due-over", totals.overdue > 0);
     firstPaint($("load"));
   }
-  function fetchWho() {
-    return NM.server.changes.activity(200);
-  }
-  function paintWho(d) {
-    var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
-    d.items.forEach(function (e) {
-      if (e.refused || new Date(e.at).getTime() < since) return;
-      if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
-    });
-    var max = Math.max(a, y, 1);
+  // Counted on the server over the whole week (the stats answer carries it), not from a page of the feed.
+  function paintWho(w) {
+    var a = w.agents, y = w.you, max = Math.max(a, y, 1);
     var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div><b class="num">' + n + "</b></div>"; };
-    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + accepted + " kept, " + waiting + " applied and waiting for Keep or Undo, " + reverted + " undone.</p>";
+    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " applied and waiting for Keep or Undo, " + w.undone + " undone.</p>";
     firstPaint($("who"));
   }
 
@@ -140,6 +133,7 @@
   function paintStats(r) {
     var s = r[0];
     paintWeekFlow(s);
+    paintWho(s.changes_this_week);
     var flow = NM.flowSummary(s.created_per_day, s.done_per_day), first = !$("flow").__painted;
     NM.fitChart($("flow"), function (width) { return NM.flowChartWeeks(s.created_per_day, s.done_per_day, days, width); });
     if (first) {
@@ -203,6 +197,5 @@
     failed: function (e) { $("group-err").textContent = e.message; },
   });
   var workloadPage = NM.page({ host: function () { return $("load"); }, load: fetchWorkload, render: paintWorkload });
-  var whoPage = NM.page({ host: function () { return $("who"); }, load: fetchWho, render: paintWho });
-  [statsPage, pivotPage, workloadPage, whoPage].forEach(function (page) { page.load(); });
+  [statsPage, pivotPage, workloadPage].forEach(function (page) { page.load(); });
 })();

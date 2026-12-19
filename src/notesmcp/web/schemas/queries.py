@@ -75,6 +75,16 @@ class SummaryResponse(WireModel):
     rows: list[SummaryRowResponse]
 
 
+class ChangeCounts(WireModel):
+    """Changes in the last 7 days by agents and by you, and where the agents' ones stand."""
+
+    agents: int
+    you: int
+    kept: int
+    waiting: int
+    undone: int
+
+
 class StatsResponse(WireModel):
     """Workspace counts for planning: by source/project and created/done per day."""
 
@@ -84,6 +94,7 @@ class StatsResponse(WireModel):
     created_per_day: dict[str, int]
     done_per_day: dict[str, int]
     done_unreviewed: int = 0
+    changes_this_week: ChangeCounts
 
 
 class ItemsListResponse(PageFields):
