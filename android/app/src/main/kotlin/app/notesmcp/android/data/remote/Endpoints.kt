@@ -29,6 +29,7 @@ internal object Endpoints {
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
+    const val SETTINGS_OWN_KEY = "$API/settings/api-keys/current"
     const val LINKS = "$API/links"
     const val COMMENTS = "$API/comments"
     const val DEPENDENCIES = "$API/dependencies"

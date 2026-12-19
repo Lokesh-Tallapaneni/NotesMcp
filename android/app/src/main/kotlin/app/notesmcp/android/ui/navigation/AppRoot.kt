@@ -78,7 +78,8 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
                 connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
                 container.connectLink.value = null
             }
-            ConnectRoute(connect, modifier)
+            val keyLeftWorking by container.signOut.keyLeftWorking.collectAsStateWithLifecycle()
+            ConnectRoute(connect, modifier, keyLeftWorking)
         }
     } else {
         // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.

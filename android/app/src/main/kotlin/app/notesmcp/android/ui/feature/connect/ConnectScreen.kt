@@ -59,10 +59,10 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 @Composable
-fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
+fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier, keyLeftWorking: Boolean = false) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    ConnectScreen(state, viewModel::onEvent, modifier, onScan = {
+    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking = keyLeftWorking, onScan = {
         startQrScan(context) { result ->
             when (result) {
                 is ScanResult.Link -> viewModel.onEvent(
@@ -99,6 +99,7 @@ fun ConnectScreen(
     state: ConnectUiState,
     onEvent: (ConnectUiEvent) -> Unit,
     modifier: Modifier = Modifier,
+    keyLeftWorking: Boolean = false,
     onScan: () -> Unit = {}
 ) {
     Box(
@@ -118,6 +119,8 @@ fun ConnectScreen(
                 Modifier.asHeading(),
                 style = AppTheme.type.pageTitleCompact
             )
+            // Signed out offline: the key was not ended on the server, so say where to end it.
+            if (keyLeftWorking) AppText(stringResource(R.string.connect_key_still_works), color = AppTheme.colors.ink2)
             val intro = if (state.usePassword) R.string.connect_intro_password else R.string.connect_intro
             AppText(stringResource(intro), color = AppTheme.colors.ink2)
             SegmentedControl(

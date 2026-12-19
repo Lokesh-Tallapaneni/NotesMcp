@@ -257,6 +257,17 @@ def _group_states(actions: frozenset[str]) -> list[dict[str, str]]:
     return states
 
 
+async def revoke_own(agg: AggregatorService) -> None:
+    """End the key the current call was made with, of any kind: a phone or tool signing out."""
+    actor = current_actor()
+    live = {k.prefix for k in await ak.list_keys(agg.cache) if k.revoked_at is None}
+    if actor is None or actor.prefix not in live:
+        raise ValidationError(
+            field="key", reason="this call was not made with a key, so none is ended"
+        )
+    await ak.revoke(agg.cache, prefix=actor.prefix)
+
+
 async def revoke(agg: AggregatorService, *, prefix: str) -> bool:
     """Revoke a key by prefix; False when no such key exists.
 

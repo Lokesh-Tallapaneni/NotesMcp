@@ -624,6 +624,12 @@ def _limits_fields(limits: key_service.KeyLimitsView) -> dict[str, Any]:
     }
 
 
+@router.delete("/api-keys/current", status_code=204)
+async def settings_keys_revoke_own(svc: Agg) -> None:
+    """End the key this call is made with. Any key may end itself; a phone does when signing out."""
+    await key_service.revoke_own(svc)
+
+
 @router.delete("/api-keys/{prefix}", status_code=204)
 async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
     if not await key_service.revoke(svc, prefix=prefix):

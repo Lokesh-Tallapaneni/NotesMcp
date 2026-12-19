@@ -161,6 +161,8 @@ ACTION_GROUPS: Final[dict[str, frozenset[str]]] = {
             "remote_image",
             "search_items",
             "serve_attachment",
+            # Always on with read: every key, fenced or limited, may end itself.
+            "settings_keys_revoke_own",
             "summarize_items",
         }
     ),

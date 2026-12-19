@@ -32,6 +32,7 @@ import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.AppearanceApi
 import app.notesmcp.android.data.remote.FileApi
+import app.notesmcp.android.data.remote.KeyApi
 import app.notesmcp.android.data.remote.LiveEvents
 import app.notesmcp.android.data.remote.MapApi
 import app.notesmcp.android.data.remote.NotesApi
@@ -196,7 +197,9 @@ class AppContainer(context: Context) {
         SyncModule(notesApi, database, clock, connectivity, sessionRepository, live.itemChanges())
     }
 
-    val signOut: SignOut by lazy { SignOut(sessionRepository, accountWork, wiper) }
+    val signOut: SignOut by lazy {
+        SignOut(sessionRepository, accountWork, endKey = { KeyApi(apiClient).endOwnKey() }, wiper = wiper)
+    }
 
     val readRepository: ReadRepository by lazy {
         ReadRepository(

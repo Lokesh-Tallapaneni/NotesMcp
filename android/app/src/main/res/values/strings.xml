@@ -130,6 +130,7 @@
     <string name="connect_url_placeholder">https://notes.example.com</string>
     <string name="connect_key_label">API key</string>
     <string name="connect_key_placeholder">nmcp_…</string>
+    <string name="connect_key_still_works">Signed out, but the server could not be reached, so this phone\'s key still works. Revoke it on the web in Settings › API keys.</string>
     <string name="connect_key_help">Scan the code from Settings › MCP server › Connect a phone on the web. Or paste a person key with write access from Settings › API keys.</string>
     <string name="connect_show_key">Show key</string>
     <string name="connect_hide_key">Hide key</string>
@@ -175,7 +176,7 @@
     <string name="settings_timezone_notice">The server\'s time zone is %1$s, this phone\'s is %2$s. Dates follow the server.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out?</string>
-    <string name="settings_sign_out_body">This removes the key and all saved data from this phone.</string>
+    <string name="settings_sign_out_body">This ends this phone\'s key on the server and removes all saved data from this phone.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
     <string name="action_cancel">Cancel</string>
 
