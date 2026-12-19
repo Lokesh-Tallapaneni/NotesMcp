@@ -16,7 +16,7 @@ from notesmcp.services.pagination import (
 )
 from notesmcp.services.record_reader import RecordReader, is_reference
 from notesmcp.services.record_reads import record_view
-from notesmcp.services.record_types import describe_types
+from notesmcp.services.record_types import summarize_types
 
 REFERRERS_SHOWN = 10
 
@@ -50,9 +50,8 @@ async def overview(agg: AggregatorService) -> RecordOverview:
         if project is None or project["archived"]:
             continue
         rows = await agg.cache.records.list_record_types(project_id)
-        modes = {t["name"]: t["mode"] for t in rows}
-        described = await describe_types(agg, project_id)
-        types = [{**entry, "mode": modes[entry["name"]]} for entry in described["types"]]
+        summaries = await summarize_types(agg, project_id, rows)
+        types = [{**entry, "mode": row["mode"]} for entry, row in zip(summaries, rows, strict=True)]
         projects.append({"id": project_id, "name": project["name"], "types": types})
     projects.sort(key=lambda p: str(p["name"]).lower())
     return {"projects": projects}
@@ -68,9 +67,10 @@ async def search_records(
     start = read_offset_cursor(cursor, query)
     if not words:
         return {"total": 0, "limit": size, "next_cursor": None, "items": []}
-    wanted = start + size
     rows: list[dict[str, Any]] = []
     total = 0
+    # Records before this page: whole types are skipped by their count, never read again.
+    skip = start
     for project_id in await agg.cache.records.list_record_type_projects():
         project = await agg.cache.get_project_row(project_id)
         if project is None or project["archived"]:
@@ -84,17 +84,18 @@ async def search_records(
                 type_row["id"],
                 filters=[],
                 sort=None,
-                limit=max(wanted - len(rows), 0),
-                offset=0,
+                limit=max(size - len(rows), 0),
+                offset=skip,
                 include_archived=False,
                 search=(words, names),
             )
             total += count
+            skip = max(skip - count, 0)
             reader = RecordReader(
                 agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]}
             )
             for record in found:
-                if len(rows) < wanted:
+                if len(rows) < size:
                     rows.append(
                         {
                             "id": record["id"],
@@ -103,12 +104,12 @@ async def search_records(
                             "project": {"id": project_id, "name": project["name"]},
                         }
                     )
-    end = start + len(rows[start:wanted])
+    end = start + len(rows)
     return {
         "total": total,
         "limit": size,
         "next_cursor": offset_cursor(end, query) if total > end else None,
-        "items": rows[start:wanted],
+        "items": rows,
     }
 
 

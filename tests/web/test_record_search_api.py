@@ -142,3 +142,53 @@ def test_every_record_route_says_an_unknown_project_is_not_found(
     answer = client.request(method.upper(), path, json=body, headers=H)
     assert answer.status_code == 404, answer.text
     assert f"project not found: {NOPE}" in answer.text
+
+
+def test_paging_a_search_reads_each_record_once_and_finds_every_match(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.cache.records import RecordStore
+
+    _world(client)
+    whole = [r["id"] for r in _search(client, "e", limit=50)["items"]]
+    real = RecordStore.list_records
+    asked: list[int] = []
+
+    async def counting(self: RecordStore, *args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs["limit"])
+        return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(RecordStore, "list_records", counting)
+    paged: list[str] = []
+    cursor = None
+    while True:
+        found = _search(client, "e", limit=1, **({"cursor": quote(cursor)} if cursor else {}))
+        paged += [r["id"] for r in found["items"]]
+        cursor = found["next_cursor"]
+        if cursor is None:
+            break
+    assert paged == whole and len(whole) > 2
+    # A later page never re-reads the rows before it.
+    assert max(asked) <= 1
+
+
+def test_the_types_overview_lists_each_projects_types_once(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.cache.records import RecordStore
+
+    _world(client)
+    real = RecordStore.list_record_types
+    calls: list[str] = []
+
+    async def counting(self: RecordStore, project_id: str, *args: Any, **kwargs: Any) -> Any:
+        calls.append(project_id)
+        return await real(self, project_id, *args, **kwargs)
+
+    monkeypatch.setattr(RecordStore, "list_record_types", counting)
+    found = client.get("/api/ui/record-types/overview", headers=H).json()
+    assert sorted(p["name"] for p in found["projects"]) == ["Books", "Jobs"]
+    assert all(t["mode"] == "enforce" for p in found["projects"] for t in p["types"])
+    assert len(calls) == 2

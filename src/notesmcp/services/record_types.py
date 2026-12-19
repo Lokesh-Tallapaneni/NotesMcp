@@ -525,9 +525,16 @@ class TypeDetail(TypedDict):
 async def describe_types(agg: AggregatorService, project_id: str) -> TypeSummaries:
     """The project's record types, each briefly: purpose, record count, types it points to."""
     await require_project(agg, project_id)
+    rows = await agg.cache.records.list_record_types(project_id)
+    return {"types": await summarize_types(agg, project_id, rows)}
+
+
+async def summarize_types(
+    agg: AggregatorService, project_id: str, rows: list[dict[str, Any]]
+) -> list[TypeSummary]:
+    """:func:`describe_types` of type rows already read, in their order."""
     counts = await agg.cache.records.count_records(project_id)
     broken = await agg.cache.records.count_violations(project_id)
-    rows = await agg.cache.records.list_record_types(project_id)
     names = {r["name"].lower(): r["name"] for r in rows}
     types: list[TypeSummary] = []
     for row in rows:
@@ -542,7 +549,7 @@ async def describe_types(agg: AggregatorService, project_id: str) -> TypeSummari
         if broken.get(row["id"]):
             entry["violations"] = broken[row["id"]]
         types.append(entry)
-    return {"types": types}
+    return types
 
 
 async def describe_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeDetail:
