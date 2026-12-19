@@ -115,13 +115,18 @@
 
   function grid() {
     var r = range(), days = byDay(), now = NM.ymd(today()), n = state.mode === "week" ? 7 : 42, out = "";
-    WEEKDAYS.forEach(function (d) { out += '<div class="cal-head">' + d + "</div>"; });
+    // Not an ARIA grid (that promises arrow keys between cells): each day is a labelled group of links, Tab walks them.
+    WEEKDAYS.forEach(function (d) { out += '<div class="cal-head" aria-hidden="true">' + d + "</div>"; });
     for (var i = 0; i < n; i++) {
-      var d = addDays(r[0], i), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
-      var items = days[NM.ymd(d)] || [];
-      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (NM.ymd(d) === now ? " today" : "") + '">' + d.getDate() + "</span>" + (state.mode === "week" ? items : items.slice(0, 3)).map(chip).join("") + (state.mode === "month" && items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
+      var d = addDays(r[0], i), key = NM.ymd(d), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
+      var items = days[key] || [], all = state.mode === "week" || state.openDay === key || items.length <= 3;
+      var label = NM.day(key + "T12:00:00") + (items.length ? ", " + items.length + (items.length === 1 ? " task" : " tasks") : "");
+      // In a month a day shows three tasks; "+N more" shows the rest in place, and "Show less" folds them again.
+      var more = state.mode !== "month" || items.length <= 3 ? ""
+        : '<button type="button" class="btn quiet cal-more" data-cal-more="' + key + '" aria-expanded="' + all + '">' + (all ? "Show less" : "+" + (items.length - 3) + " more") + "</button>";
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" role="group" aria-label="' + NM.esc(label) + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key === now ? " today" : "") + '" aria-hidden="true">' + d.getDate() + "</span>" + (all ? items : items.slice(0, 3)).map(chip).join("") + more + "</div>";
     }
-    return '<div class="cal-grid" role="grid" aria-label="Due dates">' + out + "</div>";
+    return '<div class="cal-grid" aria-label="Due dates">' + out + "</div>";
   }
 
   function agenda() {
@@ -194,6 +199,17 @@
       NM.pickDate(resched, { value: dueKey(task) }).then(function (c) {
         if (c) reschedule(task.id, c.clear ? null : NM.fromYmd(c.date));
       });
+      return;
+    }
+    var more = e.target.closest("[data-cal-more]");
+    if (more) {
+      var day = more.getAttribute("data-cal-more"), opening = state.openDay !== day;
+      state.openDay = opening ? day : null;
+      render();
+      // Opening lands on the first task that was hidden; folding returns to the button.
+      var cell = document.querySelector('[data-cal-more="' + day + '"]').closest(".cal-cell");
+      var target = opening ? cell.querySelectorAll(".cal-chip")[3] : cell.querySelector("[data-cal-more]");
+      if (target) target.focus();
       return;
     }
     var m = e.target.closest("[data-cal-mode]");
