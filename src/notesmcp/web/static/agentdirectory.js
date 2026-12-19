@@ -173,7 +173,7 @@
       var total = agents.usage ? '<p class="meta ac-dir-total">All agents: ' + usageSpan("total", "all", agents.usage) + "</p>" : "";
       var others = agents.others || [], open = hooks.openChat();
       var mine = open && others.some(function (c) { return c.id === open.id; }) ? " open" : "";
-      var shelf = others.length ? '<details class="ac-older"' + mine + '><summary class="meta">Other chats (' + others.length + ")</summary>" +
+      var shelf = others.length ? '<details class="ac-older"' + mine + '><summary class="meta">Other conversations (' + others.length + ")</summary>" +
         others.map(function (c) { return hooks.rowHtml(c); }).join("") + "</details>" : "";
       return '<nav class="ac-rows" aria-label="Agents">' + agents.agents.map(agentRow).join("") + shelf + "</nav>" + total;
     }
@@ -205,7 +205,7 @@
       if (!chat || !NM.atLeast("panes").matches) return "";
       if (hosts.body.querySelector('[aria-current="true"]')) return "";
       var home = homeOf(chat);
-      var where = !home ? "In Other chats" : home.kind === "group" ? "In Groups" : "In Agents";
+      var where = !home ? "In Other conversations" : home.kind === "group" ? "In Groups" : "In Agents";
       return '<button type="button" class="ac-row ac-open-line" data-dir-reveal>' +
         '<span class="ac-row-text"><span class="ac-row-top"><span class="ac-row-title">Open: ' + NM.esc(chat.title) + "</span></span>" +
         '<span class="meta ac-row-where">' + NM.esc(where) + "</span></span></button>";

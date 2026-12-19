@@ -97,7 +97,7 @@ internal fun LazyListScope.directoryTabs(content: DirectoryContent, search: Chat
                 if (tab ==
                     DirectoryTab.GROUPS
                 ) {
-                    R.string.agents_chat_new
+                    R.string.agents_group_new
                 } else {
                     R.string.agents_add_agent
                 }

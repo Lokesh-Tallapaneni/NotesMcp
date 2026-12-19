@@ -18,7 +18,7 @@
   // Messages between agents, in the same words as the New chat dialog and Android.
   var MODE_WORDS = {
     approve: ["Approve each", "You see each message one agent sends another before it is sent."],
-    auto: ["Auto", "Agents' messages to each other go straight through; after 20 in a row the chat pauses."]
+    auto: ["Auto", "Agents' messages to each other go straight through; after 20 in a row the conversation pauses."]
   };
   var STEP_MARK = { done: "✓", running: "⟳", failed: "✕", stopped: "■" };
   var STEP_WORD = { done: "done", running: "running", failed: "failed", stopped: "stopped" };

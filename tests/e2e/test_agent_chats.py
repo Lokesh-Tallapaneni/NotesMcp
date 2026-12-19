@@ -517,7 +517,7 @@ async def test_new_group_chat_dialog(live: Live) -> None:
     assert out["choices"] == [
         "Approve each You see each message one agent sends another before it is sent.",
         "Auto Agents' messages to each other go straight through;"
-        " after 20 in a row the chat pauses.",
+        " after 20 in a row the conversation pauses.",
     ], out
     # Each member says in words whether it runs, not only by the colour of its dot.
     assert sorted(out["members"]) == ["Builder builder Running", "Planner planner Running"]
@@ -648,7 +648,7 @@ async def test_on_a_phone_chats_are_the_page_and_the_rest_is_under_manage(live: 
         _agent(page, live, "Planner")
         page.goto(f"{live.base_url}/agents")
         tabs = page.get_by_role("tablist", name="Agents page")
-        chats_tab = tabs.get_by_role("tab", name="Chats")
+        chats_tab = tabs.get_by_role("tab", name="Conversations")
         expect(chats_tab).to_have_attribute("aria-selected", "true")
         rules_hidden = page.locator("#agent-rules").is_hidden()
         _open_chat(page, "Planner")
@@ -1062,7 +1062,7 @@ async def test_a_chat_behind_the_phone_search_is_not_marked_read(live: Live) -> 
         _say(chat, "status?")
         expect(chat.locator(".ac-agent", has_text="re:1")).to_be_visible()
         chat.get_by_role("button", name="More actions for Planner").click()
-        page.get_by_role("menuitem", name="Search this chat").click()
+        page.get_by_role("menuitem", name="Search this conversation").click()
         planner = _conversations(page).first
         expect(planner).to_be_visible()
         page.request.post(
@@ -1183,7 +1183,7 @@ async def test_an_answer_can_be_saved_as_a_note_or_a_task(live: Live, kind: str)
     item = out["item"]
     assert (item["title"], item["is_task"]) == ("Release steps", kind == "task")
     assert item["body"].startswith(answer)
-    footer = "*Saved from a chat with Planner on " + item["created_at"][:10] + ".*"
+    footer = "*Saved from a conversation with Planner on " + item["created_at"][:10] + ".*"
     assert item["body"].endswith(footer)
 
 
@@ -1362,7 +1362,7 @@ async def test_search_finds_a_message_and_opens_the_chat_at_it(live: Live) -> No
         flashed = flash.count()
         kept = search.input_value()
         chat.get_by_role("button", name="More actions for Planner").click()
-        page.get_by_role("menuitem", name="Search this chat").click()
+        page.get_by_role("menuitem", name="Search this conversation").click()
         scope = page.locator(".ac-search-scope").inner_text()
         search.fill("release")
         expect(hits).to_have_count(1)

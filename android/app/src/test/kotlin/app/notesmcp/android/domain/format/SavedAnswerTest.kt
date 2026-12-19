@@ -22,7 +22,7 @@ class SavedAnswerTest {
     @Test
     fun theBodyKeepsTheAnswerAndSaysWhereItCameFrom() {
         val body = savedAnswerBody("Done.", "Planner", Instant.parse("2026-12-15T10:00:00Z"))
-        assertEquals("Done.\n\n---\n*Saved from a chat with Planner on 2026-12-15.*", body)
+        assertEquals("Done.\n\n---\n*Saved from a conversation with Planner on 2026-12-15.*", body)
     }
 
     @Test

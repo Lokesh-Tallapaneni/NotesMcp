@@ -390,12 +390,12 @@ internal fun NewChatDialog(
     var problem by remember { mutableStateOf<String?>(null) }
     val call = rememberDialogCall<Unit, Chat>("new-chat")
     call.OnDone(onCreated)
-    val pickOne = stringResource(R.string.agents_new_chat_pick)
-    AppDialog(stringResource(R.string.agents_chat_new), onDismiss, actions = {
+    val pickOne = stringResource(R.string.agents_new_group_pick)
+    AppDialog(stringResource(R.string.agents_group_new), onDismiss, actions = {
         val close = LocalCloseDialog.current ?: onDismiss
         AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
         AppButton(
-            stringResource(R.string.agents_new_chat_create),
+            stringResource(R.string.agents_new_group_create),
             onClick = {
                 problem = pickOne.takeIf { picked.isEmpty() }
                 if (problem == null && name.isNotBlank()) {
@@ -410,15 +410,15 @@ internal fun NewChatDialog(
             loading = call.saving
         )
     }) {
-        RowDetail(stringResource(R.string.agents_new_chat_note))
+        RowDetail(stringResource(R.string.agents_new_group_note))
         AppTextField(
             name,
             { name = it },
-            label = stringResource(R.string.agents_new_chat_name),
-            placeholder = stringResource(R.string.agents_new_chat_name_hint)
+            label = stringResource(R.string.agents_new_group_name),
+            placeholder = stringResource(R.string.agents_new_group_name_hint)
         )
-        AppText(stringResource(R.string.agents_new_chat_agents), style = AppTheme.type.captionLabel)
-        if (agents.isEmpty()) RowDetail(stringResource(R.string.agents_new_chat_none))
+        AppText(stringResource(R.string.agents_new_group_agents), style = AppTheme.type.captionLabel)
+        if (agents.isEmpty()) RowDetail(stringResource(R.string.agents_new_group_none))
         agents.forEach { agent ->
             AppCheckbox(
                 checked = agent.prefix in picked,

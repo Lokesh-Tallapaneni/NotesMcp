@@ -70,7 +70,7 @@
       return Promise.all([NM.server.agentChats.chats(), full ? directory.load() : directory.refresh()]).then(function (r) { lists = r[0]; paintList(); }, function (err) {
         if (err.status === 403) { root.hidden = true; return; }
         root.hidden = false;
-        listHost.innerHTML = '<p class="status-chip" role="status"><span>Chats did not load: ' + NM.esc(err.message) + "</span></p>";
+        listHost.innerHTML = '<p class="status-chip" role="status"><span>Conversations did not load: ' + NM.esc(err.message) + "</span></p>";
       });
     }
     function dot(chat) {
@@ -113,7 +113,7 @@
        button beside it, then rows. Built once, so a refresh never drops what is typed. */
     function listShell() {
       if (listHost.querySelector("[data-ac-body]")) return;
-      listHost.innerHTML = '<h2 class="sr-only" id="h-chats">Chats</h2><div data-ac-head></div><div data-ac-top></div>' +
+      listHost.innerHTML = '<h2 class="sr-only" id="h-chats">Conversations</h2><div data-ac-head></div><div data-ac-top></div>' +
         '<div class="ac-search"><span data-ac-box></span><button type="button" class="ac-search-scope" data-ac-unscope hidden></button></div><div data-ac-body></div>';
       listHost.querySelector("[data-ac-top]").appendChild(dirTop);
       var row = listHost.querySelector("[data-ac-box]");
@@ -184,7 +184,7 @@
       if (!chip) return;
       chip.hidden = !chat;
       chip.innerHTML = chat ? "In " + NM.esc(chat.title) + ' <span aria-hidden="true">×</span>' : "";
-      chip.setAttribute("aria-label", chat ? "Search every chat, not only " + chat.title : "");
+      chip.setAttribute("aria-label", chat ? "Search every conversation, not only " + chat.title : "");
     }
     function clearSearch() {
       var box = listHost.querySelector("[data-ac-search]");
@@ -203,7 +203,7 @@
         view = v; repaint(view); jump(postId);
       }, function (err) {
         // Only the server's "not found" means the message is gone; anything else says what failed.
-        NM.toast(err.status === 404 ? "That message is no longer in the chat" : err.message);
+        NM.toast(err.status === 404 ? "That message is no longer in the conversation" : err.message);
       });
     }
     function loadEarlier() {
@@ -265,7 +265,7 @@
       }, function (err) {
         if (id !== openId) return;
         paintedId = null;
-        chatHost.innerHTML = '<div class="empty">This chat did not load: ' + NM.esc(err.message) + ' <button type="button" class="btn quiet" data-ac-retry>Retry</button></div>';
+        chatHost.innerHTML = '<div class="empty">This conversation did not load: ' + NM.esc(err.message) + ' <button type="button" class="btn quiet" data-ac-retry>Retry</button></div>';
       });
     }
     /* What the person is looking at is read. A chat in a hidden tab, or behind the list on a phone,
@@ -310,7 +310,7 @@
         (main ? '<button type="button" class="btn" data-ac-act="' + main + '">' + NM.agentSessions.label(main) + "</button>" : "") +
         '<button type="button" class="btn quiet icon" data-ac-more aria-haspopup="menu" aria-label="More actions for ' + NM.esc(c.title) + '">' + NM.MORE_ICON + "</button>";
       var pausedNote = c.paused ? '<p class="status-chip ac-paused" role="status"><span>' + (c.paused_by_you
-        ? "Paused by you. The agents take no messages in this chat until you resume."
+        ? "Paused by you. The agents take no messages in this conversation until you resume."
         : "Paused after replies in a row. Messages between the agents wait until you resume.") + "</span></p>" : "";
       return '<button type="button" class="btn quiet icon ac-back" data-ac-back aria-label="All chats">‹</button>' +
         '<div class="ac-title"><h2 class="h2">' + NM.esc(c.title) + "</h2>" + line + dots + "</div>" +
@@ -340,7 +340,7 @@
     }
     function mentionPeople() {
       var list = members().map(function (m) { return { name: m.name, id: m.prefix, detail: m.state_text || "Runs outside this server" }; });
-      if (members().length > 1) list.push({ name: "all", id: "all", detail: "Everyone in this chat" });
+      if (members().length > 1) list.push({ name: "all", id: "all", detail: "Everyone in this conversation" });
       return Promise.resolve({ items: list });
     }
     function paintHead() {
@@ -388,7 +388,7 @@
     function startText() {
       var c = view.chat;
       if (c.kind === "direct") return "Send " + c.title + " a message. It answers here.";
-      return "Messages in this chat show here. Tag an agent with @ to ask only that one.";
+      return "Messages in this conversation show here. Tag an agent with @ to ask only that one.";
     }
     function postHtml(p) {
       var names = nameMap(), mine = p.mine;
@@ -593,7 +593,7 @@
     function nobodyText() {
       var gone = members();
       if (view.chat.kind === "direct" && gone.length) return gone[0].name + " was removed and can no longer get messages";
-      return "No agents left in this chat";
+      return "No agents left in this conversation";
     }
     // ``force`` redraws even while focus is in the strip (opening or closing an edit).
     function paintQueued(force) {
@@ -601,7 +601,7 @@
       var working = members().filter(function (m) { return m.state === "working"; })[0];
       var reachable = members().filter(function (m) { return m.state !== "removed"; });
       if (box) {
-        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.members[0].name : "the chat") + " (@ to tag, [[ for a note)";
+        box.placeholder = !reachable.length ? nobodyText() : working ? "Enter queues it while " + working.name + " works" : "Message " + (view.chat.kind === "direct" ? view.chat.members[0].name : "the conversation") + " (@ to tag, [[ for a note)";
         box.disabled = !reachable.length;
         chatHost.querySelector(".ac-compose [type=submit]").disabled = !reachable.length;
       }
@@ -729,7 +729,7 @@
           NM.toast("Runtime changed: " + agent.name + " now runs on " + v.runtime_label);
           return sessions.load();
         }).then(function () { loadList(); loadView(); });
-      }, { label: "Runtime", choices: choices, note: "It starts a new session without the old one's memory: each chat's recent messages go with its first answer there. A model chosen for the old runtime is cleared." });
+      }, { label: "Runtime", choices: choices, note: "It starts a new session without the old one's memory: each conversation's recent messages go with its first answer there. A model chosen for the old runtime is cleared." });
     }
     function askSendWaiting(c, switchTo) {
       var n = c.waiting;
@@ -851,7 +851,7 @@
         stop(true);
         var item = {
           title: NM.agentNotices.firstLine(p.body, SAVED_TITLE_CHARS) || "Answer from " + p.author,
-          body: p.body + "\n\n---\n*Saved from a chat with " + p.author + " on " + p.created_at.slice(0, 10) + ".*",
+          body: p.body + "\n\n---\n*Saved from a conversation with " + p.author + " on " + p.created_at.slice(0, 10) + ".*",
           is_task: pick.getAttribute("data-ac-pick") === "task",
           idempotency_key: NM.uniqueKey(),
         };
@@ -946,7 +946,7 @@
       if (agent && canSwitchRuntime()) items.push(["runtime", "Change runtime"]);
       // Agents answering each other can be held; a chat with one agent has its Stop instead.
       if (c.kind !== "direct" && !c.paused) items.push(["pause", "Pause"]);
-      items.push(["search", "Search this chat"]);
+      items.push(["search", "Search this conversation"]);
       if (view.posts.length) items.push(["export", "Export as Markdown"]);
       if (c.kind === "group") items.push(["rename", "Rename"]);
       items.push([c.archived ? "restore" : "archive", c.archived ? "Restore" : "Archive"]);

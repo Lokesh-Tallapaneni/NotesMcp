@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the Agents page names things one way on the web and Android: an agent or a group is who you talk to, and a thread with either is a conversation (the Conversations tab, Other conversations, Search this conversation, messages and errors); "chat" no longer appears there. Saved answers end "Saved from a conversation with …".
 - **Fixed:** Android Review shows Undo on each agent change you can undo, as the web does (the swipe stays a shortcut), and a source that needs attention opens Sources instead of doing nothing; it no longer reads "Overdue" to TalkBack.
 - **Fixed:** an Android item synced from another service shows "Open in GitHub" (the source's name), which opens its page in the browser, as the web does, instead of the address as plain text; only http and https addresses open.
 - **Fixed:** on Android, Back while editing an item's title or notes asks "Discard your changes?" (Keep editing or Discard) once the text was changed, instead of dropping the edit; with nothing changed Back still just closes the field, and Cancel stays immediate.

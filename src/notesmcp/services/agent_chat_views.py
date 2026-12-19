@@ -443,7 +443,7 @@ async def _held_queue(
 async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     prefix = await unstarted_direct_agent(cache, chat_id)
     if prefix is None:
-        raise NotFoundError(f"chat not found: {chat_id}")
+        raise NotFoundError(f"conversation not found: {chat_id}")
     agent = await cache.get_agent(prefix)
     name = str(agent["display_name"]) if agent else prefix
     return _unstarted_direct(prefix, name, await _Agents.load(cache))
@@ -615,7 +615,7 @@ async def _posts_through(
     for the ones before those."""
     post = await cache.get_post(post_id)
     if post is None or post.chat_id != chat_id:
-        raise NotFoundError("That message is no longer in the chat.")
+        raise NotFoundError("That message is no longer in the conversation.")
     page = await cache.list_chat_posts(chat_id, before=None, limit=REVEAL_MAX + REVEAL_CONTEXT + 1)
     at = next((n for n, p in enumerate(page) if p.post_id == post_id), None)
     if at is None or len(page) - at - 1 > REVEAL_MAX:
@@ -648,7 +648,7 @@ async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
         raise NotFoundError(f"post not found: {post_id}")
     chat = await cache.get_chat(post.chat_id)
     if chat is None:
-        raise NotFoundError(f"chat not found: {post.chat_id}")
+        raise NotFoundError(f"conversation not found: {post.chat_id}")
     reader = await _PostReader.load(cache, chat)
     return (await reader.read(cache, [post]))[0]
 

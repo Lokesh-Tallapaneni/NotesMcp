@@ -293,5 +293,5 @@ async def test_a_typed_all_still_reaches_everyone(cache: UnifiedCache, wake: Wak
 async def test_a_pick_outside_the_chat_is_refused(cache: UnifiedCache, wake: WakeRegistry) -> None:
     chat_id = await _group(cache)
     await messaging.register(cache, prefix="eve", display_name="Outsider")
-    with pytest.raises(ValidationError, match="Outsider is not in this chat"):
+    with pytest.raises(ValidationError, match="Outsider is not in this conversation"):
         await _post_picked(cache, wake, chat_id, "@Outsider hi", ["eve"])
