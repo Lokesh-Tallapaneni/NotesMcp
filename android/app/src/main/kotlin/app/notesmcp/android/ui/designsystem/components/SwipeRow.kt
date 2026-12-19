@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.designsystem.components
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -10,12 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -25,10 +32,11 @@ import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
+import kotlin.math.sign
 
 private const val TRIGGER_FRACTION = 0.4f
 private val MIN_TRIGGER = 96.dp
@@ -90,12 +98,25 @@ fun SwipeRow(
         Box(modifier) { content() }
         return
     }
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    // Plain state read only where the row is placed, so a drag moves the row without recomposing it.
+    var offset by remember { mutableFloatStateOf(0f) }
     val minTrigger = with(LocalDensity.current) { MIN_TRIGGER.toPx() }
     val width = remember { floatArrayOf(0f) }
-    val chosen = if (offset.value >= 0f) start else end
+    // Composition reads only which side shows and whether letting go now would act; each changes a few times a swipe.
+    val side by remember { derivedStateOf { offset.sign } }
+    val past by remember(minTrigger) {
+        derivedStateOf { abs(offset) >= maxOf(width[0] * TRIGGER_FRACTION, minTrigger) }
+    }
+    val chosen = if (side >= 0f) start else end
     val reduce = AppTheme.reduceMotion
+    val haptic = LocalHapticFeedback.current
+    // One tick as the trigger point is crossed, so the person knows letting go will act.
+    LaunchedEffect(past) { if (past) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val reveal by animateColorAsState(
+        if (past) AppTheme.colors.accentSoft else AppTheme.colors.selected,
+        Motion.feedback(),
+        label = "swipeReveal"
+    )
     val spoken = listOfNotNull(start, end).map { choice ->
         CustomAccessibilityAction(choice.label) {
             choice.run()
@@ -110,27 +131,29 @@ fun SwipeRow(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { delta ->
                     // A side with no choice does not move, so the row never shows a swipe that does nothing.
-                    val next = offset.value + delta
-                    if (canMove(next, start, end)) scope.launch { offset.snapTo(next) }
+                    val next = offset + delta
+                    if (canMove(next, start, end)) offset = next
                 },
                 onDragStopped = {
-                    val past = abs(offset.value) >= maxOf(width[0] * TRIGGER_FRACTION, minTrigger)
-                    val choice = if (offset.value >= 0f) start else end
-                    if (past) choice?.run?.invoke()
-                    if (reduce) offset.snapTo(0f) else offset.animateTo(0f)
+                    if (past) chosen?.run?.invoke()
+                    if (reduce) {
+                        offset = 0f
+                    } else {
+                        animate(offset, 0f) { value, _ -> offset = value }
+                    }
                 }
             )
     ) {
-        if (offset.value != 0f && chosen != null) {
+        if (side != 0f && chosen != null) {
             Box(
-                Modifier.matchParentSize().background(AppTheme.colors.selected).padding(horizontal = Spacing.lg),
-                contentAlignment = if (offset.value > 0f) Alignment.CenterStart else Alignment.CenterEnd
+                Modifier.matchParentSize().background(reveal).padding(horizontal = Spacing.lg),
+                contentAlignment = if (side > 0f) Alignment.CenterStart else Alignment.CenterEnd
             ) { AppText(chosen.label, style = AppTheme.type.bodyStrong) }
         }
         Box(
             Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .offset { IntOffset(offset.roundToInt(), 0) }
                 .background(AppTheme.colors.surface)
                 .onSizeChanged { width[0] = it.width.toFloat() }
         ) { content() }

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** swiping a row on Android ticks once as it crosses the point where letting go will act, and the revealed action deepens in colour, so Complete and Snooze are never run by surprise. The drag itself only moves the row instead of rebuilding it on every frame.
 - **Changed:** a task row on Android looks the same on Tasks, Today, Inbox, Upcoming and project pages: every task list now draws the one-node row Tasks used, with one meta line (due first) and a two-line title at large font sizes.
 - **Fixed:** Android's Snooze and Priority sheets are the same on an item, a selection and quick add. The item and the selection can now clear a priority ("No priority"), as the web's item page can, and an item's sheet marks its current level.
 - **Fixed:** on Android a list keeps room under a toast even when another screen part with nothing to show lays out after it; each toast host reports its own height and the tallest is kept, so the last row is never left under a visible toast.
