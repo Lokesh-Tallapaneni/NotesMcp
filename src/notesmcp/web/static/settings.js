@@ -404,6 +404,7 @@
     if (t !== "sources") url.searchParams.delete("source");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
     pane.innerHTML = '<div class="skeleton s-dc39b8f"></div>';
+    NM.watchSkeleton(pane.firstChild);
     return load();
   }
   // The tab that is open reloads through the wrapper, so an answer for a tab you have left never draws over the one you are on.

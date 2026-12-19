@@ -121,9 +121,12 @@
       if (t < 1) requestAnimationFrame(step);
     })(start);
   };
-  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. */
-  if (window.MutationObserver) {
-    new MutationObserver(function (records) {
+  /* A list that replaces its loading skeleton fades in over one pass instead of cutting. Only the box around a
+     skeleton is watched, and only until the skeleton is gone; a script that draws a skeleton passes it here. */
+  NM.watchSkeleton = function (skeleton) {
+    var box = skeleton && (skeleton.parentElement && skeleton.parentElement.closest("[id]") || skeleton.parentElement);
+    if (!box || box.nmSkeletonWatch || !window.MutationObserver) return;
+    var watch = box.nmSkeletonWatch = new MutationObserver(function (records) {
       records.forEach(function (r) {
         var host = r.target;
         if (!(host instanceof Element) || host.querySelector(".skeleton")) return;
@@ -136,8 +139,11 @@
         host.classList.add("fill-in");
         setTimeout(function () { host.classList.remove("fill-in"); }, 400);
       });
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  }
+      if (!box.querySelector(".skeleton")) { watch.disconnect(); box.nmSkeletonWatch = null; }
+    });
+    watch.observe(box, { childList: true, subtree: true });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll(".skeleton"), NM.watchSkeleton);
   /* The tick of a checkbox you just checked pops in; ticks drawn with the page do not. */
   document.addEventListener("change", function (e) {
     var box = e.target;

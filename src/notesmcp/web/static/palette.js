@@ -58,6 +58,7 @@
       var v = views[it.id];
       if (!v) {
         preview.innerHTML = '<div class="skeleton s-69a0fd5"></div>';
+        NM.watchSkeleton(preview.firstChild);
         NM.server.items.view(it.id).then(function (d) {
           views[it.id] = d;
           if (items[active] && items[active].id === it.id) showPreview(it);

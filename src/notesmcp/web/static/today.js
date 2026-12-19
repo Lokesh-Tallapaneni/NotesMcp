@@ -133,6 +133,7 @@
   function openCloseDay() {
     var dlg = $("close-dialog");
     $("close-body").innerHTML = '<div class="skeleton s-69a0fd5"></div>';
+    NM.watchSkeleton($("close-body").firstChild);
     $("close-slip").hidden = true;
     if (!dlg.open) dlg.showModal();
     return NM.server.today.close().then(function (c) {

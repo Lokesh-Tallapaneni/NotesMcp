@@ -117,7 +117,7 @@
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     if (resorting && found) markSearching(true);
-    else host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>';
+    else { host.innerHTML = '<div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'; NM.watchSkeleton(host.querySelector(".skeleton")); }
     var sort = searchSort;
     return Promise.all([
       NM.server.queries.search(q, PAGE, "auto", true, { sort: sort }),

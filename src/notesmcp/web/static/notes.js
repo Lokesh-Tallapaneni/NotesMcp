@@ -208,6 +208,7 @@
     document.querySelector(".notes-wrap").classList.add("reading");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton s-9d3f963"></div>';
+    NM.watchSkeleton($("note-pane").firstChild);
     return NM.server.items.view(id).then(function (v) {
       var i = v.item;
       state.view = v;
