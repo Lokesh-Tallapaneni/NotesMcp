@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** typing costs fewer requests. A date phrase's meaning is kept for 30 seconds, and the capture box asks the server after a 150 ms pause, so typing past "tomorrow" asks once instead of on every key. The palette's Due question waits for a pause, and Move and Add tag read the project or tag list once per question and filter it as you type.
 - **Changed:** a Tree refresh reads every open row together and draws once, keeping the rows on screen until then; it used to redraw after each answer (seven times for four open rows). A new project, filter or search still draws its rows as they arrive.
 - **Changed:** on Projects, opening Rename, Move or the Archive question, cancelling, grouping and switching Active or Archived redraw the list already loaded instead of asking the server four times. Focus goes to the name field, the parent picker or Keep, and back to the row after Cancel.
 - **Changed:** Settings › MCP server's Connect an AI tool is the same panel as the first-run steps, drawn from the server's list of tools, so it now offers "On this computer" (no key) beside "On another computer". The hand-written MCP config and its Create a key link moved under Advanced, and the Search tool set no longer claims a tool count.

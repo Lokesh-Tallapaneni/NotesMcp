@@ -96,11 +96,14 @@
       });
     }
     if (id === "move") {
+      // The projects are read once for this choice; each key filters them here.
+      var projectsOnce = null;
       ui.mode({
         placeholder: "Move to which project?",
         choices: function (typed) {
           var q = typed.trim().toLowerCase();
-          return NM.server.projects.all({ include_archived: false }).then(function (r) {
+          projectsOnce = projectsOnce || NM.server.projects.all({ include_archived: false }).catch(function (e) { projectsOnce = null; throw e; });
+          return projectsOnce.then(function (r) {
             return NM.projectTree(r.items).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
           });
         },
@@ -200,11 +203,13 @@
       return Promise.resolve();
     }
     if (id === "due") {
+      var dueTimer = null;
       ui.mode({
         placeholder: "Due when? (tomorrow, fri 3pm, 2026-12-01)",
         choices: function (typed) {
           if (!typed.trim()) return Promise.resolve([{ label: "Today", sub: "", value: "today" }, { label: "Tomorrow", sub: "", value: "tomorrow" }, { label: "Next week", sub: "", value: "next monday" }, { label: "Clear the due date", sub: "", value: "" }]);
-          return NM.dateFor(typed.trim()).then(function (r) { return r ? [{ label: NM.day(r.iso), sub: "Press Enter", value: typed.trim() }] : [{ label: "Not a date I can read", sub: "", value: null }]; });
+          // Read after a pause in typing; the palette shows only the answer for the newest text.
+          return new Promise(function (wait) { clearTimeout(dueTimer); dueTimer = setTimeout(wait, 150); }).then(function () { return NM.dateFor(typed.trim()); }).then(function (r) { return r ? [{ label: NM.day(r.iso), sub: "Press Enter", value: typed.trim() }] : [{ label: "Not a date I can read", sub: "", value: null }]; });
         },
         apply: function (text) {
           if (text === null) return Promise.resolve();
@@ -227,11 +232,13 @@
       return Promise.resolve();
     }
     if (id === "tag") {
+      var tagsOnce = null;
       ui.mode({
         placeholder: "Tag name",
         choices: function (typed) {
           var name = typed.trim().replace(/^#/, "").toLowerCase();
-          return NM.server.tags.all({}).then(function (r) {
+          tagsOnce = tagsOnce || NM.server.tags.all({}).catch(function (e) { tagsOnce = null; throw e; });
+          return tagsOnce.then(function (r) {
             var known = (r.items || []).map(function (t) { return t.name; }).filter(function (t) { return !name || t.indexOf(name) !== -1; }).slice(0, 8);
             var out = known.map(function (t) { return { label: "#" + t, sub: "", value: t }; });
             if (name && known.indexOf(name) === -1) out.unshift({ label: 'New tag "#' + name + '"', sub: "", value: name });

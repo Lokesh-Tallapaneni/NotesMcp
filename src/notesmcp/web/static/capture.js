@@ -87,8 +87,16 @@
     }
     return captureProjects;
   };
+  /* What a date phrase means, kept for 30 seconds: typing past a date word ("tomorrow buy milk") asks once, not per key. */
+  var parsed = {}, PARSE_FRESH_MS = 30000;
   NM.dateFor = function (word, timeWord) {
-    function ask(text) { return NM.server.dates.parse(text).catch(function (e) { if (e.status === 422) return null; throw e; }); }
+    function ask(text) {
+      var kept = parsed[text];
+      if (kept && Date.now() - kept.at < PARSE_FRESH_MS) return kept.answer;
+      var answer = NM.server.dates.parse(text).catch(function (e) { if (e.status === 422) return null; delete parsed[text]; throw e; });
+      parsed[text] = { at: Date.now(), answer: answer };
+      return answer;
+    }
     if (!timeWord) return ask(word);
     // A time with no day means today, or tomorrow when that time has already passed.
     return ask((word || "today") + " " + timeWord).then(function (r) {
@@ -100,7 +108,7 @@
   /* Live feedback for a capture box: chips for the date, time, tags, priority and repeat read from the text.
    * Clicking a chip keeps that part as plain text (it is remembered in ignored()). */
   NM.captureChips = function (input, chipsEl) {
-    var ignored = [], seq = 0;
+    var ignored = [], seq = 0, timer = null, PAUSE_MS = 150;
     function chip(token, label, aria, what) {
       return '<button type="button" class="chip" data-ignore="' + NM.esc(token) + '" aria-label="Undo ' + aria + " " + NM.esc(what === undefined ? token : what) + '">' + label + " ×</button>";
     }
@@ -118,8 +126,11 @@
       if (!p.dateWord && !p.timeWord && !p.projectWord) return show();
       // One Due chip stands for the day and the time ("tomorrow 16:00"), so undoing it keeps both as words.
       var undo = [p.dateWord, p.timeWord && "!" + p.timeWord].filter(Boolean).join("\n");
-      // A date or project that cannot be read shows no chip, so it stays in the title when the item is made.
-      Promise.all([
+      // A date or project that cannot be read shows no chip, so it stays in the title when the item is made. The
+      // server is asked after a pause in typing; the chips shown stay until the answer replaces them.
+      clearTimeout(timer);
+      timer = setTimeout(function () { if (mine === seq) readServer(); }, PAUSE_MS);
+      function readServer() { Promise.all([
         p.dateWord || p.timeWord ? NM.dateFor(p.dateWord, p.timeWord) : null,
         p.projectWord ? NM.captureProjects().then(function (list) { return NM.captureProject(p.projectWord, list); }) : null,
       ]).then(function (found) {
@@ -131,7 +142,7 @@
         }
         if (project) chips.push(chip("project:" + p.projectWord.toLowerCase(), "Project " + NM.esc(project.path), "project", project.path));
         show();
-      }, function () { if (mine === seq) show(); });
+      }, function () { if (mine === seq) show(); }); }
     }
     input.addEventListener("input", paint);
     chipsEl.addEventListener("click", function (e) {

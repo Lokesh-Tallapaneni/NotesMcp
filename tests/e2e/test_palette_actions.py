@@ -44,8 +44,16 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.locator("#palette-input")).to_have_attribute(
             "placeholder", "Move to which project?"
         )
-        page.locator("#palette-input").fill(project_name[:4])
-        page.locator("#palette-list .pal-row", has_text=project_name).first.click()
+        page.locator("#palette-list .pal-row", has_text=project_name).first.wait_for()
+        lists: list[str] = []
+        page.on("request", lambda r: lists.append(r.url) if "/api/v1/projects?" in r.url else None)
+        # Slower than the palette's pause, so each key asks for its choices.
+        page.locator("#palette-input").press_sequentially(project_name[:4], delay=200)
+        page.wait_for_timeout(300)
+        row = page.locator("#palette-list .pal-row", has_text=project_name).first
+        # The projects were read when the question opened; typing filters them here.
+        out["project_reads"] = len(lists)
+        row.click()
         expect(
             page.locator(".toast.show", has_text="Moved to " + project_name + ": Palette target")
         ).to_be_visible()
@@ -92,6 +100,7 @@ async def test_s01_palette_runs_actions_on_the_item_in_view(seeded: Seeded) -> N
         "Waits on another item…",
     ]
     assert "Copy link" in out["actions"] and "Archive" in out["actions"]
+    assert out["project_reads"] == 0, out
     assert out["after_done"][0] == "Reopen"
     assert out["see_all"].startswith("See all results for")
 
