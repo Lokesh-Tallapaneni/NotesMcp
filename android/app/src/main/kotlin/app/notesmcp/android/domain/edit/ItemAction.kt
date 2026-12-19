@@ -23,14 +23,17 @@ sealed interface ItemAction {
 
     data object Unpin : ItemAction
 
-    /** A null level clears the priority. */
-    data class SetPriority(val level: Priority?) : ItemAction
+    /** A null level clears the priority; [undo] puts the previous one back, when the caller knew it. */
+    data class SetPriority(val level: Priority?, val undo: ItemAction? = null) : ItemAction
 
     /** Repeats a local task: [rule] is a phrase the server reads (daily, weekly, every weekday, none to stop). */
     data class SetRepeat(val rule: String?) : ItemAction
 
-    /** Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline. */
-    data class SetPlan(val day: String?, val evening: Boolean = false) : ItemAction
+    /**
+     * Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline; [undo] puts the previous
+     * plan back, when the caller knew it.
+     */
+    data class SetPlan(val day: String?, val evening: Boolean = false, val undo: ItemAction? = null) : ItemAction
 
     /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
     data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction

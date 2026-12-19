@@ -1088,6 +1088,15 @@
     <string name="toast_pinned">Pinned: %1$s</string>
     <string name="toast_saved">Saved: %1$s</string>
     <string name="toast_unpinned">Unpinned: %1$s</string>
+    <string name="toast_priority_urgent">Priority urgent: %1$s</string>
+    <string name="toast_priority_high">Priority high: %1$s</string>
+    <string name="toast_priority_medium">Priority medium: %1$s</string>
+    <string name="toast_priority_low">Priority low: %1$s</string>
+    <string name="toast_priority_cleared">Priority cleared: %1$s</string>
+    <string name="toast_planned_today">Planned for today: %1$s</string>
+    <string name="toast_planned_evening">Planned for this evening: %1$s</string>
+    <string name="toast_planned_tomorrow">Planned for tomorrow: %1$s</string>
+    <string name="toast_plan_removed">Plan removed: %1$s</string>
     <string name="toast_assigned">Assigned to %1$s: %2$s</string>
     <!-- The web's words for a tag added from the palette ("Tagged #tag: title"), and its opposite. -->
     <string name="toast_tagged">Tagged #%1$s: %2$s</string>

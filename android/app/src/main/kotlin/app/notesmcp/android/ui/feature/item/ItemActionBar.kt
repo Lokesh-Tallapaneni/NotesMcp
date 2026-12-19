@@ -211,23 +211,24 @@ private fun ActionSheets(
     }
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
         PriorityChoices(stringResource(R.string.item_priority), detail.priority, canClear = detail.priority != null) {
-            choose(ItemAction.SetPriority(it))
+            choose(ItemAction.SetPriority(it, undo = ItemAction.SetPriority(detail.priority)))
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {
         // The current plan is marked, as Priority marks its level; Clear is an action, never marked.
         val plan = PlanChoice.of(detail, clock.now.atZone(clock.zone).toLocalDate())
+        val planBack = ItemAction.SetPlan(detail.planDay, detail.planEvening)
         SheetTitle(stringResource(R.string.plan_title))
         ChoiceButton(stringResource(R.string.plan_today), plan == PlanChoice.TODAY) {
-            choose(ItemAction.SetPlan("today"))
+            choose(ItemAction.SetPlan("today", undo = planBack))
         }
         ChoiceButton(stringResource(R.string.plan_evening), plan == PlanChoice.EVENING) {
-            choose(ItemAction.SetPlan("today", true))
+            choose(ItemAction.SetPlan("today", true, planBack))
         }
         ChoiceButton(stringResource(R.string.plan_tomorrow), plan == PlanChoice.TOMORROW) {
-            choose(ItemAction.SetPlan("tomorrow"))
+            choose(ItemAction.SetPlan("tomorrow", undo = planBack))
         }
-        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null)) }
+        ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan(null, undo = planBack)) }
     }
     BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
         SheetTitle(stringResource(R.string.repeat_title))

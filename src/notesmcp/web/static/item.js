@@ -504,7 +504,7 @@
       return NM.server.items.plan(v.item.id, evening ? "today" : next === "none" ? null : next, evening).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.plan = r.plan;
         selectEl.value = planChoice();
-        NM.toast(r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed", undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+        NM.toast((r.plan ? "Planned for " + (next === "evening" ? "this evening" : next === "later" ? NM.day(r.plan.day) : next) : "Plan removed") + ": " + NM.plainTitle(v.item.title), undoable ? function () { put(previous === "later" ? "none" : previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
     put(choice, true).catch(function (err) { NM.reportError(err, function () { put(choice, true); }); selectEl.value = planChoice(); });
@@ -612,7 +612,7 @@
       return NM.server.items.priority(v.item.id, next === "none" ? null : next).then(function () { return NM.server.items.view(v.item.id); }).then(function (r) {
         v.priority = r.priority;
         selectEl.value = r.priority || "none";
-        NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+        NM.toast((r.priority ? "Priority " + r.priority : "Priority cleared") + ": " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
     put(level, true).catch(function (err) { NM.reportError(err, function () { put(level, true); }); selectEl.value = v.priority || "none"; });

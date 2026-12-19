@@ -55,7 +55,8 @@ class ChoiceSheetTest {
         rule.onNodeWithText("Low").assertIsSelected()
         rule.onNodeWithText("High").assertIsNotSelected().performClick()
         rule.waitForIdle()
-        assertEquals(listOf<ItemActionsEvent>(ItemActionsEvent.Run(ItemAction.SetPriority(Priority.HIGH))), events)
+        val high = ItemAction.SetPriority(Priority.HIGH, undo = ItemAction.SetPriority(Priority.LOW))
+        assertEquals(listOf<ItemActionsEvent>(ItemActionsEvent.Run(high)), events)
     }
 
     @Test
