@@ -107,7 +107,7 @@ object ProjectTree {
     fun search(nodes: List<ProjectNode>, query: String, recentIds: List<String>): List<ProjectNode> {
         val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
         val matching = nodes.filter { node -> words.all { it in node.path.lowercase(Locale.ROOT) } }
-        val recent = recentIds.mapNotNull { id -> matching.firstOrNull { it.project.id == id } }
+        val recent = recentIds.distinct().mapNotNull { id -> matching.firstOrNull { it.project.id == id } }
         return recent + matching.filter { it !in recent }
     }
 }

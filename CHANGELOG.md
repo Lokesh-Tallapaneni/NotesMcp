@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android's project picker (move, batch move, quick add) builds only the rows in view, so it opens and filters without a hitch in a workspace with hundreds of projects, and it no longer stops at 200: every project can be reached by scrolling.
 - **Fixed:** Android's Today writes its date in the phone's own order ("Thursday, December 17" in the US, "Thursday 17 December" in the UK) and uses the shared page header, section header and refresh banner instead of its own copies.
 - **Fixed:** Android's design system takes its words from strings.xml: the status TalkBack reads on every row (Open, Waiting, Overdue, Done, Not visible, Note), the offline row's Pending badge and a confirm dialog's Cancel are no longer English literals in Kotlin, so they follow the app's language.
 - **Fixed:** on Android every tap target shows it was pressed: tabs, segmented controls, menu items, value and link rows, nav entries and board cards get the rows' pressed tint, so a tap on a slow network no longer looks ignored. Buttons, the + button, chips and list rows keep their own press feedback.

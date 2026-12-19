@@ -60,6 +60,14 @@ class ProjectTreeTest {
     }
 
     @Test
+    fun `a project picked twice recently is still listed once`() {
+        val nodes = ProjectTree.ordered(projects)
+        val found = ProjectTree.search(nodes, "", listOf("ref", "ref", "led"))
+        assertEquals(found.map { it.project.id }.distinct(), found.map { it.project.id })
+        assertEquals(listOf("ref", "led"), found.take(2).map { it.project.id })
+    }
+
+    @Test
     fun `a sibling with the same name blocks, in any case, but not itself, an archived one or another parent`() {
         val projects = listOf(
             ProjectSummary("a", "Payments", false),
