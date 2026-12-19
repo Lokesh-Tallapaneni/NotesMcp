@@ -41,14 +41,14 @@ async def test_a_long_chat_loads_only_the_posts_it_keeps(
         )
         chat_id = sent.chat_id or ""
     loaded: list[int] = []
-    list_posts = cache.list_chat_posts
+    list_posts = cache.agents.list_chat_posts
 
     async def counted(chat: str, **kw: Any) -> Any:
         page = await list_posts(chat, **kw)
         loaded.append(len(page))
         return page
 
-    monkeypatch.setattr(cache, "list_chat_posts", counted)
+    monkeypatch.setattr(cache.agents, "list_chat_posts", counted)
     posts, older = await agent_chat_export._posts(cache, chat_id)
     assert (sum(loaded), older) == (3, 4)
     assert [p.body for p in posts] == ["note 4", "note 5", "note 6"]

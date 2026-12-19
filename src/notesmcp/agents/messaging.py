@@ -166,10 +166,10 @@ async def register(
     async with cache.transaction():
         if not is_owner:
             await _check_name_is_free(cache, prefix, display_name)
-        row = await cache.upsert_agent(prefix, display_name, now)
+        row = await cache.agents.upsert_agent(prefix, display_name, now)
         if about is not None:
-            await cache.set_agent_card(prefix, card, now)
-    return _agent(row, (await cache.list_agent_cards()).get(prefix))
+            await cache.agents.set_agent_card(prefix, card, now)
+    return _agent(row, (await cache.agents.list_agent_cards()).get(prefix))
 
 
 # Names that would let an agent's words pass for the person's or the server's in a prompt or chat,
@@ -209,7 +209,7 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
         raise ValidationError(
             field="display_name", reason=f"{name!r} is reserved for the person or NotesMCP"
         )
-    for other, other_name in (await cache.list_keyed_agent_names(_now_iso())).items():
+    for other, other_name in (await cache.agents.list_keyed_agent_names(_now_iso())).items():
         if other != prefix and _name_key(other_name) == key:
             raise ValidationError(
                 field="display_name", reason=f"another agent is already called {other_name!r}"
@@ -218,11 +218,11 @@ async def _check_name_is_free(cache: UnifiedCache, prefix: str, name: str) -> No
 
 async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
     """Bump last_seen_at without changing display_name. Best-effort."""
-    await cache.stamp_agent_seen(prefix, _now_iso())
+    await cache.agents.stamp_agent_seen(prefix, _now_iso())
 
 
 async def _agent_exists(cache: UnifiedCache, prefix: str) -> bool:
-    return await cache.has_agent(prefix)
+    return await cache.agents.has_agent(prefix)
 
 
 # How often an open long-poll re-checks that its own key still works.
@@ -231,17 +231,17 @@ _REVOCATION_CHECK_SECS = 2.0
 
 async def is_key_dead(cache: UnifiedCache, prefix: str) -> bool:
     """Whether ``prefix`` belongs to a revoked or expired API key."""
-    return await cache.has_dead_api_key(prefix, _now_iso())
+    return await cache.agents.has_dead_api_key(prefix, _now_iso())
 
 
 async def dead_key_prefixes(cache: UnifiedCache) -> set[str]:
     """Every prefix whose API key was revoked or has expired."""
-    return await cache.list_dead_api_key_prefixes(_now_iso())
+    return await cache.agents.list_dead_api_key_prefixes(_now_iso())
 
 
 async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
     """Count unacked messages from one sender to one recipient — used for backpressure."""
-    return await cache.count_unacked_messages(to_prefix=to_prefix, from_prefix=from_prefix)
+    return await cache.agents.count_unacked_messages(to_prefix=to_prefix, from_prefix=from_prefix)
 
 
 def _pending_limit_exceeded(pending: int, *, from_prefix: str, to_prefix: str) -> ValidationError:
@@ -314,7 +314,7 @@ async def _notice_for_person(
 ) -> dict[str, object] | None:
     """What a page tells the person about an agent's post: an answer to them or one to approve."""
     if held == "approval":
-        names = await cache.list_agent_names([from_prefix, *recipients])
+        names = await cache.agents.list_agent_names([from_prefix, *recipients])
         return {
             "post": post_id,
             "kind": "approval",
@@ -326,7 +326,7 @@ async def _notice_for_person(
         return None
     if not await chat_routing.owners_among(cache, list(recipients)):
         return None
-    names = await cache.list_agent_names([from_prefix])
+    names = await cache.agents.list_agent_names([from_prefix])
     return {
         "post": post_id,
         "kind": "answer",
@@ -389,7 +389,7 @@ async def send_post(
     message_ids = [new_ulid() for _ in recipients]
     now = _now_iso()
     if chat is None:
-        inserted = await cache.insert_agent_message(
+        inserted = await cache.agents.insert_agent_message(
             message_id=message_ids[0],
             from_prefix=from_prefix,
             to_prefix=recipients[0],
@@ -399,7 +399,7 @@ async def send_post(
             max_unacked=MAX_UNACKED_PER_PAIR,
         )
     else:
-        inserted = await cache.insert_post(
+        inserted = await cache.agents.insert_post(
             chat_id=chat.id,
             post_id=message_ids[0],
             message_ids=message_ids,
@@ -424,7 +424,7 @@ async def send_post(
     if chat is not None:
         if chat.archived_at is not None and await _needs_the_person(cache, recipients, held):
             # As an archived mail thread comes back on a reply: the person would not see it.
-            await cache.update_chat(chat.id, archived_at=None)
+            await cache.agents.update_chat(chat.id, archived_at=None)
         change = "post" if held is None else "held"
         notify = await _notice_for_person(
             cache,
@@ -511,14 +511,14 @@ async def _refuse_repeat(
     now = datetime.now(UTC)
     since = (now - DUPLICATE_ASK_WINDOW).isoformat()
     words, to = _same_words(body), set(recipients)
-    for post in await cache.list_posts_from(chat_id, sender, since=since):
+    for post in await cache.agents.list_posts_from(chat_id, sender, since=since):
         if (
             not post.notice
             and post.reply_to == reply_to
             and {m.to_prefix for m in post.messages} == to
             and _same_words(post.body) == words
         ):
-            names = await cache.list_agent_names(list(recipients))
+            names = await cache.agents.list_agent_names(list(recipients))
             who = ", ".join(names.get(p, p) for p in recipients)
             minutes = int((now - datetime.fromisoformat(post.created_at)).total_seconds() // 60)
             when = "under a minute" if minutes < 1 else f"{minutes} min"
@@ -540,10 +540,10 @@ async def _check_reply_to(
     """
     target = None
     if chat is None:
-        ends = await cache.get_agent_message_ends(reply_to)
+        ends = await cache.agents.get_agent_message_ends(reply_to)
         visible = ends is not None and sender in ends
     else:
-        target = await cache.get_chat_message(reply_to)
+        target = await cache.agents.get_chat_message(reply_to)
         visible = (
             target is not None
             and target.chat_id == chat.id
@@ -628,7 +628,7 @@ async def post_notice(
     hold, so a caller in a transaction keeps what the notice was meant to explain.
     """
     notice_id = new_ulid()
-    inserted = await cache.insert_post(
+    inserted = await cache.agents.insert_post(
         chat_id=chat_id,
         post_id=notice_id,
         message_ids=[notice_id],
@@ -696,7 +696,7 @@ async def _select_inbox(
 ) -> InboxPage:
     """The oldest ``limit`` matching messages, marked delivered; one more is read, not marked,
     to tell whether more wait."""
-    rows = await cache.list_inbox_messages(
+    rows = await cache.agents.list_inbox_messages(
         recipient_prefix=recipient_prefix,
         from_prefix=from_prefix,
         after_message_id=after_message_id,
@@ -713,7 +713,7 @@ async def _mark_delivered(
     """Record that ``to_prefix`` received the rows addressed to it, so they can no longer change."""
     mine = [str(r["id"]) for r in rows if r["to_prefix"] == to_prefix]
     if mine:
-        await cache.mark_agent_messages_delivered(mine, at=_now_iso())
+        await cache.agents.mark_agent_messages_delivered(mine, at=_now_iso())
 
 
 async def recv(
@@ -824,7 +824,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
     if not message_id:
         raise ValidationError(field="message_id", reason="message_id must be non-empty")
-    row = await cache.mark_agent_message_acked(message_id, to_prefix=prefix, at=_now_iso())
+    row = await cache.agents.mark_agent_message_acked(message_id, to_prefix=prefix, at=_now_iso())
     if row is None:
         raise NotFoundError(f"agent message not found: {message_id}")
     return _message(row)
@@ -842,7 +842,7 @@ async def ack_many(cache: UnifiedCache, *, prefix: str, message_ids: list[str]) 
         raise ValidationError(
             field="message_ids", reason=f"message_ids takes 1-{MAX_LIST_LIMIT} ids"
         )
-    rows, missing = await cache.mark_agent_messages_acked(
+    rows, missing = await cache.agents.mark_agent_messages_acked(
         message_ids, to_prefix=prefix, at=_now_iso()
     )
     if missing:
@@ -852,12 +852,12 @@ async def ack_many(cache: UnifiedCache, *, prefix: str, message_ids: list[str]) 
 
 async def has_unacked(cache: UnifiedCache, *, prefix: str) -> bool:
     """Whether any message addressed to ``prefix`` is still unacked."""
-    return await cache.has_unacked_messages(prefix)
+    return await cache.agents.has_unacked_messages(prefix)
 
 
 async def prune_messages(cache: UnifiedCache, *, now: datetime) -> int:
     """Drop old read or declined messages and old unread ones nobody can read; how many went."""
-    return await cache.prune_agent_messages(
+    return await cache.agents.prune_agent_messages(
         now=now.isoformat(),
         read_before=(now - ACKED_MESSAGE_RETENTION).isoformat(),
         unread_gone_before=(now - UNREAD_TO_GONE_RETENTION).isoformat(),
@@ -871,8 +871,8 @@ async def list_agents(
     (``None``: any time), most-recently-seen first."""
     now = datetime.now(UTC)
     since = (now - seen_within).isoformat() if seen_within is not None else ""
-    rows = await cache.list_live_agents(now=now.isoformat(), seen_since=since)
-    cards = await cache.list_agent_cards()
+    rows = await cache.agents.list_live_agents(now=now.isoformat(), seen_since=since)
+    cards = await cache.agents.list_agent_cards()
     return [_agent(r, cards.get(str(r["prefix"]))) for r in rows]
 
 
@@ -903,7 +903,7 @@ async def list_messages(
             field="prefix", reason="prefix and with_prefix must both be non-empty"
         )
     limit = effective_list_limit(limit)
-    rows = await cache.list_thread_messages(
+    rows = await cache.agents.list_thread_messages(
         prefix, with_prefix, before_message_id=before_message_id, limit=limit
     )
     await _mark_delivered(cache, rows, to_prefix=prefix)
@@ -918,7 +918,7 @@ async def recent_messages(
 ) -> list[Message]:
     """The newest messages across every agent pair, newest first (for the human-facing thread)."""
     limit = effective_list_limit(limit)
-    rows = await cache.list_recent_messages(before_message_id=before_message_id, limit=limit)
+    rows = await cache.agents.list_recent_messages(before_message_id=before_message_id, limit=limit)
     return [_message(r) for r in rows]
 
 

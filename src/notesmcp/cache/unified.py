@@ -16,11 +16,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from notesmcp.cache._agent_chat_posts import AgentChatPostsMixin
-from notesmcp.cache._agent_groups import AgentGroupsMixin
-from notesmcp.cache._agent_messages import AgentMessagesMixin
-from notesmcp.cache._agent_rules import AgentRulesMixin
-from notesmcp.cache._agent_sessions import AgentSessionsMixin
 from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._api_keys import ApiKeysMixin
 from notesmcp.cache._app_settings import AppSettingsMixin
@@ -53,6 +48,7 @@ from notesmcp.cache._snapshot import SnapshotMixin
 from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
+from notesmcp.cache.agents import AgentStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
 from notesmcp.core.mentions import mentioned_ids
@@ -87,16 +83,11 @@ _BLOCK_RE = re.compile(
 
 
 class UnifiedCache(
-    AgentGroupsMixin,
-    AgentChatPostsMixin,
-    AgentMessagesMixin,
-    AgentSessionsMixin,
     AggregatesMixin,
     ApiKeysMixin,
     AppSettingsMixin,
     AssigneesMixin,
     AttachmentsMixin,
-    AgentRulesMixin,
     CommentsMixin,
     ItemRowsMixin,
     PinsMixin,
@@ -150,6 +141,8 @@ class UnifiedCache(
         self._source_stores: dict[str, SourceStore] = {}
         # Set on a copy from fenced(): every read it makes keeps to these projects.
         self._fence: Fence | None = None
+        # Agent tables are server-wide: a fenced copy shares this one store.
+        self.agents = AgentStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
 
     @classmethod

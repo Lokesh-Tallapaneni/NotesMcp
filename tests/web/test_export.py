@@ -200,7 +200,7 @@ async def _seed_local_only_data(cache: UnifiedCache, item: str, project: str) ->
         added_by="me",
         created_at="2026-12-05T10:00:00+00:00",
     )
-    await cache.set_agent_rule("delete_items", False)
+    await cache.agents.set_agent_rule("delete_items", False)
     kind = await cache.create_record_type(
         project_id=project,
         name="Vendor",

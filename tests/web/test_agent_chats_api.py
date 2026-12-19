@@ -117,12 +117,12 @@ class Server:
             return prefix
         agent_id = f"id-{prefix}"
         self.run(
-            self.cache.add_managed_agent(
+            self.cache.agents.add_managed_agent(
                 agent_id=agent_id, name=name, runtime="claude", workdir=workdir,
                 permission_mode="read-only", key_prefix=prefix, settings={},
             )
         )  # fmt: skip
-        self.run(self.cache.update_managed_agent(agent_id, state=state))
+        self.run(self.cache.agents.update_managed_agent(agent_id, state=state))
         return agent_id
 
     def post(self, chat_id: str, body: str, **extra: Any) -> dict[str, Any]:
@@ -173,7 +173,7 @@ def test_post_and_view_round_trip(server: Server) -> None:
 
 def test_posting_starts_the_stopped_agents_it_goes_to(server: Server) -> None:
     stopped = server.agent("nmcp_plan", "Planner", managed=True, state="stopped")
-    server.run(server.cache.update_managed_agent(stopped, enabled=False))
+    server.run(server.cache.agents.update_managed_agent(stopped, enabled=False))
     server.agent("nmcp_build", "Builder", managed=True)
     group = server.client.post(
         GROUPS, json={"name": "Team", "members": ["nmcp_plan", "nmcp_build"]}, headers=H
@@ -214,7 +214,7 @@ def test_a_member_carries_what_it_says_it_does_beside_the_persons_role(server: S
 def test_a_member_at_its_usage_limit_says_until_when(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True)
     at = "2026-12-14T14:30:00+00:00"
-    server.run(server.cache.update_managed_agent(agent_id, state="limited", resume_at=at))
+    server.run(server.cache.agents.update_managed_agent(agent_id, state="limited", resume_at=at))
     member = server.view("direct:nmcp_plan")["chat"]["members"][0]
     assert (member["state"], member["state_text"], member["resume_at"]) == (
         "limited",
@@ -222,7 +222,7 @@ def test_a_member_at_its_usage_limit_says_until_when(server: Server) -> None:
         at,
     )
     assert member["state_since"] is not None
-    server.run(server.cache.update_managed_agent(agent_id, state="idle"))
+    server.run(server.cache.agents.update_managed_agent(agent_id, state="idle"))
     assert server.view("direct:nmcp_plan")["chat"]["members"][0]["resume_at"] is None
 
 
@@ -282,7 +282,7 @@ def test_queued_strip_is_owner_rows_only_oldest_first(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     first = server.post("direct:nmcp_plan", "first")
     server.run(
-        server.cache.add_agent_turn(
+        server.cache.agents.add_agent_turn(
             agent_id, message_id=first["recipients"][0]["message_id"], peer=LOCAL, attempt=1
         )
     )
@@ -299,7 +299,7 @@ def test_queued_message_can_be_edited_then_removed(server: Server) -> None:
     agent_id = server.agent("nmcp_plan", "Planner", managed=True, state="working")
     first = server.post("direct:nmcp_plan", "first")
     server.run(
-        server.cache.add_agent_turn(
+        server.cache.agents.add_agent_turn(
             agent_id, message_id=first["recipients"][0]["message_id"], peer=LOCAL, attempt=1
         )
     )
@@ -415,7 +415,7 @@ def test_chat_list_hides_person_keys_and_moves_stale_agents_to_older(server: Ser
     server.agent("nmcp_old", "Stale")
     server.post("direct:nmcp_old", "long ago")
     stale = (datetime.now(UTC) - timedelta(days=10)).isoformat()
-    server.run(server.cache.stamp_agent_seen("nmcp_old", stale))
+    server.run(server.cache.agents.stamp_agent_seen("nmcp_old", stale))
     person = server.run(ak.mint(server.cache, label="phone", scope="admin", kind="person"))
     server.run(messaging.register(server.cache, prefix=person.prefix, display_name="Phone"))
     listed = server.client.get(f"{UI}/list", headers=H).json()
@@ -521,16 +521,16 @@ def test_an_answer_counts_its_stored_steps_and_lists_them(server: Server) -> Non
         )
     )
     turn = server.run(
-        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+        server.cache.agents.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
     )
     steps = [
         {"id": "s1", "label": "Read a.py", "outcome": "done"},
         {"id": "h1", "label": "Helper: Check", "outcome": "stopped", "kind": "helper"},
         {"id": "s2", "label": "Run tests", "outcome": "failed", "parent": "h1"},
     ]
-    server.run(server.cache.set_turn_steps(turn.id, steps))
+    server.run(server.cache.agents.set_turn_steps(turn.id, steps))
     server.run(
-        server.cache.update_agent_turn(
+        server.cache.agents.update_agent_turn(
             turn.id, outcome="done", reply_message_id=answer.messages[0].id
         )
     )
@@ -553,12 +553,12 @@ def test_an_answer_given_after_a_restart_says_so(server: Server) -> None:
             )
         )
         turn = server.run(
-            server.cache.add_agent_turn(
+            server.cache.agents.add_agent_turn(
                 agent_id, message_id=asked["id"], peer=LOCAL, attempt=attempt
             )
         )
         server.run(
-            server.cache.update_agent_turn(
+            server.cache.agents.update_agent_turn(
                 turn.id, outcome="done", reply_message_id=sent.messages[0].id
             )
         )
@@ -582,10 +582,10 @@ def test_a_stopped_answer_says_so(server: Server) -> None:
         )
     )
     turn = server.run(
-        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+        server.cache.agents.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
     )
     server.run(
-        server.cache.update_agent_turn(
+        server.cache.agents.update_agent_turn(
             turn.id, outcome="done", reply_message_id=sent.messages[0].id, error="stopped by you"
         )
     )
@@ -598,14 +598,16 @@ def test_a_message_stopped_before_any_answer_is_stopped_not_failed(server: Serve
     asked = server.post("direct:nmcp_plan", "go")
     message_id = asked["recipients"][0]["message_id"]
     turn = server.run(
-        server.cache.add_agent_turn(agent_id, message_id=message_id, peer=LOCAL, attempt=1)
+        server.cache.agents.add_agent_turn(agent_id, message_id=message_id, peer=LOCAL, attempt=1)
     )
     server.run(
-        server.cache.mark_agent_messages_acked(
+        server.cache.agents.mark_agent_messages_acked(
             [message_id], to_prefix="nmcp_plan", at="2026-12-16T09:00:00+00:00"
         )
     )
-    server.run(server.cache.update_agent_turn(turn.id, outcome="failed", error="stopped by you"))
+    server.run(
+        server.cache.agents.update_agent_turn(turn.id, outcome="failed", error="stopped by you")
+    )
     post = server.view("direct:nmcp_plan")["posts"][0]
     assert [(r["status"], r["reason"]) for r in post["recipients"]] == [("stopped", None)]
 
@@ -671,7 +673,9 @@ def test_a_named_note_in_a_message_links_to_it(server: Server) -> None:
 def test_a_member_shows_the_role_the_person_gave_it(server: Server) -> None:
     agent_id = server.agent("nmcp_test", "Tester", managed=True)
     server.agent("nmcp_plan", "Planner", managed=True)
-    server.run(server.cache.update_managed_agent(agent_id, settings={"role": "Writes tests"}))
+    server.run(
+        server.cache.agents.update_managed_agent(agent_id, settings={"role": "Writes tests"})
+    )
     members = server.view("direct:nmcp_test")["chat"]["members"]
     assert [(m["name"], m["role"]) for m in members] == [("Tester", "Writes tests")]
     assert server.view("direct:nmcp_plan")["chat"]["members"][0]["role"] is None
@@ -825,10 +829,10 @@ def test_an_answer_says_how_long_its_turn_took(server: Server) -> None:
         )
     )
     turn = server.run(
-        server.cache.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
+        server.cache.agents.add_agent_turn(agent_id, message_id=asked["id"], peer=LOCAL, attempt=1)
     )
     server.run(
-        server.cache.update_agent_turn(
+        server.cache.agents.update_agent_turn(
             turn.id, outcome="done", reply_message_id=answer.messages[0].id
         )
     )

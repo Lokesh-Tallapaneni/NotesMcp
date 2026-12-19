@@ -234,7 +234,7 @@ async def test_the_hold_rule_holds_an_agents_record_archive_and_delete(
 ) -> None:
     project = await _project(agg)
     a, b = await _companies(agg, project, "Acme", "Beta")
-    await agg.cache.set_agent_rule(HOLD_DELETES, True)
+    await agg.cache.agents.set_agent_rule(HOLD_DELETES, True)
     with acting_as(AGENT):
         with pytest.raises(HeldByRuleError):
             await records.archive_record(agg, a, True)

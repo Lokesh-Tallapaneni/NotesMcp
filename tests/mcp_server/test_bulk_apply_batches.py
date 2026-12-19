@@ -52,7 +52,7 @@ async def test_held_items_are_skipped_and_the_rest_still_apply() -> None:
     svc, _ = await _server_with(0)
     note = await svc.add_item(title="note", is_task=False)
     task = await svc.add_item(title="task", is_task=True)
-    await svc.cache.set_agent_rule("hold_deletes", True)
+    await svc.cache.agents.set_agent_rule("hold_deletes", True)
     from notesmcp.core.models import ItemQuery
 
     with acting_as(AGENT):

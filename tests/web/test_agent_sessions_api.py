@@ -216,9 +216,11 @@ def test_resume_pair(server: Server) -> None:
     pair = f"nmcp_peer|{made['key_prefix']}"
     cache = server.agg.cache
     chat = asyncio.run(
-        cache.ensure_pair_chat("nmcp_peer", made["key_prefix"], mode="auto", now="2026-12-13")
+        cache.agents.ensure_pair_chat(
+            "nmcp_peer", made["key_prefix"], mode="auto", now="2026-12-13"
+        )
     )
-    asyncio.run(cache.update_chat(chat.id, paused_at="2026-12-13"))
+    asyncio.run(cache.agents.update_chat(chat.id, paused_at="2026-12-13"))
     r = server.remote.post(f"{P}/pairs/resume", json={"pair": pair}, headers=server.token())
     assert r.status_code == 200, r.text
     assert ("resume", chat.id) in server.sup.calls

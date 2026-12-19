@@ -182,7 +182,7 @@ async def agents_view(cache: UnifiedCache, sup: Supervisor | None) -> AgentsView
     """Each agent this server runs, with how many conversations it has and runs."""
     found = await chats.list_chats(cache, sup)
     every = [*found.recent, *found.older]
-    rows = {r.key_prefix: r for r in await cache.list_managed_agents()}
+    rows = {r.key_prefix: r for r in await cache.agents.list_managed_agents()}
     live = _Live(sup)
     members = await chats.managed_members(cache)
     agents = [
@@ -203,7 +203,7 @@ async def agents_view(cache: UnifiedCache, sup: Supervisor | None) -> AgentsView
 
 async def agent_view(cache: UnifiedCache, sup: Supervisor | None, agent_id: str) -> AgentPage:
     """One agent: its conversations, the latest activity first, then the archived ones."""
-    row = await cache.get_managed_agent(agent_id)
+    row = await cache.agents.get_managed_agent(agent_id)
     if row is None:
         raise NotFoundError(f"managed agent not found: {agent_id}")
     found = await chats.list_chats(cache, sup)
@@ -248,12 +248,12 @@ async def _groups(
 ) -> tuple[list[GroupRow], list[ChatSummary], list[ChatSummary], _Live]:
     found = await chats.list_chats(cache, sup)
     every = [*found.recent, *found.older]
-    managed = {r.key_prefix: r for r in await cache.list_managed_agents()}
+    managed = {r.key_prefix: r for r in await cache.agents.list_managed_agents()}
     members = {m.prefix: m for c in [*every, *found.archived] for m in c.members}
     members.update({m.prefix: m for m in await chats.managed_members(cache)})
     live = _Live(sup)
     rows = []
-    for group in await cache.list_agent_groups(archived=archived):
+    for group in await cache.agents.list_agent_groups(archived=archived):
         convs = [c for c in every if c.group_id == group.id]
         remembers = sorted(
             managed[p].name for p in group.members if p in managed and can_remember(managed[p])
@@ -272,7 +272,7 @@ async def groups_view(cache: UnifiedCache, sup: Supervisor | None) -> GroupsView
 
 async def group_view(cache: UnifiedCache, sup: Supervisor | None, group_id: str) -> GroupPage:
     """One group: its conversations, the latest activity first, then the archived ones."""
-    group = await cache.get_agent_group(group_id)
+    group = await cache.agents.get_agent_group(group_id)
     if group is None:
         raise NotFoundError(f"agent group not found: {group_id}")
     rows, every, archived, live = await _groups(cache, sup, archived=group.archived_at is not None)

@@ -34,5 +34,5 @@ async def set_rule(agg: AggregatorService, rule: str, enabled: bool) -> AgentRul
     """Switch one rule on or off and return the new listing."""
     if rule not in RULES:
         raise NotFoundError(f"rule not found: {rule}; the rules are {', '.join(RULES)}")
-    await agg.cache.set_agent_rule(rule, enabled)
+    await agg.cache.agents.set_agent_rule(rule, enabled)
     return await rule_listing(agg)

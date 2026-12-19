@@ -9,7 +9,13 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
+from notesmcp.cache.agents import AgentStore
 from notesmcp.cache.unified import UnifiedCache
+
+# The cache and the repositories split from it, each with its own public surface.
+CLASSES: tuple[type, ...] = (UnifiedCache, AgentStore)
 
 READS = {"get", "list", "count", "find", "search", "has", "is", "read"}
 WRITES = {
@@ -24,25 +30,27 @@ WRITES = {
 }  # fmt: skip
 
 
-def _public_methods() -> list[str]:
+def _public_methods(cls: type) -> list[str]:
     return sorted(
         name
-        for name, value in inspect.getmembers(UnifiedCache)
+        for name, value in inspect.getmembers(cls)
         if not name.startswith("_") and callable(value)
     )
 
 
-def test_every_cache_method_starts_with_a_known_verb() -> None:
-    names = _public_methods()
-    assert len(names) > 150
+@pytest.mark.parametrize("cls", CLASSES)
+def test_every_cache_method_starts_with_a_known_verb(cls: type) -> None:
+    names = _public_methods(cls)
+    assert len(names) > 50
     assert [n for n in names if n.split("_")[0] not in READS | WRITES] == []
 
 
-def test_a_by_ids_read_takes_ids() -> None:
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_by_ids_read_takes_ids(cls: type) -> None:
     wrong = [
         name
-        for name in _public_methods()
+        for name in _public_methods(cls)
         if name.endswith("_by_ids")
-        and not any("ids" in p for p in inspect.signature(getattr(UnifiedCache, name)).parameters)
+        and not any("ids" in p for p in inspect.signature(getattr(cls, name)).parameters)
     ]
     assert wrong == []

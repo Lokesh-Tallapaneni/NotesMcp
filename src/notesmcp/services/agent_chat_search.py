@@ -69,12 +69,12 @@ async def _scope(cache: UnifiedCache, within: str | None) -> dict[str, Any]:
         return {"kinds": ("group",)}
     kind, _, ref = within.partition(":")
     if kind == "agent" and ref:
-        row = await cache.get_managed_agent(ref)
+        row = await cache.agents.get_managed_agent(ref)
         if row is None:
             raise NotFoundError(f"managed agent not found: {ref}")
         return {"kinds": _ONE_AGENT_KINDS, "member": row.key_prefix}
     if kind == "group" and ref:
-        if await cache.get_agent_group(ref) is None:
+        if await cache.agents.get_agent_group(ref) is None:
             raise NotFoundError(f"agent group not found: {ref}")
         return {"group_id": ref}
     raise ValidationError(field="within", reason=WITHIN_HELP)
@@ -101,9 +101,9 @@ async def _hit_title(
 ) -> str:
     """ "Planner · Release notes": the agent or group, then the conversation."""
     untitled = " and ".join(m.name for m in members) or chat.id
-    group_id = await cache.get_chat_group(chat.id)
+    group_id = await cache.agents.get_chat_group(chat.id)
     if group_id is not None:
-        group = await cache.get_agent_group(group_id)
+        group = await cache.agents.get_agent_group(group_id)
         owner = group.name if group is not None else untitled
     elif chat.kind == "direct" and len(members) == 1:
         owner = members[0].name
@@ -122,13 +122,13 @@ async def search_posts(
     if len(text) < SEARCH_MIN:
         raise ValidationError(field="q", reason=f"Type at least {SEARCH_MIN} characters.")
     scope = await _scope(cache, within)
-    posts = await cache.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT, **scope)
+    posts = await cache.agents.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT, **scope)
     agents = await Agents.load(cache)
     chats: dict[str, tuple[StoredChat, dict[str, str], str]] = {}
     hits: list[SearchHit] = []
     for post in posts:
         if post.chat_id not in chats:
-            chat = await cache.get_chat(post.chat_id)
+            chat = await cache.agents.get_chat(post.chat_id)
             if chat is None:
                 continue
             names = await member_names(cache, chat.id)

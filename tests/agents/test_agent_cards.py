@@ -32,7 +32,7 @@ async def test_register_keeps_what_an_agent_says_it_does(cache: UnifiedCache) ->
         cache, prefix="amy", display_name="Builder", about="Runs the tests in the api repo"
     )
     assert me.about == "Runs the tests in the api repo"
-    assert await cache.list_agent_cards() == {"amy": "Runs the tests in the api repo"}
+    assert await cache.agents.list_agent_cards() == {"amy": "Runs the tests in the api repo"}
 
 
 async def test_registering_again_without_about_keeps_it_and_empty_removes_it(
@@ -43,7 +43,7 @@ async def test_registering_again_without_about_keeps_it_and_empty_removes_it(
     assert again.about == "Runs tests"
     cleared = await messaging.register(cache, prefix="amy", display_name="Builder", about="  ")
     assert cleared.about is None
-    assert await cache.list_agent_cards() == {}
+    assert await cache.agents.list_agent_cards() == {}
 
 
 @pytest.mark.parametrize("about", ["x" * 161, "line one\nline two", "tab\there"])
@@ -51,7 +51,7 @@ async def test_an_about_must_be_one_short_printable_line(cache: UnifiedCache, ab
     with pytest.raises(ValidationError) as caught:
         await messaging.register(cache, prefix="amy", display_name="Builder", about=about)
     assert caught.value.field == "about"
-    assert await cache.list_agent_cards() == {}
+    assert await cache.agents.list_agent_cards() == {}
 
 
 def test_register_and_list_agents_return_the_card() -> None:

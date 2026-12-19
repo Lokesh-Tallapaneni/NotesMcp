@@ -169,7 +169,7 @@ class AppSettingsStore:
                 for key, (until, _ts) in values.items()
                 if key.startswith(_SIGNED_OUT_PREFIX) and int(until or 0) >= time.time()
             ),
-            agents_present=await self._cache.has_managed_agents(),
+            agents_present=await self._cache.agents.has_managed_agents(),
         )
 
 

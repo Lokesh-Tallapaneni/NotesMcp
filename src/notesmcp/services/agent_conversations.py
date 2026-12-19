@@ -48,7 +48,7 @@ def _view(group: StoredGroup) -> GroupView:
 
 async def get_chat_group(cache: UnifiedCache, chat_id: str) -> GroupView:
     """The group a conversation belongs to."""
-    group_id = await cache.get_chat_group(chat_id)
+    group_id = await cache.agents.get_chat_group(chat_id)
     if group_id is None:
         raise NotFoundError(f"conversation {chat_id} is not in a group")
     return _view(await _group(cache, group_id))
@@ -56,7 +56,7 @@ async def get_chat_group(cache: UnifiedCache, chat_id: str) -> GroupView:
 
 async def list_groups(cache: UnifiedCache, *, archived: bool = False) -> list[GroupView]:
     """Every group of agents (or the archived ones), by name."""
-    groups = await cache.list_agent_groups(archived=archived)
+    groups = await cache.agents.list_agent_groups(archived=archived)
     return [_view(g) for g in sorted(groups, key=lambda g: g.name.casefold())]
 
 
@@ -92,14 +92,14 @@ def _start(start: str) -> Start:
 
 
 async def _managed(cache: UnifiedCache, agent_id: str) -> StoredManagedAgent:
-    row = await cache.get_managed_agent(agent_id)
+    row = await cache.agents.get_managed_agent(agent_id)
     if row is None:
         raise NotFoundError(f"managed agent not found: {agent_id}")
     return row
 
 
 async def _group(cache: UnifiedCache, group_id: str) -> StoredGroup:
-    group = await cache.get_agent_group(group_id)
+    group = await cache.agents.get_agent_group(group_id)
     if group is None:
         raise NotFoundError(f"agent group not found: {group_id}")
     return group
@@ -109,10 +109,10 @@ async def _remember(cache: UnifiedCache, row: StoredManagedAgent, chat_id: str, 
     """Copy the agent's latest session into the chat on its first start; False when it cannot."""
     if not can_remember(row):
         return False
-    latest = await cache.get_latest_chat_session(row.id)
+    latest = await cache.agents.get_latest_chat_session(row.id)
     if latest is None:
         return False
-    await cache.save_chat_session(row.id, chat_id, latest.session_ref, now=now, fork=True)
+    await cache.agents.save_chat_session(row.id, chat_id, latest.session_ref, now=now, fork=True)
     return True
 
 
@@ -131,11 +131,11 @@ async def start_agent_conversation(
     if how == "remember" and not can_remember(row):
         runtime = runtime_registry.label(row.runtime)
         raise ValidationError(field="start", reason=CANNOT_REMEMBER.format(runtime=runtime))
-    if how == "remember" and await cache.get_latest_chat_session(row.id) is None:
+    if how == "remember" and await cache.agents.get_latest_chat_session(row.id) is None:
         raise ValidationError(field="start", reason=NOTHING_TO_REMEMBER.format(name=row.name))
     now = datetime.now(UTC).isoformat()
     async with cache.transaction():
-        chat = await cache.create_direct_conversation(row.key_prefix, title=cleaned, now=now)
+        chat = await cache.agents.create_direct_conversation(row.key_prefix, title=cleaned, now=now)
         if how == "remember":
             await _remember(cache, row, chat.id, now)
         await messaging.announce_chat(cache, publish_event, chat_id=chat.id, change="created")
@@ -159,11 +159,11 @@ async def start_group_conversation(
     now = datetime.now(UTC).isoformat()
     fresh: list[str] = []
     async with cache.transaction():
-        chat = await cache.create_group_conversation(group_id, title=cleaned, now=now)
+        chat = await cache.agents.create_group_conversation(group_id, title=cleaned, now=now)
         if chat is None:
             raise NotFoundError(f"agent group not found: {group_id}")
         if how == "remember":
-            for row in await cache.list_managed_agents():
+            for row in await cache.agents.list_managed_agents():
                 if row.key_prefix in group.members and not await _remember(
                     cache, row, chat.id, now
                 ):
@@ -189,7 +189,7 @@ async def change_group(
         await _group(cache, group_id)
         checked = await check_members(cache, members) if members is not None else None
         now = datetime.now(UTC).isoformat()
-        group = await cache.update_agent_group(
+        group = await cache.agents.update_agent_group(
             group_id,
             name=check_name(name) if name is not None else None,
             mode=mode,
@@ -199,6 +199,6 @@ async def change_group(
         )
         if group is None:
             raise NotFoundError(f"agent group not found: {group_id}")
-        for chat_id in await cache.list_group_chat_ids(group_id):
+        for chat_id in await cache.agents.list_group_chat_ids(group_id):
             await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="details")
     return _view(group)

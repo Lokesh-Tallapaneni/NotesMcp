@@ -152,7 +152,7 @@ async def test_a_keyless_mcp_write_is_held_by_agent_rules(
 ) -> None:
     server, svc = live
     item = await svc.add_item(title="keep", is_task=True)
-    await svc.cache.set_agent_rule("hold_deletes", True)
+    await svc.cache.agents.set_agent_rule("hold_deletes", True)
     call = {
         "jsonrpc": "2.0",
         "id": 2,

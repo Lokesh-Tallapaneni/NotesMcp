@@ -44,20 +44,22 @@ def test_metrics_report_turn_outcomes_and_times_of_the_last_hour(
     cache = client.app.state.service.cache
 
     async def seed() -> None:
-        agent = await cache.add_managed_agent(
+        agent = await cache.agents.add_managed_agent(
             agent_id="ag1", name="Builder", runtime="claude", workdir=".",
             permission_mode="read-only", key_prefix="amy", settings={},
         )  # fmt: skip
         now = datetime.now(UTC)
         for n, (outcome, secs) in enumerate([("done", 4), ("done", 10), ("failed", 2)]):
-            turn = await cache.add_agent_turn(agent.id, message_id=f"m{n}", peer=LOCAL, attempt=1)
-            await cache.update_agent_turn(turn.id, outcome=outcome)
+            turn = await cache.agents.add_agent_turn(
+                agent.id, message_id=f"m{n}", peer=LOCAL, attempt=1
+            )
+            await cache.agents.update_agent_turn(turn.id, outcome=outcome)
             await cache._db.execute(
                 "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
                 ((now - timedelta(seconds=secs)).isoformat(), now.isoformat(), turn.id),
             )
-        old = await cache.add_agent_turn(agent.id, message_id="old", peer=LOCAL, attempt=1)
-        await cache.update_agent_turn(old.id, outcome="timed_out")
+        old = await cache.agents.add_agent_turn(agent.id, message_id="old", peer=LOCAL, attempt=1)
+        await cache.agents.update_agent_turn(old.id, outcome="timed_out")
         await cache._db.execute(
             "UPDATE agent_turns SET started_at = ?, ended_at = ? WHERE id = ?",
             (

@@ -47,7 +47,7 @@ async def test_a_keyless_session_is_held_by_agent_rules() -> None:
     svc = await make_service()
     app = create_app(service=svc)
     item = await svc.add_item(title="keep", is_task=True)
-    await svc.cache.set_agent_rule("hold_deletes", True)
+    await svc.cache.agents.set_agent_rule("hold_deletes", True)
     with await stdio_identity(app, svc.cache, Settings(api_key=None)):
         with pytest.raises(HeldByRuleError):
             await svc.archive_item(item.id)

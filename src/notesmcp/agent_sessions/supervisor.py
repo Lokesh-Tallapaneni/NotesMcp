@@ -147,12 +147,12 @@ class Supervisor:
         self._usage_task = asyncio.create_task(self._sample_usage(), name="agent-usage")
 
     async def _launch_enabled(self) -> None:
-        for row in await self._host.cache.list_managed_agents():
+        for row in await self._host.cache.agents.list_managed_agents():
             if row.enabled:
                 await self._launch(row.id)
             elif row.state not in ("stopped", "failed"):
                 # Left over from a server that did not stop cleanly.
-                await self._host.cache.update_managed_agent(row.id, state="stopped")
+                await self._host.cache.agents.update_managed_agent(row.id, state="stopped")
 
     async def stop(self) -> None:
         """Stop every agent (they start again with the server) and give up the claim."""
@@ -262,7 +262,7 @@ class Supervisor:
         """Give a running agent its saved mode and model in the same session; False when it is
         not running or its runtime cannot (the caller restarts it)."""
         worker = self._workers.get(agent_id)
-        row = await self._host.cache.get_managed_agent(agent_id)
+        row = await self._host.cache.agents.get_managed_agent(agent_id)
         if worker is None or worker[1].done() or row is None:
             return False
         return worker[0].switch(row)
@@ -288,12 +288,12 @@ class Supervisor:
 
     async def start_agent(self, agent_id: str) -> None:
         await self._require(agent_id)
-        await self._host.cache.update_managed_agent(agent_id, enabled=True)
+        await self._host.cache.agents.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
     async def stop_agent(self, agent_id: str) -> None:
         await self._require(agent_id)
-        await self._host.cache.update_managed_agent(agent_id, enabled=False)
+        await self._host.cache.agents.update_managed_agent(agent_id, enabled=False)
         await self._halt(agent_id, STOPPED_MID_TURN)
 
     async def restart_agent(
@@ -307,7 +307,7 @@ class Supervisor:
             await before_start()
             # A start that came in meanwhile read the old settings: it gives way to this one.
             await self._halt(agent_id, RESTARTED_MID_TURN)
-        await self._host.cache.update_managed_agent(agent_id, enabled=True)
+        await self._host.cache.agents.update_managed_agent(agent_id, enabled=True)
         await self._launch(agent_id)
 
     async def stop_answer(self, agent_id: str, turn_id: str | None = None) -> None:
@@ -330,13 +330,13 @@ class Supervisor:
     async def resume_chat(self, chat_id: str) -> None:
         """Let a chat paused by the reply limit run again, its reply count back at zero."""
         cache = self._host.cache
-        await cache.update_chat(chat_id, reply_count=0, paused_at=None)
-        for member in await cache.list_chat_members(chat_id):
+        await cache.agents.update_chat(chat_id, reply_count=0, paused_at=None)
+        for member in await cache.agents.list_chat_members(chat_id):
             self._host.wake.wake(member.prefix)
         await self._host.publish({"type": "agent_chat", "chat": chat_id, "change": "status"})
 
     async def _require(self, agent_id: str) -> None:
-        if await self._host.cache.get_managed_agent(agent_id) is None:
+        if await self._host.cache.agents.get_managed_agent(agent_id) is None:
             raise NotFoundError(f"managed agent not found: {agent_id}")
 
     async def _launch(self, agent_id: str) -> None:
@@ -348,7 +348,7 @@ class Supervisor:
             running = self._workers.get(agent_id)
             if running is not None and not running[1].done():
                 return
-            row = await self._host.cache.get_managed_agent(agent_id)
+            row = await self._host.cache.agents.get_managed_agent(agent_id)
             if row is None:
                 return
             worker = ManagedAgent(self._host, row)
@@ -369,7 +369,7 @@ class Supervisor:
             await worker.close_working_turns(reason, settle=settle)
         except ClaimLostError:
             return  # another server runs the agents now and closes what was left
-        await self._host.cache.update_managed_agent(agent_id, state="stopped")
+        await self._host.cache.agents.update_managed_agent(agent_id, state="stopped")
         await self._host.publish({"type": "agent_session", "id": agent_id, "state": "stopped"})
 
     async def _claim(self) -> bool:

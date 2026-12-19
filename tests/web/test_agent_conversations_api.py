@@ -105,7 +105,7 @@ def test_a_new_agent_conversation_is_fresh_and_takes_the_owners_next_message(
     assert r.status_code == 201, r.text
     new = r.json()["chat"]
     assert (new["title"], new["kind"], r.json()["fresh"]) == ("Taxes", "direct", [])
-    assert server.run(server.cache.get_chat_session(agent, new["id"])) is None
+    assert server.run(server.cache.agents.get_chat_session(agent, new["id"])) is None
     page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
     assert page["conversations"][0]["chat"]["title"] == "Taxes"
     assert len(page["conversations"]) == 2
@@ -114,13 +114,13 @@ def test_a_new_agent_conversation_is_fresh_and_takes_the_owners_next_message(
 def test_remembering_copies_the_agents_latest_session(server: Server) -> None:
     agent = server.agent("nmcp_plan", "Planner", managed=True)
     now = datetime.now(UTC).isoformat()
-    server.run(server.cache.ensure_direct_chat("nmcp_plan", now=now))
-    server.run(server.cache.save_chat_session(agent, "direct:nmcp_plan", "sess-1", now=now))
+    server.run(server.cache.agents.ensure_direct_chat("nmcp_plan", now=now))
+    server.run(server.cache.agents.save_chat_session(agent, "direct:nmcp_plan", "sess-1", now=now))
     r = server.client.post(
         f"{V1}/agents/{agent}/conversations", json={"start": "remember"}, headers=H
     )
     assert r.status_code == 201, r.text
-    saved = server.run(server.cache.get_chat_session(agent, r.json()["chat"]["id"]))
+    saved = server.run(server.cache.agents.get_chat_session(agent, r.json()["chat"]["id"]))
     assert (saved.session_ref, saved.fork) == ("sess-1", True)
 
 
@@ -135,7 +135,7 @@ def test_remembering_needs_an_earlier_session(server: Server) -> None:
 
 def test_a_runtime_that_cannot_copy_a_session_cannot_remember(server: Server) -> None:
     agent = server.agent("nmcp_plan", "Planner", managed=True)
-    server.run(server.cache.update_managed_agent(agent, runtime="hermes"))
+    server.run(server.cache.agents.update_managed_agent(agent, runtime="hermes"))
     page = server.client.get(f"{UIV}/agents/{agent}/view", headers=H).json()
     assert page["agent"]["can_remember"] is False
     r = server.client.post(

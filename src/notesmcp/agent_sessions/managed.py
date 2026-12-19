@@ -468,10 +468,10 @@ class ManagedAgent:
         """Start the latest conversation's session at once, so a program that cannot run shows
         now and the first answer comes quickly; False after failing the agent."""
         cache = self._host.cache
-        chat = await cache.get_latest_direct_conversation(self._prefix)
+        chat = await cache.agents.get_latest_direct_conversation(self._prefix)
         if chat is None:
             # Dated with the agent, not with this start, so it does not rise above chats made since.
-            chat = await cache.ensure_direct_chat(self._prefix, now=self._row.created_at)
+            chat = await cache.agents.ensure_direct_chat(self._prefix, now=self._row.created_at)
         return await self._open(chat.id) is not None
 
     def _next_wait(self) -> float:
@@ -612,7 +612,7 @@ class ManagedAgent:
             fields["last_error"] = error
         elif state == "idle":
             fields["last_error"] = None
-        await self._host.cache.update_managed_agent(self.agent_id, **fields)
+        await self._host.cache.agents.update_managed_agent(self.agent_id, **fields)
         # Only once stored, so a read that follows the supervisor's answer finds the same state.
         self.state = state
         event: dict[str, Any] = {"type": "agent_session", "id": self.agent_id, "state": state}
@@ -637,26 +637,26 @@ class ManagedAgent:
         cache = self._host.cache
         async with cache.transaction():
             await self._host.keep_claim()
-            for turn in await cache.list_working_agent_turns():
+            for turn in await cache.agents.list_working_agent_turns():
                 if turn.agent_id != self.agent_id:
                     continue
-                message_ids = await cache.list_turn_message_ids(turn.id)
+                message_ids = await cache.agents.list_turn_message_ids(turn.id)
                 if chat_id is not None and not await self._in_chat(message_ids, chat_id):
                     continue
-                await cache.update_agent_turn(turn.id, outcome="failed", error=reason)
+                await cache.agents.update_agent_turn(turn.id, outcome="failed", error=reason)
                 if settle:
                     await self._settle(message_ids)
 
     async def _in_chat(self, message_ids: list[str], chat_id: str) -> bool:
         for message_id in message_ids[:1]:
-            row = await self._host.cache.get_chat_message(message_id)
+            row = await self._host.cache.agents.get_chat_message(message_id)
             return row is not None and row.chat_id == chat_id
         return False
 
     async def _settle(self, message_ids: list[str]) -> None:
         chats: set[str] = set()
         for message_id in message_ids:
-            row = await self._host.cache.get_chat_message(message_id)
+            row = await self._host.cache.agents.get_chat_message(message_id)
             if row is None:
                 continue
             await messaging.ack(self._host.cache, prefix=self._prefix, message_id=message_id)
@@ -689,7 +689,7 @@ class ManagedAgent:
         if factory is None or not token:
             await self._check()
             return None
-        saved = await self._host.cache.get_chat_session(self.agent_id, chat_id)
+        saved = await self._host.cache.agents.get_chat_session(self.agent_id, chat_id)
         config = RuntimeConfig(
             workdir=Path(row.workdir),
             state_dir=self._host.state_root / self.agent_id / _folder(chat_id),
@@ -720,7 +720,7 @@ class ManagedAgent:
     async def _save_session_ref(self, conv: _Conversation, ref: str | None) -> None:
         if ref and ref != conv.session_ref:
             conv.session_ref = ref
-            await self._host.cache.save_chat_session(
+            await self._host.cache.agents.save_chat_session(
                 self.agent_id, conv.chat_id, ref, now=datetime.now(UTC).isoformat()
             )
 
@@ -732,13 +732,15 @@ class ManagedAgent:
         notices are never answered on their own.
         """
         cache = self._host.cache
-        unread = await cache.list_unread_chat_rows(self._prefix, limit=messaging.MAX_LIST_LIMIT)
+        unread = await cache.agents.list_unread_chat_rows(
+            self._prefix, limit=messaging.MAX_LIST_LIMIT
+        )
         rows = [r for r in unread if r.chat_id not in skip]
         chats: dict[str, StoredChat | None] = {}
         owners: dict[str, bool] = {}
         for row in rows:
             if row.chat_id not in chats:
-                chats[row.chat_id] = await cache.get_chat(row.chat_id)
+                chats[row.chat_id] = await cache.agents.get_chat(row.chat_id)
             if row.from_prefix not in owners:
                 owners[row.from_prefix] = await chat_routing.is_owner(cache, row.from_prefix)
         notices = tuple(r for r in rows if r.notice)
@@ -786,7 +788,7 @@ class ManagedAgent:
         Only this agent's latest message to the writer in the chat, asked within
         ANSWER_WINDOW and not yet answered: a later message from the writer is not an answer.
         """
-        asked = await self._host.cache.get_last_question(
+        asked = await self._host.cache.agents.get_last_question(
             row.chat_id, asker=self._prefix, answerer=row.from_prefix, before_seq=row.seq
         )
         if asked is None:
@@ -803,11 +805,11 @@ class ManagedAgent:
         cache = self._host.cache
         reply_to = row.reply_to or await self._open_question(row)
         for _ in range(_ASK_CHAIN_MAX):
-            asked = await cache.get_chat_row(reply_to) if reply_to else None
+            asked = await cache.agents.get_chat_row(reply_to) if reply_to else None
             if asked is None or asked.from_prefix != self._prefix:
                 return None
-            turn = await cache.find_agent_turn_at(self.agent_id, asked.created_at)
-            trigger = await cache.get_chat_row(turn.message_id) if turn is not None else None
+            turn = await cache.agents.find_agent_turn_at(self.agent_id, asked.created_at)
+            trigger = await cache.agents.get_chat_row(turn.message_id) if turn is not None else None
             if trigger is None or trigger.chat_id != row.chat_id:
                 return None
             if await chat_routing.is_owner(cache, trigger.from_prefix):
@@ -823,7 +825,7 @@ class ManagedAgent:
         cache = self._host.cache
         unique = list(dict.fromkeys(prefixes))
         owners = await chat_routing.owners_among(cache, unique)
-        registered = await cache.list_agent_names([p for p in unique if p not in owners])
+        registered = await cache.agents.list_agent_names([p for p in unique if p not in owners])
         return {p: _PERSON_NAME if p in owners else registered.get(p, p) for p in unique}
 
     async def _mentioned(self, bodies: list[str], marker: str) -> str:
@@ -852,11 +854,11 @@ class ManagedAgent:
             return ""
         cache = self._host.cache
         seen = next(
-            (m.last_seen_message_id for m in await cache.list_chat_members(chat.id)
+            (m.last_seen_message_id for m in await cache.agents.list_chat_members(chat.id)
              if m.prefix == self._prefix),
             None,
         )  # fmt: skip
-        rows = await cache.list_chat_context(
+        rows = await cache.agents.list_chat_context(
             chat.id, self._prefix, after=seen, before=batch.first.id, limit=CONTEXT_MAX_POSTS
         )
         names = await self._speakers([row.from_prefix for row in rows])
@@ -880,9 +882,9 @@ class ManagedAgent:
         cache = self._host.cache
         if datetime.fromisoformat(at) < datetime.now(UTC) - HANDOFF_WINDOW:
             return ""
-        if await cache.has_agent_answered_in_chat(self.agent_id, batch.chat.id, since=at):
+        if await cache.agents.has_agent_answered_in_chat(self.agent_id, batch.chat.id, since=at):
             return ""
-        posts = await cache.list_chat_posts(
+        posts = await cache.agents.list_chat_posts(
             batch.chat.id, before=batch.first.post_id, limit=HANDOFF_MAX_POSTS
         )
         posts = [p for p in posts if p.held is None and not p.notice]
@@ -907,12 +909,12 @@ class ManagedAgent:
         if chat.kind != "group":
             return ""
         cache = self._host.cache
-        agents = {a.key_prefix: a for a in await cache.list_managed_agents()}
-        members = [m.prefix for m in await cache.list_chat_members(chat.id)]
+        agents = {a.key_prefix: a for a in await cache.agents.list_managed_agents()}
+        members = [m.prefix for m in await cache.agents.list_chat_members(chat.id)]
         owners = await chat_routing.owners_among(cache, members)
         peers = [p for p in members if p != self._prefix and p not in owners]
         named = await self._names(peers)
-        cards = await cache.list_agent_cards()
+        cards = await cache.agents.list_agent_cards()
         names: list[str] = []
         for prefix in peers:
             agent = agents.get(prefix)
@@ -934,12 +936,12 @@ class ManagedAgent:
 
     async def _role_line(self) -> str:
         """The role the person gave this agent, read on every turn so a change needs no restart."""
-        row = await self._host.cache.get_managed_agent(self.agent_id)
+        row = await self._host.cache.agents.get_managed_agent(self.agent_id)
         role = row.role if row is not None else None
         return f"Your role here: {role.rstrip('.')}.\n\n" if role else ""
 
     async def _pair_label(self, chat: StoredChat) -> str:
-        members = await self._host.cache.list_chat_members(chat.id)
+        members = await self._host.cache.agents.list_chat_members(chat.id)
         named = await self._names([m.prefix for m in members if m.prefix != self._prefix])
         others = list(named.values())
         return f"your chat with {' and '.join(others)}" if others else "this chat"
@@ -1011,25 +1013,25 @@ class ManagedAgent:
         async with cache.transaction():
             await self._host.keep_claim()
             # A pause saved after the rows were picked still holds: no turn starts in it.
-            chat = await cache.get_chat(batch.chat.id)
+            chat = await cache.agents.get_chat(batch.chat.id)
             if chat is not None and chat.paused_at is not None:
                 return None
-            rows = tuple(await cache.list_unread_rows_by_id([r.id for r in batch.rows]))
+            rows = tuple(await cache.agents.list_unread_rows_by_id([r.id for r in batch.rows]))
             if not rows:
                 return None
             first = rows[0]
-            errors = await cache.list_agent_turn_errors(self.agent_id, first.id)
+            errors = await cache.agents.list_agent_turn_errors(self.agent_id, first.id)
             cut = sum(1 for error in errors if error in _CUT_SHORT)
             # A turn the server or the person cut short was no fault of the agent's: no retry used.
             attempt = len(errors) - cut + 1
-            turn = await cache.add_agent_turn(
+            turn = await cache.agents.add_agent_turn(
                 self.agent_id,
                 message_id=first.id,
                 peer=first.from_prefix,
                 attempt=attempt,
                 prune_ended_before=_retention_cutoff(),
             )
-            await cache.link_turn_messages(turn.id, [r.id for r in rows])
+            await cache.agents.link_turn_messages(turn.id, [r.id for r in rows])
         return turn, replace(batch, rows=rows, resumed=cut > 0)
 
     async def _answer(self, conv: _Conversation, batch: Batch) -> None:
@@ -1094,7 +1096,7 @@ class ManagedAgent:
             await pump.finish()
             steps = progress.snapshot().steps
             if steps:
-                await self._host.cache.set_turn_steps(turn.id, steps)
+                await self._host.cache.agents.set_turn_steps(turn.id, steps)
 
     async def _announce(self, batch: Batch) -> None:
         """Statuses in the batch's chat changed (a turn started or ended)."""
@@ -1125,9 +1127,9 @@ class ManagedAgent:
             if text and batch.answers.from_prefix not in result.sent_to:
                 reply = await self._reply(fit_reply(text), batch)
             await self._ack(batch.rows + batch.notices)
-            await cache.mark_member_seen(batch.chat.id, self._prefix, last.id)
+            await cache.agents.mark_member_seen(batch.chat.id, self._prefix, last.id)
             reply_id = reply.messages[0].id if reply is not None else None
-            await cache.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
+            await cache.agents.update_agent_turn(turn.id, outcome="done", reply_message_id=reply_id)
             if reply is not None and not reply.held and to_agent:
                 await self._count_reply(batch.chat)
 
@@ -1150,7 +1152,9 @@ class ManagedAgent:
         )
         async with self._host.cache.transaction():
             await self._host.keep_claim()
-            await self._host.cache.update_agent_turn(turn.id, outcome=outcome, error=error.message)
+            await self._host.cache.agents.update_agent_turn(
+                turn.id, outcome=outcome, error=error.message
+            )
             if final:
                 await self._ack(batch.rows)
                 reason = error.message if error.final else _NOTICE.get(error.kind)
@@ -1182,9 +1186,9 @@ class ManagedAgent:
             await self._host.keep_claim()
             reply = await self._reply(fit_reply(text), batch) if text and for_person else None
             await self._ack(batch.rows + batch.notices)
-            await cache.mark_member_seen(batch.chat.id, self._prefix, batch.last.id)
+            await cache.agents.mark_member_seen(batch.chat.id, self._prefix, batch.last.id)
             reply_id = reply.messages[0].id if reply is not None else None
-            await cache.update_agent_turn(
+            await cache.agents.update_agent_turn(
                 turn.id,
                 outcome="done" if reply_id else "failed",
                 reply_message_id=reply_id,
@@ -1219,7 +1223,7 @@ class ManagedAgent:
             body = None
         async with self._host.cache.transaction():
             await self._host.keep_claim()
-            await self._host.cache.delete_agent_turn(turn.id)
+            await self._host.cache.agents.delete_agent_turn(turn.id)
             if body is not None:
                 await self._send([batch.last.from_prefix], body, batch, reply_to=None)
         await self._set_state("limited", resume_at=resume_at)
@@ -1302,7 +1306,7 @@ class ManagedAgent:
         if batch.chat.kind != "group":
             return []
         others = [
-            m.prefix for m in await self._host.cache.list_chat_members(batch.chat.id)
+            m.prefix for m in await self._host.cache.agents.list_chat_members(batch.chat.id)
             if m.prefix not in (self._prefix, besides)
         ]  # fmt: skip
         names = await self._names(others)
@@ -1343,8 +1347,8 @@ class ManagedAgent:
         cache = self._host.cache
         if chat.mode != "auto" or chat.kind == "direct":
             return
-        if await cache.count_chat_reply(chat.id) >= self._host.pair_limit:
-            await cache.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
+        if await cache.agents.count_chat_reply(chat.id) >= self._host.pair_limit:
+            await cache.agents.update_chat(chat.id, paused_at=datetime.now(UTC).isoformat())
             event = {"type": "agent_chat", "chat": chat.id, "change": "status"}
             await cache.defer_until_commit(lambda: self._host.publish(event))
 

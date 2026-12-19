@@ -200,7 +200,13 @@ return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), state: NM.REVIEW
 
 def test_a7_no_page_script_uses_the_old_review_wording() -> None:
     # Review is Keep or Revert; "Undo" stays the toast's word for your own last action (UX-001).
-    banned = ("waiting for your review", "waiting for review", ">Accept<", "Keep or Undo", '"Undone"')
+    banned = (
+        "waiting for your review",
+        "waiting for review",
+        ">Accept<",
+        "Keep or Undo",
+        '"Undone"',
+    )
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
         text = js.read_text(encoding="utf-8")

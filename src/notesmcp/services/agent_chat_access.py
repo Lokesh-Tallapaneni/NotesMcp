@@ -65,14 +65,14 @@ class Agents:
 
     @classmethod
     async def load(cls, cache: UnifiedCache) -> Agents:
-        managed = await cache.list_managed_agents()
+        managed = await cache.agents.list_managed_agents()
         waiting = {}
         for row in managed:
             text = await waiting_text(cache, row.key_prefix) if row.state == "idle" else None
             if text is not None:
                 waiting[row.key_prefix] = text
         dead = await messaging.dead_key_prefixes(cache)
-        return cls(cache, managed, dead, waiting, await cache.list_agent_cards())
+        return cls(cache, managed, dead, waiting, await cache.agents.list_agent_cards())
 
     async def is_owner(self, prefix: str) -> bool:
         if prefix not in self._owner:

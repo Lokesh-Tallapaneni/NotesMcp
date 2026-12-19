@@ -103,7 +103,7 @@ async def test_create_mints_a_key_without_the_inbox_tools(env: Env) -> None:
     assert (key.kind, key.scope) == ("agent", "write")
     assert key.actions is not None
     assert set(key.actions) == {"send_message", "find"}
-    agent = await env.agg.cache.get_agent(view.key_prefix)
+    agent = await env.agg.cache.agents.get_agent(view.key_prefix)
     assert agent["display_name"] == "Planner"
 
 
@@ -113,7 +113,7 @@ async def test_create_keeps_the_key_encrypted_and_starts_it(env: Env) -> None:
     assert token is not None and view.key_prefix in token
     stored = await env.agg.cache.get_credential(token_source(view.id), TOKEN_KEY)
     assert token.encode() not in stored
-    row = await env.agg.cache.get_managed_agent(view.id)
+    row = await env.agg.cache.agents.get_managed_agent(view.id)
     assert token not in repr(row)
     await until(lambda: env.sup.state_of(view.id) == "idle")
     assert env.script.configs[0].mcp_token == token
@@ -131,14 +131,14 @@ async def test_the_view_says_since_when_and_until_when_a_limit_lasts(env: Env) -
     await until(lambda: env.sup.state_of(view.id) == "idle")
     running = await svc.get_agent(env.agg, env.sup, view.id, local=True)
     assert running.state_since is not None and running.resume_at is None
-    await env.agg.cache.update_managed_agent(
+    await env.agg.cache.agents.update_managed_agent(
         view.id, state="limited", resume_at="2026-12-14T14:30:00+00:00"
     )
     limited = await svc.get_agent(env.agg, env.sup, view.id, local=True)
     assert (limited.state, limited.state_text) == ("limited", "Usage limit")
     assert limited.resume_at == "2026-12-14T14:30:00+00:00"
     assert limited.state_since is not None and limited.state_since >= running.state_since
-    await env.agg.cache.update_managed_agent(view.id, state="idle")
+    await env.agg.cache.agents.update_managed_agent(view.id, state="idle")
     assert (await svc.get_agent(env.agg, env.sup, view.id, local=True)).resume_at is None
 
 
@@ -199,7 +199,7 @@ async def test_delete_while_working(env: Env) -> None:
     await svc.delete_agent(env.agg, env.sup, view.id)
     release.set()
     assert runtime is not None and not runtime.alive
-    assert await env.agg.cache.get_managed_agent(view.id) is None
+    assert await env.agg.cache.agents.get_managed_agent(view.id) is None
     assert await env.agg.cache.get_active_api_key(view.key_prefix) is None
     assert await env.agg.credential_store.get(token_source(view.id), TOKEN_KEY) is None
     unread = await messaging.recv(env.agg.cache, env.wake, recipient_prefix=view.key_prefix)
@@ -213,7 +213,7 @@ async def test_update_restarts_a_running_agent_and_renames_it(env: Env) -> None:
     changed = await svc.update_agent(env.agg, env.sup, view.id, name="Writer", idle_s=60)
     assert (changed.name, changed.idle_s) == ("Writer", 60)
     await until(lambda: len(env.script.configs) == 2)
-    agent = await env.agg.cache.get_agent(view.key_prefix)
+    agent = await env.agg.cache.agents.get_agent(view.key_prefix)
     assert agent["display_name"] == "Writer"
 
 
@@ -262,10 +262,10 @@ async def test_switching_the_runtime_starts_a_new_session_and_records_the_handof
 ) -> None:
     view = await env.create(model="opus")
     await until(lambda: env.sup.state_of(view.id) == "idle")
-    await env.agg.cache.update_managed_agent(view.id, session_ref="claude-session")
+    await env.agg.cache.agents.update_managed_agent(view.id, session_ref="claude-session")
     changed = await svc.update_agent(env.agg, env.sup, view.id, runtime="codex")
     assert (changed.runtime, changed.runtime_label, changed.model) == ("codex", "Codex", None)
-    row = await env.agg.cache.get_managed_agent(view.id)
+    row = await env.agg.cache.agents.get_managed_agent(view.id)
     assert row is not None and row.session_ref is None
     assert row.settings["handoff"]["from"] == "Claude Code"
     await until(lambda: env.codex.configs)
@@ -282,7 +282,7 @@ async def test_a_role_saved_while_a_runtime_switch_waits_is_kept(env: Env) -> No
     await svc.update_agent(env.agg, env.sup, view.id, role="Reviews the tests")
     release.set()
     await switch
-    row = await env.agg.cache.get_managed_agent(view.id)
+    row = await env.agg.cache.agents.get_managed_agent(view.id)
     assert row is not None and row.runtime == "codex"
     assert row.settings["role"] == "Reviews the tests"
 
@@ -312,9 +312,9 @@ async def test_a_model_given_with_the_switch_is_kept(env: Env) -> None:
 async def test_the_same_runtime_again_changes_nothing(env: Env) -> None:
     view = await env.create()
     await until(lambda: env.sup.state_of(view.id) == "idle")
-    await env.agg.cache.update_managed_agent(view.id, session_ref="claude-session")
+    await env.agg.cache.agents.update_managed_agent(view.id, session_ref="claude-session")
     await svc.update_agent(env.agg, env.sup, view.id, runtime="claude")
-    row = await env.agg.cache.get_managed_agent(view.id)
+    row = await env.agg.cache.agents.get_managed_agent(view.id)
     assert row is not None and row.session_ref == "claude-session"
     assert "handoff" not in row.settings
 
@@ -348,14 +348,16 @@ async def test_paused_threads_show_and_resume(env: Env) -> None:
     view = await env.create()
     await messaging.register(env.agg.cache, prefix="nmcp_peer", display_name="Researcher")
     pair = "|".join(sorted(("nmcp_peer", view.key_prefix)))
-    chat = await env.agg.cache.ensure_pair_chat("nmcp_peer", view.key_prefix, mode="auto", now=NOW)
-    await env.agg.cache.update_chat(chat.id, reply_count=20, paused_at=NOW)
+    chat = await env.agg.cache.agents.ensure_pair_chat(
+        "nmcp_peer", view.key_prefix, mode="auto", now=NOW
+    )
+    await env.agg.cache.agents.update_chat(chat.id, reply_count=20, paused_at=NOW)
     shown = await svc.get_agent(env.agg, env.sup, view.id, local=True)
     assert [(p.pair, p.peer, p.peer_name) for p in shown.paused] == [
         (pair, "nmcp_peer", "Researcher")
     ]
     await svc.resume_pair(env.agg, env.sup, pair)
-    resumed = await env.agg.cache.get_chat(chat.id)
+    resumed = await env.agg.cache.agents.get_chat(chat.id)
     assert (resumed.paused_at, resumed.reply_count) == (None, 0)
     with pytest.raises(NotFoundError):
         await svc.resume_pair(env.agg, env.sup, pair)
@@ -366,8 +368,10 @@ async def test_resuming_a_pair_without_a_supervisor_tells_open_pages(
 ) -> None:
     view = await env.create()
     await messaging.register(env.agg.cache, prefix="nmcp_peer", display_name="Researcher")
-    chat = await env.agg.cache.ensure_pair_chat("nmcp_peer", view.key_prefix, mode="auto", now=NOW)
-    await env.agg.cache.update_chat(chat.id, reply_count=20, paused_at=NOW)
+    chat = await env.agg.cache.agents.ensure_pair_chat(
+        "nmcp_peer", view.key_prefix, mode="auto", now=NOW
+    )
+    await env.agg.cache.agents.update_chat(chat.id, reply_count=20, paused_at=NOW)
     sent: list[dict[str, object]] = []
 
     async def publish(event: dict[str, object]) -> None:
@@ -375,7 +379,7 @@ async def test_resuming_a_pair_without_a_supervisor_tells_open_pages(
 
     monkeypatch.setattr(env.agg, "publish_event", publish)
     await svc.resume_pair(env.agg, None, "|".join(sorted(("nmcp_peer", view.key_prefix))))
-    resumed = await env.agg.cache.get_chat(chat.id)
+    resumed = await env.agg.cache.agents.get_chat(chat.id)
     assert (resumed.paused_at, resumed.reply_count) == (None, 0)
     assert any(e.get("chat") == chat.id and e.get("change") == "status" for e in sent), sent
 
@@ -400,7 +404,7 @@ async def test_a_working_agent_says_since_when(env: Env) -> None:
     )
     await until(lambda: env.sup.state_of(view.id) == "working")
     working = await svc.get_agent(env.agg, env.sup, view.id, local=True)
-    turns = await env.agg.cache.list_agent_turns(view.id, after=None, limit=1)
+    turns = await env.agg.cache.agents.list_agent_turns(view.id, after=None, limit=1)
     release.set()
     assert working.working_since == turns[0].started_at
 
@@ -418,9 +422,9 @@ async def test_deleting_an_agent_leaves_its_groups_working(env: Env) -> None:
     )  # fmt: skip
     assert held.held == "approval"
     await svc.delete_agent(env.agg, env.sup, builder.id)
-    members = [m.prefix for m in await cache.list_chat_members(group.id)]
+    members = [m.prefix for m in await cache.agents.list_chat_members(group.id)]
     assert members == [planner.key_prefix]
-    assert await cache.count_held() == 0
+    assert await cache.agents.count_held() == 0
     sent = await agent_chats.post_from_owner(
         cache, env.wake, owner_prefix=LOOPBACK_PREFIX, chat_id=group.id,
         body="status?", reply_to=None,
@@ -444,7 +448,7 @@ async def test_an_untagged_message_skips_an_agent_whose_key_was_revoked(env: Env
 
 
 async def _ended(env: Env, agent_id: str) -> list[StoredTurn] | None:
-    turns = await env.agg.cache.list_agent_turns(agent_id, after=None, limit=10)
+    turns = await env.agg.cache.agents.list_agent_turns(agent_id, after=None, limit=10)
     return turns if turns and turns[0].outcome != "working" else None
 
 

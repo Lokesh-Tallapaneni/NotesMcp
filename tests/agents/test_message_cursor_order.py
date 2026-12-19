@@ -31,7 +31,7 @@ async def test_a_later_insert_with_a_lower_id_is_still_delivered(cache: UnifiedC
     assert [m.id for m in seen] == [first.id]
     # Another process minted its id in the same millisecond, so it sorts below the cursor.
     lower = first.id[:10] + "0" * 16  # same millisecond, lower random part
-    await cache.insert_agent_message(
+    await cache.agents.insert_agent_message(
         message_id=lower,
         from_prefix="a",
         to_prefix="b",

@@ -8,19 +8,23 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from notesmcp.cache._host import CacheBase
+import pytest
+
+from notesmcp.cache._host import CacheBase, CacheRepository
+from notesmcp.cache.agents import AgentStore
 from notesmcp.cache.unified import UnifiedCache
 
-_MAY_OVERRIDE = {UnifiedCache, CacheBase, object}
+_MAY_OVERRIDE = {UnifiedCache, AgentStore, CacheBase, CacheRepository, object}
 
 
-def test_no_two_mixins_define_the_same_public_name() -> None:
+@pytest.mark.parametrize("store", [UnifiedCache, AgentStore])
+def test_no_two_mixins_define_the_same_public_name(store: type) -> None:
     owners: dict[str, list[str]] = defaultdict(list)
-    for cls in UnifiedCache.__mro__:
+    for cls in store.__mro__:
         if cls in _MAY_OVERRIDE or cls.__module__.startswith(("typing", "abc")):
             continue
         for name in vars(cls):
             if not name.startswith("_"):
                 owners[name].append(cls.__name__)
-    assert len(owners) > 100
+    assert len(owners) > 50
     assert {n: c for n, c in owners.items() if len(c) > 1} == {}

@@ -191,7 +191,7 @@ async def _summary(
 ) -> ChatSummary:
     names = await member_names(cache, chat.id)
     members = [agents.member(prefix, name) for prefix, name in names.items()]
-    last = await cache.list_chat_posts(chat.id, before=None, limit=1)
+    last = await cache.agents.list_chat_posts(chat.id, before=None, limit=1)
     last_author = None
     if last:
         last_author = await author(agents, last[0], names)
@@ -201,7 +201,8 @@ async def _summary(
         title=chat_title(chat, members),
         mode=chat.mode,
         paused=chat.paused_at is not None,
-        paused_by_you=chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
+        paused_by_you=chat.paused_at is not None
+        and await cache.agents.is_chat_paused_by_you(chat.id),
         archived=chat.archived_at is not None,
         members=members,
         last_activity_at=chat.last_activity_at,
@@ -211,7 +212,7 @@ async def _summary(
         unread=unread is not None,
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
         asking=_asking(sup, chat.id, members),
-        group_id=await cache.get_chat_group(chat.id) if chat.kind == "group" else None,
+        group_id=await cache.agents.get_chat_group(chat.id) if chat.kind == "group" else None,
     )
 
 
@@ -269,9 +270,9 @@ async def list_archived(cache: UnifiedCache) -> list[ChatSummary]:
 
 
 async def _archived(cache: UnifiedCache, agents: Agents) -> list[ChatSummary]:
-    if not await cache.count_archived_chats():
+    if not await cache.agents.count_archived_chats():
         return []
-    chats = await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
+    chats = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
     return [await _summary(cache, agents, c, 0) for c in chats if c.archived_at is not None]
 
 
@@ -283,13 +284,13 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
     for agent in await messaging.list_agents(cache):
         active.setdefault(agent.prefix, agent.display_name)
     active = {p: n for p, n in active.items() if not await agents.is_owner(p)}
-    held_rows = await cache.list_held(None)
+    held_rows = await cache.agents.list_held(None)
     waiting = _held_counts(held_rows)
     recent: list[ChatSummary] = []
     older: list[ChatSummary] = []
     started: set[str] = set()
-    unread = await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
-    for chat in await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
+    unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
+    for chat in await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
         summary = await _summary(
             cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id), sup
         )
@@ -322,7 +323,7 @@ async def _held_queue(
     cache: UnifiedCache, rows: Sequence[StoredChatMessage], titles: dict[str, str]
 ) -> list[HeldView]:
     prefixes = list({p for r in rows for p in (r.from_prefix, r.to_prefix)})
-    names = await cache.list_agent_names(prefixes)
+    names = await cache.agents.list_agent_names(prefixes)
     return [
         HeldView(
             message_id=r.id,
@@ -342,7 +343,7 @@ async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     prefix = await unstarted_direct_agent(cache, chat_id)
     if prefix is None:
         raise NotFoundError(f"conversation not found: {chat_id}")
-    agent = await cache.get_agent(prefix)
+    agent = await cache.agents.get_agent(prefix)
     name = str(agent["display_name"]) if agent else prefix
     return _unstarted_direct(prefix, name, await Agents.load(cache))
 
@@ -350,11 +351,11 @@ async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
 async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     """A chat's list row, including an agent's direct chat before its first message."""
     require_sees_chats()
-    chat = await cache.get_chat(chat_id)
+    chat = await cache.agents.get_chat(chat_id)
     if chat is None:
         return await _unstarted_summary(cache, chat_id)
     agents = await Agents.load(cache)
-    return await _summary(cache, agents, chat, len(await cache.list_held(chat_id)))
+    return await _summary(cache, agents, chat, len(await cache.agents.list_held(chat_id)))
 
 
 class _PostReader:
@@ -380,14 +381,14 @@ class _PostReader:
             chat,
             await Agents.load(cache),
             await member_names(cache, chat.id),
-            await cache.get_last_post_seqs(chat.id),
-            chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
+            await cache.agents.get_last_post_seqs(chat.id),
+            chat.paused_at is not None and await cache.agents.is_chat_paused_by_you(chat.id),
         )
 
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
         ids = [m.id for p in posts for m in p.messages]
-        turns = await cache.get_latest_turns(ids)
-        replies = await cache.get_reply_turns([p.post_id for p in posts])
+        turns = await cache.agents.get_latest_turns(ids)
+        replies = await cache.agents.get_reply_turns([p.post_id for p in posts])
         links = await _wikilinks(cache, posts)
         return [await self._post(post, turns, replies.get(post.post_id), links) for post in posts]
 
@@ -477,19 +478,23 @@ async def chat_view(
     before it for context, so the hit can be shown however far back it is.
     """
     require_sees_chats()
-    chat = await cache.get_chat(chat_id)
+    chat = await cache.agents.get_chat(chat_id)
     if chat is None:
         summary = await _unstarted_summary(cache, chat_id)
         return ChatView(summary, [], [], [], _progress(sup, summary), None)
     agents = await Agents.load(cache)
     newest = None
     if before is None:
-        newest = (await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
-    summary = await _summary(cache, agents, chat, len(await cache.list_held(chat_id)), newest, sup)
+        newest = (await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(
+            chat_id
+        )
+    summary = await _summary(
+        cache, agents, chat, len(await cache.agents.list_held(chat_id)), newest, sup
+    )
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
     else:
-        page = await cache.list_chat_posts(chat_id, before=before, limit=limit + 1)
+        page = await cache.agents.list_chat_posts(chat_id, before=before, limit=limit + 1)
         more = len(page) > limit
         page = page[1:] if more else page
         cursor = page[0].post_id if more and page else None
@@ -500,7 +505,7 @@ async def chat_view(
         chat=summary,
         posts=[p for p in views if not _is_queued(p)],
         queued=queued if before is None else [],
-        held=[row.id for row in await cache.list_held(chat_id)],
+        held=[row.id for row in await cache.agents.list_held(chat_id)],
         progress=_progress(sup, summary),
         next_cursor=cursor,
     )
@@ -511,10 +516,12 @@ async def _posts_through(
 ) -> tuple[list[StoredPost], str | None]:
     """The chat's posts from ``REVEAL_CONTEXT`` before ``post_id`` to the newest, and the cursor
     for the ones before those."""
-    post = await cache.get_post(post_id)
+    post = await cache.agents.get_post(post_id)
     if post is None or post.chat_id != chat_id:
         raise NotFoundError("That message is no longer in the conversation.")
-    page = await cache.list_chat_posts(chat_id, before=None, limit=REVEAL_MAX + REVEAL_CONTEXT + 1)
+    page = await cache.agents.list_chat_posts(
+        chat_id, before=None, limit=REVEAL_MAX + REVEAL_CONTEXT + 1
+    )
     at = next((n for n, p in enumerate(page) if p.post_id == post_id), None)
     if at is None or len(page) - at - 1 > REVEAL_MAX:
         raise ValidationError(
@@ -522,7 +529,7 @@ async def _posts_through(
             reason=f"That message is more than {REVEAL_MAX} messages back; scroll up to it.",
         )
     page = page[max(0, at - REVEAL_CONTEXT) :]
-    older = await cache.count_chat_posts(chat_id, before=page[0].post_id)
+    older = await cache.agents.count_chat_posts(chat_id, before=page[0].post_id)
     return page, page[0].post_id if older else None
 
 
@@ -541,10 +548,10 @@ def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, objec
 async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
     """The bubble of one post, such as the one just written."""
     require_sees_chats()
-    post = await cache.get_post(post_id)
+    post = await cache.agents.get_post(post_id)
     if post is None:
         raise NotFoundError(f"post not found: {post_id}")
-    chat = await cache.get_chat(post.chat_id)
+    chat = await cache.agents.get_chat(post.chat_id)
     if chat is None:
         raise NotFoundError(f"conversation not found: {post.chat_id}")
     reader = await _PostReader.load(cache, chat)
@@ -554,9 +561,9 @@ async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
 async def post_steps(cache: UnifiedCache, post_id: str) -> list[dict[str, str]]:
     """The steps an agent took to write one answer, as its turn stored them."""
     require_sees_chats()
-    if await cache.get_post(post_id) is None:
+    if await cache.agents.get_post(post_id) is None:
         raise NotFoundError(f"post not found: {post_id}")
-    return await cache.get_reply_steps(post_id)
+    return await cache.agents.get_reply_steps(post_id)
 
 
 async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> int:
@@ -564,7 +571,7 @@ async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> i
     waiting for their Allow or Deny."""
     if not sees_agent_chats():
         return 0
-    return await cache.count_held() + (sup.count_asks() if sup is not None else 0)
+    return await cache.agents.count_held() + (sup.count_asks() if sup is not None else 0)
 
 
 __all__ = [

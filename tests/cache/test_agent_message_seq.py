@@ -43,7 +43,7 @@ async def test_messages_stored_before_the_upgrade_keep_their_order(tmp_path: Pat
     await cache.open()
     try:
         await cache.migrate()
-        stored = await cache.insert_agent_message(
+        stored = await cache.agents.insert_agent_message(
             message_id="m0",
             from_prefix="a",
             to_prefix="b",
@@ -53,7 +53,7 @@ async def test_messages_stored_before_the_upgrade_keep_their_order(tmp_path: Pat
             max_unacked=100,
         )
         assert stored
-        after = await cache.list_inbox_messages(
+        after = await cache.agents.list_inbox_messages(
             recipient_prefix="b", from_prefix=None, after_message_id="m3", limit=10
         )
         assert [m["id"] for m in after] == ["m1", "m2", "m0"]

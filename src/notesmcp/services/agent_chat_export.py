@@ -36,7 +36,7 @@ async def export_chat(cache: UnifiedCache, chat_id: str, *, local_day: LocalDay)
     names = await member_names(cache, chat_id)
     authors = {p.post_id: await author(agents, p, names) for p in posts}
     quotes = {p.post_id: _first_line(p.body) for p in posts}
-    replies = await cache.get_reply_turns([p.post_id for p in posts])
+    replies = await cache.agents.get_reply_turns([p.post_id for p in posts])
     now = local_day.now()
     members = ", ".join(m.name for m in summary.members) or "none"
     lines = [
@@ -66,7 +66,7 @@ async def _posts(cache: UnifiedCache, chat_id: str) -> tuple[list[StoredPost], i
     pages: list[list[StoredPost]] = []
     kept, before = 0, None
     while kept < EXPORT_MAX_POSTS:
-        page = await cache.list_chat_posts(
+        page = await cache.agents.list_chat_posts(
             chat_id, before=before, limit=min(_PAGE, EXPORT_MAX_POSTS - kept)
         )
         if not page:
@@ -74,7 +74,7 @@ async def _posts(cache: UnifiedCache, chat_id: str) -> tuple[list[StoredPost], i
         pages.append(page)
         kept += len(page)
         before = page[0].post_id
-    older = await cache.count_chat_posts(chat_id, before=before) if before is not None else 0
+    older = await cache.agents.count_chat_posts(chat_id, before=before) if before is not None else 0
     return [post for page in reversed(pages) for post in page], older
 
 

@@ -712,7 +712,7 @@ async def test_two_agents_registering_one_name_at_once_get_it_once(
 ) -> None:
     await _agent_key(cache, "a")
     await _agent_key(cache, "b")
-    read = cache.list_keyed_agent_names
+    read = cache.agents.list_keyed_agent_names
     readers: list[None] = []
     both_read = asyncio.Event()
 
@@ -726,7 +726,7 @@ async def test_two_agents_registering_one_name_at_once_get_it_once(
             await asyncio.wait_for(both_read.wait(), 0.3)
         return names
 
-    monkeypatch.setattr(cache, "list_keyed_agent_names", read_then_wait_for_the_other)
+    monkeypatch.setattr(cache.agents, "list_keyed_agent_names", read_then_wait_for_the_other)
     results = await asyncio.gather(
         register(cache, prefix="a", display_name="Reviewer"),
         register(cache, prefix="b", display_name="Reviewer"),

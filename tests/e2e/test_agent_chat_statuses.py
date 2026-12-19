@@ -326,7 +326,9 @@ def _bounce_past_the_hop_limit(live: Live) -> None:
     """Builder and Reviewer answer each other in an Auto chat until one answer is held."""
     for prefix, name in (("amy", "Builder"), ("zed", "Reviewer")):
         live.call(messaging.register(live.svc.cache, prefix=prefix, display_name=name))
-    live.call(live.svc.cache.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z"))
+    live.call(
+        live.svc.cache.agents.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z")
+    )
     last = None
     for i in range(messaging.MAX_HOPS + 2):
         sender, to = ("amy", "zed") if i % 2 == 0 else ("zed", "amy")

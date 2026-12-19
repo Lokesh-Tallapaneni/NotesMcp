@@ -87,7 +87,7 @@ async def pages_in_use(agg: AggregatorService) -> list[str]:
     """Agents once an AI tool is connected or one runs here; Review also once an agent changed
     something; Records once a record type exists."""
     cache = agg.cache
-    agents = await cache.has_active_agent_key() or await cache.has_managed_agents()
+    agents = await cache.has_active_agent_key() or await cache.agents.has_managed_agents()
     in_use = {
         "agents": agents,
         "records": bool(await cache.list_record_type_projects()),

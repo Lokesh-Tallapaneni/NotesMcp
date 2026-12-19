@@ -81,7 +81,7 @@ async def test_the_same_words_answering_another_message_are_sent(cache: UnifiedC
 
 
 async def test_the_same_ask_to_other_agents_is_sent(cache: UnifiedCache) -> None:
-    group = await cache.create_group_chat(
+    group = await cache.agents.create_group_chat(
         "Team", ["amy", "zed", "bob"], mode="auto", now="2026-12-15T10:00Z"
     )
     await _say(cache, "amy", ["zed"], "Status?", chat_id=group.id)
@@ -90,11 +90,11 @@ async def test_the_same_ask_to_other_agents_is_sent(cache: UnifiedCache) -> None
 
 
 async def test_the_same_ask_after_ten_minutes_is_sent(cache: UnifiedCache) -> None:
-    chat = await cache.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z")
+    chat = await cache.agents.ensure_pair_chat("amy", "zed", mode="auto", now="2026-12-15T10:00Z")
     earlier = (
         datetime.now(UTC) - messaging.DUPLICATE_ASK_WINDOW - timedelta(minutes=1)
     ).isoformat()
-    assert await cache.insert_post(
+    assert await cache.agents.insert_post(
         chat_id=chat.id, post_id="old1", message_ids=["old1"], to_prefixes=["zed"],
         from_prefix="amy", body="Status?", reply_to=None, mentions=None, held=None,
         notice=False, created_at=earlier, max_unacked=100,

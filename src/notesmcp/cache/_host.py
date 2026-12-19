@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
+    from notesmcp.core.fence import Fence
 else:
     CacheHost = object
 
@@ -50,12 +51,9 @@ def _on_a_reader(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitab
     return lent
 
 
-class CacheBase(CacheHost):
-    """Open, close, blocks and schema migrations; the mixins add the queries."""
-
-    _BACKEND: ClassVar[str] = "cache"
-    _MIGRATIONS_DIR: ClassVar[Path] = Path()
-    _POSTGRES_MIGRATIONS_DIR: ClassVar[Path | None] = None
+class CacheRepository(CacheHost):
+    """One domain's queries over the shared ``Database``: each public read on a reader of its
+    own, each write in a block on the writer; the mixins add the queries."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -68,15 +66,7 @@ class CacheBase(CacheHost):
 
     def __init__(self, *, database: Database) -> None:
         self._db = database
-        # A narrowed copy shares the database, so its writes join the original's open block
-        # and its reads the reader that block's task borrowed.
-        self._root: CacheBase = self
-
-    async def open(self) -> None:
-        await self._db.open()
-
-    async def close(self) -> None:
-        await self._db.close()
+        self._fence: Fence | None = None
 
     @asynccontextmanager
     async def transaction(self, *, commit: bool = True) -> AsyncIterator[Database]:
@@ -94,6 +84,26 @@ class CacheBase(CacheHost):
         For a signal others act on by reading the rows it announces (a wake-up, a live event).
         """
         await self._db.defer_until_commit(callback)
+
+
+class CacheBase(CacheRepository):
+    """Open, close and schema migrations over the database the repositories share."""
+
+    _BACKEND: ClassVar[str] = "cache"
+    _MIGRATIONS_DIR: ClassVar[Path] = Path()
+    _POSTGRES_MIGRATIONS_DIR: ClassVar[Path | None] = None
+
+    def __init__(self, *, database: Database) -> None:
+        super().__init__(database=database)
+        # A narrowed copy shares the database, so its writes join the original's open block
+        # and its reads the reader that block's task borrowed.
+        self._root: CacheBase = self
+
+    async def open(self) -> None:
+        await self._db.open()
+
+    async def close(self) -> None:
+        await self._db.close()
 
     def _require_conn(self) -> Any:
         """Raw SQL for tests, never used in src: SQLite's own connection in use now (its trace

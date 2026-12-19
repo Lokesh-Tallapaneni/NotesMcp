@@ -47,7 +47,9 @@ async def _ask(
 
 @pytest.fixture
 async def group(cache: UnifiedCache) -> str:
-    chat = await cache.create_group_chat("Launch", ["plan", "code", "test"], mode="auto", now=NOW)
+    chat = await cache.agents.create_group_chat(
+        "Launch", ["plan", "code", "test"], mode="auto", now=NOW
+    )
     return chat.id
 
 
@@ -82,7 +84,7 @@ async def test_only_an_answer_the_asker_gets_ends_the_wait(
     cache: UnifiedCache, wake: WakeRegistry, group: str, outcome: str, waiting: str | None
 ) -> None:
     await _ask(cache, wake, group, "code")
-    await cache.update_chat(group, mode="approve")
+    await cache.agents.update_chat(group, mode="approve")
     answer = await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py", chat_id=group
     )
@@ -98,18 +100,20 @@ async def test_a_declined_answer_leaves_the_question_open_for_the_next_one(
     cache: UnifiedCache, wake: WakeRegistry, group: str
 ) -> None:
     question = await _ask(cache, wake, group, "code")
-    await cache.update_chat(group, mode="approve")
+    await cache.agents.update_chat(group, mode="approve")
     declined = await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py", chat_id=group
     )
     await agent_chats.decline(cache, declined.messages[0].id)
-    await cache.update_chat(group, mode="auto")
+    await cache.agents.update_chat(group, mode="auto")
     again = await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py, tests/", chat_id=group
     )
-    row = await cache.get_chat_row(again.messages[0].id)
+    row = await cache.agents.get_chat_row(again.messages[0].id)
     assert row is not None
-    asked = await cache.get_last_question(group, asker="plan", answerer="code", before_seq=row.seq)
+    asked = await cache.agents.get_last_question(
+        group, asker="plan", answerer="code", before_seq=row.seq
+    )
     assert asked is not None and asked.id == question
 
 
@@ -145,11 +149,11 @@ async def test_held_messages_wait_for_the_persons_approval(
 async def test_an_idle_managed_member_shows_what_it_waits_for(
     cache: UnifiedCache, wake: WakeRegistry, group: str
 ) -> None:
-    agent = await cache.add_managed_agent(
+    agent = await cache.agents.add_managed_agent(
         agent_id="a1", name="Planner", runtime="claude", workdir="/w", permission_mode="edit",
         key_prefix="plan", settings={},
     )  # fmt: skip
-    await cache.update_managed_agent(agent.id, state="idle")
+    await cache.agents.update_managed_agent(agent.id, state="idle")
     await _ask(cache, wake, group, "code")
     summary = await agent_chat_views.get_chat_summary(cache, group)
     [planner] = [m for m in summary.members if m.prefix == "plan"]

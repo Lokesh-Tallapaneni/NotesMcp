@@ -41,7 +41,7 @@ class Server:
     def add_agent(self, agent_id: str = "id-planner") -> str:
         asyncio.run(messaging.register(self.cache, prefix="planner1", display_name="Planner"))
         asyncio.run(
-            self.cache.add_managed_agent(
+            self.cache.agents.add_managed_agent(
                 agent_id=agent_id, name="Planner", runtime="claude", workdir=str(self.folder),
                 permission_mode="full", key_prefix="planner1", settings={},
             )

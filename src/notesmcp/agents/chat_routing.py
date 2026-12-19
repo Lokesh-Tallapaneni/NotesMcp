@@ -88,7 +88,7 @@ async def _chat_answered(
 ) -> str | None:
     """The chat of the message being answered when both writers are in it; a message from a
     chat the sender never saw is refused later as not found."""
-    answered = await cache.get_chat_row(reply_to)
+    answered = await cache.agents.get_chat_row(reply_to)
     if answered is None or answered.chat_id is None:
         return None
     members = await _member_prefixes(cache, answered.chat_id)
@@ -127,7 +127,7 @@ async def chat_for_send(
     if sender_owner:
         return await _direct(cache, recipient)
     turn_chats = [
-        c for c in await cache.get_current_turn_chats(sender)
+        c for c in await cache.agents.get_current_turn_chats(sender)
         if recipient_owner or recipient in await _member_prefixes(cache, c)
     ]  # fmt: skip
     if len(turn_chats) > 1:
@@ -136,25 +136,25 @@ async def chat_for_send(
             reason="you are answering in several conversations; name the chat to send to",
         )
     if turn_chats:
-        chat = await cache.get_chat(turn_chats[0])
+        chat = await cache.agents.get_chat(turn_chats[0])
         if chat is not None:
             return chat
     if recipient_owner:
         return await _direct(cache, sender)
     now = datetime.now(UTC).isoformat()
-    return await cache.ensure_pair_chat(sender, recipient, mode=NEW_PAIR_CHAT_MODE, now=now)
+    return await cache.agents.ensure_pair_chat(sender, recipient, mode=NEW_PAIR_CHAT_MODE, now=now)
 
 
 async def _direct(cache: UnifiedCache, agent: str) -> StoredChat:
     """The agent's latest conversation with the owner, its first one made on first use."""
-    latest = await cache.get_latest_direct_conversation(agent)
+    latest = await cache.agents.get_latest_direct_conversation(agent)
     if latest is not None:
         return latest
-    return await cache.ensure_direct_chat(agent, now=datetime.now(UTC).isoformat())
+    return await cache.agents.ensure_direct_chat(agent, now=datetime.now(UTC).isoformat())
 
 
 async def _named_chat(cache: UnifiedCache, chat_id: str, sender: str, recipient: str) -> StoredChat:
-    chat = await cache.get_chat(chat_id)
+    chat = await cache.agents.get_chat(chat_id)
     if chat is None:
         raise NotFoundError(f"chat not found: {chat_id}")
     members = await _member_prefixes(cache, chat_id)
@@ -167,7 +167,7 @@ async def _named_chat(cache: UnifiedCache, chat_id: str, sender: str, recipient:
 
 
 async def _member_prefixes(cache: UnifiedCache, chat_id: str) -> set[str]:
-    return {m.prefix for m in await cache.list_chat_members(chat_id)}
+    return {m.prefix for m in await cache.agents.list_chat_members(chat_id)}
 
 
 async def hold_for(
@@ -196,9 +196,9 @@ async def delivery_status(cache: UnifiedCache, sent: SentPost) -> DeliveryStatus
     if sent.held == "approval":
         return "waiting_for_approval"
     to = [m.to_prefix for m in sent.messages]
-    if await cache.find_limited_prefixes(to):
+    if await cache.agents.find_limited_prefixes(to):
         return "waiting_for_usage_limit"
-    if await cache.find_working_prefixes(to):
+    if await cache.agents.find_working_prefixes(to):
         return "queued"
     return "delivered"
 

@@ -19,6 +19,7 @@ import pytest
 
 from notesmcp.agents.messaging import register
 from notesmcp.cache._host import RUNS_IN_TRANSACTION
+from notesmcp.cache.agents import AgentStore
 from notesmcp.cache.unified import UnifiedCache
 from tests.databases import make_cache
 
@@ -154,17 +155,18 @@ def _writing_methods(cls: type) -> dict[str, bool]:
 _RUNS_BEFORE_SERVING = {"migrate"}
 
 
-def test_every_public_cache_method_that_writes_runs_on_the_writer() -> None:
+@pytest.mark.parametrize("store", [UnifiedCache, AgentStore])
+def test_every_public_cache_method_that_writes_runs_on_the_writer(store: type) -> None:
     # Without @writes a public method borrows a reader for the whole call, then waits for the
     # write lock: four of them during a sync took every reader and froze all reads (PERF-001).
-    writing = _writing_methods(UnifiedCache)
+    writing = _writing_methods(store)
     borrowing = [
         name
         for name, writes in writing.items()
         if writes
         and not name.startswith("_")
         and name not in _RUNS_BEFORE_SERVING
-        and not getattr(inspect.getattr_static(UnifiedCache, name), RUNS_IN_TRANSACTION, False)
+        and not getattr(inspect.getattr_static(store, name), RUNS_IN_TRANSACTION, False)
     ]
     assert borrowing == [], f"mark these @writes: {borrowing}"
 

@@ -63,4 +63,4 @@ async def test_the_row_read_past_the_cap_is_not_marked_delivered(
     # Delivery freezes a message (it can no longer be edited): only what was returned counts.
     *_, past_the_cap = await _send(cache, wake, "one", "two")
     await recv_page(cache, wake, recipient_prefix="b", limit=1)
-    assert await cache.update_unread_body(past_the_cap, "two, edited") is True
+    assert await cache.agents.update_unread_body(past_the_cap, "two, edited") is True
