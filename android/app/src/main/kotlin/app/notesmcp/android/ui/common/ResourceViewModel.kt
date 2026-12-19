@@ -40,7 +40,9 @@ class ResourceViewModel<D>(
     private val resource: Resource<D>,
     private val scheduler: SyncScheduler,
     private val clock: AppClock,
-    private val intervalMs: Long = DEFAULT_INTERVAL_MS
+    private val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    /** False for data an item write cannot change (saved views): read on its timer only. */
+    private val followsItems: Boolean = true
 ) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
 
@@ -75,7 +77,7 @@ class ResourceViewModel<D>(
         resource.observe().first()?.let { clock.now().toEpochMilli() - it.fetchedAt.toEpochMilli() }
 
     suspend fun keepFresh() {
-        scheduler.keepFresh(intervalMs, resource::refresh, ::savedAgeMs) { result ->
+        scheduler.keepFresh(intervalMs, resource::refresh, ::savedAgeMs, followsItems) { result ->
             refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
         }
     }

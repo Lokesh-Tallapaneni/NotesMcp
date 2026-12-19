@@ -74,9 +74,10 @@ private const val DEFAULT_INTERVAL_MS = 300_000L
 /** A factory for any read-only screen: the saved answer first, refreshed while visible. */
 fun <D> AppContainer.resourceFactory(
     resource: Resource<D>,
-    intervalMs: Long = DEFAULT_INTERVAL_MS
+    intervalMs: Long = DEFAULT_INTERVAL_MS,
+    followsItems: Boolean = true
 ): ViewModelProvider.Factory = viewModelFactory {
-    initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs) }
+    initializer { ResourceViewModel(resource, sync.scheduler, clock, intervalMs, followsItems) }
 }
 
 fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {

@@ -64,7 +64,7 @@ class SyncScheduler(
     /**
      * This phone changed something on the server: reads what is on screen again and returns when that is done, so the
      * screen never shows the old state after the write. Lists not on screen are read when next shown, even if their
-     * saved answer is younger than [FRESH_ENOUGH_MS].
+     * saved answer is younger than [FRESH_ENOUGH_MS]. The bar's counts are the caller's to read, once.
      */
     suspend fun afterLocalWrite() {
         lastWriteAt = now()
@@ -75,6 +75,12 @@ class SyncScheduler(
     private fun writtenSince(ageMs: Long): Boolean = lastWriteAt?.let { now() - it < ageMs } ?: false
 
     /**
+     * Whether a write's read began after an item change heard at [heardAt]: the server announces a change when it
+     * commits it, so that read already has it (the phone's own write comes back this way, before its answer).
+     */
+    private fun readSince(heardAt: Long): Boolean = lastWriteAt?.let { it >= heardAt } ?: false
+
+    /**
      * Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult].
      * [ageMs] is how old the saved answer is (null when there is none).
      */
@@ -83,18 +89,30 @@ class SyncScheduler(
         ageMs: suspend () -> Long? = { null },
         onResult: (AppResult<Unit>) -> Unit
     ) {
-        keepFresh(intervalFor(target), { refresh(target) }, ageMs, onResult)
+        loop(intervalFor(target), { refresh(target) }, ageMs, afterWrite = { read(target) }, onResult)
     }
 
     /**
      * The same loop for any refresh action, with its own interval. An answer younger than [FRESH_ENOUGH_MS] is not
      * fetched again at once: the loop waits out the rest of the interval, so switching screens or several screens
-     * sharing data at start-up do not repeat the same request.
+     * sharing data at start-up do not repeat the same request. Data that [followsItems] not (saved views) is read
+     * on its timer only, never after a write or an item change.
      */
     suspend fun keepFresh(
         intervalMs: Long,
         refresh: suspend () -> AppResult<Unit>,
         ageMs: suspend () -> Long? = { null },
+        followsItems: Boolean = true,
+        onResult: (AppResult<Unit>) -> Unit
+    ) {
+        loop(intervalMs, refresh, ageMs, afterWrite = refresh.takeIf { followsItems }, onResult)
+    }
+
+    private suspend fun loop(
+        intervalMs: Long,
+        refresh: suspend () -> AppResult<Unit>,
+        ageMs: suspend () -> Long?,
+        afterWrite: (suspend () -> AppResult<Unit>)?,
         onResult: (AppResult<Unit>) -> Unit
     ) {
         combine(connectivity.state, keyRejected, liveConnected) { state, rejected, live ->
@@ -108,12 +126,12 @@ class SyncScheduler(
                     return@collectLatest
                 }
                 val every = if (live) maxOf(intervalMs, LIVE_SAFETY_INTERVAL_MS) else intervalMs
-                val entry: suspend () -> AppResult<Unit> = { refresh() }
-                onScreen += entry
+                val entry: (suspend () -> AppResult<Unit>)? = afterWrite?.let { read -> { read() } }
+                entry?.let { onScreen += it }
                 try {
                     coroutineScope {
-                        val changed = Channel<Unit>(Channel.CONFLATED)
-                        launch { itemChanges.collect { changed.trySend(Unit) } }
+                        val changed = Channel<Long>(Channel.CONFLATED)
+                        if (entry != null) launch { itemChanges.collect { changed.trySend(now()) } }
                         val age = ageMs()
                         if (age != null && age in 0 until FRESH_ENOUGH_MS && !writtenSince(age)) {
                             waitForNext(every - age, changed)
@@ -124,16 +142,22 @@ class SyncScheduler(
                         }
                     }
                 } finally {
-                    onScreen -= entry
+                    entry?.let { onScreen -= it }
                 }
             }
     }
 
-    /** Waits out [ms], or less when items change: then a short settle, so the changes after it fold into one read. */
-    private suspend fun waitForNext(ms: Long, changed: Channel<Unit>) {
-        if (withTimeoutOrNull(ms) { changed.receive() } == null) return
-        delay(ITEM_CHANGE_SETTLE_MS)
-        changed.tryReceive()
+    /**
+     * Waits out [ms], or less when items change: then a short settle, so the changes after it fold into one read. A
+     * change a write's read already has starts the wait again instead.
+     */
+    private suspend fun waitForNext(ms: Long, changed: Channel<Long>) {
+        while (true) {
+            val heardAt = withTimeoutOrNull(ms) { changed.receive() } ?: return
+            delay(ITEM_CHANGE_SETTLE_MS)
+            val latest = changed.tryReceive().getOrNull() ?: heardAt
+            if (!readSince(latest)) return
+        }
     }
 
     private fun blockedBy(state: ConnectionState, rejected: Boolean): AppError? = when {
@@ -148,12 +172,14 @@ class SyncScheduler(
     suspend fun refreshNow(refresh: suspend () -> AppResult<Unit>): AppResult<Unit> = refresh()
 
     private suspend fun refresh(target: RefreshTarget): AppResult<Unit> {
-        val result = when (target) {
-            RefreshTarget.TODAY -> today.refresh()
-            RefreshTarget.TASKS -> tasks.refresh()
-        }
+        val result = read(target)
         counts.refresh()
         return result
+    }
+
+    private suspend fun read(target: RefreshTarget): AppResult<Unit> = when (target) {
+        RefreshTarget.TODAY -> today.refresh()
+        RefreshTarget.TASKS -> tasks.refresh()
     }
 
     private fun intervalFor(target: RefreshTarget) = when (target) {

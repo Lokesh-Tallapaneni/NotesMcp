@@ -167,6 +167,60 @@ class SyncSchedulerTest {
         assertEquals(0, scenario.tasks.refreshCount)
     }
 
+    @Test
+    fun `a write leaves the counts to the caller, so they are read once`() = runTest {
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { } }
+        runCurrent()
+        scenario.scheduler.afterLocalWrite()
+        assertEquals(2, scenario.tasks.refreshCount)
+        assertEquals(1, scenario.counts.refreshCount)
+    }
+
+    @Test
+    fun `the echo of this phones own write is not read again`() = runTest {
+        scenario.clock = { testScheduler.currentTime }
+        scenario.liveConnected.value = true
+        keepTasksFresh()
+        runCurrent()
+        advanceTimeBy(60_000)
+        // The server announces the write before its answer reaches the phone.
+        scenario.itemChanges.emit(Unit)
+        advanceTimeBy(100)
+        scenario.scheduler.afterLocalWrite()
+        advanceTimeBy(5_000)
+        assertEquals(2, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `a change heard after the writes read is still read`() = runTest {
+        scenario.clock = { testScheduler.currentTime }
+        scenario.liveConnected.value = true
+        keepTasksFresh()
+        runCurrent()
+        advanceTimeBy(60_000)
+        scenario.scheduler.afterLocalWrite()
+        advanceTimeBy(100)
+        scenario.itemChanges.emit(Unit)
+        advanceTimeBy(5_000)
+        assertEquals(3, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `data that does not follow items is not read after a write or an item change`() = runTest {
+        var calls = 0
+        backgroundScope.launch {
+            scenario.scheduler.keepFresh(300_000L, {
+                calls++
+                AppResult.Success(Unit)
+            }, followsItems = false) { }
+        }
+        runCurrent()
+        scenario.scheduler.afterLocalWrite()
+        scenario.itemChanges.emit(Unit)
+        advanceTimeBy(5_000)
+        assertEquals(1, calls)
+    }
+
     /** Tasks kept fresh as a screen does: the loop knows how old the last read is. */
     private fun TestScope.keepTasksFresh() {
         var readAt: Long? = null

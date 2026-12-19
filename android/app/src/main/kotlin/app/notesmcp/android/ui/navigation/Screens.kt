@@ -265,7 +265,8 @@ internal fun DetailScreen(
                 "record-views:${route.projectId}:${route.typeName}",
                 scope,
                 container,
-                container.records.views(route.projectId, route.typeName)
+                container.records.views(route.projectId, route.typeName),
+                followsItems = false
             ),
             rows = { query ->
                 resourceModel(
@@ -364,7 +365,7 @@ internal fun TopLevelScreen(
             val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
             TasksRoute(
                 viewModel = vm,
-                views = resourceModel("saved-views", scope, container, reads.savedViews()),
+                views = resourceModel("saved-views", scope, container, reads.savedViews(), followsItems = false),
                 catalog = catalogModel(container, scope, CatalogScreens.VIEWS),
                 batch = batchModel(container, scope, "tasks"),
                 clock = { container.serverClock() },
@@ -546,10 +547,12 @@ private fun <D> resourceModel(
     scope: String,
     container: AppContainer,
     resource: Resource<D>,
-    intervalMs: Long? = null
+    intervalMs: Long? = null,
+    followsItems: Boolean = true
 ): ResourceViewModel<D> = viewModel(
     key = "$name:$scope",
-    factory = intervalMs?.let { container.resourceFactory(resource, it) } ?: container.resourceFactory(resource)
+    factory = intervalMs?.let { container.resourceFactory(resource, it, followsItems) }
+        ?: container.resourceFactory(resource, followsItems = followsItems)
 )
 
 /** Keys and rules change rarely; the chats above them follow the live stream. */
