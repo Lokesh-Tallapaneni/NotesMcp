@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the Inbox's Someday is now Snooze 3 months (`S`), with the toast "Snoozed until <day>: <title>". It always stored a 91-day snooze, which the phone showed as "snoozed until" a date in March. The MCP instructions now map the screen words to the API ones (Keep and Undo in Review; plan, due and snooze).
 - **Added:** the Android app sets or clears a project's target from the project's ⋮ menu (a date or words such as "end of next month"), as the web's Set target does.
 - **Fixed:** moving one item to another day (dragging on Upcoming, the Due picker on the item page, the phone's Due sheet) keeps its time of day on the server's clock, or midnight when it had none. Upcoming used to set 12:00 and the item page midnight, so the same move sorted differently by surface.
 - **Changed:** a `413` names its limit as `details.limit_bytes`: `too_large` now sends it, and `webhook_too_large` renames `details.limit` to it. The Android app shows the limit instead of "bad response", reads a `405` as a call this server lacks, and shows the server's own words for a 5xx.

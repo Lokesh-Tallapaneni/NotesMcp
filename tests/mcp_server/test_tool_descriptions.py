@@ -49,6 +49,9 @@ INSTRUCTIONS_MUST_MENTION = (
     "idempotency_key",
     "expected_updated_at",
     "409",
+    # The owner says Keep and Undo; agents should not read them as other actions.
+    "Keep and Undo",
+    "due is its deadline",
 )
 
 

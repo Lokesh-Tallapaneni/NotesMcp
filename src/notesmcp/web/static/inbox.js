@@ -86,13 +86,13 @@
   }
 
   /* Inbox: tasks with no project and no date, until each one is given a place. */
-  /* The circle completes; Move, Date, Today and Someday show on hover or focus (always on touch), as on Today. */
+  /* The circle completes; Move, Date, Today and Snooze 3 months show on hover or focus (always on touch), as on Today. */
   var inboxFocus = null;
   function unsortedRow(t) {
     var title = NM.title(t.title, "(untitled)"), id = NM.esc(t.id);
     return '<div class="row inbox-row" tabindex="-1" data-key="' + id + '"><button type="button" class="status-btn" data-done="' + id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" +
       '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + title + '</a><div class="meta">' + [NM.refTag(t.ref), "captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source)].filter(Boolean).join(" · ") + "</div></div>" +
-      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-date="' + id + '">Date</button><button type="button" class="btn quiet" data-due-today="' + id + '">Today</button><button type="button" class="btn quiet" data-someday="' + id + '">Someday</button></div>' +
+      '<div class="row-actions"><button type="button" class="btn quiet" data-move-open="' + id + '">Move…</button><button type="button" class="btn quiet" data-date="' + id + '">Date</button><button type="button" class="btn quiet" data-due-today="' + id + '">Today</button><button type="button" class="btn quiet" data-snooze-long="' + id + '" title="Snooze for 3 months">3 months</button></div>' +
       '<button type="button" class="btn quiet row-more" data-row-more="' + id + '" aria-haspopup="menu" aria-label="Actions for ' + NM.title(t.title) + '">' + NM.MORE_ICON + '</button></div>';
   }
   /* A due date takes a task out of the Inbox. A plain date is that day in the server's zone, as on the task page. */
@@ -107,15 +107,15 @@
       loadInbox(); NM.refreshNav();
     }).catch(function (err) { control.disabled = false; NM.reportError(err, function () { setDue(control, date); }); });
   }
-  /* Someday: not now and no date. The task sleeps for about three months, then is back in the Inbox for a look. */
-  var SOMEDAY_DAYS = 91;
-  function someday(control) {
-    var id = control.getAttribute("data-someday"), title = rowTitle(control);
-    var until = NM.atInZone(NM.addDays(NM.todayKey(), SOMEDAY_DAYS), 8, 30);
+  /* Not now and no date: a snooze of about three months, said as one, so every surface reads it the same. */
+  var LONG_SNOOZE_DAYS = 91;
+  function snoozeLong(control) {
+    var id = control.getAttribute("data-snooze-long"), title = rowTitle(control);
+    var until = NM.atInZone(NM.addDays(NM.todayKey(), LONG_SNOOZE_DAYS), 8, 30);
     control.disabled = true;
     NM.itemActions.snooze([id], until).then(function (res) {
-      if (!res.ok.length) { control.disabled = false; NM.reportError(res.failed[0].error, function () { someday(control); }); return; }
-      NM.toast("Someday: " + NM.plainTitle(title) + ". Back in the Inbox " + NM.day(until.toISOString()), function () {
+      if (!res.ok.length) { control.disabled = false; NM.reportError(res.failed[0].error, function () { snoozeLong(control); }); return; }
+      NM.toast("Snoozed until " + NM.day(until.toISOString()) + ": " + NM.plainTitle(title), function () {
         res.undo().then(function () { loadInbox(); NM.refreshNav(); }, fail);
       });
       loadInbox(); NM.refreshNav();
@@ -123,7 +123,7 @@
   }
   /* Phones get one "…" button per row; it opens the same actions the desktop row shows on hover. */
   function rowMore(anchor) {
-    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["someday", "Someday"], ["done", "Mark done"]]);
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["snooze-long", "Snooze 3 months"], ["done", "Mark done"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
@@ -194,8 +194,8 @@
     }
     var todayBtn = e.target.closest("[data-due-today]");
     if (todayBtn) { setDue(todayBtn, NM.todayKey()); return; }
-    var somedayBtn = e.target.closest("[data-someday]");
-    if (somedayBtn) { someday(somedayBtn); return; }
+    var longBtn = e.target.closest("[data-snooze-long]");
+    if (longBtn) { snoozeLong(longBtn); return; }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
@@ -206,7 +206,7 @@
       loadInbox(); NM.refreshNav();
     });
   });
-  var INBOX_KEYS = { m: "[data-move-open]", d: "[data-date]", t: "[data-due-today]", s: "[data-someday]", x: "[data-done]" };
+  var INBOX_KEYS = { m: "[data-move-open]", d: "[data-date]", t: "[data-due-today]", s: "[data-snooze-long]", x: "[data-done]" };
   document.addEventListener("keydown", function (e) {
     if ((kind !== "review" && kind !== "inbox") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (NM.isTyping(e)) return;
