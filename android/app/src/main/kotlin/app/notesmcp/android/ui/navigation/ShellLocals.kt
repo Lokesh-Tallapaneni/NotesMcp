@@ -71,7 +71,7 @@ internal fun ShellLocals(
         LocalOpenSearch provides openSearch,
         LocalSearchFor provides onSearchFor,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
-        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
+        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd, container.clock),
         LocalSourceCount provides enabledSourceCount(sources),
         LocalSources provides remember(sources) { sourceLabels(sources) },
         // [[Title]] opens the saved note of that title.
