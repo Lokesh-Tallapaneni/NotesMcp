@@ -262,7 +262,9 @@ def test_a_tool_call_waiting_for_you_shows_and_takes_your_answer(server: Server)
     assert server.view("direct:nmcp_plan")["progress"][0]["asking"] == asking
     # It needs you like a held message: on the chat's row in the list and in the Agents badge.
     row = server.client.get(f"{UI}/list", headers=H).json()["recent"][0]
-    assert row["asking"] == {"author": "Planner", "label": "Run npm test", "at": asking["at"]}
+    assert row["asking"] == {
+        "id": "k1", "author": "Planner", "label": "Run npm test", "at": asking["at"],
+    }  # fmt: skip
     assert server.client.get("/api/ui/nav/counts", headers=H).json()["agents"] == 1
     r = server.client.post(f"{P}/direct:nmcp_plan/asks/k1", json={"allow": False}, headers=H)
     assert r.status_code == 200 and r.json() == {"allow": False}

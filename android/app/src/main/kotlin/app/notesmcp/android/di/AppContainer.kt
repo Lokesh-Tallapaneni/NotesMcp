@@ -267,7 +267,7 @@ class AppContainer(context: Context) {
     val openChat = MutableStateFlow<String?>(null)
 
     val agentChatNotifier: AgentChatNotifier = AgentChatNotifier(context)
-    private val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
+    val agentChatScheduler: AgentChatScheduler = AgentChatScheduler(context)
 
     /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
     val openScreen = MutableStateFlow<String?>(null)

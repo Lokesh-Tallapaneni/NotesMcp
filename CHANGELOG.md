@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** the agent chat list's `asking` carries the ask's `id`. On Android an agent's tool-call notification has Deny and Allow (Android 12 and later with a screen lock; the tap unlocks the phone first), and while an agent is answering the app checks for asks and answers every minute instead of every 15.
 - **Added:** an overdue task on Today has Tomorrow and Date… beside its snooze, which move its due date (keeping the time of day, with Undo) so it stops being overdue; its snooze menu now reads "Hide until". Android adds a "Due tomorrow" swipe choice, and a due change from a list says "Due today" or "Due tomorrow" as the web does.
 - **Changed:** the fade-in after a loading skeleton watches only the box around a skeleton, and only until it is replaced, instead of every change on every page.
 - **Fixed:** shared dialogs (agents, chats, key revoke and limits, uninstall, webhooks, new conversation) are named by the heading they show, so a screen reader says "Delete Planner?" instead of a fixed "Agent".

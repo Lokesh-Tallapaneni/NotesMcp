@@ -130,6 +130,8 @@ class UnreadAnswer:
 class ChatAsking:
     """An agent in the chat waiting for the person's Allow or Deny on a tool call."""
 
+    # Answered at /agent-chats/{chat}/asks/{id}, so a phone can answer from its notification.
+    id: str
     author: str
     label: str
     at: str
@@ -308,7 +310,8 @@ def _asking(sup: Supervisor | None, chat_id: str, members: list[MemberView]) -> 
     for member in members:
         view = sup.current_progress(member.agent_id, chat_id) if member.agent_id else None
         if view is not None and view.chat_id == chat_id and view.asking:
-            return ChatAsking(member.name, view.asking["label"], view.asking["at"])
+            asking = view.asking
+            return ChatAsking(asking["id"], member.name, asking["label"], asking["at"])
     return None
 
 

@@ -65,6 +65,9 @@
         <receiver
             android:name=".data.reminder.ReminderActionReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".data.reminder.AgentAskReceiver"
+            android:exported="false" />
         <!-- Hands a downloaded attachment to another app (Open with, Share) as a read-only content:// grant. -->
         <provider
             android:name="androidx.core.content.FileProvider"

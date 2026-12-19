@@ -65,6 +65,10 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         container.appLock.onBackground()
         container.live.stop()
+        // The live stream ends here; an agent still answering is checked again in a minute, not in 15.
+        if (container.sessionRepository.account.value?.canAdmin == true) {
+            lifecycleScope.launch { container.agentChatScheduler.soon() }
+        }
         super.onStop()
     }
 

@@ -1,5 +1,6 @@
 package app.notesmcp.android.domain.reminder
 
+import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatList
 import java.time.Duration
@@ -14,9 +15,11 @@ data class ChatAlert(
     val waiting: Int,
     val author: String?,
     val preview: String?,
-    /** A tool call waiting for your Allow or Deny; [preview] is what it would do. */
-    val asking: Boolean = false
-)
+    /** The tool call waiting for your Allow or Deny, answered from the notification; [preview] is what it would do. */
+    val askId: String? = null
+) {
+    val asking: Boolean get() = askId != null
+}
 
 /** Chooses which agent chats to announce now. Pure: no clock, no storage. */
 object AgentChatNotices {
@@ -29,9 +32,14 @@ object AgentChatNotices {
         .filter { (alert, at) -> at >= now.minus(WINDOW) && alert.key !in alreadyShown }
         .map { it.first }
 
+    /** An agent is starting or answering in a chat you can see, so an ask or an answer may come within minutes. */
+    fun checkSoon(chats: ChatList): Boolean = (chats.recent + chats.older)
+        .filter { !it.archived }
+        .any { chat -> chat.members.any { it.state == AgentState.WORKING || it.state == AgentState.STARTING } }
+
     /** A tool call waiting for your answer, once per ask: it is refused unanswered after 30 minutes. */
     private fun asked(chat: Chat): Pair<ChatAlert, Instant>? = chat.asking?.let { ask ->
-        ChatAlert("chat:${chat.id}:ask@${ask.at}", chat.id, chat.title, 0, ask.author, ask.label, asking = true) to
+        ChatAlert("chat:${chat.id}:ask@${ask.at}", chat.id, chat.title, 0, ask.author, ask.label, askId = ask.id) to
             ask.at
     }
 

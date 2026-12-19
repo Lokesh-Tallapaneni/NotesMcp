@@ -2096,7 +2096,8 @@ async def test_a_waiting_tool_call_shows_on_its_chat_row_in_the_badge_and_as_a_n
     assert await agent_chat_views.count_waiting(env.cache, sup) == 1
     row = next(c for c in (await agent_chat_views.list_chats(env.cache, sup)).recent)
     assert row.asking is not None
-    assert (row.asking.author, row.asking.label, row.asking.at) == (
+    assert (row.asking.id, row.asking.author, row.asking.label, row.asking.at) == (
+        asking["id"],
         "Tester",
         "Run npm test",
         asking["at"],

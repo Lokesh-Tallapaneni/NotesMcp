@@ -1,10 +1,12 @@
 package app.notesmcp.android.data.reminder
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.notesmcp.android.MainActivity
@@ -12,13 +14,13 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.reminder.ChatAlert
 
-private const val CHANNEL_ID = "agent_chats"
+internal const val AGENT_CHANNEL_ID = "agent_chats"
 
 /** Says when an agent answered you or its messages wait for your approval; one notification per chat. */
 class AgentChatNotifier(private val context: Context) {
     /** Returns false when the app's notifications or this channel are switched off, so the notices are kept. */
     fun show(notices: List<ChatAlert>): Boolean {
-        if (!openChannel(context, CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
+        if (!openChannel(context, AGENT_CHANNEL_ID, context.getString(R.string.agents_notice_channel))) return false
         val manager = NotificationManagerCompat.from(context)
         notices.forEach { notice ->
             val link = Uri.parse(DeepLink.chatUri(notice.chatId))
@@ -27,20 +29,26 @@ class AgentChatNotifier(private val context: Context) {
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             val open = PendingIntent.getActivity(context, notice.chatId.hashCode(), intent, flags)
             // Keyed by chat: a newer answer in the same chat replaces the older notification.
-            manager.notify(CHANNEL_ID, notice.chatId.hashCode(), chatNotification(context, notice, open))
+            val answers = if (canAnswerFromShade(context)) askAnswers(context, notice) else emptyList()
+            manager.notify(AGENT_CHANNEL_ID, notice.chatId.hashCode(), chatNotification(context, notice, open, answers))
         }
         return true
     }
 }
 
 /** On a secure lock screen what an agent wrote is hidden: the public version names only the kind of notice. */
-internal fun chatNotification(context: Context, notice: ChatAlert, open: PendingIntent): Notification {
+internal fun chatNotification(
+    context: Context,
+    notice: ChatAlert,
+    open: PendingIntent,
+    answers: List<NotificationCompat.Action> = emptyList()
+): Notification {
     val text = noticeText(context, notice)
-    val public = NotificationCompat.Builder(context, CHANNEL_ID)
+    val public = NotificationCompat.Builder(context, AGENT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_agents)
         .setContentTitle(context.getString(R.string.agents_notice_public))
         .build()
-    return NotificationCompat.Builder(context, CHANNEL_ID)
+    val builder = NotificationCompat.Builder(context, AGENT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_agents)
         .setContentTitle(notice.title)
         .setContentText(text)
@@ -50,7 +58,35 @@ internal fun chatNotification(context: Context, notice: ChatAlert, open: Pending
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(public)
-        .build()
+    answers.forEach(builder::addAction)
+    return builder.build()
+}
+
+/**
+ * An ask is answered from the shade only where Android makes the tap unlock the phone first (12 and later, with a
+ * screen lock), since a key that runs agents always locks the app. Elsewhere the notification opens the chat.
+ */
+private fun canAnswerFromShade(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+
+/** Deny and Allow for a waiting tool call; none for any other notice. */
+internal fun askAnswers(context: Context, notice: ChatAlert): List<NotificationCompat.Action> {
+    val askId = notice.askId ?: return emptyList()
+    return listOf(false to R.string.agents_chat_deny, true to R.string.agents_chat_allow).map { (allow, label) ->
+        val intent = Intent(context, AgentAskReceiver::class.java)
+            .putExtra(EXTRA_CHAT_ID, notice.chatId)
+            .putExtra(EXTRA_ASK_ID, askId)
+            .putExtra(EXTRA_ALLOW, allow)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val request = (notice.chatId + askId + allow).hashCode()
+        NotificationCompat.Action.Builder(
+            0,
+            context.getString(label),
+            PendingIntent.getBroadcast(context, request, intent, flags)
+        )
+            .setAuthenticationRequired(true)
+            .build()
+    }
 }
 
 internal fun noticeText(context: Context, notice: ChatAlert): String = when {

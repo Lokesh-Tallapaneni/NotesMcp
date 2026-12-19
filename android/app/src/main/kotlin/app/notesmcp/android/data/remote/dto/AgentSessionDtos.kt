@@ -40,7 +40,7 @@ data class AgentChatDto(
 )
 
 @Serializable
-data class AgentChatAskingDto(val author: String, val label: String, val at: String)
+data class AgentChatAskingDto(val id: String, val author: String, val label: String, val at: String)
 
 @Serializable
 data class AgentUnreadAnswerDto(val id: String, val at: String, val author: String, val preview: String)

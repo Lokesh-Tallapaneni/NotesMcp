@@ -71,8 +71,8 @@ data class ChatMember(
 /** The newest message for you that you have not opened: what an alert about the chat names. */
 data class UnreadAnswer(val id: String, val at: Instant, val author: String, val preview: String)
 
-/** An agent in the chat waiting since [at] for your Allow or Deny on a tool call ("Run npm test"). */
-data class ChatAsking(val author: String, val label: String, val at: Instant)
+/** An agent in the chat waiting since [at] for your Allow or Deny on a tool call ("Run npm test"); [id] answers it. */
+data class ChatAsking(val id: String, val author: String, val label: String, val at: Instant)
 
 data class Chat(
     val id: String,

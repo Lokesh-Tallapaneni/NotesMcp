@@ -77,7 +77,7 @@ fun AgentChatDto.toChat() = Chat(
     waiting = waiting,
     unread = unread,
     unreadAnswer = unreadAnswer?.let { UnreadAnswer(it.id, instantOf(it.at), it.author, it.preview) },
-    asking = asking?.let { ChatAsking(it.author, it.label, instantOf(it.at)) }
+    asking = asking?.let { ChatAsking(it.id, it.author, it.label, instantOf(it.at)) }
 )
 
 fun AgentChatPostDto.toPost() = ChatPost(

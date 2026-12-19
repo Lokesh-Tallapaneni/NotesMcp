@@ -66,7 +66,9 @@ class AgentChatPostResponse(WireModel):
 
 
 class AgentChatAskingResponse(WireModel):
-    # The agent that asks, what it would do, and since when.
+    # The ask's id (answered at /agent-chats/{chat}/asks/{id}), the agent that asks, what it would
+    # do, and since when.
+    id: str
     author: str
     label: str
     at: str

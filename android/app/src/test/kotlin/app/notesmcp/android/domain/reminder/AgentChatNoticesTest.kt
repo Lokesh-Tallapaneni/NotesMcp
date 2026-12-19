@@ -1,13 +1,16 @@
 package app.notesmcp.android.domain.reminder
 
+import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.Chat
 import app.notesmcp.android.domain.model.ChatAsking
 import app.notesmcp.android.domain.model.ChatKind
 import app.notesmcp.android.domain.model.ChatList
+import app.notesmcp.android.domain.model.ChatMember
 import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.UnreadAnswer
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,15 +65,27 @@ class AgentChatNoticesTest {
 
     @Test
     fun aToolCallWaitingForYourAnswerIsAnnouncedOnceBeforeAWaitingApproval() {
-        val ask = ChatAsking("Planner", "Run npm test", now.minusSeconds(60))
+        val ask = ChatAsking("k1", "Planner", "Run npm test", now.minusSeconds(60))
         val asking = chat("a", 3, waiting = 1).copy(asking = ask)
         val alert = plan(asking).single()
-        assertTrue(alert.asking)
+        assertEquals("k1", alert.askId)
         assertEquals("Planner" to "Run npm test", alert.author to alert.preview)
         assertTrue(plan(asking, shown = setOf(alert.key)).isEmpty())
         // The next ask in the same chat is a new notice.
-        val next = asking.copy(asking = ChatAsking("Planner", "Edit app.py", now))
+        val next = asking.copy(asking = ChatAsking("k2", "Planner", "Edit app.py", now))
         assertEquals(1, plan(next, shown = setOf(alert.key)).size)
+    }
+
+    @Test
+    fun aWorkingOrStartingAgentAsksForTheNextCheckSoonAndAnIdleOneDoesNot() {
+        fun with(state: AgentState, archived: Boolean = false) = chat("a", 1, archived = archived)
+            .copy(members = listOf(ChatMember("nmcp_plan", "Planner", "plan", state, null)))
+        assertTrue(AgentChatNotices.checkSoon(ChatList(listOf(with(AgentState.WORKING)), emptyList())))
+        assertTrue(AgentChatNotices.checkSoon(ChatList(emptyList(), listOf(with(AgentState.STARTING)))))
+        assertFalse(AgentChatNotices.checkSoon(ChatList(listOf(with(AgentState.IDLE)), emptyList())))
+        assertFalse(
+            AgentChatNotices.checkSoon(ChatList(listOf(with(AgentState.WORKING, archived = true)), emptyList()))
+        )
     }
 
     @Test
