@@ -10,6 +10,7 @@ from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import (
     chunks,
     contains_pattern,
+    fence_sql,
     fenced_items_sql,
     fold_function,
     in_fence,
@@ -121,17 +122,15 @@ class CatalogMixin(CacheHost):
         return tree
 
     async def list_project_ids_by_activity(self) -> list[str]:
-        """Active projects, the one whose items changed last first.
-
-        A project with no items counts from its own last change.
-        """
+        """Active projects, latest item change first (no items: its own); read by index."""
+        wheres, params = fence_sql(self._fence, "p.id")
         async with self._db.query(
-            "SELECT p.id FROM projects p LEFT JOIN items i ON i.project_id = p.id "
-            "WHERE p.archived = 0 GROUP BY p.id, p.updated_at "
-            "ORDER BY MAX(COALESCE(i.updated_at, p.updated_at)) DESC, p.id",
-            (),
+            f"SELECT p.id FROM projects p WHERE {' AND '.join(['p.archived = 0', *wheres])} "
+            "ORDER BY COALESCE((SELECT MAX(i.updated_at) FROM items i WHERE i.project_id = p.id),"
+            " p.updated_at) DESC, p.id",
+            params,
         ) as cur:
-            return [str(r["id"]) async for r in cur if in_fence(self._fence, r["id"])]
+            return [str(r["id"]) async for r in cur]
 
     async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         db = self._db

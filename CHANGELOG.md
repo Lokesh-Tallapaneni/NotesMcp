@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the sidebar's project order reads each project's latest change from an index (migration 0078) instead of grouping every item on each page.
 - **Changed:** the Insights and Activity day counts and the agent-completion count read only the days asked for through an index (migration 0077 adds one on `done_at`) instead of scanning every item.
 - **Changed:** editing an item's body, or a sync that finds nothing new, no longer makes the next Today or item view reload the whole relationship graph (migration 0076 on SQLite and Postgres).
 - **Fixed:** agent processes no longer outlive the server: each running conversation notes its process in its state folder, and a server that starts after a crash stops whatever an earlier one left running (Codex keeps listening without its parent). Stopping an agent also ends helpers that moved out of its process group.
