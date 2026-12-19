@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import utc_iso
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -105,7 +106,7 @@ class PurgeMixin(CacheHost):
         if archived_before is not None:
             # Counted from the archiving: an edit to an archived item must not restart it.
             sql += " AND id IN (SELECT item_id FROM item_archived_at WHERE at < ?)"
-            params.append(archived_before.isoformat())
+            params.append(utc_iso(archived_before))
         async with db.query(sql, params) as cur:
             return [str(r["id"]) async for r in cur]
 

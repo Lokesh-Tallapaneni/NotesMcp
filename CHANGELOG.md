@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** in a time zone away from UTC, Activity's oldest day, the agents' "this week" count and the change-log, archive and idempotency cutoffs started hours early or late; their edges are now compared in UTC.
 - **Changed:** the item view no longer returns `meta`, the source's raw record of the item; its repeat rule and attachments are still answered, and the record stays on the server as in an export.
 - **Fixed:** a one-letter search word is matched as that word (and in titles), not as the start of every word in every body, so the first keystroke in the palette, Tasks or Search answers in milliseconds instead of up to a second.
 - **Added:** on an admin phone, Settings lists the devices and tools connected to the server and can revoke one, so a lost laptop can be cut off from the phone.

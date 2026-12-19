@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks, fenced_items_sql, instant
+from notesmcp.cache._types import chunks, fenced_items_sql, instant, utc_iso
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
@@ -153,7 +153,7 @@ class ChangesMixin(CacheHost):
             f"AND NOT (reviewed_at IS NULL AND diff IS NOT NULL AND by_agent = 1 AND {_NOT_TAG}) "
             # A webhook, on or off, has not read past its cursor yet: keep what it will send.
             "AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE w.cursor < item_changes.id)",
-            (cutoff.isoformat(),),
+            (utc_iso(cutoff),),
         )
 
     @writes
@@ -249,7 +249,7 @@ class ChangesMixin(CacheHost):
             "SELECT COUNT(DISTINCT c.item_id) FROM item_changes c JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.by_agent = 1 AND c.op = 'mark_done' "
             f"AND i.done = 1 AND {instant('i.done_at')} >= julianday(?){fence}",
-            (since.isoformat(), *fence_params),
+            (utc_iso(since), *fence_params),
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
@@ -335,7 +335,7 @@ class ChangesMixin(CacheHost):
             conditions.append("c.op LIKE 'refused:%'")
         if since is not None:
             conditions.append("c.at >= ?")
-            params.append(since.isoformat())
+            params.append(utc_iso(since))
         if before_id is not None:
             conditions.append("c.id < ?")
             params.append(before_id)
@@ -365,7 +365,7 @@ class ChangesMixin(CacheHost):
             f"COALESCE(SUM(CASE WHEN {reviewable} AND reviewed_at IS NOT NULL "
             "AND review_state = 'reverted' THEN 1 ELSE 0 END), 0) AS undone "
             f"FROM item_changes WHERE at >= ? AND op NOT LIKE 'refused:%'{fence}",
-            (f"{SOURCE_ACTOR_PREFIX}%", since.isoformat(), *fence_params),
+            (f"{SOURCE_ACTOR_PREFIX}%", utc_iso(since), *fence_params),
         ) as cur:
             row = await cur.fetchone()
         keys = ("agents", "you", "kept", "waiting", "undone")
@@ -378,7 +378,7 @@ class ChangesMixin(CacheHost):
         async with db.query(
             f"SELECT actor_prefix, COUNT(*) AS n FROM item_changes WHERE at >= ?{fence} "
             "GROUP BY actor_prefix",
-            (since.isoformat(), *fence_params),
+            (utc_iso(since), *fence_params),
         ) as cur:
             return {str(r["actor_prefix"]): int(r["n"]) async for r in cur}
 
