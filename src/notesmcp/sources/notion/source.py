@@ -189,7 +189,7 @@ class NotionSource(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
         checkpoint = Checkpoint(self._store, self._database_id)
-        async with track_sync(self.name, logger) as state:
+        async with track_sync(self.name, logger, clock=self._clock) as state:
             self._opened = False  # one GET a run, so a renamed or added column is seen
             await self._ensure_open()
             resume_from = since.isoformat() if since is not None else await checkpoint.get()
@@ -224,8 +224,8 @@ class NotionSource(BaseSource):
                     state.deleted += await self._remove_unlisted(seen)
                 elif await self._listing_due():
                     state.deleted += await self._remove_deleted_pages()
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 

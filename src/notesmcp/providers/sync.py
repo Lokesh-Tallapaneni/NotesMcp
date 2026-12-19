@@ -10,7 +10,7 @@ updating ``state.upserted`` / ``state.deleted``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -55,6 +55,11 @@ class _SyncRunState:
     last_error: str | None = None
     # Set by the source when it stopped at its item/time budget with work remaining.
     partial: bool = False
+    # Set by the source when it read all it could but some parts refused (one repository).
+    skipped: bool = False
+    # When the run counts as a sync (last_sync_at): it ended without error and was not cut by its
+    # budget, so a cut run stays due and carries on next tick. Set on exit; None otherwise.
+    synced_at: datetime | None = None
 
 
 @asynccontextmanager
@@ -63,6 +68,7 @@ async def track_sync(
     logger: Logger,
     *,
     retriable: tuple[type[BaseException], ...] = SYNC_RETRIABLE_ERRORS,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> AsyncIterator[_SyncRunState]:
     """Wrap a SourceProvider.sync() body with timing and error translation.
 
@@ -76,8 +82,8 @@ async def track_sync(
       stays ``None``.
     - any exception not in ``retriable`` propagates unchanged.
 
-    Callers read ``state.result`` and ``state.last_error`` after the ``async
-    with`` block exits and assign them back to instance attributes.
+    Callers read ``state.result``, ``state.last_error`` and ``state.synced_at`` after the
+    ``async with`` block exits and assign them back to instance attributes.
     """
     t0 = datetime.now(UTC)
     state = _SyncRunState()
@@ -99,8 +105,10 @@ async def track_sync(
         items_upserted=state.upserted,
         items_deleted=state.deleted,
         duration_ms=ms_since(t0),
-        outcome="partial" if state.partial else "ok",
+        outcome="partial" if state.partial or state.skipped else "ok",
     )
+    if not state.partial:
+        state.synced_at = clock()
 
 
 _T = TypeVar("_T")

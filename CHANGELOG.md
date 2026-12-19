@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** a source's "last synced" now means the same for every source: a run that read everything it could. A GitHub sync where every repository failed no longer counts as synced, and a Todoist run cut short by its budget no longer waits a whole interval before carrying on.
 - **Removed:** the settings `NOTESMCP_GITHUB_OWNER`, `NOTESMCP_GITHUB_REPO` and `NOTESMCP_<SOURCE>_CACHE_PATH`, which nothing read; `NOTESMCP_GITHUB_OWNERS` picks the repositories. A `config.toml` that still names one starts with a warning.
 - **Fixed:** files attached to Azure DevOps work items and Notion file properties now show on the item page; the sync never stored them, so the list was always empty. An item fills in the next time it changes upstream. A file uploaded to Notion links to its page, since Notion's own file links expire within the hour.
 - **Changed:** on SQLite, a write held up by another process on the same file (a stdio MCP session beside the web server) past 5 s now answers `503 database_busy` with `Retry-After: 2` instead of a generic database failure; `deploy/operations-safety.md` gains a section on how many processes may use one database.

@@ -157,8 +157,8 @@ class TodoistSource(BaseSource):
             # Last, so a run that fails anywhere above (or here) re-reads the same delta.
             if delta.next_token and not state.partial:
                 await self._store.set_checkpoint(_SYNC_TOKEN, delta.next_token)
-        if state.last_error is None:
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 

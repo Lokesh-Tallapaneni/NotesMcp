@@ -234,8 +234,8 @@ class AzureSource(BaseSource):
             state.partial = more
             if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
                 state.deleted += await self._remove_deleted_workitems()
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 

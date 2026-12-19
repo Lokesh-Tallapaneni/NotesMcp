@@ -91,8 +91,8 @@ class BlobSource(BaseSource):
                     )
                 # The file holds every item, so one that is gone from it was deleted.
                 state.deleted += len(await self._store.remove_missing_upstream(item_ids))
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
+        if state.synced_at is not None:
+            self._last_sync_at = state.synced_at
         self._last_error = state.last_error
         return state.result
 
