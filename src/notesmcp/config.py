@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, get_args
@@ -24,6 +24,7 @@ from pydantic import (
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
+    DotEnvSettingsSource,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
@@ -162,6 +163,38 @@ def _retired_advice(name: str, value: object) -> str | None:
 
 
 _RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_backend")
+# Read straight from the environment, not through Settings (security, agents, packaging). A
+# NOTESMCP_ name that is in none of these, no field and no provider credential is a typo.
+OTHER_ENV_VARS = frozenset(
+    {
+        "NOTESMCP_AGENT_TOKEN",
+        "NOTESMCP_ALLOWED_HOSTS",
+        "NOTESMCP_ALLOW_UNAUTHENTICATED_API",
+        "NOTESMCP_BRIDGE_KEY",
+        "NOTESMCP_CODEX_TOKEN",
+        "NOTESMCP_CONFIG_DIR",
+        "NOTESMCP_DISABLE_GATING",
+        "NOTESMCP_MASTER_KEY",
+        "NOTESMCP_PLUGINS",
+        "NOTESMCP_REQUIRE_AUTH",
+        "NOTESMCP_SERVICE",
+        "NOTESMCP_TRUSTED_PROXIES",
+        "NOTESMCP_TRUST_PROXY_HEADERS",
+        "NOTESMCP_UPDATE_SOURCE",
+    }
+)
+
+
+def unknown_env_vars(names: Iterable[str], fields: Iterable[str]) -> list[str]:
+    """The ``NOTESMCP_*`` names among ``names`` that nothing reads (a typo, or a plugin's)."""
+    known = {
+        *(f"NOTESMCP_{name.upper()}" for name in (*fields, *_RETIRED)),
+        *(f.env_var for spec in lookup.specs() for f in spec.credentials.fields),
+        *OTHER_ENV_VARS,
+    }
+    return sorted({n.upper() for n in names if n.upper().startswith("NOTESMCP_")} - known)
+
+
 # Never read; a config.toml that still names one starts with a warning (the environment and .env
 # ignore unknown names anyway).
 _IGNORED = frozenset(
@@ -600,6 +633,15 @@ class Settings(BaseSettings):
             toml if toml.is_file() else f"none (looked for {toml})",
             env_file if env_file.is_file() else f"none (looked for {env_file})",
         )
+        dotenv_names = (
+            DotEnvSettingsSource(type(self), env_file=env_file).env_vars.keys()
+            if env_file.is_file()
+            else ()
+        )
+        unknown = unknown_env_vars([*os.environ, *dotenv_names], type(self).model_fields)
+        if unknown:
+            # Names only: a value may be a secret.
+            logger.warning("Ignored, no setting has these names: %s", ", ".join(unknown))
 
     @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:
