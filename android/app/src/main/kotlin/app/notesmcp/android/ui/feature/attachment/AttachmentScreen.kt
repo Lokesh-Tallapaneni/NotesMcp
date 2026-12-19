@@ -4,8 +4,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +40,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.attachment.AttachmentKind
@@ -61,12 +66,14 @@ import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -133,7 +140,7 @@ private fun Downloading(fraction: Float?) {
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         AppText(label, color = AppTheme.colors.ink2)
-        ProgressBar(fraction ?: 0f)
+        ProgressBar(fraction)
     }
 }
 
@@ -208,26 +215,62 @@ private fun Card(kind: AttachmentKind, unreadable: Boolean, onOpenWith: () -> Un
     }
 }
 
-/** Pinch to zoom (1x to 5x) and drag to pan; the bitmap is already downsampled to the side limit. */
+/**
+ * Pinch to zoom (1x to 5x), drag to pan within the zoomed picture, double-tap to zoom in or back to fit. The
+ * bitmap is already downsampled to the side limit.
+ */
 @Composable
 private fun ZoomableImage(bitmap: Bitmap) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var pane by remember { mutableStateOf(IntSize.Zero) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val description = stringResource(R.string.attachment_image_description)
+    val scope = rememberCoroutineScope()
+    val spec = Motion.movement<Float>(reduced = AppTheme.reduceMotion)
     Image(
         bitmap = image,
         contentDescription = description,
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { pane = it }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-                    offset = if (scale == 1f) Offset.Zero else offset + pan
+                    offset = keepInPane(offset + pan, pane, scale)
                 }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { tapped ->
+                    val from = scale
+                    val to = if (from > 1f) 1f else DOUBLE_TAP_ZOOM
+                    val start = offset
+                    // Zooming in keeps the tapped point where the finger is; zooming out returns to the centre.
+                    val end = if (to ==
+                        1f
+                    ) {
+                        Offset.Zero
+                    } else {
+                        keepInPane((Offset(pane.width / 2f, pane.height / 2f) - tapped) * (to - 1f), pane, to)
+                    }
+                    scope.launch {
+                        animate(0f, 1f, animationSpec = spec) { t, _ ->
+                            scale = from + (to - from) * t
+                            offset = start + (end - start) * t
+                        }
+                    }
+                })
             }
             .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y)
     )
+}
+
+/** The furthest a picture scaled by [scale] about its centre may move and still fill its [pane]. */
+internal fun keepInPane(offset: Offset, pane: IntSize, scale: Float): Offset {
+    if (scale <= 1f) return Offset.Zero
+    val maxX = pane.width * (scale - 1f) / 2f
+    val maxY = pane.height * (scale - 1f) / 2f
+    return Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
 }
 
 /** Each page is rendered on [work] at screen width when it scrolls into view, one page at a time. */
@@ -348,5 +391,6 @@ private class OpenPdf private constructor(private val renderer: PdfRenderer) {
 }
 private const val LINES_PER_ROW = 40
 private const val MAX_ZOOM = 5f
+private const val DOUBLE_TAP_ZOOM = 2.5f
 private const val MIN_RATIO = 0.2f
 private const val MAX_RATIO = 5f

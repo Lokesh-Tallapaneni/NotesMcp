@@ -3,7 +3,7 @@ package app.notesmcp.android.ui.feature.attachment
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import app.notesmcp.android.domain.attachment.AttachmentKind
 import app.notesmcp.android.domain.attachment.AttachmentKinds
 import app.notesmcp.android.domain.format.Markdown
@@ -79,6 +79,11 @@ internal fun decodeImage(file: File): Bitmap? {
         inSampleSize = AttachmentKinds.sampleSize(bounds.outWidth, bounds.outHeight)
     }
     val bitmap = BitmapFactory.decodeFile(file.path, options) ?: return null
+    return turnedUpright(bitmap, file)
+}
+
+/** [bitmap] turned the way the camera's EXIF says it was held; the unturned copy is freed at once. */
+private fun turnedUpright(bitmap: Bitmap, file: File): Bitmap {
     val degrees = when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
         ExifInterface.ORIENTATION_ROTATE_90 -> QUARTER
         ExifInterface.ORIENTATION_ROTATE_180 -> HALF
@@ -86,7 +91,10 @@ internal fun decodeImage(file: File): Bitmap? {
         else -> return bitmap
     }
     val turn = Matrix().apply { postRotate(degrees) }
-    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
+    val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
+    // Freed now rather than at the next collection, so a large photo does not hold two copies.
+    if (turned !== bitmap) bitmap.recycle()
+    return turned
 }
 
 private const val READ_BUFFER = 16 * 1024

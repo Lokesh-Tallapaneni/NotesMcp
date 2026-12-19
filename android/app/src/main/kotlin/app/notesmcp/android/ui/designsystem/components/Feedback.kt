@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -193,16 +196,37 @@ private const val SPINNER_ARC = 100f
 private const val SPINNER_STROKE_DIVISOR = 8f
 private const val SPINNER_TRACK_ALPHA = 0.2f
 
-/** Thin progress bar; [fraction] null means unknown and shows a full muted bar. */
+/**
+ * Thin progress bar. [fraction] null means the size is unknown: a short segment keeps sliding across, more slowly
+ * when animations are removed (like [Spinner], it is a busy signal), so work in progress never reads as stuck at 0%.
+ */
 @Composable
 fun ProgressBar(fraction: Float?, modifier: Modifier = Modifier, color: Color = AppTheme.colors.ink) {
     Box(modifier.fillMaxWidth().height(PROGRESS_HEIGHT).clip(Radii.small).background(AppTheme.colors.selected)) {
-        val shown = fraction?.coerceIn(0f, 1f) ?: 1f
-        Box(
-            Modifier
-                .fillMaxWidth(shown)
-                .height(PROGRESS_HEIGHT)
-                .background(if (fraction == null) AppTheme.colors.lineStrong else color)
-        )
+        if (fraction == null) {
+            UnknownProgress(color)
+        } else {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(PROGRESS_HEIGHT).background(color))
+        }
     }
 }
+
+@Composable
+private fun BoxScope.UnknownProgress(color: Color) {
+    val at by rememberInfiniteTransition(label = "progress").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(if (AppTheme.reduceMotion) PROGRESS_SLOW_MS else PROGRESS_MS, easing = LinearEasing)
+        ),
+        label = "progressAt"
+    )
+    Canvas(Modifier.matchParentSize()) {
+        val segment = size.width * PROGRESS_SEGMENT
+        drawRect(color, topLeft = Offset(at * (size.width + segment) - segment, 0f), size = Size(segment, size.height))
+    }
+}
+
+private const val PROGRESS_MS = 1200
+private const val PROGRESS_SLOW_MS = 2400
+private const val PROGRESS_SEGMENT = 0.3f
