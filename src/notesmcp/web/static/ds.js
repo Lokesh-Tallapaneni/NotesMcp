@@ -1011,6 +1011,19 @@
     el.onmouseleave = el.onfocusout = el.ontouchend = arm;
     arm();
   };
+  /* A toast for the page about to open, when an action ends by leaving this one ("Deleted: …" then the list):
+     kept in this tab's sessionStorage and shown once by the next page. It carries no Undo. */
+  var NEXT_TOAST = "nm-toast-next";
+  NM.toastNextPage = function (msg) {
+    try { sessionStorage.setItem(NEXT_TOAST, msg); } catch (_) { /* no storage: the page change says enough */ }
+  };
+  (function showCarriedToast() {
+    var msg = null;
+    try { msg = sessionStorage.getItem(NEXT_TOAST); sessionStorage.removeItem(NEXT_TOAST); } catch (_) { return; }
+    if (!msg) return;
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { NM.toast(msg); });
+    else NM.toast(msg);
+  })();
 
   // Z runs the newest toast's Undo while it shows, so the keyboard needs no trip to the corner of the screen.
   document.addEventListener("keydown", function (e) {

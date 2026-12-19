@@ -777,7 +777,10 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
     # The path and sub-projects come with the project's own view, not a read of every project.
     assert "place(d.project)" in script and '$("sub-sec").hidden = !p.children.length' in script
-    assert "projects.all(" not in script
+    # Only the Move picker, opened on demand, reads every project.
+    move = script.index("function moveProject(")
+    assert script.count("projects.all(") == 1
+    assert move < script.index("projects.all(") < script.index("function archiveProject(")
 
 
 def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:

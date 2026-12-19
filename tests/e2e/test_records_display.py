@@ -61,12 +61,21 @@ def _display(world: World) -> dict[str, Any]:
         # Both permanent deletes are red.
         page.keyboard.press("Escape")
         page.locator("#records-body tbody tr [data-pick]").first.check()
+        out["bulk_open"] = page.locator('[data-rbulk="delete"]').get_attribute("class")
         page.locator('[data-rbulk="delete"]').click()
         out["bulk_delete"] = page.locator("#bulk-delete-go").get_attribute("class")
         page.keyboard.press("Escape")
         page.goto(f"{world.base_url}/record/{world.ids['stripe']}")
+        out["open"] = page.locator("#rec-delete").get_attribute("class")
         page.locator("#rec-delete").click()
         out["delete"] = page.locator("#delete-go").get_attribute("class")
+        # The page leaves for the table at once; the table says what was deleted.
+        page.locator("#delete-go").click()
+        page.wait_for_url("**/records**")
+        expect(page.locator(".toast.show", has_text="Deleted: Stripe")).to_be_visible()
+        page.reload()
+        page.locator("#records-body").wait_for()
+        out["toast_after_reload"] = page.locator(".toast.show", has_text="Deleted").count()
         return out
 
     return _browse(world, go)
@@ -83,3 +92,5 @@ async def test_one_display_menu_holds_sort_columns_and_views(world: World) -> No
     assert out["tab_has_x"] == 0, out
     assert "danger" in out["bulk_delete"] and "primary" not in out["bulk_delete"], out
     assert "danger" in out["delete"] and "primary" not in out["delete"], out
+    assert "danger" in out["bulk_open"] and "danger" in out["open"], out
+    assert out["toast_after_reload"] == 0, out

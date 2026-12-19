@@ -510,7 +510,7 @@
       (more ? '<button type="button" class="btn" data-rbulk="all">Select all ' + tab.total + "</button>" : "") +
       '<button type="button" class="btn" data-rbulk="set" aria-haspopup="dialog">Set field…</button>' +
       '<button type="button" class="btn" data-rbulk="archive">Archive</button>' +
-      '<button type="button" class="btn" data-rbulk="delete" aria-haspopup="dialog">Delete…</button>' +
+      '<button type="button" class="btn danger" data-rbulk="delete" aria-haspopup="dialog">Delete…</button>' +
       '<button type="button" class="btn s-6d00061" data-rbulk="clear">Clear</button>';
   }
   function repaintPicks() {
@@ -974,7 +974,7 @@
       rec.page = page;
       titleEl.textContent = page.title;
       sub.innerHTML = subLine(page);
-      actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn quiet" id="rec-delete">Delete…</button>';
+      actions.innerHTML = '<button type="button" class="btn primary" id="rec-edit">Edit</button><button type="button" class="btn" id="rec-archive">' + (page.record.archived ? "Restore" : "Archive") + '</button><button type="button" class="btn danger" id="rec-delete">Delete…</button>';
       // Each broken rule sits under its field; a broken field shows even when it is empty.
       var notes = {}, loose = [];
       page.violations.forEach(function (e) {
@@ -1036,7 +1036,7 @@
     if (e.target.id !== "delete-form") return;
     e.preventDefault();
     NM.server.records.remove(recordId).then(function () {
-      NM.toast("Deleted: " + rec.page.title);
+      NM.toastNextPage("Deleted: " + NM.plainTitle(rec.page.title));
       location.href = tableUrl(rec.page.project.id, rec.page.type.name);
     }).catch(function (err) {
       // The records that still point here, as links, so each can be opened and changed.
