@@ -26,7 +26,43 @@ MAX_FEED_ROWS = limits.MAX_FEED_ROWS
 # The server's own housekeeping; any other unkeyed in-process write is the owner's.
 
 
-def _change_row(r: dict[str, Any]) -> dict[str, Any]:
+class ChangeRow(TypedDict):
+    """The fields every change-log entry shows, whichever list it appears in."""
+
+    id: int
+    item_id: str
+    item_title: str | None
+    source: str | None
+    is_task: bool | None
+    op: str
+    actor: str | None
+    actor_kind: str
+    is_agent: bool
+    at: str
+
+
+class ChangePreview(TypedDict):
+    """A created item as it looks now: title, project, due date and the start of its notes."""
+
+    title: str
+    project_name: str | None
+    due_at: str | None
+    is_task: bool
+    excerpt: str
+
+
+class ChangeEntry(ChangeRow):
+    request_id: str | None
+    item_exists: bool
+    diff: dict[str, Any] | None
+    review: str | None
+    refused: bool
+    needed: str | None
+    revertable: bool
+    preview: ChangePreview | None
+
+
+def _change_row(r: dict[str, Any]) -> ChangeRow:
     """The fields every change-log entry shows, whichever list it appears in."""
     return {
         "id": r["id"],
@@ -66,15 +102,13 @@ async def _names(agg: AggregatorService, diffs: list[dict[str, Any] | None]) -> 
     return names
 
 
-async def _previews(
-    agg: AggregatorService, rows: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
+async def _previews(agg: AggregatorService, rows: list[dict[str, Any]]) -> dict[str, ChangePreview]:
     """Each created item as it looks now: title, project, due date and the start of its notes."""
     created = sorted({str(r["item_id"]) for r in rows if r["op"] == "add_item"})
     items = await agg.cache.get_item_rows_by_ids(created)
     project_ids = sorted({str(i["project_id"]) for i in items if i.get("project_id")})
     projects = {str(p["id"]): p for p in await agg.cache.get_project_rows_by_ids(project_ids)}
-    previews: dict[str, dict[str, Any]] = {}
+    previews: dict[str, ChangePreview] = {}
     for item in items:
         project = projects.get(str(item.get("project_id")))
         body = str(item.get("body") or "").strip()
@@ -124,7 +158,7 @@ async def restore_change(agg: AggregatorService, change_id: int) -> ReviewedChan
 
 
 class ChangePage(PageFields):
-    items: list[dict[str, Any]]
+    items: list[ChangeEntry]
     names: dict[str, str]
     total: int | None
 
@@ -140,7 +174,7 @@ def _refused_scope(op: str) -> str | None:
     return parts[2] if parts[0] == "refused" and len(parts) == 3 else None
 
 
-def _entry(r: dict[str, Any], preview: dict[str, Any] | None) -> dict[str, Any]:
+def _entry(r: dict[str, Any], preview: ChangePreview | None) -> ChangeEntry:
     diff = json.loads(r["diff"]) if r["diff"] else None
     return {
         **_change_row(r),

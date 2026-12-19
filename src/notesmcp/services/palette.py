@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import Project
 from notesmcp.core.paths import PAGES, item_page_url, project_page_url, search_page_url
 from notesmcp.services._shared import project_path
+
+
+class PaletteEntry(TypedDict):
+    """One line of the command palette; ``id`` for an item, ``action`` for a command."""
+
+    kind: str
+    label: str
+    sub: str
+    href: str
+    id: NotRequired[str]
+    action: NotRequired[str]
+    group: NotRequired[str]
+
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
 COMMANDS: tuple[tuple[str, str, str], ...] = (
@@ -24,7 +37,7 @@ def _paths(projects: Sequence[Project]) -> dict[str, str]:
     return {pid: project_path(pid, rows) for pid in rows}
 
 
-def _project_entry(project: Project, paths: dict[str, str]) -> dict[str, Any]:
+def _project_entry(project: Project, paths: dict[str, str]) -> PaletteEntry:
     """A project by its path, opening its own page: sibling projects may share a name."""
     return {
         "kind": "project",
@@ -35,7 +48,7 @@ def _project_entry(project: Project, paths: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def _commands(fragment: str) -> list[dict[str, str]]:
+def _commands(fragment: str) -> list[PaletteEntry]:
     frag = fragment.strip().lower()
     return [
         {"kind": "command", "label": label, "sub": hint, "href": f"#cmd-{cid}", "action": cid}
@@ -47,14 +60,14 @@ def _commands(fragment: str) -> list[dict[str, str]]:
 _MAX_ENTRIES = 30
 
 
-async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]]:
+async def palette_entries(svc: AggregatorService, q: str) -> list[PaletteEntry]:
     """Entries for a palette query (``#tag``, ``project:x``, ``source:x``, ``>cmd``, ``@who``).
 
     Capped at _MAX_ENTRIES after de-duplicating by (kind, href); one entry opens the Search page;
     item and note entries carry the item id.
     """
     q = (q or "").strip()
-    items: list[dict[str, str]] = []
+    items: list[PaletteEntry] = []
 
     if q.startswith(">"):
         return _commands(q[1:])
@@ -160,7 +173,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
     # its link is the last entry whatever comes before it (kept out of the cap), unless a filter
     # query already offers that same search first.
     search_href = search_page_url(q)
-    more = (
+    more: list[PaletteEntry] = (
         [
             {
                 "kind": "run",
@@ -175,7 +188,7 @@ async def palette_entries(svc: AggregatorService, q: str) -> list[dict[str, str]
     )
     room = _MAX_ENTRIES - len(more)
     seen: set[tuple[str, str]] = set()
-    deduped: list[dict[str, str]] = []
+    deduped: list[PaletteEntry] = []
     for entry in items:
         key = (entry["kind"], entry["href"])
         if key in seen:

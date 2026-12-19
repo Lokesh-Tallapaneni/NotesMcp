@@ -56,22 +56,67 @@ class TodayWeek(TypedDict):
     open: int
 
 
+class PlanView(TypedDict):
+    day: str
+    evening: bool
+
+
+class PlannedRow(TaskRow):
+    plan: PlanView
+
+
+class HoldingUp(TypedDict):
+    id: str
+    title: str
+    done: bool
+    ref: str | None
+
+
+class ProjectTally(TypedDict):
+    project: str
+    project_id: str | None
+    open: int
+    overdue: int
+    waiting: int
+    done: int
+
+
+class RecentEntry(TypedDict):
+    kind: str
+    item_id: str
+    item_title: str
+    at: str
+
+
+class SnoozeReturn(TypedDict):
+    id: str
+    title: str
+    source: str
+    done: bool
+
+
+class PinnedNote(TypedDict):
+    id: str
+    title: str
+    updated_at: str
+
+
 class TodayView(TypedDict):
     date: str
     act_now: list[TaskRow]
     overdue_total: int
     overdue_hidden: int
-    planned: list[dict[str, Any]]
-    planned_evening: list[dict[str, Any]]
-    holding_up: list[dict[str, Any]]
+    planned: list[PlannedRow]
+    planned_evening: list[PlannedRow]
+    holding_up: list[HoldingUp]
     rest_of_week: list[TaskRow]
     week: TodayWeek
-    by_project: list[dict[str, Any]]
+    by_project: list[ProjectTally]
     created_per_day: dict[str, int]
     done_per_day: dict[str, int]
-    recent: list[dict[str, Any]]
-    back_from_snooze: list[dict[str, Any]]
-    pinned_notes: list[dict[str, Any]]
+    recent: list[RecentEntry]
+    back_from_snooze: list[SnoozeReturn]
+    pinned_notes: list[PinnedNote]
 
 
 def _position(bucket: str, item: Item) -> tuple[str, str]:
@@ -252,8 +297,8 @@ async def today_view(agg: AggregatorService) -> TodayView:
         )
 
     act_now = [shape(rows[i]) for i in act_ids if i in rows]
-    planned: list[dict[str, Any]] = [
-        {**shape(rows[i]), "plan": plans[i]} for i in planned_ids if i in rows and i in plans
+    planned: list[PlannedRow] = [
+        {**shape(rows[i]), "plan": _plan(plans[i])} for i in planned_ids if i in rows and i in plans
     ]
     # A plan that slipped to a later day rolls over as an ordinary planned task, never as late.
     planned_evening = [
@@ -262,7 +307,7 @@ async def today_view(agg: AggregatorService) -> TodayView:
     planned_today = [r for r in planned if r not in planned_evening]
     rest_of_week = [shape(r) for r in week_raw]
 
-    holding_up = [
+    holding_up: list[HoldingUp] = [
         {"id": n.id, "title": n.title, "done": n.done, "ref": _ref(rows.get(n.id))} for n in chain
     ]
 
@@ -330,14 +375,17 @@ async def today_view(agg: AggregatorService) -> TodayView:
         },
         "by_project": sorted(
             (
-                {
-                    "project": project_path(pid, project_rows) if pid else "No project",
-                    "project_id": pid,
-                    **tally,
-                }
+                ProjectTally(
+                    project=project_path(pid, project_rows) if pid else "No project",
+                    project_id=pid,
+                    open=tally["open"],
+                    overdue=tally["overdue"],
+                    waiting=tally["waiting"],
+                    done=tally["done"],
+                )
                 for pid, tally in by_project.items()
             ),
-            key=lambda row: str(row["project"]),
+            key=lambda row: row["project"],
         ),
         "created_per_day": stats["created_per_day"],
         "done_per_day": stats["done_per_day"],
@@ -363,7 +411,11 @@ async def today_view(agg: AggregatorService) -> TodayView:
     }
 
 
-async def _pinned_notes(agg: AggregatorService) -> list[dict[str, Any]]:
+def _plan(stored: dict[str, object]) -> PlanView:
+    return {"day": str(stored["day"]), "evening": bool(stored["evening"])}
+
+
+async def _pinned_notes(agg: AggregatorService) -> list[PinnedNote]:
     ids = await agg.cache.list_pinned_ids()
     rows = {str(r["id"]): r for r in await agg.cache.get_item_rows_by_ids(ids)}
     return [

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import base64
+import importlib
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -511,3 +513,29 @@ async def test_latest_changes_names_who_changed_an_item(agg: AggregatorService) 
     assert await changes.latest_changes(agg, []) == {}
     latest = await changes.latest_changes(agg, [item])
     assert item in latest and latest[item]["op"]
+
+
+@pytest.mark.parametrize(
+    ("shape", "model"),
+    [
+        ("services.today:PlannedRow", "web.schemas.today:PlannedTaskRowResponse"),
+        ("services.today:HoldingUp", "web.schemas.today:HoldingUpResponse"),
+        ("services.today:ProjectTally", "web.schemas.today:ProjectTallyResponse"),
+        ("services.today:RecentEntry", "web.schemas.today:RecentEntryResponse"),
+        ("services.today:SnoozeReturn", "web.schemas.today:BackFromSnoozeResponse"),
+        ("services.today:PinnedNote", "web.schemas.today:PinnedNoteResponse"),
+        ("services.today:PlanView", "web.schemas.tasks:PlanResponse"),
+        ("services.inbox:ChangeEntry", "web.schemas.inbox:ChangeResponse"),
+        ("services.inbox:ChangePreview", "web.schemas.inbox:ChangePreviewResponse"),
+        ("services.palette:PaletteEntry", "web.schemas.nav:PaletteEntryResponse"),
+    ],
+)
+def test_a_service_shape_names_the_same_fields_as_its_route_model(shape: str, model: str) -> None:
+    """A field added on one side only would otherwise surface first at the route or on Android."""
+
+    def load(ref: str) -> Any:
+        module, name = ref.split(":")
+        return getattr(importlib.import_module(f"notesmcp.{module}"), name)
+
+    typed = load(shape)
+    assert typed.__required_keys__ | typed.__optional_keys__ == set(load(model).model_fields)
