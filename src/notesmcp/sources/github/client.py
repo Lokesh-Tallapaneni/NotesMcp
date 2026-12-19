@@ -11,6 +11,7 @@ from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.adapters.http_errors import safe_json_dict
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.providers.kit import follow_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -131,13 +132,15 @@ class GitHubClient(HttpClientBase):
         self, path: str, *, params: dict[str, Any] | None = None
     ) -> AsyncIterator[list[Any]]:
         """Yield one page at a time, following ``Link: rel="next"`` (nothing is accumulated)."""
-        next_url: str | None = path
-        next_params = params
-        while next_url is not None:
-            body, next_link = await self.list_page(next_url, params=next_params)
-            yield body
-            next_url = next_link
-            next_params = None  # follow-up URL already carries query
+
+        async def fetch(next_url: str | None) -> tuple[list[Any], str | None]:
+            # The first page is ``path``; a follow-up URL already carries the query.
+            if next_url is None:
+                return await self.list_page(path, params=params)
+            return await self.list_page(next_url)
+
+        async for page in follow_cursor(fetch, backend=self._BACKEND, what="list"):
+            yield page
 
     async def get_paginated(
         self,

@@ -46,6 +46,7 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
+    follow_cursor,
     is_assigned_to_me,
     resolve_or_mint,
     sync_tags,
@@ -496,8 +497,8 @@ class TodoistSource(BaseSource):
         await self._ensure_open()
         limit = max(1, min(limit, 100))
         tail: deque[dict[str, Any]] = deque(maxlen=limit)
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             params: dict[str, Any] = {"task_id": external_id, "limit": _COMMENT_PAGE}
             if cursor:
                 params["cursor"] = cursor
@@ -507,14 +508,15 @@ class TodoistSource(BaseSource):
                 what="comments",
                 status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
             )
-            tail.extend(
+            found = [
                 c
                 for c in body.get("results", [])
                 if isinstance(c, dict) and not c.get("is_deleted")
-            )
-            cursor = body.get("next_cursor") or None
-            if not cursor:
-                break
+            ]
+            return found, body.get("next_cursor") or None
+
+        async for page in follow_cursor(fetch, backend=self.name, what="comments"):
+            tail.extend(page)
         people = await self._people_names()
         return [_comment(c, people) for c in tail]
 
@@ -524,9 +526,8 @@ class TodoistSource(BaseSource):
         A project nobody shares lists no one, and Todoist assigns only in shared projects.
         """
         await self._ensure_open()
-        people: list[ProjectPerson] = []
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[ProjectPerson], str | None]:
             params: dict[str, Any] = {"limit": 200}
             if cursor:
                 params["cursor"] = cursor
@@ -537,7 +538,7 @@ class TodoistSource(BaseSource):
             body = self._client.parse_json(resp, expect=(200,), what="collaborators")
             if not isinstance(body, dict):
                 raise AdapterError(backend=self.name, message="collaborators: expected an object")
-            people.extend(
+            found = [
                 ProjectPerson(
                     person_id=str(c["id"]),
                     display_name=str(c.get("name") or c.get("email") or c["id"]),
@@ -545,15 +546,13 @@ class TodoistSource(BaseSource):
                 )
                 for c in body.get("results") or []
                 if isinstance(c, dict) and c.get("id")
-            )
-            following = body.get("next_cursor") or None
-            if following and following == cursor:
-                raise AdapterError(
-                    backend=self.name, message="collaborators: the next page repeats"
-                )
-            cursor = following
-            if not cursor:
-                return people
+            ]
+            return found, body.get("next_cursor") or None
+
+        people: list[ProjectPerson] = []
+        async for page in follow_cursor(fetch, backend=self.name, what="collaborators"):
+            people.extend(page)
+        return people
 
     async def _people_names(self) -> dict[str, str]:
         """User id → full name for this account and its collaborators, read once."""

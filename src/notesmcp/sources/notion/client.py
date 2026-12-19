@@ -8,6 +8,7 @@ import httpx
 
 from notesmcp.adapters.http_base import HttpClientBase
 from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.providers.kit import follow_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +93,8 @@ class NotionClient(HttpClientBase):
         sorts: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[list[dict[str, Any]]]:
         """Yield one result page at a time so callers can store as they go."""
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             body: dict[str, Any] = {"page_size": 100}
             if filter is not None:
                 body["filter"] = filter
@@ -108,15 +109,18 @@ class NotionClient(HttpClientBase):
                 json=body,
                 idempotent=True,  # a query only reads
             )
-            yield list(payload.get("results", []))
             if not payload.get("has_more"):
-                return
-            cursor = payload.get("next_cursor")
-            if cursor is None:
+                return list(payload.get("results", [])), None
+            following = payload.get("next_cursor")
+            if following is None:
                 raise AdapterError(
                     backend=self._BACKEND,
                     message="notion paginate: has_more=true but next_cursor=null",
                 )
+            return list(payload.get("results", [])), str(following)
+
+        async for page in follow_cursor(fetch, backend=self._BACKEND, what="database query"):
+            yield page
 
 
 __all__ = ["NotionClient"]

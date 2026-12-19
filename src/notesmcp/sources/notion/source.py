@@ -45,6 +45,7 @@ from notesmcp.providers.contract import (
 from notesmcp.providers.item_meta import ItemMeta, Person
 from notesmcp.providers.kit import (
     RemoteLabelEditor,
+    follow_cursor,
     is_assigned_to_me,
     sync_tags,
 )
@@ -244,25 +245,25 @@ class NotionSource(BaseSource):
         list is empty and the source card says what to turn on.
         """
         await self._ensure_open()
-        people: list[ProjectPerson] = []
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[ProjectPerson] | None, str | None]:
             path = "/v1/users?page_size=100" + (f"&start_cursor={quote(cursor)}" if cursor else "")
             resp = await self._client.get(path)
             if resp.status_code == 403:
-                self._people_warning = _NO_USER_ACCESS
-                return []
+                return None, None
             self._client.require_ok(resp, "notion users")
             body = self._client.parse_json(resp, expect=(200,), what="users")
             if not isinstance(body, dict):
                 raise AdapterError(backend=self.name, message="users: expected an object")
-            people.extend(_person(u) for u in body.get("results") or [] if _is_person(u))
-            following = body.get("next_cursor") if body.get("has_more") else None
-            if following and following == cursor:
-                raise AdapterError(backend=self.name, message="users: the next page repeats")
-            cursor = following
-            if not cursor:
-                break
+            found = [_person(u) for u in body.get("results") or [] if _is_person(u)]
+            return found, body.get("next_cursor") if body.get("has_more") else None
+
+        people: list[ProjectPerson] = []
+        async for page in follow_cursor(fetch, backend=self.name, what="users"):
+            if page is None:
+                self._people_warning = _NO_USER_ACCESS
+                return []
+            people.extend(page)
         self._people_warning = None
         return people
 
@@ -631,8 +632,8 @@ class NotionSource(BaseSource):
         await self._ensure_open()
         limit = max(1, min(limit, 100))
         tail: deque[dict[str, Any]] = deque(maxlen=limit)
-        cursor: str | None = None
-        while True:
+
+        async def fetch(cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
             params = {"block_id": external_id, "page_size": "100"}
             if cursor:
                 params["start_cursor"] = cursor
@@ -648,10 +649,11 @@ class NotionSource(BaseSource):
                     ),
                 },
             )
-            tail.extend(c for c in body.get("results", []) if isinstance(c, dict))
-            cursor = body.get("next_cursor") if body.get("has_more") else None
-            if not cursor:
-                break
+            found = [c for c in body.get("results", []) if isinstance(c, dict)]
+            return found, body.get("next_cursor") if body.get("has_more") else None
+
+        async for page in follow_cursor(fetch, backend=self.name, what="comments"):
+            tail.extend(page)
         return [_comment(c) for c in tail]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
