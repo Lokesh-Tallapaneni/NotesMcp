@@ -165,6 +165,20 @@ async def test_message_becomes_turn_and_reply(env: Env) -> None:
     assert (turns[0].outcome, turns[0].reply_message_id) == ("done", replies[0].id)
 
 
+async def test_an_agent_starting_up_does_not_put_its_empty_chat_above_newer_ones(env: Env) -> None:
+    agent = await env.add_agent("Planner")
+    made = await env.cache.get_managed_agent(agent)
+    group = await env.cache.create_group_chat(
+        "Launch", ["nmcp_planner"], mode="auto", now=datetime.now(UTC).isoformat()
+    )
+    await env.make_supervisor().start()
+    direct = await until(lambda: env.cache.get_latest_direct_conversation("nmcp_planner"))
+    # The chat the worker makes on start is as old as the agent, not as late as its start.
+    assert direct.last_activity_at == made.created_at
+    chats = await env.cache.list_chats(before=None, limit=10, include_archived=False)
+    assert [c.id for c in chats] == [group.id, direct.id]
+
+
 async def _done(env: Env, agent_id: str, n: int) -> list[Any] | None:
     turns = await _turns(env, agent_id)
     ended = [t for t in turns if t.outcome != "working"]

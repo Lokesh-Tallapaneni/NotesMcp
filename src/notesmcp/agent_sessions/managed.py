@@ -470,7 +470,8 @@ class ManagedAgent:
         cache = self._host.cache
         chat = await cache.get_latest_direct_conversation(self._prefix)
         if chat is None:
-            chat = await cache.ensure_direct_chat(self._prefix, now=datetime.now(UTC).isoformat())
+            # Dated with the agent, not with this start, so it does not rise above chats made since.
+            chat = await cache.ensure_direct_chat(self._prefix, now=self._row.created_at)
         return await self._open(chat.id) is not None
 
     def _next_wait(self) -> float:
