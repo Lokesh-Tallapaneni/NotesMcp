@@ -459,3 +459,11 @@ def test_android_radii_match_the_web_palette(palette: str, tokens: dict[str, str
     assert radii, palette
     web = [tokens[t] for t in ("--r-sm", "--r-ctl", "--r-panel", "--r-dialog")]
     assert [f"{v}px" for v in radii.groups()] == web
+
+
+def test_the_stylesheet_keeps_one_format() -> None:
+    """Prettier formats ds.css in pre-commit; this catches its shapes if the hook was skipped."""
+    one_line_rules = re.findall(r"^[^/\s].*\{ .*; \}$", CSS, re.MULTILINE)
+    unspaced_important = re.findall(r"\S!important", CSS)
+    unspaced_media = re.findall(r"@media \([a-z-]+:\S", CSS)
+    assert (one_line_rules, unspaced_important, unspaced_media) == ([], [], [])
