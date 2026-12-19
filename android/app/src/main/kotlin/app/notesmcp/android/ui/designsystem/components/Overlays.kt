@@ -47,6 +47,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,9 +99,18 @@ val LocalAddButtonShown = compositionLocalOf { false }
 /** The offline chip floats in the + button's band; a toast then sits above that band, as it does over the +. */
 val LocalStatusChipShown = compositionLocalOf { false }
 
-/** The height the toast on screen takes above the list's bottom, so a list can scroll its last row clear of it. */
+/**
+ * The height the toast on screen takes above the list's bottom, so a list can scroll its last row clear of it. Each
+ * host reports its own height and the tallest wins, so a host with nothing to show never clears another's toast.
+ */
 class ToastClearance {
-    var height by mutableStateOf(0.dp)
+    private val heights = mutableStateMapOf<Any, Dp>()
+
+    val height: Dp get() = heights.values.maxOrNull() ?: 0.dp
+
+    fun report(host: Any, height: Dp) {
+        if (height > 0.dp) heights[host] = height else heights.remove(host)
+    }
 }
 
 /** Set once at the root; null where nothing shares it (a list then keeps only its add-button clearance). */
@@ -144,9 +155,12 @@ object ToastTiming {
     fun lifetimeMs(message: ToastMessage): Long = if (message.undo != null) ACTION_MS else PLAIN_MS
 }
 
-/** The toasts on screen: newest last, at most [ToastTiming.MAX_SHOWN]; an id already shown is not added twice. */
+/**
+ * The toasts on screen: newest last, at most [ToastTiming.MAX_SHOWN]; an id already shown is not added twice.
+ * Snapshot state, so a host redraws when a toast is added or removed.
+ */
 class ToastQueue(private val max: Int = ToastTiming.MAX_SHOWN) {
-    private val shown = mutableListOf<ToastMessage>()
+    private val shown = mutableStateListOf<ToastMessage>()
     val items: List<ToastMessage> get() = shown.toList()
 
     fun add(message: ToastMessage) {
@@ -168,13 +182,11 @@ class ToastQueue(private val max: Int = ToastTiming.MAX_SHOWN) {
 @Composable
 fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modifier = Modifier) {
     val queue = remember { ToastQueue() }
-    var version by remember { mutableIntStateOf(0) }
     val turn = LocalToastTurn.current
     val me = remember { Any() }
     LaunchedEffect(message?.id) {
         message?.let {
             queue.add(it)
-            version++
             turn?.holder = me
         }
     }
@@ -185,17 +197,14 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
                 queue.remove(it.id)
                 onDismiss(it.id)
             }
-            version++
         }
     }
     DisposableEffect(turn) { onDispose { if (turn?.holder === me) turn.holder = null } }
-    @Suppress("UNUSED_EXPRESSION")
-    version
     // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
     val bottom = floatingClearance()
     val clearance = LocalToastClearance.current
     val density = LocalDensity.current
-    DisposableEffect(clearance) { onDispose { clearance?.height = 0.dp } }
+    DisposableEffect(clearance) { onDispose { clearance?.report(me, 0.dp) } }
     Box(
         modifier
             .fillMaxWidth()
@@ -206,7 +215,7 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
         Column(
             Modifier.onSizeChanged { size ->
                 // Nothing on screen measures zero; a toast adds its own height and a gap above the rows.
-                clearance?.height = if (size.height == 0) 0.dp else with(density) { size.height.toDp() } + Spacing.sm
+                clearance?.report(me, if (size.height == 0) 0.dp else with(density) { size.height.toDp() } + Spacing.sm)
             },
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -215,7 +224,6 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
                 key(toast.id) {
                     ToastCard(toast, onClosed = {
                         queue.remove(toast.id)
-                        version++
                         onDismiss(toast.id)
                     })
                 }
