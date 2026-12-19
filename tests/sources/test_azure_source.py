@@ -55,6 +55,10 @@ def _install_probe_mocks(mock: respx.MockRouter) -> None:
     mock.get("/orgX/projectY/_apis/wit/workitemtypes/Task/states").mock(
         return_value=Response(200, json=_TASK_STATES)
     )
+    # Nothing deleted: a resync between full listings reads only the recycle bin.
+    mock.get("/orgX/projectY/_apis/wit/recyclebin").mock(
+        return_value=Response(200, json={"count": 0, "value": []})
+    )
 
 
 @pytest.mark.asyncio

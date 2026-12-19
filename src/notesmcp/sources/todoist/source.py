@@ -53,7 +53,7 @@ from notesmcp.providers.kit import (
 )
 from notesmcp.providers.sync import in_pages, track_sync
 from notesmcp.providers.timestamps import ms_since, parse_iso
-from notesmcp.sources._budget import SyncBudget
+from notesmcp.sources._budget import Periodic, SyncBudget
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources.todoist.client import SyncTokenRejected, TodoistClient
 from notesmcp.sources.todoist.spec import TODOIST_SPEC
@@ -108,6 +108,7 @@ class TodoistSource(BaseSource):
         self._user_id = ctx.cred("user_id")
         self._zone = ctx.zone
         self._clock = ctx.clock
+        self._full_listing = Periodic(ctx.store, _FULL_LISTED_AT, _FULL_LISTING_EVERY, ctx.clock)
         self._client = TodoistClient(
             token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout, clock=ctx.clock
         )
@@ -137,7 +138,7 @@ class TodoistSource(BaseSource):
             await self._ensure_open()
             delta = await self._read_delta()
             state.deleted += delta.deleted
-            full_listing = delta.from_scratch or await self._full_listing_due()
+            full_listing = delta.from_scratch or await self._full_listing.due()
             types = [t for t in _RESOURCE_TYPES if full_listing or t != "items"]
             resp = await self._client.sync(sync_token="*", resource_types=types)
             # Read again each run, so a new collaborator's name shows.
@@ -169,7 +170,7 @@ class TodoistSource(BaseSource):
             if delta.next_token and not state.partial:
                 await self._store.set_checkpoint(_SYNC_TOKEN, delta.next_token)
                 if full_listing:
-                    await self._store.set_checkpoint(_FULL_LISTED_AT, self._clock().isoformat())
+                    await self._full_listing.ran()
         if state.synced_at is not None:
             self._last_sync_at = state.synced_at
         self._last_error = state.last_error
@@ -209,14 +210,6 @@ class TodoistSource(BaseSource):
             changed=[t for t in kept if not _is_done(t)],
             next_token=next_token,
         )
-
-    async def _full_listing_due(self) -> bool:
-        """Whether the whole active task list should be read again on this run."""
-        last = await self._store.checkpoint(_FULL_LISTED_AT)
-        if last is None:
-            return True
-        elapsed = self._clock() - datetime.fromisoformat(last)
-        return not timedelta(0) <= elapsed < _FULL_LISTING_EVERY
 
     async def _settle_unlisted(
         self, listed: set[str], identity: str | None, budget: SyncBudget

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import respx
@@ -22,6 +23,7 @@ _FIELDS = "/orgX/projectY/_apis/wit/fields"
 _STATES = "/orgX/projectY/_apis/wit/workitemtypes/Task/states"
 _WIQL = "/orgX/projectY/_apis/wit/wiql"
 _ITEMS = "/orgX/projectY/_apis/wit/workitems"
+_BIN = "/orgX/projectY/_apis/wit/recyclebin"
 
 
 @pytest.fixture
@@ -56,6 +58,7 @@ def _mock_listing(mock: respx.MockRouter, items: list[dict[str, object]]) -> Non
         )
     )
     mock.get(_ITEMS).mock(return_value=Response(200, json={"value": items}))
+    mock.get(_BIN).mock(return_value=Response(200, json={"count": 0, "value": []}))
 
 
 # --- PG11: a failed state discovery is retried on the next call ------------------------------
@@ -200,3 +203,92 @@ async def test_warning_clears_once_a_listing_fits(
     monkeypatch.setattr(azure_module, "_WIQL_LISTING_CAP", 20_000)
     await _sync_with(src, [_item("Active")])
     assert src.sync_state().warnings == ()
+
+
+# --- PERF-203: deletions come from the recycle bin between full listings ---------------------
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def _azure_at(cache: UnifiedCache, clock: _Clock) -> AzureSource:
+    settings = Settings()
+    settings.azure_org = "orgX"
+    settings.azure_project = "projectY"
+    settings.azure_token = SecretStr("pat_test")
+    return AzureSource(source_context(cache, "azure", settings, clock=clock))
+
+
+async def _run(
+    src: AzureSource, items: list[dict[str, object]], binned: list[int] | None
+) -> tuple[int, int]:
+    """One complete sync; returns (WIQL calls, recycle bin calls)."""
+    with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
+        mock.get(_FIELDS).mock(return_value=Response(200, json={"value": []}))
+        mock.get(_STATES).mock(return_value=Response(200, json=_TASK_STATES))
+        _mock_listing(mock, items)
+        # The same pattern is the same route in respx: this answer replaces the empty bin.
+        bin_route = mock.get(_BIN).mock(
+            return_value=Response(403, json={"message": "no access"})
+            if binned is None
+            else Response(200, json={"count": len(binned), "value": [{"id": i} for i in binned]})
+        )
+        await src.sync(since=None, identity=None)
+        assert src.sync_state().last_error is None
+        return _wiql_calls(mock), bin_route.call_count
+
+
+def _wiql_calls(mock: respx.MockRouter) -> int:
+    return sum(1 for call in mock.calls if call.request.url.path == _WIQL)
+
+
+async def _cached_ids(cache: UnifiedCache) -> set[str]:
+    return {str(r["external_id"]) for r in await cache.find_item_rows(source="azure")}
+
+
+@pytest.mark.asyncio
+async def test_between_full_listings_only_the_recycle_bin_is_read(cache: UnifiedCache) -> None:
+    clock = _Clock()
+    src = _azure_at(cache, clock)
+    first, second = _item("Active"), _item("Active", **{"System.Title": "Second"})
+    second["id"] = 2
+    assert await _run(src, [first, second], []) == (2, 0)  # the first run lists the project
+    clock.now += timedelta(minutes=5)
+    assert await _run(src, [first], [2]) == (1, 1)  # the changes query, then the bin
+    assert await _cached_ids(cache) == {str(first["id"])}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_recycle_bin_falls_back_to_the_full_listing(
+    cache: UnifiedCache,
+) -> None:
+    clock = _Clock()
+    src = _azure_at(cache, clock)
+    first, second = _item("Active"), _item("Active")
+    second["id"] = 2
+    await _run(src, [first, second], [])
+    clock.now += timedelta(minutes=5)
+    assert await _run(src, [first], None) == (2, 1)
+    assert await _cached_ids(cache) == {str(first["id"])}
+
+
+@pytest.mark.asyncio
+async def test_a_full_listing_every_few_hours_finds_items_purged_from_the_bin(
+    cache: UnifiedCache,
+) -> None:
+    clock = _Clock()
+    src = _azure_at(cache, clock)
+    first, second = _item("Active"), _item("Active")
+    second["id"] = 2
+    await _run(src, [first, second], [])
+    clock.now += timedelta(hours=1)
+    assert await _run(src, [first], []) == (1, 1)  # purged from the bin: not seen yet
+    assert await _cached_ids(cache) == {str(first["id"]), "2"}
+    clock.now += timedelta(hours=6)
+    assert await _run(src, [first], []) == (2, 0)
+    assert await _cached_ids(cache) == {str(first["id"])}
