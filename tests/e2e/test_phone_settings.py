@@ -37,12 +37,17 @@ async def _run(server: Server, path: str, probe: str, wait: str) -> Any:
     return await asyncio.to_thread(_in_browser_thread, lambda: _visit(server, path, probe, wait))
 
 
+# The hand-written MCP config sits in Advanced: open it, then measure (a comma expression keeps one value).
+OPEN_ADVANCED = "(document.getElementById('mcp-advanced').open = true), "
 HEIGHT_OF_LINK = "(text) => { const a = [...document.querySelectorAll('a')].find(x => x.textContent.trim() === text); return a ? Math.round(a.getBoundingClientRect().height) : null; }"
 
 
 async def test_s01_create_a_key_link_is_24px_tall(locked: Server) -> None:
     out = await _run(
-        locked, "/settings?tab=mcp", "(" + HEIGHT_OF_LINK + ")('Create a key')", "#mcp-json"
+        locked,
+        "/settings?tab=mcp",
+        OPEN_ADVANCED + "(" + HEIGHT_OF_LINK + ")('Create a key')",
+        "#mcp-advanced",
     )
     assert out is not None and out >= 24
 
@@ -81,8 +86,9 @@ async def test_s05_config_snippet_scrolls_inside_its_box(locked: Server) -> None
     out = await _run(
         locked,
         "/settings?tab=mcp",
-        "(() => { const p = document.getElementById('mcp-json'); return [getComputedStyle(p).overflowX, p.getBoundingClientRect().right <= innerWidth]; })()",
-        "#mcp-json",
+        OPEN_ADVANCED
+        + "(() => { const p = document.getElementById('mcp-json'); return [getComputedStyle(p).overflowX, p.getBoundingClientRect().right <= innerWidth]; })()",
+        "#mcp-advanced",
     )
     assert out[0] in ("auto", "scroll") and out[1] is True
 

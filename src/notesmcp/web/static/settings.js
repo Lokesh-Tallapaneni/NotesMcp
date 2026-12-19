@@ -20,19 +20,25 @@
   }
   function paintMcp(d) {
     mcpData = d;
-    var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search · 3 tools", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
+    var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
       var on = d.toolset === c[0];
       // Fixed at server start, so these read as facts: no border or pressed look that invites a click.
       return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta s-63e775f">' + c[2] + "</dd></div>";
     }).join("");
-    var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-    pane.innerHTML = '<section class="panel s-beb77d9" id="connect-ai" aria-labelledby="h-connect"><h2 class="h2 s-c81ce4b" id="h-connect">Connect an AI tool</h2><p class="meta u-mb-12">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it. A tool keeps its key: pressing its button again makes no new one. Its changes wait in Review for you to Keep or Undo.</p><label class="hstack u-mb-8"><input type="checkbox" id="connect-direct"> Apply its changes directly</label><div class="hstack wrap" role="group" aria-label="AI tool">' +
-      [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
-      '</div><div id="connect-out" aria-live="polite" class="u-mt-12"></div></section>' +
+    // Connect an AI tool is the same panel as in the first-run steps (reach.js), fed by the server's list of tools.
+    pane.innerHTML = '<div id="connect-ai" class="s-beb77d9"></div>' +
       '<section class="panel s-beb77d9" id="connect-phone" aria-labelledby="h-phone"><h2 class="h2 s-c81ce4b" id="h-phone">Connect a phone</h2><p class="meta u-mb-12">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><label class="hstack u-mb-12"><input type="checkbox" id="phone-admin"> Let this phone run agents <span class="meta">(the app then always asks for your screen lock or an app PIN)</span></label><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" class="u-mt-12"></div></section>' +
       '<h2 class="h2 u-mb-8">Tools agents can see</h2><dl class="s-1169661">' + cards + '</dl><p class="meta s-f2f42d5">The tool set is fixed when the server starts. Change it with <span class="mono">NOTESMCP_MCP_TOOLSET</span> and restart. Each agent key can be limited to some projects and actions when you create it.</p>' +
-      '<div class="s-5c9f90e"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
-      '<pre class="panel mono s-6b7278c" id="mcp-json">' + NM.esc(json) + '</pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div>';
+      // Writing the client's config by hand, with a key made under API keys, is the advanced path.
+      '<details class="u-mt-12" id="mcp-advanced"><summary>Advanced: write the config by hand</summary>' +
+      '<div class="s-5c9f90e"><b>The MCP config</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="true">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="false">Local (stdio)</button></div></div>' +
+      '<pre class="panel mono s-6b7278c" id="mcp-json"></pre><div class="s-71abb05"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link solo" href="/settings?tab=keys">Create a key</a></div></details>';
+    showMcpConfig();
+    NM.reach.mountAi($("connect-ai")).catch(fail);
+  }
+  function showMcpConfig() {
+    pane.querySelectorAll("[data-mcp-mode]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-mcp-mode") === mcpMode)); });
+    $("mcp-json").textContent = JSON.stringify(mcpMode === "http" ? mcpData.http_config : mcpData.stdio_config, null, 2);
   }
 
   /* ---------------- sources ---------------- */
@@ -459,16 +465,6 @@
     }
     var t = e.target.closest("[data-tab]");
     if (t) { show(t.getAttribute("data-tab")); return; }
-    var cn = e.target.closest("[data-connect]");
-    if (cn) {
-      cn.disabled = true;
-      var tool = cn.getAttribute("data-connect");
-      NM.server.settings.connectAi(tool, $("connect-direct").checked ? "person" : "agent", cn.getAttribute("data-existing"), cn.getAttribute("data-replaces")).then(function (r) {
-        if (r.kept) { $("connect-out").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-connect="' + NM.esc(tool) + '"')]); return; }
-        $("connect-out").innerHTML = '<p class="s-df67184"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono s-bfd95d9" id="connect-text">' + NM.esc(r.text) + '</pre><div class="s-71abb05"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
-      }).catch(fail).then(function () { cn.disabled = false; });
-      return;
-    }
     var ph = e.target.closest("[data-connect-phone]");
     if (ph) {
       ph.disabled = true;
@@ -488,7 +484,6 @@
     }
     var pc = e.target.closest("[data-phone-copy]");
     if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
-    if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
     if (e.target.closest("[data-show-dead]")) { showDead = !showDead; paintKeys(keyData); pane.querySelector("[data-show-dead]").focus(); return; }
     var lim = e.target.closest("[data-edit-limits]");
     if (lim) { editLimits(lim.getAttribute("data-edit-limits")); return; }
@@ -521,7 +516,7 @@
       return;
     }
     var mm = e.target.closest("[data-mcp-mode]");
-    if (mm) { mcpMode = mm.getAttribute("data-mcp-mode"); mcp(); return; }
+    if (mm) { mcpMode = mm.getAttribute("data-mcp-mode"); showMcpConfig(); return; }
     if (e.target.closest("[data-mcp-copy]")) {
       var txt = $("mcp-json").textContent;
       NM.copyText(txt, "Copied.");

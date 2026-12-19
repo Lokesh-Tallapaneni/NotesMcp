@@ -1,7 +1,8 @@
 /* Where this NotesMCP can be reached from, start at sign-in, and connecting an AI tool.
    NM.reach.mount(el, {first}) draws it into Settings, Network (first=false) and into the steps that
    follow the first password (first=true: Network access, then AI tools, one at a time, each with
-   one primary button that saves and moves on). */
+   one primary button that saves and moves on). NM.reach.mountAi(el) draws only the AI tools panel,
+   for Settings › MCP server, from the same list of tools the server offers. */
 (function () {
   "use strict";
   var MODES = [
@@ -93,6 +94,37 @@
       '<p class="u-mt-12"><b>On another computer</b></p><p class="meta u-mb-8">Makes a key for the tool. Its changes wait in Review for you to Keep or Undo.</p>' +
       '<label class="hstack"><input type="checkbox" data-ai-direct> Apply its changes directly</label><div class="hstack wrap u-mt-8" role="group" aria-label="AI tool on another computer">' + buttons("data-ai-remote") + "</div>" +
       '<div class="reach-out u-mt-12" aria-live="polite" data-ai-out></div></section>';
+  }
+
+  /* A press inside the AI tools panel ``host``: the text for a tool here, or a key for one elsewhere. */
+  function aiClick(host, clients, e) {
+    var local = e.target.closest("[data-ai-local]");
+    if (local) {
+      var c = clients.filter(function (x) { return x.id === local.getAttribute("data-ai-local"); })[0];
+      showAiText(host, c.title, c.where, c.local_text, "");
+      return true;
+    }
+    var remote = e.target.closest("[data-ai-remote]");
+    if (remote) {
+      remote.disabled = true;
+      var direct = host.querySelector("[data-ai-direct]").checked, tool = remote.getAttribute("data-ai-remote");
+      NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing"), remote.getAttribute("data-replaces")).then(function (r) {
+        if (r.kept) { host.querySelector("[data-ai-out]").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-ai-remote="' + NM.esc(tool) + '"')]); return; }
+        showAiText(host, r.title, r.where, r.text, r.note);
+      }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });
+      return true;
+    }
+    if (e.target.closest("[data-ai-copy]")) { NM.copyText(host.querySelector("[data-ai-text]").textContent, "Copied"); return true; }
+    return false;
+  }
+  function showAiText(host, title, where, text, note) {
+    host.querySelector("[data-ai-out]").innerHTML = '<p><b>' + NM.esc(title) + "</b>: " + NM.esc(where) + '</p><pre class="panel mono reach-text" data-ai-text>' + NM.esc(text) + '</pre><div class="hstack wrap"><button type="button" class="btn" data-ai-copy>Copy</button>' + (note ? '<span class="meta">' + NM.esc(note) + "</span>" : "") + "</div>";
+  }
+  function mountAi(host) {
+    return NM.server.settings.connectAiClients().then(function (r) {
+      host.innerHTML = aiBlock(r.clients);
+      host.addEventListener("click", function (e) { aiClick(host, r.clients, e); });
+    });
   }
 
   function mount(el, opts) {
@@ -210,23 +242,7 @@
         }).catch(function (err) { rs.disabled = false; rs.textContent = "Restart now"; NM.toast(err.message); });
         return;
       }
-      var local = e.target.closest("[data-ai-local]");
-      if (local) {
-        var c = clients.filter(function (x) { return x.id === local.getAttribute("data-ai-local"); })[0];
-        showText(c.title, c.where, c.local_text, "");
-        return;
-      }
-      var remote = e.target.closest("[data-ai-remote]");
-      if (remote) {
-        remote.disabled = true;
-        var direct = el.querySelector("[data-ai-direct]").checked, tool = remote.getAttribute("data-ai-remote");
-        NM.server.settings.connectAi(tool, direct ? "person" : "agent", remote.getAttribute("data-existing"), remote.getAttribute("data-replaces")).then(function (r) {
-          if (r.kept) { el.querySelector("[data-ai-out]").innerHTML = NM.keptKey(r, [NM.keptKey.replaceTool(r, 'data-ai-remote="' + NM.esc(tool) + '"')]); return; }
-          showText(r.title, r.where, r.text, r.note);
-        }).catch(function (err) { NM.toast(err.message); }).then(function () { remote.disabled = false; });
-        return;
-      }
-      if (e.target.closest("[data-ai-copy]")) { NM.copyText(el.querySelector("[data-ai-text]").textContent, "Copied"); return; }
+      if (aiClick(el, clients, e)) return;
       if (e.target.closest("[data-reach-back]")) { show(2, true); return; }
       var next = e.target.closest("[data-reach-next]");
       if (next) {
@@ -260,14 +276,10 @@
         .then(function () { location.assign("/welcome"); }).catch(function (err) { done.disabled = false; NM.toast(err.message); });
     }
 
-    function showText(title, where, text, note) {
-      el.querySelector("[data-ai-out]").innerHTML = '<p><b>' + NM.esc(title) + "</b>: " + NM.esc(where) + '</p><pre class="panel mono reach-text" data-ai-text>' + NM.esc(text) + '</pre><div class="hstack wrap"><button type="button" class="btn" data-ai-copy>Copy</button>' + (note ? '<span class="meta">' + NM.esc(note) + "</span>" : "") + "</div>";
-    }
-
     return load();
   }
 
-  NM.reach = { mount: mount };
+  NM.reach = { mount: mount, mountAi: mountAi };
   var steps = document.querySelector("[data-reach-first]");
   if (steps) {
     mount(steps, { first: true }).then(function () { steps.removeAttribute("aria-busy"); })
