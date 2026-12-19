@@ -316,3 +316,23 @@ async def test_a_field_added_with_a_default_is_given_to_the_records_already_stor
     assert [r["id"] for r in found["items"]] == [old.record["id"]]
     stored = await agg.cache.get_record(old.record["id"])
     assert stored is not None and stored["data"]["resolved"] is False
+
+
+async def test_the_violation_list_reads_its_records_in_one_go(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, each listed violation read its record on its own.
+    project, _ = await _setup(agg)
+    for n in range(3):
+        await _write(agg, project, {"n": -1 - n})
+    one_by_one: list[str] = []
+    real = agg.cache.get_record
+
+    async def counted(record_id: str) -> Any:
+        one_by_one.append(record_id)
+        return await real(record_id)
+
+    monkeypatch.setattr(agg.cache, "get_record", counted)
+    listed = await record_history.list_violations(agg, project, "Loose")
+    assert listed["total"] == 3 and len(listed["items"]) == 3
+    assert one_by_one == []

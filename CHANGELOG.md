@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** bulk record actions by id and the record violations list read their records in one query instead of one per record.
 - **Removed:** `counts` from `GET /api/ui/tasks/view` (it counted only the returned page; `tab_counts` counts every row). The five tab counts are read side by side.
 - **Fixed:** after a large first sync every `[[link]]` is stored: the wikilinks hook skips new items with no `[[` and has 120 s instead of 30 s.
 - **Changed:** Dropbox, S3 and Google Drive sources read the file's revision first and download it only when it changed, and refuse a file over the size limit before downloading it.

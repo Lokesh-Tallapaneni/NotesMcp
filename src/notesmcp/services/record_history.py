@@ -78,9 +78,11 @@ async def list_violations(
         after=read_record_cursor(cursor, query),
     )
     stored = fetched[:size]
+    found = await agg.cache.get_records_by_ids([str(item["record_id"]) for item in stored])
+    by_id = {str(r["id"]): r for r in found}
     rows = []
     for item in stored:
-        record = await agg.cache.get_record(item["record_id"])
+        record = by_id.get(str(item["record_id"]))
         if record is None:
             continue
         rows.append(

@@ -259,3 +259,25 @@ async def test_a_stale_archive_is_refused(agg: AggregatorService) -> None:
         await records.archive_record(
             agg, a, True, expected_updated_at=datetime(2000, 1, 1, tzinfo=UTC)
         )
+
+
+async def test_records_named_by_id_are_read_in_one_go(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, each id was its own read.
+    project = await _project(agg)
+    ids = await _companies(agg, project, "Acme", "Beta", "Cara")
+    handle = await record_types.require_type(agg, project, "Company")
+    one_by_one: list[str] = []
+    real = agg.cache.get_record
+
+    async def counted(record_id: str) -> Any:
+        one_by_one.append(record_id)
+        return await real(record_id)
+
+    monkeypatch.setattr(agg.cache, "get_record", counted)
+    picked, missing = await record_bulk._picked(
+        agg, handle, [*ids, ids[0], "rec_missing"], (), None, False
+    )
+    assert [r["id"] for r in picked] == ids and missing == ["rec_missing"]
+    assert one_by_one == []

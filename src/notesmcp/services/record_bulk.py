@@ -75,10 +75,12 @@ async def _picked(
                 reason=f"bulk operation exceeds limit ({MAX_RECORDS}); narrow your filter",
             )
         return found, []
+    wanted = list(dict.fromkeys(ids))
+    found_by_id = {str(r["id"]): r for r in await agg.cache.get_records_by_ids(wanted)}
     records: list[dict[str, Any]] = []
     missing: list[str] = []
-    for record_id in dict.fromkeys(ids):
-        record = await agg.cache.get_record(record_id)
+    for record_id in wanted:
+        record = found_by_id.get(record_id)
         if record is None or record["type_id"] != handle.row["id"]:
             missing.append(record_id)
         else:
