@@ -426,6 +426,8 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
         dialog.get_by_role("button", name="Undo priority urgent").click()
         out["undo_keeps_word"] = dialog.locator("#ni-chips").is_hidden()
+        # A closed draft keeps its undone word; empty it so the next opening reads !urgent again.
+        dialog.get_by_label("Title").fill("")
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
         page.keyboard.press("c")
