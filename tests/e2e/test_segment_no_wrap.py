@@ -30,6 +30,8 @@ def _flow(server: Server) -> dict[str, Any]:
         for width in (320, 390):
             page = browser.new_context(viewport={"width": width, "height": 800}).new_page()
             _sign_in(page, server, "mcp")
+            # The raw config, and its Transport switch, sit in the closed Advanced section.
+            page.locator("#mcp-advanced > summary").click()
             seg = page.locator(".seg[aria-label=Transport]")
             expect(seg).to_be_visible()
             out[width] = {

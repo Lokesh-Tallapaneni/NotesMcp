@@ -107,6 +107,8 @@
       return "Could not move " + ctx.titleOf(row) + ": " + (errors.length ? ctx.say(errors[0]) : err.message);
     }
     function move(row, fromKey, toKey) {
+      // Marked before the write: the server may announce it before its answer arrives.
+      if (ctx.wrote) ctx.wrote(row.id);
       return write(row, toKey, row.updated_at).then(function (r) {
         NM.noteOwnWrite && NM.noteOwnWrite();
         row.updated_at = r.record.updated_at;

@@ -458,7 +458,7 @@
         query: function () { var q = rowsQuery(true); delete q.fields; return q; },
         titleOf: function (row) { return titleOf(tab.def, row); },
         cellHtml: function (v, f) { return cell(v, f, true); },
-        human: human, urlOf: recordUrl, say: say,
+        human: human, urlOf: recordUrl, say: say, wrote: wrote,
         onLoaded: function (total) { tab.total = total; sub.textContent = plural(total, "record") + " · " + tab.def.mode + " mode"; }
       }) };
     }
@@ -802,8 +802,10 @@
     // The version the form was opened with: a change made since then is a conflict, not overwritten.
     if (form.record) { req.record_id = form.record.id; req.expected_updated_at = form.record.updated_at; }
     $("record-save").disabled = true;
+    if (req.record_id) wrote(req.record_id);
     NM.server.records.create(req).then(function (r) {
       NM.noteOwnWrite && NM.noteOwnWrite();
+      wrote(r.record.id);
       dlg.close();
       var said = (form.record ? "Saved " : "Added ") + human(def.name) + ": " + titleOf(def, r.record);
       // A record stored with broken rules (report mode) says so, and offers the page that shows them.
@@ -1113,6 +1115,10 @@
   /* Agents write records too: an open page reads again when one changes, and on a timer for writes made in another
      process. Never while the person is in the middle of something: a dialog, a field, a comment draft or picked rows.
      The schema editor is a form, so it is left alone. */
+  // Records this page wrote itself: it has drawn them already, so their live event would only redraw it again.
+  var OWN_WRITE_MS = 5000, ownWrites = {};
+  function wrote(id) { ownWrites[id] = Date.now(); }
+  function ownEcho(info) { return !!info.record_id && Date.now() - (ownWrites[info.record_id] || 0) < OWN_WRITE_MS; }
   function idle() {
     var a = document.activeElement;
     // NM.isTyping also counts an open dialog.
@@ -1127,7 +1133,7 @@
   };
   var reread = rereads[view];
   if (reread) {
-    NM.onLive("record_changed", function (info) { if (info && idle()) reread(info); });
+    NM.onLive("record_changed", function (info) { if (info && !ownEcho(info) && idle()) reread(info); });
     NM.live(function () { if (idle()) reread({ project_id: projectId || (rec.page && rec.page.project.id) }); }, 60000, true);
   }
 })();
