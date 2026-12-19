@@ -112,27 +112,21 @@ class Page(Generic[T]):
     total: int | None = None
 
 
-def paged_window(rows: Sequence[T], cursor: str | None, limit: int, query: str) -> Page[T]:
-    """The page of already-loaded ``rows`` that ``cursor`` starts, and the cursor after it."""
+def paged_window(
+    rows: Sequence[T], cursor: str | None, limit: int, query: str, *, with_total: bool = True
+) -> Page[T]:
+    """The page of ``rows`` that ``cursor`` starts, and the cursor after it.
+
+    ``with_total=False`` is for rows read only up to ``offset + limit + 1``: the extra row says
+    there is more, and their count is not the list's total.
+    """
     offset = read_offset_cursor(cursor, query)
     window = list(rows[offset : offset + limit])
     more = len(rows) > offset + limit
     return Page(
         window=window,
         next_cursor=offset_cursor(offset + len(window), query) if more else None,
-        total=len(rows),
-        limit=limit,
-    )
-
-
-def offset_page(rows: Sequence[T], cursor: str | None, limit: int, query: str) -> Page[T]:
-    """The page ``cursor`` starts from rows read up to ``offset + limit + 1`` (no total known)."""
-    offset = read_offset_cursor(cursor, query)
-    window = list(rows[offset : offset + limit])
-    more = len(rows) > offset + limit
-    return Page(
-        window=window,
-        next_cursor=offset_cursor(offset + len(window), query) if more else None,
+        total=len(rows) if with_total else None,
         limit=limit,
     )
 
@@ -263,7 +257,6 @@ __all__ = [
     "item_cursor",
     "keyset_page",
     "offset_cursor",
-    "offset_page",
     "paged_window",
     "query_fingerprint",
     "read_after_cursor",
