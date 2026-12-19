@@ -122,6 +122,14 @@ internal fun mainActionFor(state: AgentState?): AgentMainAction = when (state) {
     AgentState.STARTING, AgentState.IDLE, AgentState.WORKING, AgentState.LIMITED -> AgentMainAction.STOP
 }
 
+/**
+ * What a direct chat's More sheet offers for its agent: the main action, and Restart beside Stop for a running one.
+ * A stopped or failed agent's main action already starts it, so Restart is not listed twice.
+ */
+internal fun moreActionsFor(state: AgentState?): List<AgentMainAction> = mainActionFor(state).let { main ->
+    if (main == AgentMainAction.STOP) listOf(main, AgentMainAction.RESTART) else listOf(main)
+}
+
 // A start usually takes seconds; past this the words say it is slow, as on the web.
 private const val SLOW_START_S = 30L
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

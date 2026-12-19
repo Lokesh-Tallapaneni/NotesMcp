@@ -602,14 +602,20 @@ private fun MoreChoices(chat: Chat, agents: AgentActions, onEvent: (ChatEvent) -
     val close = { show(null) }
     val agent = chat.members.singleOrNull()?.takeIf { chat.kind == ChatKind.DIRECT }
     agent?.agentId?.let { id ->
-        val action = mainActionFor(agent.state)
-        ChoiceButton(stringResource(action.label())) {
-            close()
-            if (agents.allowed) agents.run(id, agent.name, action) else agents.onCatalog(CatalogEvent.TappedAdminOnly)
-        }
-        ChoiceButton(stringResource(R.string.agents_restart)) {
-            close()
-            agents.run(id, agent.name, AgentMainAction.RESTART)
+        // Every agent action is admin-only, so a key that cannot run it is told why instead of being refused.
+        moreActionsFor(agent.state).forEach { action ->
+            ChoiceButton(stringResource(action.label())) {
+                close()
+                if (agents.allowed) {
+                    agents.run(
+                        id,
+                        agent.name,
+                        action
+                    )
+                } else {
+                    agents.onCatalog(CatalogEvent.TappedAdminOnly)
+                }
+            }
         }
     }
     // Agents answering each other can be held; a chat with one agent has its Stop instead.
