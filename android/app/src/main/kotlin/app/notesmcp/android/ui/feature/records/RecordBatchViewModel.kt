@@ -7,7 +7,6 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.RecordEditor
 import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
-import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
 import app.notesmcp.android.domain.record.RecordBatch
@@ -26,7 +25,7 @@ import kotlinx.coroutines.launch
 data class RecordSetting(
     val field: RecordFieldDef,
     val inputs: Map<String, FieldInput>,
-    val matches: Map<String, List<RecordRef>> = emptyMap()
+    val matches: Map<String, FieldMatches> = emptyMap()
 )
 
 /** What a batch said once it was done. */
@@ -97,20 +96,29 @@ class RecordBatchViewModel(
         it.copy(setting = RecordSetting(field, RecordForm.initial(listOf(field), emptyMap(), emptyMap(), zone)))
     }
 
-    fun edit(path: List<String>, input: FieldInput) = mutableState.update { state ->
-        val setting = state.setting ?: return@update state
+    fun edit(path: List<String>, input: FieldInput) {
+        if (input is FieldInput.Picked) references.stop(path.first())
+        mutableState.update { state -> state.withInput(path, input) }
+    }
+
+    private fun RecordBatchState.withInput(path: List<String>, input: FieldInput): RecordBatchState {
+        val setting = setting ?: return this
         val matches = if (input is FieldInput.Picked) setting.matches - path.first() else setting.matches
-        state.copy(setting = setting.copy(inputs = RecordForm.set(setting.inputs, path, input), matches = matches))
+        return copy(setting = setting.copy(inputs = RecordForm.set(setting.inputs, path, input), matches = matches))
+    }
+
+    private val references = ReferenceSearch(viewModelScope, { target, text -> editor.pick(projectId, target, text) }) {
+            field,
+            found
+        ->
+        mutableState.update { state ->
+            state.copy(setting = state.setting?.let { it.copy(matches = it.matches + (field to found)) })
+        }
     }
 
     fun search(field: String, text: String) {
         val target = mutableState.value.setting?.field?.takeIf { it.name == field }?.referenceTarget ?: return
-        viewModelScope.launch {
-            val found = (editor.pick(projectId, target, text) as? AppResult.Success)?.value.orEmpty()
-            mutableState.update { state ->
-                state.copy(setting = state.setting?.let { it.copy(matches = it.matches + (field to found)) })
-            }
-        }
+        references.typed(field, target, text)
     }
 
     fun closeSetField() = mutableState.update { it.copy(setting = null) }

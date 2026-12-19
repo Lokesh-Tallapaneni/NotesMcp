@@ -8,7 +8,6 @@ import app.notesmcp.android.data.repository.RecordEditor
 import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.format.RecordSentences
 import app.notesmcp.android.domain.model.RecordDetail
-import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordSaved
 import app.notesmcp.android.domain.model.RecordTypeDefinition
 import app.notesmcp.android.domain.record.FieldInput
@@ -38,7 +37,7 @@ data class RecordFormState(
     /** How many saves were refused; each one takes the form to [firstInError], as the web's form does. */
     val refusals: Int = 0,
     /** The records a reference field's search found, by field name. */
-    val matches: Map<String, List<RecordRef>> = emptyMap(),
+    val matches: Map<String, FieldMatches> = emptyMap(),
     /** Empty required fields were pointed out once; the next Save sends the record as it is. */
     val warnedMissing: Boolean = false,
     /** The server's time zone: a datetime is typed and shown on its clock. */
@@ -102,6 +101,7 @@ class RecordFormViewModel(
 
     fun edit(path: List<String>, input: FieldInput) {
         val field = path.first()
+        if (input is FieldInput.Picked) references.stop(field)
         mutableState.update {
             it.copy(
                 inputs = RecordForm.set(it.inputs, path, input),
@@ -111,12 +111,16 @@ class RecordFormViewModel(
         }
     }
 
+    private val references = ReferenceSearch(viewModelScope, { target, text -> editor.pick(projectId, target, text) }) {
+            field,
+            found
+        ->
+        mutableState.update { it.copy(matches = it.matches + (field to found)) }
+    }
+
     fun search(field: String, text: String) {
         val target = mutableState.value.definition?.fields?.firstOrNull { it.name == field }?.referenceTarget ?: return
-        viewModelScope.launch {
-            val found = (editor.pick(projectId, target, text) as? AppResult.Success)?.value.orEmpty()
-            mutableState.update { it.copy(matches = it.matches + (field to found)) }
-        }
+        references.typed(field, target, text)
     }
 
     fun submit() {

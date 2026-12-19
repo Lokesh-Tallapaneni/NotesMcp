@@ -67,7 +67,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What a field's input needs from the form: the search results and the two things a person can do. */
 internal class FormHandle(
-    val matches: Map<String, List<RecordRef>>,
+    val matches: Map<String, FieldMatches>,
     val edit: (path: List<String>, input: FieldInput) -> Unit,
     val search: (field: String, text: String) -> Unit,
     /** The server's time zone, named under a datetime input. */
@@ -393,10 +393,14 @@ private fun RecordPicker(
  * record shows its current pick checked; one that holds many leaves out the records already picked.
  */
 @Composable
-private fun Matches(found: List<RecordRef>?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
-    if (found == null) return
+private fun Matches(matches: FieldMatches?, picked: List<RecordRef>, many: Boolean, onPick: (RecordRef) -> Unit) {
+    if (matches == null) return
+    matches.problem?.let {
+        AppText(it.message(), color = AppTheme.colors.ink3)
+        return
+    }
     val pickedIds = picked.map { it.id }.toSet()
-    val open = found.filter { !many || it.id !in pickedIds }
+    val open = matches.found.filter { !many || it.id !in pickedIds }
     if (open.isEmpty()) {
         AppText(stringResource(R.string.record_no_match), color = AppTheme.colors.ink3)
         return
