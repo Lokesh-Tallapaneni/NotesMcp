@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android's Today writes its date in the phone's own order ("Thursday, December 17" in the US, "Thursday 17 December" in the UK) and uses the shared page header, section header and refresh banner instead of its own copies.
 - **Fixed:** Android's design system takes its words from strings.xml: the status TalkBack reads on every row (Open, Waiting, Overdue, Done, Not visible, Note), the offline row's Pending badge and a confirm dialog's Cancel are no longer English literals in Kotlin, so they follow the app's language.
 - **Fixed:** on Android every tap target shows it was pressed: tabs, segmented controls, menu items, value and link rows, nav entries and board cards get the rows' pressed tint, so a tap on a slow network no longer looks ignored. Buttons, the + button, chips and list rows keep their own press feedback.
 - **Changed:** Review holds the same thing on the web and Android: the agents' changes waiting for Keep or Undo. Android's Review lost its All, Changes, Sources and Due tabs (sources needing attention stay on Sources, due tasks on Today). Below the list, both surfaces now name what else waits for you, with a link to it: agents' messages and questions in Agents, and sources that need attention in Sources.

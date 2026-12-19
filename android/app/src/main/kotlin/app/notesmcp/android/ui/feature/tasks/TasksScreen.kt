@@ -53,9 +53,9 @@ import app.notesmcp.android.ui.common.SearchIcon
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
-import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.common.progressiveRowLimit
+import app.notesmcp.android.ui.common.refreshErrorBanner
 import app.notesmcp.android.ui.common.rememberBoardMoves
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -280,17 +280,7 @@ private fun ContentBody(
                 item(key = "controls", contentType = "controls") {
                     Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
                 }
-                state.refreshError?.let { error ->
-                    item(key = "refresh-error", contentType = "banner") {
-                        Banner(
-                            message = error.message(),
-                            tone = BannerTone.ERROR,
-                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                            actionLabel = stringResource(R.string.banner_action_retry),
-                            onAction = { onEvent(TasksUiEvent.Refresh) }
-                        )
-                    }
-                }
+                refreshErrorBanner(state.refreshError) { onEvent(TasksUiEvent.Refresh) }
                 // While the server is still answering, "No tasks here" would be a guess.
                 if (showEmpty) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }

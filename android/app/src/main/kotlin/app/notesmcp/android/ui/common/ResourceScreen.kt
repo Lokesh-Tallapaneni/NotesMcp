@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
@@ -149,19 +150,23 @@ internal fun <D> LazyListScope.resourceRows(
 ) {
     item(key = "header", contentType = "header") { header() }
     above?.let { item(key = "above", contentType = "above") { it() } }
-    state.refreshError?.let { error ->
-        item(key = "refresh-error", contentType = "banner") {
-            Banner(
-                message = error.message(),
-                tone = BannerTone.ERROR,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                actionLabel = stringResource(R.string.banner_action_retry),
-                onAction = onRefresh
-            )
-        }
-    }
+    refreshErrorBanner(state.refreshError, onRefresh)
     content(state.value)
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
+}
+
+/** A refresh that failed over rows already shown: the rows stay, this says why and offers Retry. */
+fun LazyListScope.refreshErrorBanner(error: AppError?, onRetry: () -> Unit) {
+    if (error == null) return
+    item(key = "refresh-error", contentType = "banner") {
+        Banner(
+            message = error.message(),
+            tone = BannerTone.ERROR,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            actionLabel = stringResource(R.string.banner_action_retry),
+            onAction = onRetry
+        )
+    }
 }
 
 /** Stateful wrapper: collects a [ResourceViewModel] and keeps it fresh while the screen is visible. */
