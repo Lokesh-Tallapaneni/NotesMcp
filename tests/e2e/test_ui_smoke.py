@@ -1814,6 +1814,8 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/agents")
         page.get_by_text("Agent coordination (advanced)").click()
         page.get_by_label("Message every agent").wait_for()
+        # Not the group chat mode's name: this thread has no approval.
+        expect(page.get_by_role("heading", name="Broadcast to all agents")).to_be_visible()
         out["empty_hint"] = page.locator("#thread").inner_text()
         page.get_by_role("button", name="Send").click()
         out["blank"] = page.locator("#thread-err").inner_text()
