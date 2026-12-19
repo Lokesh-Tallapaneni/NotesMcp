@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android 8 to 11 an agent chat waiting more than an hour for an answer no longer crashes the app (the "no answer for 1 h 5 min" line used a Java call those versions lack); the Android lint check passes again.
 - **Fixed:** editing, archiving or restoring a record, or a live change to it, redraws only its fields: a comment being typed, the comment list and the chosen History tab stay, and leaving the page with an unsent comment asks first.
 - **Fixed:** Insights "Who changed things this week" counts every change of the last 7 days on the server (`changes_this_week` on `/queries/stats`) instead of only the newest 200, so a busy week no longer shows wrong agent, you, kept, waiting and undone figures; a source's own sync is no longer counted as yours.
 - **Fixed:** in Windows High Contrast (forced colours) the selected tab and segment, the J/K cursor row, and focus in menus, the date picker, Inbox and Review rows and the item title are marked with the system highlight colour instead of vanishing.

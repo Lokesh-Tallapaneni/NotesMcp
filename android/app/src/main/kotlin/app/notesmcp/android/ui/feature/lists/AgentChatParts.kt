@@ -23,9 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -290,15 +290,17 @@ private const val NO_ANSWER_TICK_MS = 30_000L
 @Composable
 private fun noAnswerText(post: ChatPost): String {
     val due = awaitsAnswer(post)
-    val now by produceState(Instant.now(), due) {
+    var now by remember { mutableStateOf(Instant.now()) }
+    LaunchedEffect(due) {
+        now = Instant.now()
         while (due) {
-            value = Instant.now()
             delay(NO_ANSWER_TICK_MS)
+            now = Instant.now()
         }
     }
     val waited = noAnswerFor(post, now) ?: return ""
     val hours = waited.toHours()
-    val minutes = waited.toMinutesPart()
+    val minutes = waited.minusHours(hours).toMinutes().toInt()
     return when {
         hours == 0L -> stringResource(R.string.agents_chat_no_answer_min, waited.toMinutes())
         minutes == 0 -> stringResource(R.string.agents_chat_no_answer_h, hours)

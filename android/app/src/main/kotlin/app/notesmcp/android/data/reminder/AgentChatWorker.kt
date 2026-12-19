@@ -11,7 +11,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.await
 import app.notesmcp.android.NotesApp
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.reminder.AgentChatNotices
@@ -61,7 +60,7 @@ class AgentChatScheduler(context: Context) {
      * again, appended after itself, so the checks form one chain and never pile up.
      */
     suspend fun soon() {
-        val waiting = manager.getWorkInfosForUniqueWork(SOON_NAME).await()
+        val waiting = manager.getWorkInfosForUniqueWorkFlow(SOON_NAME).first()
             .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
         if (waiting) return
         val request = OneTimeWorkRequestBuilder<AgentChatWorker>()
