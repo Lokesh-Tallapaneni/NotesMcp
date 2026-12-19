@@ -145,15 +145,18 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
 async def _references(
     agg: AggregatorService, reader: RecordReader, definition: RecordTypeDef, record: dict[str, Any]
 ) -> dict[str, list[dict[str, Any]]]:
-    found: dict[str, list[dict[str, Any]]] = {}
+    pointed: dict[str, list[str]] = {}
     for field in definition.fields:
-        if not is_reference(field):
-            continue
-        value = record["data"].get(field.name)
-        ids = value if isinstance(value, list) else [value]
+        if is_reference(field):
+            value = record["data"].get(field.name)
+            ids = value if isinstance(value, list) else [value]
+            pointed[field.name] = [i for i in ids if isinstance(i, str)]
+    await reader.prefetch([i for ids in pointed.values() for i in ids])
+    found: dict[str, list[dict[str, Any]]] = {}
+    for name, ids in pointed.items():
         entries = []
-        for target_id in [i for i in ids if isinstance(i, str)]:
-            target = await agg.cache.get_record(target_id)
+        for target_id in ids:
+            target = await reader.record(target_id)
             if target is None:
                 continue
             await reader.definition(target["type_id"])
@@ -165,7 +168,7 @@ async def _references(
                     "archived": bool(target["archived"]),
                 }
             )
-        found[field.name] = entries
+        found[name] = entries
     return found
 
 
@@ -182,6 +185,7 @@ async def _referenced_by(
             type_id=group["type_id"],
             field=group["field"],
         )
+        await reader.prefetch([row["record_id"] for row in rows])
         groups.append(
             {
                 "type": reader.type_names.get(group["type_id"], ""),
@@ -197,11 +201,15 @@ async def _referenced_by(
 
 
 async def _links(agg: AggregatorService, record_id: str) -> list[dict[str, str]]:
-    links = []
-    for link in await agg.cache.list_record_item_links(record_id):
-        item = await agg.cache.get_item_row(link["item_id"])
-        if item is not None:
-            links.append(
-                {"item_id": link["item_id"], "title": item["title"], "link_type": link["link_type"]}
-            )
-    return links
+    found = await agg.cache.list_record_item_links(record_id)
+    rows = await agg.cache.get_item_rows_by_ids([link["item_id"] for link in found])
+    titles = {str(row["id"]): str(row["title"]) for row in rows}
+    return [
+        {
+            "item_id": link["item_id"],
+            "title": titles[link["item_id"]],
+            "link_type": link["link_type"],
+        }
+        for link in found
+        if link["item_id"] in titles
+    ]
