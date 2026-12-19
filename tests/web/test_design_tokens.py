@@ -87,13 +87,9 @@ def test_radii_and_motion_match_the_board() -> None:
         "12px",
         "16px",
     )
-    assert (LIGHT["--t-fast"], LIGHT["--t-base"], LIGHT["--t-slow"], LIGHT["--t-hold"]) == (
-        "150ms",
-        "180ms",
-        "200ms",
-        "600ms",
-    )
-    assert LIGHT["--ease"] == LIGHT["--ease-out"] == "cubic-bezier(0.22, 1, 0.36, 1)"
+    assert (LIGHT["--t-fast"], LIGHT["--t-base"], LIGHT["--t-slow"]) == ("120ms", "180ms", "200ms")
+    assert LIGHT["--ease"] == "cubic-bezier(0.22, 1, 0.36, 1)"
+    assert "--ease-out" not in LIGHT and "--t-hold" not in LIGHT
 
 
 def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:

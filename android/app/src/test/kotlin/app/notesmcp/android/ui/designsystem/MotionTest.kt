@@ -10,14 +10,14 @@ import org.junit.Test
 
 class MotionTest {
     @Test
-    fun `the three durations are 120 180 and 240 and none passes the interaction limit`() {
-        assertEquals(listOf(120, 180, 240), listOf(Motion.FAST, Motion.BASE, Motion.SLOW))
+    fun `the three durations are 120 180 and 200 and none passes the interaction limit`() {
+        assertEquals(listOf(120, 180, 200), listOf(Motion.FAST, Motion.BASE, Motion.SLOW))
         assertTrue(listOf(Motion.FAST, Motion.BASE, Motion.SLOW).all { it <= Motion.MAX_INTERACTION })
     }
 
     @Test
     fun `there is one easing curve and it is the design's`() {
-        assertEquals(CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f), Motion.easing)
+        assertEquals(CubicBezierEasing(0.22f, 1f, 0.36f, 1f), Motion.easing)
     }
 
     @Test

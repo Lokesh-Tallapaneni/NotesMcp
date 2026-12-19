@@ -1198,13 +1198,13 @@
   --r-ctl: 8px;
   --r-panel: 12px;
   --r-dialog: 16px;
-  --t-fast: 150ms;
+  /* One motion system with Android's Motion and the JS timers (NM.TOAST_TIMING.exit, NM.ROW_EXIT_MS);
+     tests/web/test_motion_tokens.py pins all three. */
+  --t-fast: 120ms;
   --t-base: 180ms;
   --t-slow: 200ms;
-  --t-hold: 600ms;
   --t-stagger: 20ms;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --t-loop: 1400ms;
   --sidebar-w: 248px;
@@ -1974,7 +1974,7 @@ body.v3 .nums {
   font: var(--type-caption-strong);
   white-space: nowrap;
   pointer-events: none;
-  animation: rail-tip-in var(--t-fast) var(--ease-out);
+  animation: rail-tip-in var(--t-fast) var(--ease);
 }
 @keyframes rail-tip-in {
   from {
@@ -3640,7 +3640,7 @@ bdi {
 /* M-27: a chip or board card that cannot be moved nudges back */
 .cal-chip.spring,
 .board-card.spring {
-  animation: chip-spring var(--t-base) var(--ease-out);
+  animation: chip-spring var(--t-base) var(--ease);
 }
 @keyframes chip-spring {
   from {
@@ -3654,7 +3654,7 @@ bdi {
 }
 /* Rows enter and leave by fading (B5); reduced motion keeps the fade and drops the slide. */
 .row-in {
-  animation: row-in var(--t-base) var(--ease-out);
+  animation: row-in var(--t-base) var(--ease);
 }
 @keyframes row-in {
   from {
@@ -4124,7 +4124,7 @@ dialog::backdrop {
   background: var(--scrim);
 }
 dialog[open] {
-  animation: dialog-in var(--t-base) var(--ease-out);
+  animation: dialog-in var(--t-base) var(--ease);
 }
 @keyframes dialog-in {
   from {
@@ -4266,7 +4266,7 @@ body.v3 input[type="checkbox"][role="switch"]::after {
   border-radius: 50%;
   background: var(--surface);
   transform: none;
-  transition: transform var(--t-fast) var(--ease-out);
+  transition: transform var(--t-fast) var(--ease);
 }
 body.v3 input[type="checkbox"][role="switch"]:checked {
   background: var(--ink) padding-box;
@@ -4601,7 +4601,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 }
 
 /* --- motion (claudedocs/motion-audit.md) ----------------------------------------------------------
-   One set of tokens (--t-fast, --t-base, --ease-out). Transform and opacity only, so nothing around a
+   One set of tokens (--t-fast, --t-base, --ease). Transform and opacity only, so nothing around a
    moving element reflows. The sliding ink and thumb are placed by NM.ink in ds.js. */
 .tabs,
 .seg {
@@ -4615,7 +4615,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   height: 2px;
   background: var(--accent);
   transform-origin: left top;
-  transition: transform var(--t-base) var(--ease-out);
+  transition: transform var(--t-base) var(--ease);
   pointer-events: none;
 }
 .tabs.has-ink .tab[aria-selected="true"]::after {
@@ -4629,14 +4629,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   background: var(--surface);
   box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
   transform-origin: left top;
-  transition: transform var(--t-base) var(--ease-out);
+  transition: transform var(--t-base) var(--ease);
   pointer-events: none;
 }
 .seg button {
   position: relative;
   transition:
     color var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease-out);
+    transform var(--t-fast) var(--ease);
 }
 .seg.has-ink button[aria-pressed="true"] {
   background: none;
@@ -4644,7 +4644,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .tab {
   transition:
     color var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease-out);
+    transform var(--t-fast) var(--ease);
 }
 .tab:active,
 .seg button:active {
@@ -4654,7 +4654,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 /* A list that changes because another tab was chosen enters from that tab's side. */
 .swap-l,
 .swap-r {
-  animation: swap-in var(--t-fast) var(--ease-out);
+  animation: swap-in var(--t-fast) var(--ease);
 }
 .swap-l {
   --swap-from: -8px;
@@ -4679,7 +4679,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* Dialogs leave faster than they arrive (about two thirds of the way in). */
 dialog[open]::backdrop {
-  animation: backdrop-in var(--t-base) var(--ease-out);
+  animation: backdrop-in var(--t-base) var(--ease);
 }
 dialog.closing {
   animation: dialog-out var(--t-fast) var(--ease) forwards;
@@ -4707,7 +4707,7 @@ dialog.closing::backdrop {
 /* Menus grow from the edge they hang from. */
 .menu {
   transform-origin: top left;
-  animation: menu-in var(--t-fast) var(--ease-out);
+  animation: menu-in var(--t-fast) var(--ease);
 }
 .menu[data-side="top"] {
   transform-origin: bottom left;
@@ -4735,20 +4735,20 @@ dialog.closing::backdrop {
 .grow svg.chart rect {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  animation: grow-y var(--t-slow) var(--ease-out) calc(var(--i, 0) * var(--t-stagger)) both;
+  animation: grow-y var(--t-slow) var(--ease) calc(var(--i, 0) * var(--t-stagger)) both;
 }
 .grow svg.chart text {
-  animation: fade-in var(--t-fast) var(--ease-out) var(--t-slow) both;
+  animation: fade-in var(--t-fast) var(--ease) var(--t-slow) both;
 }
 .grow .bar-fill {
   transform-origin: 0 50%;
-  animation: grow-x var(--t-slow) var(--ease-out) calc(var(--i, 0) * var(--t-stagger) * 2) both;
+  animation: grow-x var(--t-slow) var(--ease) calc(var(--i, 0) * var(--t-stagger) * 2) both;
 }
 .fill-in {
-  animation: fade-in var(--t-fast) var(--ease-out);
+  animation: fade-in var(--t-fast) var(--ease);
 }
 body.v3 input[type="checkbox"].ticked:checked::after {
-  animation: tick-in var(--t-fast) var(--ease-out);
+  animation: tick-in var(--t-fast) var(--ease);
 }
 @keyframes grow-y {
   from {
@@ -6827,7 +6827,7 @@ body[data-page="item"] .viewer {
   flex-direction: column;
   background: var(--v-bg);
   color: var(--v-fg);
-  animation: v-in var(--t-base) var(--ease-out);
+  animation: v-in var(--t-base) var(--ease);
 }
 @keyframes v-in {
   from{opacity:0}
@@ -6841,7 +6841,7 @@ body[data-page="item"] .viewer.closing {
   to{opacity:0}
 }
 body[data-page="item"] .v-stage[data-anim] > :not(.v-nav) {
-  animation: var(--v-stage-anim,v-open) var(--t-base) var(--ease-out);
+  animation: var(--v-stage-anim,v-open) var(--t-base) var(--ease);
 }
 body[data-page="item"] .v-stage[data-anim="next"] {
   --v-stage-anim: v-next;
@@ -6926,7 +6926,7 @@ body[data-page="item"] .v-stage img {
   background: var(--surface);
   max-width: 100%;
   max-height: 100%;
-  transition: transform var(--t-fast) var(--ease-out);
+  transition: transform var(--t-fast) var(--ease);
   transform-origin: center;
 }
 body[data-page="item"] .v-file {

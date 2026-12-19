@@ -40,11 +40,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-private const val SHIMMER_MS = 1400
 private const val SHIMMER_LOW = 0.45f
 private val PROGRESS_HEIGHT = 6.dp
 
@@ -152,7 +152,7 @@ fun Skeleton(modifier: Modifier = Modifier, height: Dp = 16.dp) {
         rememberInfiniteTransition(label = "shimmer").animateFloat(
             initialValue = SHIMMER_LOW,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(SHIMMER_MS), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(Motion.SHIMMER_LOOP), RepeatMode.Reverse),
             label = "shimmerAlpha"
         ).value
     }

@@ -28,10 +28,12 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 object Motion {
     const val FAST = 120
     const val BASE = 180
-    const val SLOW = 240
+    const val SLOW = 200
     const val MAX_INTERACTION = 400
     const val SHIMMER_LOOP = 1400
-    val easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+
+    // The web's --ease; tests/web/test_motion_tokens.py keeps the two (and the durations) the same.
+    val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     /** Colour and opacity changes are feedback, not decoration, so they stay when animations are removed. */
     fun <T> feedback(millis: Int = FAST): FiniteAnimationSpec<T> = tween(millis, easing = easing)

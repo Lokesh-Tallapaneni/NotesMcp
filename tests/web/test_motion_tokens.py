@@ -38,7 +38,42 @@ def test_the_motion_tokens_exist() -> None:
         "--t-slow",
         "--t-loop",
         "--ease",
-        "--ease-out",
         "--ease-sheet",
     ):
         assert f"{token}:" in css
+
+
+ROOT = WEB.parents[2]
+MOTION_KT = (
+    ROOT / "android" / "app" / "src" / "main" / "kotlin" / "app" / "notesmcp" / "android"
+    / "ui" / "designsystem" / "tokens" / "Motion.kt"
+)
+
+
+def _css_ms(token: str) -> int:
+    css = (WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    match = re.search(rf"{token}:\s*(\d+)ms;", css)
+    assert match, token
+    return int(match.group(1))
+
+
+def _kotlin_const(name: str) -> int:
+    match = re.search(rf"const val {name} = (\d+)", MOTION_KT.read_text(encoding="utf-8"))
+    assert match, name
+    return int(match.group(1))
+
+
+def test_web_js_and_android_share_one_set_of_durations_and_one_curve() -> None:
+    """A JS timer that removes a node before its CSS fade ends cuts the fade off; Android drifting is the same bug."""
+    ds_js = (WEB / "static" / "ds.js").read_text(encoding="utf-8")
+    steps_js = (WEB / "static" / "liststeps.js").read_text(encoding="utf-8")
+    toast_exit = int(re.search(r"TOAST_TIMING = \{[^}]*exit: (\d+)", ds_js).group(1))
+    row_exit = int(re.search(r"NM\.ROW_EXIT_MS = (\d+);", steps_js).group(1))
+    assert toast_exit == row_exit == _css_ms("--t-fast") == _kotlin_const("FAST")
+    assert _css_ms("--t-base") == _kotlin_const("BASE")
+    assert _css_ms("--t-slow") == _kotlin_const("SLOW")
+    assert _css_ms("--t-loop") == _kotlin_const("SHIMMER_LOOP")
+    css = (WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    web_curve = re.search(r"--ease: cubic-bezier\(([^)]*)\);", css).group(1).replace(" ", "")
+    kt_curve = re.search(r"CubicBezierEasing\(([^)]*)\)", MOTION_KT.read_text(encoding="utf-8")).group(1)
+    assert web_curve == kt_curve.replace("f", "").replace(" ", "")
