@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
@@ -57,14 +58,21 @@ def safe_url(url: object) -> str:
     return ""
 
 
+# Highlighting costs about 5 ms per KB of code: past this a block is shown plain.
+_HIGHLIGHT_MAX_CHARS = 20_000
+# Past this length a body is rendered on a worker thread, so it cannot stall other requests.
+_INLINE_RENDER_MAX_CHARS = 4_000
+
+
 def _highlight(code: str, lang: str | None, attrs: object = None) -> str:
     """Render a code block with pygments highlighting.
 
     When a language IS declared, run pygments. When it isn't, DON'T call
     guess_lexer — it's CPU-heavy on large blocks and can loop on
-    pathological input. Plain <pre><code> is fine for unlanguaged code.
+    pathological input. Plain <pre><code> is fine for unlanguaged code,
+    and for a block too long to highlight quickly.
     """
-    if not lang:
+    if not lang or len(code) > _HIGHLIGHT_MAX_CHARS:
         return f"<pre><code>{escape(code)}</code></pre>"
     try:
         lexer = get_lexer_by_name(lang)
@@ -410,6 +418,21 @@ def render_markdown(
     if wikilinks is not None:
         _expand_wikilinks(tokens, wikilinks, create_missing=create_missing)
     return str(_MD.renderer.render(tokens, _MD.options, {}))
+
+
+async def render_markdown_off_loop(
+    text: str,
+    wikilinks: Mapping[str, Sequence[str]] | None = None,
+    *,
+    create_missing: bool = True,
+    numbers: Mapping[int, str] | None = None,
+) -> str:
+    """:func:`render_markdown`, on a worker thread when ``text`` is long (it is CPU-bound)."""
+    if len(text) <= _INLINE_RENDER_MAX_CHARS:
+        return render_markdown(text, wikilinks, create_missing=create_missing, numbers=numbers)
+    return await asyncio.to_thread(
+        render_markdown, text, wikilinks, create_missing=create_missing, numbers=numbers
+    )
 
 
 def task_lines(body: str) -> frozenset[int]:

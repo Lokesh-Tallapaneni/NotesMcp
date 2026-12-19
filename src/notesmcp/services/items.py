@@ -103,7 +103,7 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     import json
 
     from notesmcp.core.wikilinks import extract_wikilink_titles
-    from notesmcp.services.markdown import item_numbers_in, render_markdown
+    from notesmcp.services.markdown import item_numbers_in, render_markdown_off_loop
     from notesmcp.sources._remote_attachments import remote_attachments
 
     detail = await item_detail(svc, item_id)
@@ -166,7 +166,7 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
         out["repeat"] = remote_repeat(out["source"], provider)
     out["remote_attachments"] = remote_attachments(out["source"], provider)
     numbers = await svc.cache.find_item_ids_by_number(item_numbers_in(item.body))
-    out["rendered_body"] = render_markdown(item.body, wikilinks, numbers=numbers)
+    out["rendered_body"] = await render_markdown_off_loop(item.body, wikilinks, numbers=numbers)
     # The phone renders the body itself, so it gets the quoted numbers that are real items.
     out["item_refs"] = {f"#{n}": quoted for n, quoted in numbers.items()}
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)

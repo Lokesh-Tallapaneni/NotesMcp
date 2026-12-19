@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** a long note or chat message is turned into HTML on a worker thread, so it no longer holds up other requests, and a code block over 20,000 characters is shown without syntax colours (colouring a 256 KB block took about 1.4 s).
 - **Changed:** a Todoist sync with a stored sync token downloads only the tasks that changed; the whole task list is read on the first run, after a rejected token, and every six hours.
 - **Changed:** background syncs and scheduled jobs no longer wait for each other: a slow source sync or an update download no longer holds up webhook delivery, the purges or the other sources; a source still syncing is not started again, and a sync asked for meanwhile runs after it.
 - **Changed:** the Today page no longer reads every task finished since yesterday and every task back from snooze only to drop them; it reads the lists it shows, and only as many snooze returns as it lists.

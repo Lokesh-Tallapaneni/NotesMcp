@@ -25,7 +25,7 @@ from notesmcp.services.agent_chats import (
     message_status,
     unstarted_direct_agent,
 )
-from notesmcp.services.markdown import render_markdown
+from notesmcp.services.markdown import render_markdown_off_loop
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -408,7 +408,7 @@ class _PostReader:
             author_prefix=post.from_prefix,
             mine=not post.notice and await self.agents.is_owner(post.from_prefix),
             body=post.body,
-            rendered_body=render_markdown(post.body, links, create_missing=False),
+            rendered_body=await render_markdown_off_loop(post.body, links, create_missing=False),
             created_at=post.created_at,
             reply_to=post.reply_to,
             mentions=list(mentions) if isinstance(mentions, list) else [],
