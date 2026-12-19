@@ -29,9 +29,9 @@
   function freshness(list) {
     var several = list.length > 1;
     return list.filter(function (x) { return several || x.state !== "ok"; }).map(function (x) {
-      var words = NM.sourceState(x), tone = words.shape === "done" || words.shape === "open" ? "var(--positive)" : words.shape === "waiting" ? "var(--wait)" : "var(--signal)";
+      var words = NM.sourceState(x), tone = words.shape === "done" || words.shape === "open" ? "ok" : words.shape === "waiting" ? "wait" : "bad";
       var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
-      return '<span class="meta s-4676fd4"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (words.note ? " · " + NM.esc(words.note) : "") + age + "</span>";
+      return '<span class="meta s-4676fd4"><span aria-hidden="true" class="src-dot ' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (words.note ? " · " + NM.esc(words.note) : "") + age + "</span>";
     }).join("");
   }
   function hitInfo(i) { return (found && found.statuses && found.statuses[i.id]) || null; }

@@ -3541,6 +3541,28 @@ svg.chart text {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
+/* A pivot cell tinted by its share of the column (--heat, set per cell); overdue counts tint in the signal colour. */
+.heat-cell {
+  display: block;
+  padding: var(--sp-xs) var(--sp-sm);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--ink) var(--heat, 0%), transparent);
+}
+.heat-cell.over {
+  background: color-mix(in srgb, var(--signal) var(--heat, 0%), transparent);
+}
+.src-dot {
+  width: var(--sp-sm);
+  height: var(--sp-sm);
+  border-radius: 999px;
+  background: var(--signal);
+}
+.src-dot.ok {
+  background: var(--positive);
+}
+.src-dot.wait {
+  background: var(--wait);
+}
 .legend {
   display: flex;
   gap: 16px;

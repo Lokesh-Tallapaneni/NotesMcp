@@ -67,7 +67,7 @@
       };
       return "<tr><td>" + NM.esc(m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
-        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? open(c[0], '<span style="display:block;padding:4px 8px;border-radius:var(--r-sm);background:color-mix(in srgb,var(' + (c[0] === "overdue" ? "--signal" : "--ink") + ') ' + tint(c[0], n) + '%,transparent)">' + n + "</span>", n + " " + c[1].toLowerCase()) : '<span class="meta" aria-label="0">·</span>') + "</td>";
+        return '<td class="num">' + NM.cellLabel(c[1]) + (n ? open(c[0], '<span class="heat-cell' + (c[0] === "overdue" ? " over" : "") + '" style="--heat:' + tint(c[0], n) + '%">' + n + "</span>", n + " " + c[1].toLowerCase()) : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num">' + NM.cellLabel("Total") + open("total", "<b>" + m.total + "</b>", m.total + " open") + "</td></tr>";
     }).join("");
     return '<table class="grid grid-tight stack-grid"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +

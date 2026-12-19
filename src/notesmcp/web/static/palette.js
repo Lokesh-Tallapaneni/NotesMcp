@@ -68,7 +68,7 @@
       var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
       var body = NM.plainText(v.item.body, 180);
       preview.innerHTML = '<div class="meta">Preview</div><div class="s-f1a3baf">' + (v.item.is_task ? NM.status(v.status) : "") + '<b class="s-1444c6e">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p class="s-f4e719a">' + NM.esc(body) + "</p>" : "") +
-        '<dl class="meta s-c678d60"><dt>Source</dt><dd class="s-ff86846">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
+        '<dl class="meta s-c678d60"><dt>Source</dt><dd class="s-ff86846">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd class=\"s-ff86846\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd class=\"s-ff86846\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
     }
     function paint() {
       if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }

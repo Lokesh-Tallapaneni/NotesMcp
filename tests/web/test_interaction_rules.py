@@ -381,6 +381,19 @@ def _static_js() -> dict[str, str]:
     return {p.name: p.read_text(encoding="utf-8") for p in sorted((WEB / "static").glob("*.js"))}
 
 
+def test_inline_styles_in_scripts_carry_only_data() -> None:
+    """Script style attributes carry only measured widths, indents, zoom or custom properties."""
+    allowed = {"width", "padding-left", "transform"}
+    hits = [
+        f"{name}: {prop}"
+        for name, text in _static_js().items()
+        for attr in re.findall(r"style=\\?[\"']([^\"'\\]*)", text)
+        for prop in re.findall(r"(?:^|;)\s*([a-z-]+)\s*:", attr)
+        if prop not in allowed and not prop.startswith("--")
+    ]
+    assert hits == []
+
+
 def test_scripts_set_no_literal_font_size() -> None:
     """Sizes come from the --fs-* tokens in ds.css, never a px value in a script's markup."""
     literal = re.compile(r"font-size(:\s*\d+px|=[\"']\d)")
