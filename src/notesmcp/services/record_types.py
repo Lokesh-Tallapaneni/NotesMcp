@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, Literal, NoReturn, TypedDict
+from typing import Any, Literal, NoReturn, NotRequired, TypedDict
 
 from pydantic import BaseModel
 
@@ -491,42 +491,50 @@ async def require_type(agg: AggregatorService, project_id: str, type_name: str) 
     return _handle(row)
 
 
-async def describe_types(
-    agg: AggregatorService, project_id: str, type_name: str | None = None
-) -> dict[str, Any]:
-    """Level one lists the project's types briefly; naming a type returns its full definition."""
+class TypeSummary(TypedDict):
+    """A record type in the short form a project's list shows."""
+
+    name: str
+    purpose: str
+    records: int
+    points_to: list[str]
+    violations: NotRequired[int]
+
+
+class TypeSummaries(TypedDict):
+    types: list[TypeSummary]
+
+
+class TypeDetail(TypedDict):
+    """One record type in full: what a client reads before writing a record."""
+
+    id: str
+    name: str
+    purpose: str
+    version: int
+    mode: str
+    key_fields: list[str]
+    summary_fields: list[str]
+    shown_fields: list[str]
+    fields: list[dict[str, Any]]
+    filterable: dict[str, list[str]]
+    sortable: list[str]
+    records: int
+    violations: NotRequired[int]
+
+
+async def describe_types(agg: AggregatorService, project_id: str) -> TypeSummaries:
+    """The project's record types, each briefly: purpose, record count, types it points to."""
     await require_project(agg, project_id)
     counts = await agg.cache.count_records(project_id)
     broken = await agg.cache.count_violations(project_id)
-    if type_name is not None:
-        handle = await require_type(agg, project_id, type_name)
-        row, definition = handle.row, handle.definition
-        described: dict[str, Any] = {
-            "id": row["id"],
-            "name": row["name"],
-            "purpose": row["purpose"],
-            "version": row["version"],
-            "mode": row["mode"],
-            "key_fields": list(definition.key_fields),
-            "summary_fields": list(definition.summary_fields),
-            "shown_fields": list(definition.shown_fields()),
-            "fields": definition.to_json()["fields"],
-            "filterable": {
-                f.name: list(ops) for f in definition.fields if (ops := filter_operators(f))
-            },
-            "sortable": [f.name for f in definition.fields if is_sortable(f)],
-            "records": counts.get(row["id"], 0),
-        }
-        if broken.get(row["id"]):
-            described["violations"] = broken[row["id"]]
-        return described
     rows = await agg.cache.list_record_types(project_id)
     names = {r["name"].lower(): r["name"] for r in rows}
-    types = []
+    types: list[TypeSummary] = []
     for row in rows:
         definition = RecordTypeDef.from_json(row["schema"])
         targets = {names.get(t.lower(), t) for _, t in _references(definition.fields)}
-        entry: dict[str, Any] = {
+        entry: TypeSummary = {
             "name": row["name"],
             "purpose": row["purpose"],
             "records": counts.get(row["id"], 0),
@@ -536,3 +544,30 @@ async def describe_types(
             entry["violations"] = broken[row["id"]]
         types.append(entry)
     return {"types": types}
+
+
+async def describe_type(agg: AggregatorService, project_id: str, type_name: str) -> TypeDetail:
+    """One record type's full definition, by name."""
+    await require_project(agg, project_id)
+    handle = await require_type(agg, project_id, type_name)
+    row, definition = handle.row, handle.definition
+    described: TypeDetail = {
+        "id": row["id"],
+        "name": row["name"],
+        "purpose": row["purpose"],
+        "version": row["version"],
+        "mode": row["mode"],
+        "key_fields": list(definition.key_fields),
+        "summary_fields": list(definition.summary_fields),
+        "shown_fields": list(definition.shown_fields()),
+        "fields": definition.to_json()["fields"],
+        "filterable": {
+            f.name: list(ops) for f in definition.fields if (ops := filter_operators(f))
+        },
+        "sortable": [f.name for f in definition.fields if is_sortable(f)],
+        "records": (await agg.cache.count_records(project_id)).get(row["id"], 0),
+    }
+    violations = (await agg.cache.count_violations(project_id)).get(row["id"])
+    if violations:
+        described["violations"] = violations
+    return described

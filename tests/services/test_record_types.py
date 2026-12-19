@@ -166,7 +166,7 @@ async def test_describe_types_level_one_is_short(agg: AggregatorService) -> None
 async def test_describe_types_level_two_returns_one_type_only(agg: AggregatorService) -> None:
     project = await _project(agg)
     rows = await _define_jobs(agg, project)
-    described = await record_types.describe_types(agg, project, "job")
+    described = await record_types.describe_type(agg, project, "job")
     assert described["id"] == rows["Job"]["id"]
     assert described["name"] == "Job" and described["version"] == 1
     assert described["key_fields"] == ["company", "title"]
@@ -175,7 +175,7 @@ async def test_describe_types_level_two_returns_one_type_only(agg: AggregatorSer
     assert {f["name"] for f in described["fields"]} >= {"title", "company", "status"}
     assert "types" not in described
     with pytest.raises(NotFoundError):
-        await record_types.describe_types(agg, project, "Nope")
+        await record_types.describe_type(agg, project, "Nope")
 
 
 async def test_edit_type_breaking_change_needs_confirmation(agg: AggregatorService) -> None:

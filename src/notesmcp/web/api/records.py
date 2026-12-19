@@ -101,7 +101,8 @@ async def list_record_types(agg: Agg, project_id: str) -> RecordTypesResponse:
 )
 async def get_record_type(agg: Agg, project_id: str, type_name: str) -> RecordTypeDetailResponse:
     """One record type's full definition, by name."""
-    return RecordTypeDetailResponse(**await type_service.describe_types(agg, project_id, type_name))
+    described = await type_service.describe_type(agg, project_id, type_name)
+    return RecordTypeDetailResponse.model_validate(described)
 
 
 @search_router.get("")

@@ -125,7 +125,7 @@ async def test_describe_types_shows_the_violation_count_only_when_there_is_one(
     await _write(agg, project, {"n": -1})
     one = await record_types.describe_types(agg, project)
     assert one["types"][0]["violations"] == 1
-    assert (await record_types.describe_types(agg, project, "Loose"))["violations"] == 1
+    assert (await record_types.describe_type(agg, project, "Loose"))["violations"] == 1
 
 
 async def test_the_violation_list_is_empty_for_an_unknown_type(agg: AggregatorService) -> None:

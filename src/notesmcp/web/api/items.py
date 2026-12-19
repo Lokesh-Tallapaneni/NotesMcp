@@ -370,9 +370,9 @@ async def api_item_view(item_id: str, svc: Agg) -> ItemViewResponse:
     view = await item_view(svc, item_id)
     [shown] = await serialize_rows(svc, [view["item"]])
     relationships = serialize_relationships(view["relationships"], now=svc.local_day.now())
-    return ItemViewResponse(
-        **{**view, "item": shown, "relationships": relationships, "can": item_can(view["source"])}
-    )
+    can = item_can(view["source"])
+    shaped = {**view, "item": shown, "relationships": relationships, "can": can}
+    return ItemViewResponse.model_validate(shaped)
 
 
 __all__ = ["router", "routers", "ui_router", "ui_routers"]

@@ -151,7 +151,7 @@ async def test_record_types_keep_their_wire_format(world: World) -> None:
     page = {"items": brief["types"], "next_cursor": None, "limit": 3, "total": 3}
     assert answer == _json(page)
     _same_wire(RecordTypesResponse, page)
-    detail = await record_types.describe_types(world.agg, world.project, "Job")
+    detail = await record_types.describe_type(world.agg, world.project, "Job")
     _same_wire(RecordTypeDetailResponse, detail)
     overview = await record_pages.overview(world.agg)
     assert (await world.http.get(f"{UI_PREFIX}/record-types/overview")).json() == _json(overview)

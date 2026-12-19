@@ -374,7 +374,7 @@ async def test_a_type_without_summary_fields_lists_its_title_and_required_fields
     )
     found = await _find(agg, project, "Contact")
     assert found["items"] == [{"id": made["id"], "name": "Priya", "email": "priya@example.com"}]
-    described = await record_types.describe_types(agg, project, "Contact")
+    described = await record_types.describe_type(agg, project, "Contact")
     assert (described["summary_fields"], described["shown_fields"]) == ([], ["name", "email"])
 
 
