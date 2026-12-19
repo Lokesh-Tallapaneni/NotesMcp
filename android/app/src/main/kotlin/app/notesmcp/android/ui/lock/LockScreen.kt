@@ -7,14 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
@@ -65,21 +66,41 @@ fun LockScreen(
 
 @Composable
 private fun EnterPin(onCheckPin: suspend (String) -> PinCheck) {
-    var pin by rememberSaveable { mutableStateOf("") }
+    // In memory only: a lock secret never goes into the saved-state Bundle.
+    var pin by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<PinCheck?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AppText(stringResource(R.string.lock_pin_body), color = AppTheme.colors.ink2)
-    Column(Modifier.widthIn(max = Sizes.contentMaxWidth), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        PinField(pin, { pin = it }, stringResource(R.string.pin_label), error = result?.let { pinError(it) })
-        AppButton(stringResource(R.string.lock_unlock), {
+    val field = remember { FocusRequester() }
+    // The keyboard is up when the lock shows, so a PIN can be typed straight away.
+    LaunchedEffect(Unit) { field.requestFocus() }
+    val unlock = {
+        if (!busy && pin.isNotEmpty()) {
             scope.launch {
                 busy = true
                 result = onCheckPin(pin)
                 busy = false
                 pin = ""
             }
-        }, style = ButtonStyle.PRIMARY, enabled = !busy && pin.isNotEmpty(), loading = busy)
+        }
+    }
+    AppText(stringResource(R.string.lock_pin_body), color = AppTheme.colors.ink2)
+    Column(Modifier.widthIn(max = Sizes.contentMaxWidth), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        PinField(
+            pin,
+            { pin = it },
+            stringResource(R.string.pin_label),
+            error = result?.let { pinError(it) },
+            onDone = { unlock() },
+            focusRequester = field
+        )
+        AppButton(
+            stringResource(R.string.lock_unlock),
+            { unlock() },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy && pin.isNotEmpty(),
+            loading = busy
+        )
     }
 }
 

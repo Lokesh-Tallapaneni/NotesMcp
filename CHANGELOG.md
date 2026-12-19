@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** the Android app lock opens with the keyboard ready, Done on the keyboard unlocks (and saves a new PIN), TalkBack reads a wrong-PIN message, and a typed PIN is no longer kept in the app's saved state.
 - **Fixed:** on Android a toast such as "Completed: Pay rent" stays on the list where it happened and no longer shows again on the next list you open, and a running batch on one list no longer blocks swipes on another.
 - **Fixed:** a swipe's Snooze or Due "tomorrow" on Android counts from the app's clock, like the Snooze and Due sheets, instead of reading the device clock on its own.
 - **Fixed:** swiping a row on Android ticks once as it crosses the point where letting go will act, and the revealed action deepens in colour, so Complete and Snooze are never run by surprise. The drag itself only moves the row instead of rebuilding it on every frame.
