@@ -18,8 +18,12 @@ internal class ReadMarks(private val scope: CoroutineScope, private val mark: su
         }
         sending = true
         scope.launch {
-            mark()
-            sending = false
+            // Cleared however the mark ends, so a failed one never blocks every later mark.
+            try {
+                mark()
+            } finally {
+                sending = false
+            }
             if (again) {
                 again = false
                 request()

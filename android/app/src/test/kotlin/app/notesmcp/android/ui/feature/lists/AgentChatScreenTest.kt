@@ -239,6 +239,18 @@ class AgentChatScreenTest {
     }
 
     @Test
+    fun `a half typed message comes back after the app was stopped`() {
+        val saved = androidx.lifecycle.SavedStateHandle()
+        resource = FakeResource(view(emptyList()))
+        store = FakeStore(resource)
+        AgentChatViewModel(store, live, chat.id, now = {
+            at
+        }, savedState = saved).onEvent(ChatEvent.Typed("Check the "))
+        val again = AgentChatViewModel(store, live, chat.id, now = { at }, savedState = saved)
+        assertEquals("Check the ", again.state.value.draft)
+    }
+
+    @Test
     fun `an unread chat is marked read only while it is on show`() {
         val unread = view(emptyList()).let { it.copy(chat = it.chat.copy(unread = true)) }
         open(unread)

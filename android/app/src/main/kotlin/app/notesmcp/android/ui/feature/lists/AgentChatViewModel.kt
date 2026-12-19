@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.lists
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
@@ -17,12 +18,15 @@ import app.notesmcp.android.domain.model.TurnProgress
 import app.notesmcp.android.domain.model.TurnStep
 import app.notesmcp.android.domain.quickadd.AddedItem
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -141,6 +145,13 @@ data class AgentChatState(
         (posts + queued).firstOrNull { post -> post.id == id || post.recipients.any { it.messageId == id } }
 }
 
+private const val DRAFT_KEY = "draft"
+
+/** Writes the draft to [saved] as it changes, so a half-typed message survives the app being stopped. */
+private fun keepDraft(scope: CoroutineScope, state: StateFlow<AgentChatState>, saved: SavedStateHandle) {
+    scope.launch { state.map { it.draft }.distinctUntilChanged().collect { saved[DRAFT_KEY] = it } }
+}
+
 /** The busy mark of an action on the chat itself rather than on one post. */
 internal const val CHAT_BUSY = "chat"
 
@@ -231,11 +242,13 @@ class AgentChatViewModel(
     private val chatId: String,
     private val now: () -> Instant = Instant::now,
     private val saver: AnswerSaver? = null,
-    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() }
+    notes: NoteSuggester = NoteSuggester { _, _ -> emptyList() },
+    savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
-    private val draftNotes = DraftNotes(viewModelScope, notes, ::showNotes)
     private val resource = store.chatView(chatId)
-    private val mutableState = MutableStateFlow(AgentChatState())
+    private val mutableState = MutableStateFlow(AgentChatState(draft = savedState[DRAFT_KEY] ?: ""))
+    private val draftNotes =
+        DraftNotes(viewModelScope, notes) { found -> mutableState.update { it.copy(notes = found) } }
     val state: StateFlow<AgentChatState> = mutableState.asStateFlow()
     private var noticeIds = 0L
     private var shown = false
@@ -245,6 +258,7 @@ class AgentChatViewModel(
     private val reads = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     init {
+        keepDraft(viewModelScope, mutableState, savedState)
         viewModelScope.launch {
             reads.collect {
                 val error = resource.refresh().errorOrNull()
@@ -489,8 +503,6 @@ class AgentChatViewModel(
         if (shown && state.value.chat?.unread == true) readMarks.request()
     }
 
-    private fun showNotes(found: List<NoteSuggestion>) = mutableState.update { it.copy(notes = found) }
-
     private fun save(post: ChatPost, asTask: Boolean) {
         val saver = saver ?: return
         viewModelScope.launch {
@@ -501,13 +513,11 @@ class AgentChatViewModel(
         }
     }
 
-    private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) {
+    private fun notice(kind: ChatNotice.Kind, vararg words: String, undo: (() -> Unit)? = null) =
         mutableState.update { it.copy(notice = ChatNotice(++noticeIds, kind, words.toList(), undo)) }
-    }
 
-    private fun fail(error: AppError) {
+    private fun fail(error: AppError) =
         mutableState.update { it.copy(notice = ChatNotice(++noticeIds, ChatNotice.Kind.FAILED, error = error)) }
-    }
 }
 
 /** The message a held or queued post stands for (one recipient each). */

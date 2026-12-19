@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -160,21 +161,60 @@ internal fun archivedHere(notice: CatalogNotice?, chatId: String, seenOnArrival:
 
 /** What is open over the chat: a sheet or a dialog. */
 private sealed interface ChatOverlay {
-    data object Mode : ChatOverlay
+    /** The name it is kept under across rotation. */
+    val saveTag: String
 
-    data object More : ChatOverlay
+    data object Mode : ChatOverlay {
+        override val saveTag get() = "mode"
+    }
 
-    data object Rename : ChatOverlay
+    data object More : ChatOverlay {
+        override val saveTag get() = "more"
+    }
 
-    data class EditHeld(val post: ChatPost) : ChatOverlay
+    data object Rename : ChatOverlay {
+        override val saveTag get() = "rename"
+    }
 
-    data class Decline(val post: ChatPost) : ChatOverlay
+    /** An overlay about one post, kept across rotation by the post's id. */
+    sealed interface OnPost : ChatOverlay {
+        val post: ChatPost
+    }
 
-    data class EditQueued(val post: ChatPost) : ChatOverlay
+    data class EditHeld(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "held"
+    }
+
+    data class Decline(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "decline"
+    }
+
+    data class EditQueued(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "queued"
+    }
 
     /** What a long press on a post offers: Reply, and for an agent's answer, keeping it as a note or task. */
-    data class PostMenu(val post: ChatPost) : ChatOverlay
+    data class PostMenu(override val post: ChatPost) : OnPost {
+        override val saveTag get() = "menu"
+    }
 }
+
+private val PLAIN_OVERLAYS = listOf(ChatOverlay.Mode, ChatOverlay.More, ChatOverlay.Rename).associateBy { it.saveTag }
+private val POST_OVERLAYS: Map<String, (ChatPost) -> ChatOverlay> = mapOf(
+    "held" to ChatOverlay::EditHeld,
+    "decline" to ChatOverlay::Decline,
+    "queued" to ChatOverlay::EditQueued,
+    "menu" to ChatOverlay::PostMenu
+)
+
+/** Keeps the open sheet across rotation: its kind and post id, the post found again in the chat on return. */
+private fun overlaySaver(postOf: (String) -> ChatPost?) = Saver<ChatOverlay?, List<String>>(
+    save = { overlay -> overlay?.let { listOfNotNull(it.saveTag, (it as? ChatOverlay.OnPost)?.post?.id) } },
+    restore = { saved ->
+        val tag = saved.first()
+        PLAIN_OVERLAYS[tag] ?: saved.getOrNull(1)?.let(postOf)?.let { post -> POST_OVERLAYS[tag]?.invoke(post) }
+    }
+)
 
 @Composable
 internal fun AgentChatScreen(
@@ -184,7 +224,7 @@ internal fun AgentChatScreen(
     onBack: () -> Unit,
     focusPost: String? = null
 ) {
-    var overlay by remember { mutableStateOf<ChatOverlay?>(null) }
+    var overlay by rememberSaveable(stateSaver = overlaySaver(state::postOf)) { mutableStateOf<ChatOverlay?>(null) }
     val chat = state.chat
     Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize().imePadding()) {
         ChatHeader(state, onBack) { overlay = it }

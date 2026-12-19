@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** in an Android agent chat, a half-typed message survives the app being stopped in the background, an open sheet stays open when the phone turns, and a failed read mark no longer leaves unread dots until the chat is reopened.
 - **Fixed:** Android's picture viewer cannot be dragged off screen, zooms in and back with a double tap, and a download of unknown size shows a moving bar instead of one stuck at 0%.
 - **Fixed:** the Android Today widget has its own themed background, says "+N more" when more tasks need you than it lists, and says when you are signed out; where the home screen cannot add it from Settings, Settings tells you how to add it yourself.
 - **Fixed:** on Android, finding a record for a reference field waits until you pause typing, always shows the answer to the latest text, and says when it cannot reach the server instead of "No match".

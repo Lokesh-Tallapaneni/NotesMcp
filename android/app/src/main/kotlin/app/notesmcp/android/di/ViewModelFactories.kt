@@ -144,7 +144,8 @@ fun AppContainer.agentChatFactory(chatId: String): ViewModelProvider.Factory = v
             saver = AnswerSaver(outbox.repository) { connectivity.state.value == ConnectionState.ONLINE },
             notes = NoteSuggester { text, limit ->
                 searchRepository.savedTitles(text, limit).map { NoteSuggestion(it.title, it.isTask) }
-            }
+            },
+            savedState = createSavedStateHandle()
         )
     }
 }
