@@ -22,6 +22,7 @@ val LocalSwipeConfig = compositionLocalOf { SwipeConfig(SwipeAction.DEFAULT_STAR
 fun SwipeableTaskRow(
     enabled: Boolean,
     run: (ItemAction) -> Unit,
+    dueAt: String? = null,
     content: @Composable () -> Unit
 ) {
     val config = LocalSwipeConfig.current
@@ -30,6 +31,6 @@ fun SwipeableTaskRow(
         startAction = config.start,
         endAction = config.end,
         enabled = enabled,
-        onSwipe = { action -> action.toItemAction(Instant.now(), zone)?.let(run) }
+        onSwipe = { action -> action.toItemAction(Instant.now(), zone, dueAt)?.let(run) }
     ) { content() }
 }

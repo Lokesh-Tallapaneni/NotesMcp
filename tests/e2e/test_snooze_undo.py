@@ -55,7 +55,8 @@ def _today(seeded: Seeded, item_id: str) -> dict[str, Any]:
         )
         page.goto(f"{seeded.base_url}/today")
         row = page.locator(".row", has_text="Overdue S01").first
-        row.get_by_role("button", name="Snooze").click()
+        row.get_by_role("button", name="Hide…").click()
+        out["menu"] = page.locator("#snooze-menu").get_attribute("aria-label")
         _choose_tomorrow(page)
         page.wait_for_selector(".toast.show")
         out["snoozed"] = _view(page, item_id)["snoozed_until"] is not None
@@ -74,6 +75,7 @@ async def test_s01_today_undo_brings_the_task_back_at_once(seeded: Seeded) -> No
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today(seeded, str(item.id)))
     assert out["snoozed"] is True and out["after_undo"] is None
+    assert out["menu"] == "Hide until"  # it stays overdue, so the menu says so
     assert out["calls"] == [f"/items/{item.id}/snooze", f"/items/{item.id}/unsnooze"], out["calls"]
 
 

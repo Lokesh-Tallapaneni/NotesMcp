@@ -32,6 +32,7 @@ import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.buzzes
@@ -47,6 +48,9 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.labelRes
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
  * The selection belongs to the rows in view: it is dropped when [key] (what decides which rows are shown) changes
@@ -330,6 +334,17 @@ private fun countedText(notice: BatchNotice.Done): String {
     }
 }
 
+/** "Due today" and "Due tomorrow" say the day, as the web's row buttons do; any other day is "Due date set". */
+private fun dueSetText(due: String, zone: ZoneId): Int {
+    val day = OffsetDateTime.parse(due).atZoneSameInstant(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    return when (day) {
+        today -> R.string.toast_due_today
+        today.plusDays(1) -> R.string.toast_due_tomorrow
+        else -> R.string.toast_due_set
+    }
+}
+
 /**
  * Changes made from a list name the item, as the web does ("Due date set: Pay rent"); the item page keeps its short
  * wording for them, since the item is already on screen there.
@@ -338,7 +353,13 @@ private fun countedText(notice: BatchNotice.Done): String {
 private fun listText(action: ItemAction, target: String?, title: String): String? = when {
     action is ItemAction.MoveToProject && action.projectId == null -> stringResource(R.string.toast_moved_out, title)
     action is ItemAction.MoveToProject && target != null -> stringResource(R.string.toast_moved_to, target, title)
-    action is ItemAction.SetDue -> stringResource(R.string.toast_due_set, title)
+    action is ItemAction.SetDue -> stringResource(
+        dueSetText(
+            action.due,
+            LocalServerZone.current ?: ZoneId.systemDefault()
+        ),
+        title
+    )
     action is ItemAction.ClearDue -> stringResource(R.string.toast_due_cleared, title)
     else -> null
 }

@@ -54,7 +54,7 @@ fun SelectableTaskRow(
     val selecting = selection?.state?.selecting == true
     val actable = selectable && !selecting && selection?.state?.busy != true
     val run = { action: ItemAction -> selection?.onEvent(BatchEvent.RunOn(id, action, task.title)) }
-    SwipeableTaskRow(enabled = actable, run = { run(it) }) {
+    SwipeableTaskRow(enabled = actable, run = { run(it) }, dueAt = task.dueAt) {
         ListRow(
             task.toRowContent(showTags = showTags, showDue = showDue, showProject = showProject),
             onClick = { if (selectable && selecting) selection?.onEvent(BatchEvent.Toggle(id)) else onOpen(id) },

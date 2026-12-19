@@ -39,6 +39,7 @@ fun SwipeAction.label(): String = stringResource(
         SwipeAction.NONE -> R.string.swipe_none
         SwipeAction.COMPLETE -> R.string.swipe_complete
         SwipeAction.SNOOZE_TOMORROW -> R.string.swipe_snooze_tomorrow
+        SwipeAction.DUE_TOMORROW -> R.string.swipe_due_tomorrow
         SwipeAction.ARCHIVE -> R.string.swipe_archive
     }
 )

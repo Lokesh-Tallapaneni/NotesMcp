@@ -369,7 +369,7 @@ private fun TaskListRow(
     val selectable = batch.canWrite && !isLocalRef(task.id)
     val actable = selectable && !batch.selecting && !batch.busy
     val run = { action: ItemAction -> onBatch(BatchEvent.RunOn(task.id, action, task.title)) }
-    SwipeableTaskRow(enabled = actable, run = run) {
+    SwipeableTaskRow(enabled = actable, run = run, dueAt = task.dueAt) {
         FlatListRow(
             task.toRowContent(),
             onClick = {

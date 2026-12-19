@@ -1,10 +1,10 @@
 # ruff: noqa: F811
-"""E5 in a browser: the status circle completes; Snooze shows on hover or focus (design E05)."""
+"""E5 in a browser: the status circle completes; row actions show on hover or focus (E05)."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -26,14 +26,14 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         row = page.locator("#act .row", has_text="Circle one").first
         expect(row).to_be_visible()
         out["text_buttons"] = [b.inner_text() for b in row.locator("button").all()]
-        snooze = row.get_by_role("button", name="Snooze")
+        snooze = row.get_by_role("button", name="Hide…")
         out["opacity_rest"] = snooze.evaluate("e => getComputedStyle(e.parentElement).opacity")
         row.hover()
         page.wait_for_timeout(250)
         out["opacity_hover"] = snooze.evaluate("e => getComputedStyle(e.parentElement).opacity")
         page.mouse.move(0, 0)
         page.wait_for_timeout(250)
-        # keyboard: circle, title link, then Snooze, Snooze shows on focus
+        # keyboard: circle, title link, then the first action, which shows on focus
         row.get_by_role("button", name="Complete").focus()
         page.keyboard.press("Tab")
         page.keyboard.press("Tab")
@@ -58,9 +58,10 @@ async def test_s01_circle_completes_and_snooze_appears_on_hover_or_focus(seeded:
             title=title, is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
         )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
-    assert out["text_buttons"] == ["", "Snooze"]  # the circle has no text, only Snooze does
+    # The circle has no text; an overdue task can move to a new day, or be hidden until one.
+    assert out["text_buttons"] == ["", "Tomorrow", "Date…", "Hide…"]
     assert out["opacity_rest"] == "0" and out["opacity_hover"] == "1"
-    assert out["focused"] == "Snooze" and out["opacity_focus"] == "1"
+    assert out["focused"] == "Tomorrow" and out["opacity_focus"] == "1"
     assert out["gone"] == 0
 
 
@@ -135,3 +136,48 @@ async def test_a_capture_shows_first_and_show_more_shows_all_it_says(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _capture_and_more(seeded))
     assert out["first"] == "Call the plumber"
     assert out["added"] == out["promised"]
+
+
+def _move(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Late report").first
+        expect(row).to_be_visible()
+        out["planned_buttons"] = [
+            b.inner_text()
+            for b in page.locator(".row", has_text="On time").first.locator("button").all()
+        ]
+        row.hover()
+        row.get_by_role("button", name="Tomorrow").click()
+        toast = page.locator(".toast.show", has_text="Due tomorrow: Late report")
+        expect(toast).to_be_visible()
+        expect(page.locator("#act .row", has_text="Late report")).to_have_count(0)
+        out["moved"] = page.evaluate(
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item",
+            item_id,
+        )
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#act .row", has_text="Late report")).to_have_count(1)
+        out["undone"] = page.evaluate(
+            "async (id) => (await (await fetch('/api/ui/items/' + id + '/view')).json()).item",
+            item_id,
+        )
+        browser.close()
+    return out
+
+
+async def test_an_overdue_task_moves_to_tomorrow_keeping_its_time(seeded: Seeded) -> None:
+    day = seeded.svc.local_day
+    today = day.now().date()
+    due = datetime.combine(today - timedelta(days=2), time(15, 30), tzinfo=day.zone)
+    late = await seeded.svc.add_item(title="Late report", is_task=True, due_at=due)
+    later = datetime.combine(today, time(23, 0), tzinfo=day.zone)
+    await seeded.svc.add_item(title="On time", is_task=True, due_at=later)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _move(seeded, late.id))
+    moved = datetime.fromisoformat(out["moved"]["due_at"]).astimezone(day.zone)
+    assert (moved.date(), moved.time()) == (today + timedelta(days=1), time(15, 30))
+    assert datetime.fromisoformat(out["undone"]["due_at"]) == due
+    assert out["planned_buttons"] == ["", "Snooze"]  # a task that is not late is only snoozed

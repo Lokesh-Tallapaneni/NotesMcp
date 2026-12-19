@@ -14,8 +14,11 @@
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     // No tags on Today: the due text and the project are what order the day.
-    // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
-    var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + NM.esc(t.id) + '">Snooze</button></div>' : "";
+    // The circle completes the task; the rest show on hover or focus (always on touch screens). An overdue task can
+    // be moved to a new day, which ends its overdue; Snooze only hides it until then.
+    var id = NM.esc(t.id), late = t.status === "overdue";
+    var move = late ? '<button class="btn quiet" data-act="tomorrow" data-id="' + id + '">Tomorrow</button><button class="btn quiet" data-act="date" data-id="' + id + '">Date…</button>' : "";
+    var btns = actions ? '<div class="row-actions">' + move + '<button class="btn quiet" data-act="snooze" data-id="' + id + '">' + (late ? "Hide…" : "Snooze") + "</button></div>" : "";
     var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + NM.esc(t.id) + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.completeGlyph(t.status) + "</button>" : NM.status(t.status);
     return (
       '<div class="row" data-key="' + NM.esc(t.id) + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
@@ -184,8 +187,13 @@
     var b = e.target.closest("[data-act]");
     if (!b) return;
     var id = b.getAttribute("data-id"), kind = b.getAttribute("data-act");
+    if (kind === "tomorrow") { moveDue(id, NM.addDays(NM.todayKey(), 1), b); return; }
+    if (kind === "date") {
+      NM.pickDate(b, { label: "Due date", clearable: false, min: NM.todayKey() }).then(function (c) { if (c && c.date) moveDue(id, c.date, b); });
+      return;
+    }
     if (kind === "snooze") {
-      NM.pickSnooze(b).then(function (c) {
+      NM.pickSnooze(b, b.textContent === "Hide…" ? "Hide until" : "Snooze until").then(function (c) {
         if (!c) return;
         snoozeTask(id, c.until);
       });
@@ -194,11 +202,24 @@
     complete(id, b);
   });
 
-  /* The title of a task on the page, so its toast can name it. */
-  function titleOf(id) {
-    if (!lastData) return "";
-    var hit = lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0];
-    return hit ? hit.title : "";
+  /* A task on the page, so its toast can name it. */
+  function taskOf(id) {
+    if (!lastData) return null;
+    return lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0] || null;
+  }
+  function titleOf(id) { var t = taskOf(id); return t ? t.title : ""; }
+
+  /* A new day for one task keeps its time of day (NM.dueOnDay); Undo puts the old due date back. */
+  function moveDue(id, key, b) {
+    var t = taskOf(id), was = t ? t.due_at : null;
+    b.disabled = true;
+    NM.server.items.edit(id, { due: NM.dueOnDay(key, was) }).then(function () {
+      var when = key === NM.addDays(NM.todayKey(), 1) ? "tomorrow" : NM.day(NM.atInZone(key, 12, 0).toISOString());
+      NM.toast("Due " + when + (t ? ": " + NM.plainTitle(t.title) : ""), function () {
+        NM.server.items.edit(id, { due: was }).then(function () { load(); NM.refreshNav(); }, NM.showError);
+      });
+      load(); NM.refreshNav();
+    }).catch(function (err) { b.disabled = false; NM.reportError(err, function () { moveDue(id, key, b); }); });
   }
 
   function snoozeTask(id, until) {

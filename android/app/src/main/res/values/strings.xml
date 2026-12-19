@@ -999,6 +999,8 @@
     <string name="toast_moved_to">Moved to %1$s: %2$s</string>
     <string name="toast_moved_out">Removed from its project: %1$s</string>
     <string name="toast_due_set">Due date set: %1$s</string>
+    <string name="toast_due_today">Due today: %1$s</string>
+    <string name="toast_due_tomorrow">Due tomorrow: %1$s</string>
     <string name="toast_due_cleared">Due date cleared: %1$s</string>
     <plurals name="batch_moved">
         <item quantity="one">Moved %1$d item to %2$s</item>
@@ -1361,6 +1363,7 @@
     <string name="swipe_none">Nothing</string>
     <string name="swipe_complete">Complete</string>
     <string name="swipe_snooze_tomorrow">Snooze until tomorrow</string>
+    <string name="swipe_due_tomorrow">Due tomorrow</string>
     <string name="swipe_archive">Archive</string>
     <string name="settings_swipe">Swipe actions</string>
     <string name="settings_swipe_hint">Swipe a task in a list. The toast that follows has Undo. TalkBack lists the same actions on each row.</string>

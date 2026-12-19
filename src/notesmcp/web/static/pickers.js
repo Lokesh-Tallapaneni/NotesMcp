@@ -106,13 +106,14 @@
   };
   NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + NM.clockIn(until); };
   /* Open the menu under ``anchor``; resolves with {until: Date} or null when dismissed. */
-  NM.pickSnooze = function (anchor) {
+  NM.pickSnooze = function (anchor, label) {
+    label = label || "Snooze until";
     return new Promise(function (resolve) {
       var old = document.getElementById("snooze-menu");
       if (old) old.remove();
       var menu = document.createElement("div");
-      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Snooze until");
-      menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
+      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", label);
+      menu.innerHTML = '<div class="menu-head">' + label + "</div>" + NM.snoozeChoices().map(function (c, i) {
         return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
       }).join("") + '<div class="menu-sep"></div><button type="button" role="menuitem" class="menu-item" data-snooze-pick><span>Pick a date…</span></button>';
       var choices = NM.snoozeChoices();
@@ -126,7 +127,7 @@
         // Any other day is the shared date picker (typed words too), at 08:30 as Tomorrow and Next week are.
         if (e.target.closest("[data-snooze-pick]")) {
           stop(true);
-          NM.pickDate(anchor, { label: "Snooze until", clearable: false, min: NM.todayKey() }).then(function (c) {
+          NM.pickDate(anchor, { label: label, clearable: false, min: NM.todayKey() }).then(function (c) {
             resolve(c && c.date ? { until: NM.atInZone(c.date, 8, 30) } : null);
           });
           return;

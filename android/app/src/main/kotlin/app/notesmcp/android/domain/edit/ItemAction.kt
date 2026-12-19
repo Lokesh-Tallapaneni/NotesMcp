@@ -39,7 +39,8 @@ sealed interface ItemAction {
     /** A title and a body changed together; they go in one request so neither edit is lost. */
     data class EditTitleAndBody(val title: String, val body: String, val expectedUpdatedAt: String?) : ItemAction
 
-    data class SetDue(val due: String) : ItemAction
+    /** [undo] puts the previous due date back, when the caller knew it. */
+    data class SetDue(val due: String, val undo: ItemAction? = null) : ItemAction
 
     /**
      * Ticks or unticks the checkbox on the body's 0-based [line] of the note as read at [expectedUpdatedAt]; a line

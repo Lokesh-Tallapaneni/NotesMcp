@@ -8,6 +8,7 @@ fun ItemAction.inverse(): ItemAction? = when (this) {
     is ItemAction.Complete -> ItemAction.Reopen
     ItemAction.Reopen -> ItemAction.Complete()
     is ItemAction.Snooze -> ItemAction.Unsnooze
+    is ItemAction.SetDue -> undo
     ItemAction.Archive -> ItemAction.Restore
     ItemAction.Restore -> ItemAction.Archive
     ItemAction.Pin -> ItemAction.Unpin

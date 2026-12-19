@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** an overdue task on Today has Tomorrow and Date… beside its snooze, which move its due date (keeping the time of day, with Undo) so it stops being overdue; its snooze menu now reads "Hide until". Android adds a "Due tomorrow" swipe choice, and a due change from a list says "Due today" or "Due tomorrow" as the web does.
 - **Changed:** the fade-in after a loading skeleton watches only the box around a skeleton, and only until it is replaced, instead of every change on every page.
 - **Fixed:** shared dialogs (agents, chats, key revoke and limits, uninstall, webhooks, new conversation) are named by the heading they show, so a screen reader says "Delete Planner?" instead of a fixed "Agent".
 - **Changed:** a project's view (`/api/ui/projects/{id}/view`) also answers the project's `path` (its parents, outermost first) and its active sub-projects as `children`, so the project page no longer reads every project on each refresh. Its open tasks are drawn a hundred at a time with Show more.
