@@ -118,7 +118,6 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
         "external_url": "",
         "external_id": "",
         "source": "local",
-        "meta": {},
         "last_changed": detail.last_changed,
         "links": {"outgoing": [], "incoming": []},
         "days_overdue": days_overdue(row, now),
@@ -134,12 +133,15 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     wikilinks = await svc.resolve_titles(
         await asyncio.to_thread(extract_wikilink_titles, item.body)
     )
+    # The source's own record stays on the server, as in an export: only what is read from it
+    # (a repeat rule, attachments) is answered.
+    provider: dict[str, Any] = {}
     if raw.get("raw_payload"):
         try:
             parsed = json.loads(str(raw["raw_payload"]))
-            out["meta"] = parsed if isinstance(parsed, dict) else {}
+            provider = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
-            out["meta"] = {}
+            provider = {}
     relationships = detail.relationships
     waiting = len(relationships.waits_on)
     out["relationships"] = relationships
@@ -161,8 +163,8 @@ async def item_view(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     author = (await svc.cache.get_creators_by_ids([item_id])).get(item_id)
     out["created_by"] = author
     if out["repeat"] is None:
-        out["repeat"] = remote_repeat(out["source"], out.get("meta") or {})
-    out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
+        out["repeat"] = remote_repeat(out["source"], provider)
+    out["remote_attachments"] = remote_attachments(out["source"], provider)
     numbers = await svc.cache.find_item_ids_by_number(item_numbers_in(item.body))
     out["rendered_body"] = render_markdown(item.body, wikilinks, numbers=numbers)
     # The phone renders the body itself, so it gets the quoted numbers that are real items.

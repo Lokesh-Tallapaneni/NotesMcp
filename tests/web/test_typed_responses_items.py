@@ -23,7 +23,6 @@ VIEW = {
     "external_url",
     "external_id",
     "source",
-    "meta",
     "last_changed",
     "links",
     "relationships",

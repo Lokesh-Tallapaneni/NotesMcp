@@ -95,6 +95,11 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/settings/api-keys/current": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/settings/api-keys/{prefix}": {
    "params": [
     "path:prefix*"
@@ -291,7 +296,6 @@
     "last_changed",
     "links",
     "mentioned_in",
-    "meta",
     "placeholder",
     "plan",
     "priority",
@@ -650,7 +654,9 @@
     "query:days",
     "query:item_id",
     "query:limit",
-    "query:review"
+    "query:op",
+    "query:review",
+    "query:who"
    ],
    "body": [],
    "response": [
@@ -1015,6 +1021,7 @@
    "response": [
     "by_project",
     "by_source",
+    "changes_this_week",
     "created_per_day",
     "done_per_day",
     "done_unreviewed",
@@ -1178,7 +1185,8 @@
    "params": [],
    "body": [],
    "response": [
-    "clients"
+    "clients",
+    "group_choices"
    ]
   },
   "GET /api/v1/settings/database": {
@@ -1529,6 +1537,11 @@
    "response": []
   },
   "GET /setup": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "GET /setup/later": {
    "params": [],
    "body": [],
    "response": []

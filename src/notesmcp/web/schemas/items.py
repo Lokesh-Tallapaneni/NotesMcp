@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import ConfigDict, Field
 
 from notesmcp.web.schemas._base import IsoDatetime, IsoDatetimeOpt, WireModel
@@ -214,8 +212,6 @@ class ItemViewResponse(WireModel):
     external_url: str
     external_id: str
     source: str
-    # The source's own record of the item (free-form, differs per source).
-    meta: dict[str, Any]
     last_changed: LastChangeResponse | None
     links: ItemViewLinksResponse
     relationships: RelationshipsResponse

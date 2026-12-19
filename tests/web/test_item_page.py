@@ -200,6 +200,8 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
     )
     view = client.get("/api/ui/items/01AZURE00000000000000000A/view").json()
     assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
+    # Read from the source's record, which stays on the server, as in an export.
+    assert "meta" not in view and "AttachedFile" not in json.dumps(view)
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
     assert client.get(f"/api/ui/items/{plain}/view").json()["remote_attachments"] == []
 
