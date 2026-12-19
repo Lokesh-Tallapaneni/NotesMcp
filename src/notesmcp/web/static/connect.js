@@ -187,6 +187,8 @@
     load: welcome ? fetchWelcome : fetchConnect,
     render: welcome ? paintWelcome : paintConnect,
     failed: fail,
+    // A live refresh would redraw the sign-in form and lose what was typed (say, while fetching a token in another tab).
+    when: function () { return welcome || stage !== "signin"; },
   });
   var load = refresh.load;
   // The wizard's steps reload through the wrapper too, so an older answer can never draw over a newer one.

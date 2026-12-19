@@ -135,6 +135,30 @@ async def test_the_wizard_walks_choose_sign_in_check_and_first_sync(unlocked: Se
     assert unlocked.saved and unlocked.saved[0][0] == "todoist"
 
 
+def _refresh_while_signing_in(server: Server) -> dict[str, object]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        _sign_in(page, server)
+        page.locator("[data-pick=todoist]").click()
+        box = page.locator("#connect-form input[name]").first
+        box.fill("typed before switching tabs")
+        # What a live refresh does on a timer tick, a server change or a return to the tab.
+        page.evaluate("document.dispatchEvent(new Event('nm:changed'))")
+        page.wait_for_timeout(800)
+        out = {"value": box.input_value(), "form": page.locator("#connect-form").count()}
+        page.get_by_role("button", name="Back").click()
+        page.locator("[data-pick=todoist]").wait_for()
+        out["back_to_choose"] = True
+        browser.close()
+    return out
+
+
+async def test_a_live_refresh_keeps_what_was_typed_in_the_sign_in_form(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _refresh_while_signing_in(unlocked))
+    assert out == {"value": "typed before switching tabs", "form": 1, "back_to_choose": True}
+
+
 async def test_bad_credentials_stay_on_sign_in_with_an_error(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk(unlocked, "bad"))
     assert out["checked"] is False
