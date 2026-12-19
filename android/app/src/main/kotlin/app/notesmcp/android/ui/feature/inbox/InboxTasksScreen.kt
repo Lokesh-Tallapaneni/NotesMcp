@@ -3,14 +3,12 @@ package app.notesmcp.android.ui.feature.inbox
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.InboxTasks
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalQuickAdd
@@ -24,7 +22,6 @@ import app.notesmcp.android.ui.feature.tasks.SelectableTaskRow
 import app.notesmcp.android.ui.feature.tasks.TaskSelecting
 import app.notesmcp.android.ui.feature.tasks.WithTaskSelection
 import app.notesmcp.android.ui.feature.tasks.headerFrame
-import kotlinx.coroutines.launch
 
 /**
  * The Inbox: open tasks with no project and no date, newest first, the same list the web's Inbox shows. Rows select
@@ -35,31 +32,20 @@ fun InboxTasksRoute(
     viewModel: ResourceViewModel<InboxTasks>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> Unit = {},
+    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
     selecting: TaskSelecting? = null
 ) {
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     WithTaskSelection(selecting, viewModel, InboxTasks::tasks, modifier) { selection ->
         ResourceRoute(viewModel, stringResource(R.string.inbox_title), headerFrame = selection.headerFrame()) { inbox ->
             inboxTaskRows(inbox, onOpen, selection)
-            loadMore(inbox, loading) {
-                scope.launch {
-                    loading = true
-                    try {
-                        onLoadMore()
-                    } finally {
-                        loading = false
-                    }
-                }
-            }
+            loadMore(inbox, onLoadMore)
         }
     }
 }
 
-private fun LazyListScope.loadMore(inbox: InboxTasks, loading: Boolean, onLoadMore: () -> Unit) {
+private fun LazyListScope.loadMore(inbox: InboxTasks, onLoadMore: suspend () -> AppResult<Unit>) {
     if (inbox.left > 0) {
-        item(key = "load-more", contentType = "load-more") { LoadMoreRow(inbox.left, loading, onLoadMore) }
+        item(key = "load-more", contentType = "load-more") { LoadMoreRow(inbox.left, onLoadMore) }
     }
 }
 

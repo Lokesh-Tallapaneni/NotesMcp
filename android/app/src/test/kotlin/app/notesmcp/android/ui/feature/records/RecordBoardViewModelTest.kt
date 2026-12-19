@@ -19,6 +19,7 @@ import app.notesmcp.android.domain.record.RecordColumnRead
 import app.notesmcp.android.domain.record.RecordFieldChange
 import app.notesmcp.android.domain.record.RecordFilter
 import app.notesmcp.android.domain.record.RecordTableQuery
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -47,6 +48,11 @@ class RecordBoardViewModelTest {
         var columns = mapOf("Lead" to listOf(RecordBoardCard("r1", "Acme", null, "v1")))
         var answer: AppResult<String?> = AppResult.Success("v2")
 
+        /** Lead's cursor to a second page, and what reading that page answers (after [gate], when set). */
+        var leadNext: String? = null
+        var page: AppResult<List<RecordBoardCard>> = AppResult.Success(emptyList())
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun boardColumn(
             projectId: String,
             definition: RecordTypeDefinition,
@@ -61,8 +67,15 @@ class RecordBoardViewModelTest {
                     else -> it.third as String
                 }
             }
+            if (column.cursor != null) {
+                gate?.await()
+                return when (val next = page) {
+                    is AppResult.Success -> AppResult.Success(RecordBoardColumn(next.value.size, next.value, null))
+                    is AppResult.Failure -> next
+                }
+            }
             val cards = columns[key].orEmpty()
-            return AppResult.Success(RecordBoardColumn(cards.size, cards, null))
+            return AppResult.Success(RecordBoardColumn(cards.size, cards, leadNext.takeIf { key == "Lead" }))
         }
 
         override suspend fun setField(
@@ -126,6 +139,31 @@ class RecordBoardViewModelTest {
         model.undo(moved.id)
         assertEquals(Triple("r1", "Lead", "v2"), editor.writes.last())
         assertEquals(null, (model.state.value.notice as RecordBoardNotice.Moved).undoTo)
+    }
+
+    @Test
+    fun `a card moved out while the next page loads stays out of its old column`() {
+        editor.leadNext = "c2"
+        val model = shown()
+        val gate = CompletableDeferred<Unit>()
+        editor.gate = gate
+        editor.page = AppResult.Success(listOf(RecordBoardCard("r2", "Globex", null, "v1")))
+        model.loadMore("Lead")
+        model.move("r1", "Won")
+        gate.complete(Unit)
+        val columns = model.state.value.columns
+        assertEquals(listOf("r2"), columns.getValue("Lead").cards.map { it.id })
+        assertEquals(listOf("r1"), columns.getValue("Won").cards.map { it.id })
+    }
+
+    @Test
+    fun `a page that cannot be read says so`() {
+        editor.leadNext = "c2"
+        val model = shown()
+        editor.page = AppResult.Failure(AppError.Offline)
+        model.loadMore("Lead")
+        assertEquals(AppError.Offline, (model.state.value.notice as RecordBoardNotice.MoreFailed).error)
+        assertEquals(listOf("r1"), model.state.value.columns.getValue("Lead").cards.map { it.id })
     }
 
     @Test

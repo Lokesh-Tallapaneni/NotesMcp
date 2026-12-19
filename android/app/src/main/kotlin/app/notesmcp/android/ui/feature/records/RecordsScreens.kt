@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,6 +18,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.Names
 import app.notesmcp.android.domain.format.RecordBreaks
 import app.notesmcp.android.domain.model.ItemComment
@@ -53,7 +53,6 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import kotlinx.coroutines.launch
 
 /** Values of a row's own fields shown after its title; more would wrap on a phone. */
 private const val ROW_VALUES = 2
@@ -96,7 +95,7 @@ fun RecordTypeRoute(
     definition: ResourceViewModel<RecordTypeDefinition>,
     views: ResourceViewModel<List<RecordView>>,
     rows: @Composable (RecordTableQuery) -> ResourceViewModel<RecordRows>,
-    onLoadMore: suspend (RecordTableQuery) -> Unit,
+    onLoadMore: suspend (RecordTableQuery) -> AppResult<Unit>,
     title: String,
     onBack: () -> Unit,
     onOpenRecord: (String) -> Unit,
@@ -117,8 +116,6 @@ fun RecordTypeRoute(
     val query = RecordTableQuery.decode(saved).let { asked -> type?.let { asked.keepOffered(it) } ?: asked }
     val change = { next: RecordTableQuery -> saved = next.encode() }
     var sheet by rememberSaveable { mutableStateOf<RecordTableSheet?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     // The layout and its field, like the web's ?layout=board&by=; a type without an enum field has only the table.
     var boardAsked by rememberSaveable { mutableStateOf(false) }
     var groupBy by rememberSaveable { mutableStateOf<String?>(null) }
@@ -172,16 +169,7 @@ fun RecordTypeRoute(
             }
             if (page.hasMore) {
                 item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(page.total - page.rows.size, loading) {
-                        scope.launch {
-                            loading = true
-                            try {
-                                onLoadMore(query)
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    }
+                    LoadMoreRow(page.total - page.rows.size) { onLoadMore(query) }
                 }
             }
         }

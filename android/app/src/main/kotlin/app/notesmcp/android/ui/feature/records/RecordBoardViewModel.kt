@@ -45,6 +45,9 @@ sealed interface RecordBoardNotice {
     data class Stale(override val id: Long, val title: String) : RecordBoardNotice
 
     data class Failed(override val id: Long, val title: String, val error: AppError) : RecordBoardNotice
+
+    /** A column's next page could not be read. */
+    data class MoreFailed(override val id: Long, val error: AppError) : RecordBoardNotice
 }
 
 data class RecordBoardState(
@@ -113,15 +116,24 @@ class RecordBoardViewModel(
     fun loadMore(key: String) {
         val type = definition ?: return
         val field = mutableState.value.field ?: return
-        val column = mutableState.value.columns[key] ?: return
-        val cursor = column.next ?: return
+        val cursor = mutableState.value.columns[key]?.next ?: return
         viewModelScope.launch {
-            val page = read(type, field, key, cursor)
-            if (page is AppResult.Success) {
-                mutableState.update { state ->
-                    val cards = column.cards + RecordBoard.kept(key, page.value.cards)
-                    val more = column.copy(cards = cards, next = page.value.next)
-                    state.copy(columns = state.columns + (key to more))
+            when (val page = read(type, field, key, cursor)) {
+                // Into the column as it is now: a card moved out while the page loaded stays out.
+                is AppResult.Success -> mutableState.update { state ->
+                    val column = state.columns[key] ?: return@update state
+                    val here = column.cards.mapTo(HashSet()) { it.id }
+                    val moved = state.columns.filterKeys {
+                        it != key
+                    }.values.flatMapTo(HashSet()) { c -> c.cards.map { it.id } }
+                    val added = RecordBoard.kept(key, page.value.cards).filter { it.id !in here && it.id !in moved }
+                    state.copy(
+                        columns =
+                        state.columns + (key to column.copy(cards = column.cards + added, next = page.value.next))
+                    )
+                }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(notice = RecordBoardNotice.MoreFailed(nextNotice++, page.error))
                 }
             }
         }

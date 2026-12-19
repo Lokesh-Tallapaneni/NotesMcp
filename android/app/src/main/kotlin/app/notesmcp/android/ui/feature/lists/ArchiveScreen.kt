@@ -9,8 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,6 +17,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
@@ -47,7 +46,6 @@ import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.changedTheList
-import kotlinx.coroutines.launch
 
 @Composable
 fun ArchiveRoute(
@@ -56,15 +54,13 @@ fun ArchiveRoute(
     batch: BatchActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> Unit = {}
+    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) }
 ) {
     val state by catalog.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
     val page = (resource as? ResourceState.Content)?.value
     val items = page?.notes.orEmpty()
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
     var headerMenu by rememberSaveable { mutableStateOf(false) }
@@ -82,16 +78,7 @@ fun ArchiveRoute(
             archiveRows(archived.notes, onOpen, openMenu = { menuFor = it })
             if (archived.left > 0) {
                 item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(archived.left, loading) {
-                        scope.launch {
-                            loading = true
-                            try {
-                                onLoadMore()
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    }
+                    LoadMoreRow(archived.left, onLoadMore)
                 }
             }
         }

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, "Load more" on Archive, Notes, Inbox and a record table says why when the next page could not be read ("Couldn't load more. You're offline...") and tries again on the next tap; a record board column says so in a toast, and a card moved out of a column while its next page loaded no longer comes back into it.
 - **Fixed:** on Android, a control tapped while an earlier change is still running says "Still working on the last change. Try again when it is done." instead of "This key can only view", and a second action tapped meanwhile is no longer dropped silently.
 - **Fixed:** on Android, Sources, Archive, Agents, Tags and Projects each have their own catalog actions: a running "Sync all sources" or "Empty the archive" no longer dims or drops taps on Agents, and a toast raised on one screen no longer reappears on another.
 - **Fixed:** on Android, opening a project while another project's "Archived" toast is still showing no longer closes the new page at once; a project page closes only for its own archive.

@@ -9,13 +9,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.NotesPage
 import app.notesmcp.android.domain.note.NoteGroup
@@ -38,7 +38,6 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.launch
 
 /** Notes grouped by how recently they changed; the funnel opens a filter box, as on Tasks. Tapping opens the reader. */
 @Composable
@@ -47,7 +46,7 @@ fun NotesRoute(
     today: LocalDate,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> Unit = {}
+    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) }
 ) {
     var filter by rememberSaveable { mutableStateOf("") }
     var filtering by rememberSaveable { mutableStateOf(false) }
@@ -56,8 +55,6 @@ fun NotesRoute(
         filter = ""
         filtering = false
     }
-    var loading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val zone = LocalServerZone.current
     ResourceRoute(
         viewModel,
@@ -83,16 +80,7 @@ fun NotesRoute(
         )
         if (page.left > 0) {
             item(key = "load-more", contentType = "load-more") {
-                LoadMoreRow(page.left, loading) {
-                    scope.launch {
-                        loading = true
-                        try {
-                            onLoadMore()
-                        } finally {
-                            loading = false
-                        }
-                    }
-                }
+                LoadMoreRow(page.left, onLoadMore)
             }
         }
     }

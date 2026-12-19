@@ -69,6 +69,7 @@ internal fun RecordBoardToast(notice: RecordBoardNotice?, board: RecordBoardView
         is RecordBoardNotice.Failed ->
             stringResource(R.string.board_move_failed, notice.title, notice.error.message())
         is RecordBoardNotice.Refused -> stringResource(R.string.board_move_failed, notice.title, refusedText(notice))
+        is RecordBoardNotice.MoreFailed -> stringResource(R.string.load_more_failed, notice.error.message())
     }
     ToastHost(
         message = notice?.let { shown ->
