@@ -58,6 +58,12 @@ internal class DialogCall<F : Any, R : Any> : ViewModel() {
         }
     }
 
+    /** The form as a write elsewhere left it, so it is not read again. */
+    fun keep(value: F) {
+        form = value
+        error = null
+    }
+
     /** The write's answer, once: the dialog hands it on and closes. */
     fun takeDone(): R? = done.also { done = null }
 

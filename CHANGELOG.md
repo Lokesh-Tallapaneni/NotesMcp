@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** in Android Settings, the agent limits are read once per visit instead of on every redraw, a failed read offers Try again, and offline they stay on screen as information with "You're offline"; ticking two phone tabs quickly keeps both.
 - **Fixed:** a new agent's first chat, made when its worker starts, is dated with the agent, so a slow start (often on Postgres) no longer puts that empty chat above a group or conversation made since and opens it instead.
 - **Fixed:** on Android, turning the phone or closing New agent, New chat or New conversation while it is being created no longer cancels the create, so trying again cannot make a second one; the form, the agents picked and any refusal survive a rotation, and saving your name or the palette works the same way.
 - **Security:** the Android Today widget hides task titles whenever the app is locked, including on a phone signed in with a key that runs agents (which always locks the app); before, it hid them only when the person had turned the lock on.

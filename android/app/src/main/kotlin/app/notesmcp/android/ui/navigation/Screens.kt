@@ -391,8 +391,9 @@ internal fun TopLevelScreen(
                 ),
                 agentLimits = AgentLimitsChoice(
                     container.agentSessions::limits,
-                    container.agentSessions::setLimits
-                ).takeIf { online && account.canAdmin }
+                    container.agentSessions::setLimits,
+                    R.string.error_needs_connection.takeUnless { online }
+                ).takeIf { account.canAdmin }
             )
         }
         Destination.SEARCH -> {
