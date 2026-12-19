@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android's Agents list, a card for something without its own page (such as a key listed as a member) is no longer a button that does nothing; TalkBack reads it as text.
 - **Fixed:** an Android chat with one agent no longer lists Restart twice for a failed agent, and a key that may not run agents is told so for Restart too instead of being refused by the server.
 - **Fixed:** in an Android agent chat, a second tap on Stop all, Pause, Send now or a rename while the first is on its way sends nothing, and Stop all and Send now show they are working.
 - **Fixed:** when Android's New agent dialog cannot load its choices, a Retry button reads them again instead of leaving Create disabled until the dialog is reopened.

@@ -174,7 +174,8 @@ internal fun ChatListRow(
     unread: Boolean,
     spoken: String,
     modifier: Modifier,
-    onOpen: () -> Unit,
+    /** Null for a row that opens nothing: it is then read as text, not as a button. */
+    onOpen: (() -> Unit)?,
     lead: (@Composable () -> Unit)? = null,
     afterTitle: @Composable RowScope.() -> Unit = {},
     end: @Composable ColumnScope.() -> Unit = {},
@@ -183,11 +184,11 @@ internal fun ChatListRow(
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
-            .clickable(onClick = onOpen)
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
             // One sentence for TalkBack, as ListRow does; the words stay in the tree for search and tests.
             .semantics(mergeDescendants = true) {
                 contentDescription = spoken
-                role = Role.Button
+                if (onOpen != null) role = Role.Button
             }
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),

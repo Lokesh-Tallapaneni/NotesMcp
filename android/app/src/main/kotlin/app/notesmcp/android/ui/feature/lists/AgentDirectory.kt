@@ -141,7 +141,13 @@ internal fun LazyListScope.directoryMatches(content: DirectoryContent, query: St
             items(found.size, key = { "match-agent:${found[it].agent.prefix}" }, contentType = { "agent" }) {
                 val card = found[it]
                 val usage = if (readings != null) card.agent.agentId?.let(readings.byAgent::get) else card.usage
-                AgentCardRow(card, usage) { card.agent.agentId?.let(content.actions.onOpenAgent) }
+                AgentCardRow(
+                    card,
+                    usage,
+                    onOpen = card.agent.agentId?.let { id ->
+                        { content.actions.onOpenAgent(id) }
+                    }
+                )
             }
             found.size
         }
@@ -182,7 +188,8 @@ private fun LazyListScope.agentsView(
         val id = card.agent.agentId
         // A live reading wins; without one the numbers the list was read with stand.
         val usage = if (readings != null) id?.let(readings.byAgent::get) else card.usage
-        AgentCardRow(card, usage, rowMotion()) { id?.let(content.actions.onOpenAgent) }
+        // An agent without an id (a key listed as a member) has no page, so its card is not a button.
+        AgentCardRow(card, usage, rowMotion(), onOpen = id?.let { agentId -> { content.actions.onOpenAgent(agentId) } })
     }
     otherChats(view.others, folds, actions)
     val total = if (readings != null) readings.total else view.usage
@@ -241,7 +248,7 @@ private fun LazyListScope.archivedGroups(
  * conversations run and what they use, or its state when it is not running and how many conversations it has.
  */
 @Composable
-private fun AgentCardRow(card: AgentCard, usage: Usage?, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+private fun AgentCardRow(card: AgentCard, usage: Usage?, modifier: Modifier = Modifier, onOpen: (() -> Unit)?) {
     val member = card.agent
     val figures = if (card.running > 0) {
         listOfNotNull(
@@ -308,7 +315,7 @@ private class CardText(
 
 /** One card, read by TalkBack as one sentence in the order it is drawn. */
 @Composable
-private fun CardRow(text: CardText, mark: (@Composable () -> Unit)?, modifier: Modifier, onOpen: () -> Unit) {
+private fun CardRow(text: CardText, mark: (@Composable () -> Unit)?, modifier: Modifier, onOpen: (() -> Unit)?) {
     val unreadWord = stringResource(R.string.agents_chat_unread)
     val waitingWord = if (text.waiting > 0) stringResource(R.string.agents_chat_to_approve, text.waiting) else null
     val spoken = (listOf(text.title, unreadWord.takeIf { text.unread }) + text.lines + listOf(waitingWord, text.at))
