@@ -141,7 +141,7 @@ internal fun DetailScreen(
                 key = "agent-chat:$scope:${route.id}",
                 factory = container.agentChatFactory(route.id)
             ),
-            catalog = catalogModel(container, scope, "catalog-admin"),
+            catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
             onBack = onBack,
             onAdded = onAdded,
             focusPost = route.postId,
@@ -157,7 +157,7 @@ internal fun DetailScreen(
                     onOpen(DetailRoute.AgentChat(chat, post))
                 }
             )
-            val catalog = catalogModel(container, scope, "catalog-admin")
+            val catalog = catalogModel(container, scope, CatalogScreens.AGENTS)
             val agents = container.agentSessions
             if (route.group) {
                 GroupConversationsRoute(
@@ -299,7 +299,7 @@ internal fun DetailScreen(
         is DetailRoute.Project -> {
             val projects = rememberProjects(container)
             ProjectRoute(
-                catalog = catalogModel(container, scope, "catalog"),
+                catalog = catalogModel(container, scope, CatalogScreens.PROJECTS),
                 projects = projects,
                 viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
                 onBack = onBack,
@@ -348,7 +348,7 @@ internal fun TopLevelScreen(
             TasksRoute(
                 viewModel = vm,
                 views = resourceModel("saved-views", scope, container, reads.savedViews()),
-                catalog = catalogModel(container, scope, "catalog-views"),
+                catalog = catalogModel(container, scope, CatalogScreens.VIEWS),
                 batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
@@ -443,7 +443,7 @@ internal fun TopLevelScreen(
         )
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
-            catalog = catalogModel(container, scope, "catalog"),
+            catalog = catalogModel(container, scope, CatalogScreens.PROJECTS),
             onOpen = { onOpen(DetailRoute.Project(it)) },
             archived = resourceModel("projects-archived", scope, container, reads.archivedProjects()),
             starred = starredProjects(container)
@@ -465,13 +465,13 @@ internal fun TopLevelScreen(
         )
         Destination.TAGS -> TagsRoute(
             viewModel = resourceModel("tags", scope, container, reads.tags()),
-            catalog = catalogModel(container, scope, "catalog"),
+            catalog = catalogModel(container, scope, CatalogScreens.TAGS),
             onOpen = { onJump(JumpTarget.Tag(it)) }
         )
         Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
         Destination.AGENTS -> AgentsRoute(
             resourceModel("agents", scope, container, reads.agents(), AGENTS_INTERVAL_MS),
-            catalog = catalogModel(container, scope, "catalog-admin"),
+            catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
             chats = AgentChatsInput(
                 chats = resourceModel("agent-chats", scope, container, container.agentSessions.chatList()),
                 changes = container.live.chatChanges(),
@@ -492,11 +492,11 @@ internal fun TopLevelScreen(
         )
         Destination.SOURCES -> SourcesRoute(
             resourceModel("sources", scope, container, reads.sources()),
-            catalog = catalogModel(container, scope, "catalog-admin")
+            catalog = catalogModel(container, scope, CatalogScreens.SOURCES)
         )
         Destination.ARCHIVE -> ArchiveRoute(
             resourceModel("archive", scope, container, reads.archive()),
-            catalog = catalogModel(container, scope, "catalog-admin"),
+            catalog = catalogModel(container, scope, CatalogScreens.ARCHIVE),
             batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
             onOpen = openItem,
             onLoadMore = { reads.loadMoreArchive() }
@@ -523,12 +523,20 @@ private const val AGENTS_INTERVAL_MS = 60_000L
 private const val OPEN_ITEM_INTERVAL_MS = 60_000L
 
 /**
- * The catalog actions (projects, tags, views, admin) behind a screen. [name] keeps one instance per kind of screen,
- * so an error or busy state on Tags is not shown on Projects.
+ * Which screens share one catalog-actions model. Each kind has its own, so a running "Sync all sources" or "Empty the
+ * archive" neither dims nor drops a tap on Agents, and one screen's toast never shows on another. A page shares its
+ * list's on purpose: a project archived on its page, or a chat on its own, closes it and the list shows the Undo.
  */
+private enum class CatalogScreens { PROJECTS, TAGS, VIEWS, AGENTS, SOURCES, ARCHIVE }
+
+/** The catalog actions (projects, tags, views, admin) behind [screens]. */
 @Composable
-private fun catalogModel(container: AppContainer, scope: String, name: String): CatalogActionsViewModel =
-    viewModel(sessionViewModels(), key = "$name:$scope", factory = container.catalogActionsFactory())
+private fun catalogModel(container: AppContainer, scope: String, screens: CatalogScreens): CatalogActionsViewModel =
+    viewModel(
+        sessionViewModels(),
+        key = "catalog-${screens.name.lowercase()}:$scope",
+        factory = container.catalogActionsFactory()
+    )
 
 /** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
 @Composable
