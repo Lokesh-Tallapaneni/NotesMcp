@@ -130,6 +130,8 @@ class ChangePage(PageFields):
 
 
 REVIEW_FILTERS = ("pending",)
+WHO_FILTERS = ("agents", "people")
+REFUSED_OP = "refused"
 
 
 def _refused_scope(op: str) -> str | None:
@@ -161,9 +163,12 @@ async def list_changes(
     item_id: str | None = None,
     review: str | None = None,
     days: int | None = None,
+    who: str | None = None,
+    op: str | None = None,
 ) -> ChangePage:
     """The change log newest first (who, what, when, diff, review state), filtered to one item,
-    to changes still waiting for review, or to the last ``days``.
+    to changes still waiting for review, to the last ``days``, to agents or people (``who``),
+    to one ``op``; ``op="refused"`` is every refused write, whatever access it lacked.
 
     The cursor continues below the last change id shown, so changes made or reviewed between
     pages never repeat or skip a row; ``total`` counts every change still waiting for review."""
@@ -171,15 +176,26 @@ async def list_changes(
         raise ValidationError(field="review", reason="must be pending")
     if days is not None and not 1 <= days <= 365:
         raise ValidationError(field="days", reason="must be between 1 and 365")
+    if who is not None and who not in WHO_FILTERS:
+        raise ValidationError(field="who", reason="must be agents or people")
+    if op is not None and not op.strip():
+        raise ValidationError(field="op", reason="must not be empty")
     pending = review == "pending"
     size = clip_limit(limit, MAX_REVIEW_ROWS if pending else MAX_FEED_ROWS)
     if item_id is not None and await agg.cache.get_item_row(item_id) is None:
         raise NotFoundError(f"item not found: {item_id}")
     since = agg.local_day.now() - timedelta(days=days) if days is not None else None
-    query = query_fingerprint("list_changes", item_id, review, days)
+    query = query_fingerprint("list_changes", item_id, review, days, who, op)
     before = read_after_id(cursor, query)
     found = await agg.cache.list_changes(
-        limit=size + 1, before_id=before, since=since, item_id=item_id, pending_review=pending
+        limit=size + 1,
+        before_id=before,
+        since=since,
+        item_id=item_id,
+        pending_review=pending,
+        by_agent=None if who is None else who == "agents",
+        op=None if op == REFUSED_OP else op,
+        refused=op == REFUSED_OP,
     )
     page = keyset_page(found, size, query, lambda r: int(r["id"]))
     rows = page.window

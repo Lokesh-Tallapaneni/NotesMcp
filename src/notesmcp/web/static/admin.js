@@ -262,10 +262,12 @@
     // No counts on the tabs: the feed loads 50 at a time, so any number would be of the loaded part only.
     $("tabs").querySelectorAll("[data-act-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-act-tab") === state.actTab)); });
     NM.ink.sync($("tabs"));
-    var KINDS = { all: function () { return true; }, refused: function (e) { return !!e.refused; } };
-    var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
+    // The server filtered the whole log (who, action, refused), so what is loaded is what is shown.
+    var shown = ev;
     state.shownFeed = shown;
-    var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
+    // Every action there is, not only those on the loaded page, ordered by its words.
+    var ops = Object.keys(NM.VERBS).sort(function (a, b) { return opWord(a).localeCompare(opWord(b)); });
+    if (state.actOp !== "all" && ops.indexOf(state.actOp) < 0) ops.push(state.actOp);
     // The template draws the row (both filters and Export); only the action list depends on the data.
     $("act-op").innerHTML = '<option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("");
     $("act-kind").value = state.actKind;
@@ -295,15 +297,20 @@
     var who = { all: "", people: " by people", agents: " by agents" }[state.actTab];
     var what = state.actKind === "refused" ? "refused writes" : "changes";
     var op = state.actOp === "all" ? "" : " with the action “" + NM.esc(opWord(state.actOp)) + "”";
-    var span = state.feedNext ? "in the " + state.feed.length + " most recent changes." : "in the change history, which keeps 90 days.";
-    return '<div class="empty">No ' + what + who + op + " " + span + (state.feedNext ? ' <button type="button" class="btn" data-act-older>Look further back</button>' : "") + "</div>";
+    return '<div class="empty">No ' + what + who + op + " in the last 30 days.</div>";
+  }
+  function activityFilters() {
+    // Refused writes are their own kind of row; they carry no ordinary action, so that filter wins.
+    var op = state.actKind === "refused" ? "refused" : state.actOp === "all" ? null : state.actOp;
+    return { who: state.actTab === "all" ? null : state.actTab, op: op };
   }
   function fetchActivity(more) {
-    if (!more) { state.feed = []; state.feedNext = null; }
-    return NM.server.changes.activity(50, more ? state.feedNext : null);
+    var next = more === true ? state.feedNext : null;
+    return NM.server.changes.activity(50, next, activityFilters()).then(function (d) { d.appended = !!next; return d; });
   }
   function paintActivity(d) {
-    state.feed = state.feed.concat(d.items);
+    // Reset when the answer arrives, so a filter change keeps the old list (dimmed) until then.
+    state.feed = (d.appended ? state.feed : []).concat(d.items);
     state.feedNext = d.next_cursor;
     state.names = Object.assign(state.names || {}, d.names || {});
     $("more-wrap").hidden = !d.next_cursor;
@@ -362,6 +369,18 @@
     return loadTags("filter").then(done, function (err) { done(); fail(err); });
   }
   function loadActivity(more) { return load(more); }
+  // A tab or filter asks the server again; the old list dims in place until the answer replaces it.
+  function filterActivity() {
+    renderTabsOnly();
+    host.classList.add("is-searching");
+    host.setAttribute("aria-busy", "true");
+    var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
+    return load("filter").then(done, function (err) { done(); fail(err); });
+  }
+  function renderTabsOnly() {
+    $("tabs").querySelectorAll("[data-act-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-act-tab") === state.actTab)); });
+    NM.ink.sync($("tabs"));
+  }
 
   function run(call, ok) {
     return call.then(function () { state.editing = null; state.confirm = null; if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(fail);
@@ -374,7 +393,7 @@
     }
     var t = e.target;
     var a;
-    if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
+    if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); filterActivity(); return; }
     if ((a = t.closest("[data-repeat-toggle]"))) {
       var rk = a.getAttribute("data-repeat-toggle");
       state.openRepeats[rk] = !state.openRepeats[rk];
@@ -383,7 +402,6 @@
       if (again) again.focus();
       return;
     }
-    if ((a = t.closest("[data-act-older]"))) { a.disabled = true; loadActivity(true).catch(fail); return; }
     if ((a = t.closest("[data-merge]"))) {
       var pair = a.getAttribute("data-merge").split("|");
       a.disabled = true;
@@ -461,8 +479,8 @@
   });
 
   document.addEventListener("change", function (e) {
-    if (e.target.id === "act-op") { state.actOp = e.target.value; renderFeed(); return; }
-    if (e.target.id === "act-kind") { state.actKind = e.target.value; renderFeed(); }
+    if (e.target.id === "act-op") { state.actOp = e.target.value; filterActivity(); return; }
+    if (e.target.id === "act-kind") { state.actKind = e.target.value; filterActivity(); }
   });
 
   document.addEventListener("input", function (e) {

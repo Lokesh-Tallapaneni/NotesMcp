@@ -28,8 +28,9 @@ from tests.mcp_server._helpers import make_server, make_service
 # create_link, delete_link, create_comment and update_project (95,999 measured),
 # and to 101,700 when text search left find_items for its own search_items: find_items went
 # from 7,558 to 7,170 and search_items is 5,746, 4,462 of it the item list output schema the
-# two share (101,269 measured).
-LISTING_MAX_CHARS = 101_700
+# two share (101,269 measured), and to 101,900 when list_activity gained who and op, so
+# Activity's Who tab and action list filter the whole log on the server (101,813 measured).
+LISTING_MAX_CHARS = 101_900
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -99,7 +100,7 @@ TOOL_MAX_CHARS = {
     "get_review": 3_800,
     "get_source": 1_900,  # live=true took check_source_health's ping
     "import_item": 2_650,
-    "list_activity": 3_050,  # the change log with item, review and day filters
+    "list_activity": 3_050,  # the change log with item, review, day, who and op filters
     "list_agents": 1_450,
     "list_comments": 1_650,  # gained the cursor argument when kept threads began to page
     "list_links": 1_850,

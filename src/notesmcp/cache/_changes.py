@@ -308,9 +308,13 @@ class ChangesMixin(CacheHost):
         since: datetime | None = None,
         item_id: str | None = None,
         pending_review: bool = False,
+        by_agent: bool | None = None,
+        op: str | None = None,
+        refused: bool = False,
     ) -> list[dict[str, Any]]:
         """The change log newest first, joined with item titles: below ``before_id``, at or after
-        ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet."""
+        ``since``, for one ``item_id``, or only agent changes nobody has reviewed yet; narrowed to
+        agents or people (``by_agent``), one ``op``, or refused writes."""
         db = self._db
         conditions: list[str] = []
         params: list[Any] = []
@@ -321,6 +325,14 @@ class ChangesMixin(CacheHost):
             conditions.append(
                 f"c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 AND c.{_NOT_TAG}"
             )
+        if by_agent is not None:
+            conditions.append("c.by_agent = ?")
+            params.append(1 if by_agent else 0)
+        if op is not None:
+            conditions.append("c.op = ?")
+            params.append(op)
+        if refused:
+            conditions.append("c.op LIKE 'refused:%'")
         if since is not None:
             conditions.append("c.at >= ?")
             params.append(since.isoformat())
