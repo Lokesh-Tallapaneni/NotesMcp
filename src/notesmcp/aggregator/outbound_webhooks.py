@@ -41,8 +41,12 @@ EXCERPT_CHARS: Final[int] = 500
 _EXCERPT_BYTES: Final[int] = EXCERPT_CHARS * 4
 CHANGES_PER_READ: Final[int] = 500
 SENDS_PER_RUN: Final[int] = 32
+# A run keeps sending batches while some are due, for at most this long (the job allows 120 s).
+DRAIN_SECONDS: Final[float] = 60.0
 _CONCURRENT_SENDS: Final[int] = 4
 _TIMEOUT: Final = httpx.Timeout(10.0)
+# The whole send, however slowly a receiver drips its answer (httpx's timeout is per read).
+SEND_SECONDS: Final[float] = 15.0
 _USER_AGENT: Final[str] = "NotesMCP-Webhooks"
 # The item fields a payload carries, the same names as the API's item.
 _ITEM_FIELDS: Final = (
@@ -157,9 +161,12 @@ async def send(
     try:
         target, host, port = check_url(url)
         address = await resolve_public(host, port, allow_private=allow_private)
-        async with httpx.AsyncClient(
-            timeout=_TIMEOUT, follow_redirects=False, transport=transport
-        ) as http:
+        async with (
+            asyncio.timeout(SEND_SECONDS),
+            httpx.AsyncClient(
+                timeout=_TIMEOUT, follow_redirects=False, transport=transport
+            ) as http,
+        ):
             request = pinned_request(
                 http, "POST", target, host, port, address, headers=headers, content=body
             )
@@ -174,6 +181,8 @@ async def send(
         return done(None, "", str(exc))
     except httpx.TimeoutException:
         return done(None, "", "the receiver did not answer within 10 seconds")
+    except TimeoutError:
+        return done(None, "", f"the receiver took over {SEND_SECONDS:.0f} seconds to answer")
     except httpx.HTTPError as exc:
         return done(None, "", f"could not reach the receiver ({type(exc).__name__})")
     if response.is_success:
@@ -216,12 +225,40 @@ async def deliver_due(
     allow_private: bool,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> int:
-    """Queue new events for every enabled webhook, then send the due ones; returns how many sent."""
+    """Queue new events for every enabled webhook and send the due ones, a batch at a time,
+    until none is due or ``DRAIN_SECONDS`` pass; returns how many were delivered.
+
+    A failed send is rescheduled after ``now``, so it is not due again in this run and the
+    loop ends. Delivery is at least once, and after a retry not in log order.
+    """
     webhooks = {w.id: w for w in await cache.list_webhooks()}
-    for webhook in webhooks.values():
-        if webhook.enabled:
-            await queue_events(cache, webhook, now)
-    due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
+    started = time.monotonic()
+    delivered = 0
+    while True:
+        for webhook in webhooks.values():
+            if webhook.enabled:
+                await queue_events(cache, webhook, now)
+        due = await cache.list_due_webhook_attempts(now, limit=SENDS_PER_RUN)
+        if not due:
+            return delivered
+        delivered += await _send_due(
+            cache, credentials, webhooks, due, now, allow_private=allow_private, transport=transport
+        )
+        if time.monotonic() - started >= DRAIN_SECONDS:
+            return delivered
+
+
+async def _send_due(
+    cache: UnifiedCache,
+    credentials: CredentialStore,
+    webhooks: dict[str, StoredWebhook],
+    due: list[StoredAttempt],
+    now: datetime,
+    *,
+    allow_private: bool,
+    transport: httpx.AsyncBaseTransport | None,
+) -> int:
+    """Send one batch of due attempts and record each; returns how many were delivered."""
     slots = asyncio.Semaphore(_CONCURRENT_SENDS)
 
     async def one(attempt: StoredAttempt) -> bool:

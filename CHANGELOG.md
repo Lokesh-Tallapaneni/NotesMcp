@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** outbound webhooks send batch after batch in one run (up to a minute) instead of 32 a minute, and a receiver that answers slowly is cut off after 15 seconds in all.
 - **Fixed:** first-run setup hashes the new password off the event loop, so it no longer stalls every other request for about half a second.
 - **Changed:** Settings › API keys leaves out keys revoked more than 30 days ago; `GET /api/v1/settings/api-keys?include_revoked=true` lists every key.
 - **Changed:** creating, renaming or merging a tag counts only that tag's items for its answer, through a new index on `item_tags (tag_id, item_id)` (migration 0079), which also serves deleting a tag.

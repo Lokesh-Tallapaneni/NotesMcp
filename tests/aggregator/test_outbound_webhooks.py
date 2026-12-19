@@ -415,3 +415,40 @@ async def test_the_answer_is_asked_for_uncompressed() -> None:
         URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(receiver)
     )
     assert receiver.requests[0].headers["accept-encoding"] == "identity"
+
+
+async def test_one_run_sends_a_backlog_larger_than_one_batch() -> None:
+    # Before, a run sent 32 and left the rest for the next minute.
+    from notesmcp.aggregator.outbound_webhooks import SENDS_PER_RUN
+
+    svc = await _service()
+    await webhooks.create_webhook(svc, url=URL, events=list(WEBHOOK_EVENTS), project_id=None)
+    for n in range(SENDS_PER_RUN + 8):
+        await svc.add_item(title=f"item {n}")
+    receiver = Receiver()
+    assert await _deliver(svc, receiver, datetime.now(UTC)) == SENDS_PER_RUN + 8
+
+
+async def test_a_failing_receiver_does_not_keep_a_run_going() -> None:
+    svc = await _service()
+    await webhooks.create_webhook(svc, url=URL, events=list(WEBHOOK_EVENTS), project_id=None)
+    await svc.add_item(title="once")
+    receiver = Receiver(status=500)
+    assert await _deliver(svc, receiver, datetime.now(UTC)) == 0
+    assert len(receiver.requests) == 1, "a failed send waits for its retry time"
+
+
+async def test_a_receiver_that_drips_its_answer_is_cut_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # httpx's 10 s limit is per read, so a receiver sending a byte now and then held a send.
+    from notesmcp.aggregator import outbound_webhooks
+
+    monkeypatch.setattr(outbound_webhooks, "SEND_SECONDS", 0.2)
+
+    async def drip(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200)
+
+    result = await send(
+        URL, "s", "ping", "d1", b"{}", allow_private=True, transport=httpx.MockTransport(drip)
+    )
+    assert result.failure == "the receiver took over 0 seconds to answer"
