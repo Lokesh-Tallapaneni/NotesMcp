@@ -52,7 +52,8 @@ def instant(column: str) -> str:
     """SQL for a timestamp column as an instant.
 
     ``due_at`` and ``snoozed_until`` keep the offset the client sent, so comparing their text
-    against a UTC boundary would be off by that offset; ``julianday`` compares the instants.
+    against a UTC boundary would be off by that offset; ``julianday`` compares the instants, and
+    both backends index ``julianday(due_at)`` and ``julianday(snoozed_until)``.
     """
     return f"julianday({column})"
 

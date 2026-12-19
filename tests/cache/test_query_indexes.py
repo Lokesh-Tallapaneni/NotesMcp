@@ -24,6 +24,8 @@ pytestmark = SQLITE_QUERY_PLAN
             "SELECT item_id, plan_date, evening FROM item_plans WHERE plan_date <= ?",
             ("2026-12-05",),
         ),
+        # Overdue and due-range filters compare the instant of due_at (cache._types.instant).
+        ("SELECT id FROM items WHERE julianday(due_at) < julianday(?)", ("2026-12-05",)),
     ],
 )
 async def test_query_searches_an_index(tmp_path: Path, sql: str, params: tuple[str]) -> None:

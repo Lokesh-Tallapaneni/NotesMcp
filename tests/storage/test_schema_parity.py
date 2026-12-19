@@ -19,13 +19,8 @@ _TYPES = {
 }
 
 Catalog = dict[str, Any]
-# Index keys that differ on purpose. Postgres has no immutable julianday(), and ISO 8601 text sorts
-# the same, so it indexes the raw column; queries still use instant() there (PERF-003). A fixed
-# difference must leave this list, so it only shrinks.
-_KNOWN_INDEX_DIFFERENCES = {
-    "items index idx_items_snoozed",
-    "items index idx_items_task_due_order",
-}
+# Index keys that differ on purpose. A fixed difference must leave this list, so it only shrinks.
+_KNOWN_INDEX_DIFFERENCES: set[str] = set()
 
 
 async def _rows(cache: UnifiedCache, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
@@ -33,7 +28,9 @@ async def _rows(cache: UnifiedCache, sql: str, params: tuple[Any, ...] = ()) -> 
 
 
 def _key(text: str) -> str:
-    return re.sub(r"[\s\"]", "", text).lower().replace("public.", "")
+    key = re.sub(r"[\s\"]", "", text).lower().replace("public.", "")
+    # Postgres prints a literal with its implied type, as (0)::doubleprecision.
+    return re.sub(r"\((-?\d+(?:\.\d+)?)\)::[a-z]+", r"\1", key)
 
 
 _LITE_TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
