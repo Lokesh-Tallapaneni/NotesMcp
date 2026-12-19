@@ -315,6 +315,22 @@ def _config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, toml: str | Non
 
 
 @pytest.mark.usefixtures("config_toml")
+def test_a_setting_no_longer_read_in_config_toml_is_ignored_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    _config_dir(
+        monkeypatch, tmp_path, 'github_owner = "acme"\nazure_cache_path = "x.db"\nweb_port = 9001\n'
+    )
+    with caplog.at_level("WARNING", logger="notesmcp.config"):
+        s = Settings()
+    assert s.web_port == 9001
+    ignored = sorted(r.setting for r in caplog.records if r.msg == "setting_ignored")  # type: ignore[attr-defined]
+    assert ignored == ["azure_cache_path", "github_owner"]
+
+
+@pytest.mark.usefixtures("config_toml")
 def test_config_toml_sets_a_value(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)

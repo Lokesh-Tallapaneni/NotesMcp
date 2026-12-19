@@ -47,10 +47,6 @@ def _default_sqlite_path() -> Path:
 DEFAULT_REQUEST_TIMEOUT = 30.0
 
 
-def _default_cache_path(family: str) -> Path:
-    return Path(user_data_dir("notesmcp", appauthor=False)) / f"{family}_cache.db"
-
-
 def _default_timezone() -> str:
     # tzlocal 5.x raises ZoneInfoNotFoundError when the platform name can't be
     # mapped, LookupError on Windows when the registry key is missing, and
@@ -133,6 +129,9 @@ class _ConfigTomlSource(PydanticBaseSettingsSource):
         for key in provider_keys & set(data):
             if not isinstance(data.pop(key), str):
                 raise ConfigError(f"{path}: {key} is not valid: Input should be a valid string")
+        for key in _IGNORED & set(data):
+            data.pop(key)
+            logger.warning("setting_ignored", extra={"setting": key, "path": str(path)})
         unknown = sorted(set(data) - set(fields))
         if unknown:
             raise ConfigError(f"{path} has unknown settings: {', '.join(unknown)}")
@@ -163,6 +162,19 @@ def _retired_advice(name: str, value: object) -> str | None:
 
 
 _RETIRED = ("postgres_url", "postgres_pool_min", "postgres_pool_max", "storage_backend")
+# Never read; a config.toml that still names one starts with a warning (the environment and .env
+# ignore unknown names anyway).
+_IGNORED = frozenset(
+    {
+        "github_owner",
+        "github_repo",
+        "github_cache_path",
+        "todoist_cache_path",
+        "azure_cache_path",
+        "notion_cache_path",
+        "blob_cache_path",
+    }
+)
 
 
 class _RetiredSettings(PydanticBaseSettingsSource):
@@ -362,31 +374,15 @@ class Settings(BaseSettings):
     # Development aid: log the stack of any call that holds the event loop for over 100 ms.
     event_loop_watchdog: bool = False
     github_token: SecretStr | None = None
-    github_owner: str | None = None
-    github_repo: str | None = None
-    github_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
-    )
     github_request_timeout: float = 30.0
     todoist_token: SecretStr | None = None
-    todoist_cache_path: Path = Field(
-        default_factory=lambda: (
-            Path(user_data_dir("notesmcp", appauthor=False)) / "todoist_cache.db"
-        )
-    )
     todoist_request_timeout: float = 30.0
     azure_org: str | None = None
     azure_project: str | None = None
     azure_token: SecretStr | None = None
-    azure_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
-    )
     azure_request_timeout: float = 30.0
     notion_token: SecretStr | None = None
     notion_database_id: str | None = None
-    notion_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
-    )
     notion_request_timeout: float = 30.0
     dropbox_app_key: str | None = None
     dropbox_app_secret: SecretStr | None = None
@@ -402,9 +398,6 @@ class Settings(BaseSettings):
     gdrive_client_secret: SecretStr | None = None
     gdrive_refresh_token: SecretStr | None = None
     gdrive_file_id: str | None = None
-    blob_cache_path: Path = Field(
-        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "blob_cache.db"
-    )
     blob_request_timeout: float = 30.0
 
     dashboard_stale_secs: int = 600
@@ -480,7 +473,7 @@ class Settings(BaseSettings):
             f.key: self.configured_credential(f.env_var) for f in spec.credentials.fields
         }
         # A provider added after the flat fields has none: it gets the values they default to.
-        timeout_field, cache_field = f"{family}_request_timeout", f"{family}_cache_path"
+        timeout_field = f"{family}_request_timeout"
         return ProviderSettings(
             name=name,
             request_timeout=float(getattr(self, timeout_field))
@@ -488,9 +481,6 @@ class Settings(BaseSettings):
             else DEFAULT_REQUEST_TIMEOUT,
             stale_secs=self.stale_secs(name),
             ratelimit_floor=self.ratelimit_floor(name),
-            cache_path=Path(getattr(self, cache_field))
-            if cache_field in fields
-            else _default_cache_path(family),
             sync_max_items_per_run=self.sync_max_items_per_run,
             sync_deadline_secs=float(self.sync_deadline_secs),
             credentials=MappingProxyType(credentials),

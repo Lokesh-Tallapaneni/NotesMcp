@@ -128,7 +128,7 @@
     document.dispatchEvent(new CustomEvent("nm:changed"));
   };
 
-  /* Whether typed words can be offered as a new task. A search filter (tag:x, source:github) or a palette mode
+  /* Whether typed words can be offered as a new task. A search filter (tag:x, source:x) or a palette mode
    * (#tag, @person, >command, #12) makes it a search; a #tag or a time later in the words is quick-add syntax.
    * The filter names are core/search_query.py's; Android's createOffer uses the same rule. */
   var SEARCH_ONLY = /^[#@>]|\b(source|project|is|assignee|type|state|due|tag|done|assigned|mention):\S/i;

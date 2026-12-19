@@ -38,7 +38,6 @@ def test_the_view_reads_the_flat_fields(name: str) -> None:
     assert view.name == name
     assert view.request_timeout == getattr(settings, f"{family}_request_timeout")
     assert view.stale_secs == settings.stale_secs(name)
-    assert view.cache_path == getattr(settings, f"{family}_cache_path")
     assert view.ratelimit_floor == settings.ratelimit_floor(name)
 
 

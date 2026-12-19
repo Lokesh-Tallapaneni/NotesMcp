@@ -88,7 +88,7 @@ async def test_github_reset_header_is_an_epoch() -> None:
     clock = _Clock()
     reset = _T0 + timedelta(minutes=5)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
-        mock.get("/repos/o/r").mock(
+        mock.get("/user").mock(
             return_value=httpx.Response(
                 200,
                 json={},
@@ -98,7 +98,7 @@ async def test_github_reset_header_is_an_epoch() -> None:
                 },
             )
         )
-        client = GitHubClient(token="t", owner="o", repo="r")
+        client = GitHubClient(token="t")
         client._clock = clock
         await client.open()
         assert client.ratelimit_reset_wallclock == reset

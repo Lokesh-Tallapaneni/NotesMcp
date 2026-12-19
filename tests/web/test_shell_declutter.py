@@ -68,7 +68,6 @@ def test_two_connected_sources_are_both_named_in_the_shell(tmp_path: Path) -> No
                 "NOTESMCP_GITHUB_LOGIN": "acme",
                 "NOTESMCP_GITHUB_OWNERS": "acme",
             },
-            github_cache_path=tmp_path / "gh.db",
         )
     )
     body = _body_tag(TestClient(create_app(service=svc)).get("/tasks").text)

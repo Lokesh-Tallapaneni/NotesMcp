@@ -108,7 +108,6 @@ async def test_settings_and_env_credentials_resolve_from_the_spec(
     view = settings.provider("acme")
     assert (view.name, view.stale_secs, view.ratelimit_floor) == ("acme", 120, 5)
     assert view.request_timeout == settings.github_request_timeout
-    assert view.cache_path == settings.github_cache_path.with_name("acme_cache.db")
 
     cache = make_cache(":memory:")
     await cache.open()

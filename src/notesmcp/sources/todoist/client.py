@@ -35,14 +35,6 @@ class TodoistClient(HttpClientBase):
         )
         self._token = token
 
-    @property
-    def ratelimit_remaining(self) -> int | None:
-        return self._ratelimit_remaining
-
-    @property
-    def ratelimit_resets_at(self) -> str | None:
-        return self._ratelimit_resets_at
-
     # HttpClientBase hooks ------------------------------------------------
 
     def _build_auth_headers(self) -> dict[str, str]:

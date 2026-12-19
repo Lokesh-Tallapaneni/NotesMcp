@@ -232,6 +232,16 @@ class HttpClientBase:
         self._warn_if_rate_limit_low()
 
     @property
+    def ratelimit_remaining(self) -> int | None:
+        """Requests left in the current window, as the backend last said, or None."""
+        return self._ratelimit_remaining
+
+    @property
+    def ratelimit_resets_at(self) -> str | None:
+        """When the window resets, in the backend's own words (an ISO time), or None."""
+        return self._ratelimit_resets_at
+
+    @property
     def ratelimit_reset_wallclock(self) -> datetime | None:
         """When the current rate-limit window resets, or None when the backend never said."""
         return self._ratelimit_reset_wallclock
