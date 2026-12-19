@@ -49,6 +49,72 @@ class MigrationTest {
     }
 
     @Test
+    fun migratingFromTwoToThreeKeepsItemsAndAddsAnEmptyOutboxThatTakesActions() {
+        helper.createDatabase(TEST_DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_2_3).use { db ->
+            db.query("SELECT title FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+            }
+            db.query("SELECT COUNT(*) FROM outbox").use {
+                it.moveToFirst()
+                assertEquals(0, it.getInt(0))
+            }
+            db.execSQL(QUEUED_ACTION)
+            db.query("SELECT payload FROM outbox").use {
+                it.moveToFirst()
+                assertEquals(PAYLOAD, it.getString(0))
+            }
+        }
+    }
+
+    @Test
+    fun migratingFromNineToTenKeepsItemsWithNoShortIdYet() {
+        helper.createDatabase(TEST_DB, 9).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt, assignedToMe) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1, 0)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 10, true, MIGRATION_9_10).use { db ->
+            db.query("SELECT title, ref FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+                assertTrue(it.isNull(1))
+            }
+        }
+    }
+
+    @Test
+    fun theWholeChainFromOneKeepsItemsAndFromThreeKeepsUnsentActions() {
+        helper.createDatabase(TEST_DB, 1).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+            db.execSQL(QUEUED_ACTION)
+        }
+        helper.runMigrationsAndValidate(TEST_DB, LATEST, true, *ALL_MIGRATIONS.toTypedArray()).use { db ->
+            db.query("SELECT title FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+            }
+            db.query("SELECT type, payload, state, localRef FROM outbox").use {
+                assertEquals(1, it.count)
+                it.moveToFirst()
+                assertEquals(listOf("ITEM", PAYLOAD, "PENDING", "local:1"), (0..3).map(it::getString))
+            }
+        }
+    }
+
+    @Test
     fun migratingFromThreeToFourKeepsItemsAndDefaultsAssignedToMeToFalse() {
         helper.createDatabase(TEST_DB, 3).use { db ->
             db.execSQL(
@@ -153,5 +219,10 @@ class MigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test"
+        const val LATEST = 10
+        const val PAYLOAD = """{"title":"Buy milk"}"""
+        const val QUEUED_ACTION =
+            "INSERT INTO outbox (type, payload, idempotencyKey, state, attempts, localRef, followUps, createdAt) " +
+                "VALUES ('ITEM', '$PAYLOAD', 'k1', 'PENDING', 0, 'local:1', '[]', 1)"
     }
 }
