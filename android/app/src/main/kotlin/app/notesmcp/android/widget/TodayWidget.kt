@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -39,6 +38,7 @@ import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.widget.WidgetState
 import app.notesmcp.android.domain.widget.widgetState
 import app.notesmcp.android.ui.designsystem.tokens.RadiusSet
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlinx.coroutines.flow.first
 
@@ -92,7 +92,7 @@ private fun Body(
                 Image(
                     ImageProvider(R.drawable.ic_plus),
                     context.getString(R.string.widget_add),
-                    GlanceModifier.size(48.dp).padding(12.dp).clickable(add),
+                    GlanceModifier.size(Sizes.touchTarget).padding(Spacing.md).clickable(add),
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface)
                 )
             }

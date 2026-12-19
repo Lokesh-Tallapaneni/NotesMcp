@@ -6,10 +6,13 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.local.SnapshotEntity
 import java.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,6 +40,7 @@ private class FakeSnapshots : SnapshotDao {
     override suspend fun trimItemSnapshots() = Unit
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class CachedResourceTest {
     private val snapshots = FakeSnapshots()
     private val clock = AppClock { Instant.parse("2026-11-15T10:00:00Z") }
@@ -88,5 +92,36 @@ class CachedResourceTest {
         val r = seed(forgetWhenGone = true, then = AppResult.Success(Thing("newer")))
         r.refresh()
         assertEquals("newer", r.observe().first()?.value)
+    }
+
+    @Test
+    fun `saving another answer does not decode this one again`() = runTest {
+        var decodes = 0
+        val watched = CachedResource(
+            "today",
+            Thing.serializer(),
+            snapshots,
+            Json,
+            clock,
+            { AppResult.Success(Thing("plan")) },
+            {
+                decodes++
+                it.name
+            }
+        )
+        val other =
+            CachedResource("counts", Thing.serializer(), snapshots, Json, clock, {
+                AppResult.Success(Thing("n"))
+            }, { it.name })
+        watched.refresh()
+        val watching = watched.observe().launchIn(backgroundScope)
+        runCurrent()
+        val before = decodes
+        repeat(3) {
+            other.refresh()
+            runCurrent()
+        }
+        assertEquals(before, decodes)
+        watching.cancel()
     }
 }

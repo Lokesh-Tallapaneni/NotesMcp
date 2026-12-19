@@ -24,7 +24,8 @@ class HeadingsAreMarkedTest {
 
     @Test
     fun `section headers mark their title`() {
-        val headers = listOf("fun SectionHeader(", "private fun SectionTitle(")
+        // Every screen's section header is the shared one; Today's private copy is gone (MOB-008).
+        val headers = listOf("fun SectionHeader(")
         val unmarked = headers.filter { header ->
             val file = sources.first { header in it.readText() }.readText()
             "asHeading()" !in file.substring(file.indexOf(header)).substringBefore("\n}\n")

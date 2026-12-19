@@ -10,6 +10,7 @@ import app.notesmcp.android.data.local.SnapshotEntity
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -61,7 +62,8 @@ class CachedResource<R, D>(
     private val toDomain: (R) -> D,
     private val forgetWhenGone: Boolean = false
 ) : Resource<D> {
-    override fun observe(): Flow<Cached<D>?> = snapshots.observe(cacheKey).map { row ->
+    // Room re-emits on any save to the table; only a changed row is decoded again.
+    override fun observe(): Flow<Cached<D>?> = snapshots.observe(cacheKey).distinctUntilChanged().map { row ->
         row?.let { decode(it) }
     }
 

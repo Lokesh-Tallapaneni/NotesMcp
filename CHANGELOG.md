@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed (Android):** a saved screen is decoded again only when its own saved answer changes, not whenever any other screen's answer is saved.
 - **Changed:** a record's page reads the records it points at, the records that point at it and its linked items in one query each, instead of one query per reference or link.
 - **Changed:** the Agents, Groups and conversation lists read each chat's members, last message, pause and group for every chat at once instead of one chat at a time, and the Groups page builds the list once instead of twice.
 - **Changed:** a long note or chat message is turned into HTML on a worker thread, so it no longer holds up other requests, and a code block over 20,000 characters is shown without syntax colours (colouring a 256 KB block took about 1.4 s).
