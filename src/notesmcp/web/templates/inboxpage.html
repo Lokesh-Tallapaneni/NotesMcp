@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{% call page_head(view_title, sub="Loading…") %}
+  {% if nav == 'review' %}<button type="button" class="btn primary" id="mark-all-read" hidden>Keep all</button>{% endif %}
+{% endcall %}
+{% if nav == 'review' %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep · <kbd>R</kbd> undo · <kbd>Enter</kbd> open the item</p>
+{% else %}<p class="meta u-mb-12" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>M</kbd> project · <kbd>D</kbd> date · <kbd>T</kbd> today · <kbd>S</kbd> snooze 3 months · <kbd>X</kbd> done · <kbd>Enter</kbd> open</p>{% endif %}
+<div id="err" class="due-over" role="alert"></div>
+<section class="panel u-clip">
+  <div id="list" data-kind="{{ nav }}"><div class="empty">Loading…</div></div>
+</section>
+<div id="list-foot"></div>
+{% endblock %}
+{% block scripts %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% endblock %}

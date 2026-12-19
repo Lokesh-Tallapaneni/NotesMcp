@@ -30,7 +30,7 @@ async def settings_connect(request: Request) -> Any:
     """Connect-a-source wizard shell; it uses ``/api/v1/settings/sources``."""
     from notesmcp.web.pages._render import render_page as _page
 
-    return _page(request, "miscpage.html", "Connect a source", "sources", kind="connect")
+    return _page(request, "connectpage.html", "Connect a source", "sources", kind="connect")
 
 
 __all__ = ["router"]

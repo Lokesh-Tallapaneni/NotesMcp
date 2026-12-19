@@ -201,7 +201,7 @@ def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> No
     assert len(out["urls"]) == 3
 
 
-@pytest.mark.parametrize("name", ["notes.js", "lists.js", "upcoming.js"])
+@pytest.mark.parametrize("name", ["notes.js", "archive.js", "upcoming.js"])
 def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.findItemsPager(" in text and "pager.footer()" in text
@@ -417,7 +417,7 @@ def test_an_empty_bulk_selection_does_nothing() -> None:
     assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
 
 
-@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "inbox.js"])
+@pytest.mark.parametrize("name", ["tasks.js", "archive.js", "inbox.js"])
 def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.itemActions." in text and "allSettled" not in text
@@ -1576,7 +1576,7 @@ def test_the_palette_and_the_item_page_read_the_same_flags() -> None:
 
 
 def test_no_page_decides_an_ability_by_a_source_name() -> None:
-    pages = ("item.js", "upcoming.js", "notes.js", "lists.js", "pickers.js", "paletteactions.js")
+    pages = ("item.js", "upcoming.js", "notes.js", "archive.js", "pickers.js", "paletteactions.js")
     for path in (DS.parent / name for name in pages):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"source\s*[!=]==?\s*\"(?!all\")\w+\"", text), path.name

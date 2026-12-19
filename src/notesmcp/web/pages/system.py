@@ -16,7 +16,7 @@ async def activity_page(request: Request) -> Response:
 
 @router.get("/agents")
 async def agents_page(request: Request) -> Response:
-    return render_page(request, "miscpage.html", "Agents", "agents")
+    return render_page(request, "agentspage.html", "Agents", "agents")
 
 
 @router.get("/sources")
@@ -26,7 +26,7 @@ async def sources_page(request: Request) -> Response:
 
 @router.get("/archive")
 async def archive_page(request: Request) -> Response:
-    return render_page(request, "listpage.html", "Archive", "archive")
+    return render_page(request, "archivepage.html", "Archive", "archive")
 
 
 __all__ = ["router"]

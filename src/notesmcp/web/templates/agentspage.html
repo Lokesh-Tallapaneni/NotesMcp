@@ -1,0 +1,19 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{% call page_head(view_title, sub="Loading…") %}{% endcall %}
+<div id="agents-note"></div>
+<div class="tabs ink agents-tabs" role="tablist" aria-label="Agents page" hidden><button type="button" class="tab" role="tab" id="agents-tab-chats" data-agents-tab="chats" aria-controls="agent-chats" aria-selected="true">Chats</button><button type="button" class="tab" role="tab" id="agents-tab-manage" data-agents-tab="manage" aria-controls="agents-manage" aria-selected="false">Manage</button></div>
+<section id="agent-chats" class="ac panel" aria-labelledby="h-chats" data-view="list" hidden><aside class="ac-list"></aside><div class="ac-chat"><div class="empty">Pick a chat.</div></div></section>
+<dialog id="agent-session-dialog" class="panel dialog-box" aria-label="Agent" style="--dialog-w:520px"></dialog>
+<dialog id="agent-chat-dialog" class="panel dialog-box" aria-label="Chat" style="--dialog-w:480px"></dialog>
+<div id="agents-manage" role="tabpanel" aria-labelledby="agents-tab-manage">
+<div id="top"><div class="panel s-bb4503a tile-strip">{% for label in ("Active now", "Changes today", "Changes this week", "Tool set") %}<div class="s-db50155"><div class="meta">{{ label }}</div><div class="n nums s-4bdfdaa">—</div><div class="meta">&nbsp;</div></div>{% endfor %}</div></div>
+<div id="err" class="due-over" role="alert"></div>
+<section class="panel u-clip">
+  <div id="list" data-kind="agents"><div class="empty">Loading…</div></div>
+</section>
+<div id="agent-rules" class="u-mt-16"></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/agentsessions.js?v={{ asset_v }}"></script><script src="/static/agentchatwords.js?v={{ asset_v }}"></script><script src="/static/agentdirectory.js?v={{ asset_v }}"></script><script src="/static/agentchats.js?v={{ asset_v }}"></script><script src="/static/agents.js?v={{ asset_v }}"></script>{% endblock %}

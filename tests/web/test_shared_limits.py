@@ -42,5 +42,5 @@ def test_the_web_holds_the_shared_values() -> None:
     assert a * b * c == shared["max_attachment_bytes"]
     mb = shared["max_attachment_bytes"] // (1024 * 1024)
     assert f"is larger than {mb} MB" in attachments
-    lists = (STATIC / "lists.js").read_text(encoding="utf-8")
+    lists = (STATIC / "archive.js").read_text(encoding="utf-8")
     assert f'archive.empty("{shared["empty_archive_confirm"]}")' in lists

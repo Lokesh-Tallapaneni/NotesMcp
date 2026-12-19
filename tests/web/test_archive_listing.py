@@ -42,7 +42,7 @@ def test_the_archive_page_asks_for_archived_rows_only() -> None:
     from pathlib import Path
 
     js = (
-        Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "lists.js"
+        Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "archive.js"
     ).read_text(encoding="utf-8")
     assert "archived_only=true" in js
     assert "i.archived; });\n" not in js.split("findItemsPager", 1)[1].split("\n", 1)[0]

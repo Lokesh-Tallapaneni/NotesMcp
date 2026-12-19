@@ -1,0 +1,12 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{# Welcome and Connect a source: the same steps, drawn by connect.js. #}
+{% set before %}{% if kind == "connect" %}<a class="link meta solo" href="/sources">Sources</a>{% endif %}{% endset %}
+{% call page_head(view_title, sub="Loading…", before=before) %}{% endcall %}
+<div id="err" class="due-over" role="alert"></div>
+<section>
+  <div id="list" data-kind="{{ kind }}"><div class="empty">Loading…</div></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/connect.js?v={{ asset_v }}"></script>{% endblock %}

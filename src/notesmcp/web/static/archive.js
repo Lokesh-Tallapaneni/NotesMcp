@@ -3,27 +3,12 @@
   "use strict";
   var NM = window.NM;
   var host = document.getElementById("list");
-  var kind = host.getAttribute("data-kind");
   var state = { items: [], q: "", picked: {} };
 
-  var QUERY = {
-    archive: "archived_only=true&compact=true&order_by=updated",
-  };
   // The whole archive names the count when it is emptied; pager is the list shown, which a filter
   // swaps for a server search over every archived item, not just the rows already loaded.
-  var archive = NM.findItemsPager(QUERY[kind], 200), pager = archive;
+  var archive = NM.findItemsPager("archived_only=true&compact=true&order_by=updated", 200), pager = archive;
   NM.wireLoadMore({ more: function () { return pager.more(); } }, function () { state.items = pager.items; render(); });
-  var EMPTY = {
-    archive: "Nothing archived.",
-  };
-
-  function row(i) {
-    var right = "";
-    if (kind === "archive") right = '<button class="btn" data-restore="' + NM.esc(i.id) + '">Restore</button>';
-    else right = '<span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span>";
-    var lead = NM.status(i.done ? "done" : "open");
-    return '<div class="row s-3877ff1">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + "</a>" + '<div class="meta">' + [NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div>" + right + "</div>";
-  }
 
   function render() {
     var emptyButton = document.getElementById("empty-archive");
@@ -33,12 +18,11 @@
       emptyButton.hidden = nothing;
       document.getElementById("filter").parentElement.hidden = nothing && !state.q.trim();
     }
-    var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; });
+    var list = state.items.filter(function (i) { return i.archived; });
     var q = pager !== archive ? state.q.trim() : "", n = String(list.length) + (pager.next ? "+" : "");
     document.getElementById("sub").textContent = q ? n + (n === "1" ? " archived item matches “" : " archived items match “") + q + "”" : n + " archived";
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
-    if (kind === "archive") { renderArchive(list); return; }
-    host.innerHTML = list.map(row).join("") + pager.footer();
+    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : "Nothing archived.") + "</div>" + pager.footer(); renderBar(); return; }
+    renderArchive(list);
   }
 
   function pickedIds() { return Object.keys(state.picked).filter(function (k) { return state.picked[k]; }); }
@@ -99,8 +83,8 @@
   }
 
   function fetchList() {
-    var rules = kind === "archive" ? NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.server.changes.activity(200).catch(function () { return { items: [] }; }) : Promise.resolve({ items: [] });
+    var rules = NM.server.sources.syncRules().catch(function () { return { archive_retention_days: 0 }; });
+    var feed = NM.server.changes.activity(200).catch(function () { return { items: [] }; });
     return Promise.all([archive.load(), feed, rules, pager !== archive ? pager.load() : null]);
   }
   function paint(r) {
@@ -109,7 +93,7 @@
     r[1].items.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
     state.items = pager.items; render();
   }
-  var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint, what: kind });
+  var refresh = NM.page({ host: function () { return host; }, load: fetchList, render: paint, what: "archive" });
   var load = refresh.load;
 
   // Like the Tasks and Tags searches: wait for a pause in typing, then ask; the old list dims in place.
