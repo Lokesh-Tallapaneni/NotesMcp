@@ -90,7 +90,7 @@ async def pages_in_use(agg: AggregatorService) -> list[str]:
     agents = await cache.has_active_agent_key() or await cache.agents.has_managed_agents()
     in_use = {
         "agents": agents,
-        "records": bool(await cache.list_record_type_projects()),
+        "records": bool(await cache.records.list_record_type_projects()),
         "review": agents or await cache.has_agent_changes(),
     }
     return sorted(key for key, used in in_use.items() if used)

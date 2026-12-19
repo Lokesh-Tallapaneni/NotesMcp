@@ -40,7 +40,7 @@ async def list_versions(
     """Saved versions of a type, newest first, each with its one-sentence summary."""
     size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
-    versions = await agg.cache.list_type_versions(handle.row["id"])
+    versions = await agg.cache.records.list_type_versions(handle.row["id"])
     query = query_fingerprint("record_versions", handle.row["id"])
     return paged_window(versions, cursor, size, query)
 
@@ -70,7 +70,7 @@ async def list_violations(
     handle = await require_type(agg, project_id, type_name)
     query = query_fingerprint("record_violations", handle.row["id"], rule, path)
     # A keyset, not an offset: a record fixed meanwhile leaves the list without shifting a page.
-    fetched, total = await agg.cache.list_violations(
+    fetched, total = await agg.cache.records.list_violations(
         handle.row["id"],
         rule=rule,
         path=path,
@@ -78,7 +78,7 @@ async def list_violations(
         after=read_record_cursor(cursor, query),
     )
     stored = fetched[:size]
-    found = await agg.cache.get_records_by_ids([str(item["record_id"]) for item in stored])
+    found = await agg.cache.records.get_records_by_ids([str(item["record_id"]) for item in stored])
     by_id = {str(r["id"]): r for r in found}
     rows = []
     for item in stored:
@@ -149,7 +149,7 @@ async def log_failure(
     # last_at is stored in UTC, so the cutoff is compared in UTC too.
     cutoff = agg.clock() - timedelta(days=agg.settings.records_failure_retention_days)
     async with agg.cache.transaction():
-        await agg.cache.upsert_failure(
+        await agg.cache.records.upsert_failure(
             project_id=project_id,
             type_name=handle.row["name"],
             signature=_signature(errors),
@@ -158,7 +158,7 @@ async def log_failure(
             errors_json=json.dumps([dict(e) for e in errors]),
             payload_json=_payload(values, record_id, upsert),
         )
-        await agg.cache.prune_failures(project_id, cutoff.isoformat(), MAX_FAILURES)
+        await agg.cache.records.prune_failures(project_id, cutoff.isoformat(), MAX_FAILURES)
 
 
 async def list_failures(
@@ -175,7 +175,7 @@ async def list_failures(
     after = read_record_cursor(cursor, query)
     await require_project(agg, project_id)  # after the arguments, as every list checks them first
     # A keyset, not an offset: a rejected write logged meanwhile lands on top, repeating nothing.
-    fetched, total = await agg.cache.list_failures(
+    fetched, total = await agg.cache.records.list_failures(
         project_id, type_name, limit=size + 1, after=after
     )
     rows = fetched[:size]
@@ -200,9 +200,9 @@ def _next(
 
 async def dismiss_failure(agg: AggregatorService, failure_id: str) -> None:
     """Remove one logged failure, which takes write access to its project."""
-    project_id = await agg.cache.get_failure_project(failure_id)
+    project_id = await agg.cache.records.get_failure_project(failure_id)
     if project_id is None:
         raise NotFoundError(f"failure not found: {failure_id}")
     await require_project(agg, project_id, "write")
-    if not await agg.cache.delete_failure(failure_id):
+    if not await agg.cache.records.delete_failure(failure_id):
         raise NotFoundError(f"failure not found: {failure_id}")

@@ -75,7 +75,7 @@ async def _picked(
             )
         return found, []
     wanted = list(dict.fromkeys(ids))
-    found_by_id = {str(r["id"]): r for r in await agg.cache.get_records_by_ids(wanted)}
+    found_by_id = {str(r["id"]): r for r in await agg.cache.records.get_records_by_ids(wanted)}
     records: list[dict[str, Any]] = []
     missing: list[str] = []
     for record_id in wanted:
@@ -136,7 +136,7 @@ async def _delete_all(
                     outcome[record_id] = _failed(record_id, refusal)
                     still.append(record)
                     continue
-                await agg.cache.delete_record(record_id)
+                await agg.cache.records.delete_record(record_id)
                 outcome[record_id] = BulkItemResult(item_id=record_id, source="", ok=True)
         if len(still) in (0, len(pending)):
             break

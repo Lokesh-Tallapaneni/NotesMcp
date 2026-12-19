@@ -206,7 +206,7 @@ async def _record_type(
 ) -> RecordTypeDef:
     type_id = page.removeprefix(RECORD_TYPE)
     missing = f"record type not found: {type_id}"
-    row = await agg.cache.get_record_type(type_id) if type_id else None
+    row = await agg.cache.records.get_record_type(type_id) if type_id else None
     if row is None or row["archived"]:
         raise NotFoundError(missing)
     fence_scope.require_project(row["project_id"], access, missing=missing)

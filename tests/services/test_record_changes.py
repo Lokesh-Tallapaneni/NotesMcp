@@ -103,7 +103,7 @@ async def test_history_pages_by_cursor_and_goes_with_the_record(
     await records.delete_record(agg, rec["id"])
     with pytest.raises(NotFoundError):
         await record_changes.list_record_changes(agg, rec["id"])
-    assert await agg.cache.list_record_changes(rec["id"], limit=10) == []
+    assert await agg.cache.records.list_record_changes(rec["id"], limit=10) == []
 
 
 async def test_a_fenced_caller_cannot_read_history_outside_its_projects(

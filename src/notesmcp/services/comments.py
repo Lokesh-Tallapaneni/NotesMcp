@@ -101,7 +101,7 @@ async def _record_row(
     agg: AggregatorService, record_id: str, access: Literal["read", "write"] = "read"
 ) -> dict[str, Any]:
     missing = f"record not found: {record_id}"
-    record = await agg.cache.get_record(record_id)
+    record = await agg.cache.records.get_record(record_id)
     if record is None:
         raise NotFoundError(missing)
     scope.require_project(record["project_id"], access, missing=missing)

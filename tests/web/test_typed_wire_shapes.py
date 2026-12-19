@@ -104,12 +104,12 @@ async def test_a_record_write_keeps_its_wire_format(world: World) -> None:
         "values": {"title": "Frontend", "company": world.ids["google"], "status": "maybe"},
     }
     answer = (await world.http.post(f"{API}/records", json=body, headers=H)).json()
-    stored = await world.agg.cache.get_record(answer["record"]["id"])
+    stored = await world.agg.cache.records.get_record(answer["record"]["id"])
     assert stored is not None
     raw = {
         "record": record_reads.record_view(stored),
         "created": True,
-        "violations": await world.agg.cache.get_record_violations(stored["id"]),
+        "violations": await world.agg.cache.records.get_record_violations(stored["id"]),
     }
     assert raw["violations"] and answer == _json(raw)
     _same_wire(RecordWriteResponse, raw)

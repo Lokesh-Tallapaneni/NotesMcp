@@ -250,7 +250,7 @@ async def _with_violations(
     if "violations" not in include:
         return response
     ids = [str(row["id"]) for row in response["items"]]
-    return {**response, "violations": await agg.cache.get_violations_by_ids(ids)}
+    return {**response, "violations": await agg.cache.records.get_violations_by_ids(ids)}
 
 
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
@@ -272,7 +272,7 @@ def _text(response: Mapping[str, Any]) -> str:
 async def _one(
     reader: RecordReader, handle: TypeHandle, record_id: str, include: Sequence[str]
 ) -> dict[str, Any]:
-    record = await reader.agg.cache.get_record(record_id)
+    record = await reader.agg.cache.records.get_record(record_id)
     if record is None or record["type_id"] != handle.row["id"]:
         raise NotFoundError(f"record not found: {record_id}")
     row = {**record_view(record), **await reader.related(handle.definition, record, include)}
@@ -307,7 +307,7 @@ async def matching_records(
     definition = handle.definition
     words = (q or "").strip()
     text_fields = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
-    rows, _ = await agg.cache.list_records(
+    rows, _ = await agg.cache.records.list_records(
         handle.row["id"],
         filters=_check_filters(definition, filters),
         sort=None,
@@ -371,7 +371,7 @@ async def find_records(
 
         after, size = _page_start(cursor, query, limit)
         # One row past the page only says whether there is more.
-        fetched, total = await agg.cache.list_records(
+        fetched, total = await agg.cache.records.list_records(
             handle.row["id"],
             filters=conditions,
             sort=(_sort_ref(definition, order_by), descending) if order_by else None,
@@ -388,7 +388,7 @@ async def find_records(
             row = await reader.compact(definition, record, names)
             rows.append({**row, **await reader.related(definition, record, include)})
         broken = (
-            await agg.cache.get_violations_by_ids([str(r["id"]) for r in stored])
+            await agg.cache.records.get_violations_by_ids([str(r["id"]) for r in stored])
             if "violations" in include
             else None
         )

@@ -194,7 +194,7 @@ class AggregatorService:
 
         async def prune_record_failures(at: datetime) -> None:
             cutoff = at - timedelta(days=settings.records_failure_retention_days)
-            await cache.prune_record_failures(
+            await cache.records.prune_record_failures(
                 older_than=cutoff.isoformat(), keep=limits.MAX_RECORD_FAILURES
             )
 

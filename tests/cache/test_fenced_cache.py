@@ -121,7 +121,7 @@ async def test_links_to_outside_items_are_left_out(cache: UnifiedCache) -> None:
 async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> None:
     kinds = {}
     for project in ("pa", "pb"):
-        kinds[project] = await cache.create_record_type(
+        kinds[project] = await cache.records.create_record_type(
             project_id=project,
             name="Kind",
             purpose="p",
@@ -131,7 +131,7 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
             mode="enforce",
             author="tester",
         )
-    outside = await cache.insert_record(
+    outside = await cache.records.insert_record(
         type_id=kinds["pb"]["id"],
         project_id="pb",
         data_json="{}",
@@ -140,10 +140,10 @@ async def test_fenced_record_reads_follow_type_project(cache: UnifiedCache) -> N
         validated_version=1,
     )
     fenced = cache.get_fenced_copy(FENCE)
-    assert await fenced.get_record_type(kinds["pb"]["id"]) is None
-    assert await fenced.get_record(outside["id"]) is None
-    assert await fenced.list_record_types("pb") == []
-    assert await fenced.list_record_type_projects() == ["pa"]
+    assert await fenced.records.get_record_type(kinds["pb"]["id"]) is None
+    assert await fenced.records.get_record(outside["id"]) is None
+    assert await fenced.records.list_record_types("pb") == []
+    assert await fenced.records.list_record_type_projects() == ["pa"]
 
 
 async def test_search_hits_stay_inside_fence(cache: UnifiedCache) -> None:
@@ -201,20 +201,20 @@ async def test_what_an_outside_item_carries_stays_hidden(cache: UnifiedCache) ->
 
 
 async def test_an_outside_records_history_stays_hidden(cache: UnifiedCache) -> None:
-    kind = await cache.create_record_type(
+    kind = await cache.records.create_record_type(
         project_id="pb", name="Kind", purpose="p", schema_json=json.dumps({"name": "Kind"}),
         summary_fields=["name"], key_fields=["name"], mode="enforce", author="tester",
     )  # fmt: skip
-    record = await cache.insert_record(
+    record = await cache.records.insert_record(
         type_id=kind["id"], project_id="pb", data_json="{}", key_norm=None, author="tester",
         validated_version=1,
     )  # fmt: skip
-    await cache.set_record_violations(record["id"], kind["id"], 1, [{"path": "name"}])
+    await cache.records.set_record_violations(record["id"], kind["id"], 1, [{"path": "name"}])
     fenced = cache.get_fenced_copy(FENCE)
-    assert await fenced.list_type_versions(kind["id"]) == []
-    assert await fenced.get_record_violations(record["id"]) == []
-    assert await fenced.get_violations_by_ids([record["id"]]) == {}
-    assert await cache.get_record_violations(record["id"]) == [{"path": "name"}]
+    assert await fenced.records.list_type_versions(kind["id"]) == []
+    assert await fenced.records.get_record_violations(record["id"]) == []
+    assert await fenced.records.get_violations_by_ids([record["id"]]) == {}
+    assert await cache.records.get_record_violations(record["id"]) == [{"path": "name"}]
 
 
 def _sql_in(node: ast.AST) -> str:

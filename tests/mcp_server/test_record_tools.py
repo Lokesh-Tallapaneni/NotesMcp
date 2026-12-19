@@ -91,11 +91,11 @@ async def test_the_link_tools_link_and_unlink_a_record_and_a_note() -> None:
         "to_item_id": note,
         "link_type": "related_to",
     }
-    assert len(await svc.cache.list_record_item_links(record_id)) == 1
+    assert len(await svc.cache.records.list_record_item_links(record_id)) == 1
     await mcp_call(
         server, "delete_link", from_record_id=record_id, to_item_id=note, link_type="related_to"
     )
-    assert await svc.cache.list_record_item_links(record_id) == []
+    assert await svc.cache.records.list_record_item_links(record_id) == []
 
 
 @pytest.mark.parametrize(

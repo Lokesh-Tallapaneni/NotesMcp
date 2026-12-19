@@ -498,7 +498,7 @@ async def test_the_record_page_reads_references_and_links_in_one_go(
     job = await _job(agg, project, company, "t", contacts=people)
     for n in range(2):
         item = await agg.add_item(title=f"note {n}")
-        await agg.cache.link_record_item(job, str(item.id), "related")
+        await agg.cache.records.link_record_item(job, str(item.id), "related")
     few, _ = await _page_queries(agg, job)
     more = [
         (await _write(agg, project, "Contact", {"name": f"Q{i}"}))["id"] for i in range(contacts)
@@ -506,7 +506,7 @@ async def test_the_record_page_reads_references_and_links_in_one_go(
     big = await _job(agg, project, company, "t3", contacts=[*people, *more])
     for n in range(contacts):
         item = await agg.add_item(title=f"other {n}")
-        await agg.cache.link_record_item(big, str(item.id), "related")
+        await agg.cache.records.link_record_item(big, str(item.id), "related")
     many, page = await _page_queries(agg, big)
     assert len(page["references"]["contacts"]) == 2 + contacts
     assert len(page["links"]) == contacts

@@ -170,7 +170,7 @@ async def test_a_record_is_created_through_the_form_and_errors_show_beside_the_f
     assert "Stripe" in out["picked"]
     assert out["toast"].startswith("Added Job: Platform Engineer")
     assert "already exists ('Platform Engineer')" in out["clash"] and out["clash_link"] == 1
-    stored = await world.svc.cache.list_records(
+    stored = await world.svc.cache.records.list_records(
         (await record_types.require_type(world.svc, world.project, "Job")).row["id"],
         filters=[],
         sort=None,

@@ -37,8 +37,6 @@ from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._protocols import writes
 from notesmcp.cache._provider_store import SourceStore
 from notesmcp.cache._purge import PurgeMixin
-from notesmcp.cache._record_history import RecordHistoryMixin
-from notesmcp.cache._records import RecordsMixin
 from notesmcp.cache._recurrence import RecurrenceMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._remote_keys import RemoteKeysMixin
@@ -49,6 +47,7 @@ from notesmcp.cache._sync_state import SyncStateMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, in_fence
 from notesmcp.cache._webhooks import WebhooksMixin
 from notesmcp.cache.agents import AgentStore
+from notesmcp.cache.records import RecordStore
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.core.fence import Fence
 from notesmcp.core.mentions import mentioned_ids
@@ -95,8 +94,6 @@ class UnifiedCache(
     ProjectUpdatesMixin,
     PlansMixin,
     PrioritiesMixin,
-    RecordsMixin,
-    RecordHistoryMixin,
     RecurrenceMixin,
     PurgeMixin,
     SavedViewsMixin,
@@ -144,6 +141,16 @@ class UnifiedCache(
         # Agent tables are server-wide: a fenced copy shares this one store.
         self.agents = AgentStore(database=database)
         self._fenced_copies: OrderedDict[Fence, UnifiedCache] = OrderedDict()
+
+    @property
+    def records(self) -> RecordStore:
+        """The record queries on this cache's database and fence (a fenced copy or a read
+        snapshot has its own, so the store is rebuilt when either differs)."""
+        store: RecordStore | None = self.__dict__.get("_record_store")
+        if store is None or store._db is not self._db or store._fence is not self._fence:
+            store = RecordStore(database=self._db, fence=self._fence)
+            self._record_store = store
+        return store
 
     @classmethod
     def open_url(

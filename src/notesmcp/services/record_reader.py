@@ -44,7 +44,7 @@ class RecordReader:
         if not missing:
             return
         self.records.update(dict.fromkeys(missing))
-        for record in await self.agg.cache.get_records_by_ids(missing):
+        for record in await self.agg.cache.records.get_records_by_ids(missing):
             self.records[str(record["id"])] = record
 
     async def record(self, record_id: str) -> dict[str, Any] | None:
@@ -71,7 +71,7 @@ class RecordReader:
 
     async def definition(self, type_id: str) -> RecordTypeDef | None:
         if type_id not in self.definitions:
-            row = await self.agg.cache.get_record_type(type_id)
+            row = await self.agg.cache.records.get_record_type(type_id)
             if row is None:
                 return None
             self.definitions[type_id] = RecordTypeDef.from_json(row["schema"])
@@ -157,10 +157,10 @@ class RecordReader:
         return extra
 
     async def referenced_by(self, record_id: str) -> list[dict[str, Any]]:
-        counts = await self.agg.cache.count_referrers_by_field(record_id)
+        counts = await self.agg.cache.records.count_referrers_by_field(record_id)
         entries = []
         for group in counts:
-            referrers, _ = await self.agg.cache.list_referrers(
+            referrers, _ = await self.agg.cache.records.list_referrers(
                 record_id,
                 limit=PREVIEW_ITEMS,
                 include_archived=False,

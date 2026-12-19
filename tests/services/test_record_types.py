@@ -44,7 +44,7 @@ async def _define_jobs(agg: AggregatorService, project: str) -> dict[str, dict[s
 
 
 async def _add_company(agg: AggregatorService, row: dict[str, Any], data: dict[str, Any]) -> None:
-    await agg.cache.insert_record(
+    await agg.cache.records.insert_record(
         type_id=row["id"],
         project_id=row["project_id"],
         data_json=json.dumps(data),
@@ -265,9 +265,8 @@ async def test_restore_type_brings_it_and_its_records_back(agg: AggregatorServic
     assert not restored["archived"]
     handle = await record_types.require_type(agg, project, "Company")
     assert handle.row["id"] == row["id"]
-    assert await record_types.restore_type(agg, row["id"]) == await agg.cache.get_record_type(
-        row["id"]
-    )
+    restored = await record_types.restore_type(agg, row["id"])
+    assert restored == await agg.cache.records.get_record_type(row["id"])
 
 
 async def test_restore_is_refused_while_another_type_has_its_name(agg: AggregatorService) -> None:
@@ -277,7 +276,7 @@ async def test_restore_is_refused_while_another_type_has_its_name(agg: Aggregato
     await _define(agg, project, _company(name="company"))
     with pytest.raises(ConflictError, match="another type is named Company"):
         await record_types.restore_type(agg, old["id"])
-    assert (await agg.cache.get_record_type(old["id"]))["archived"]
+    assert (await agg.cache.records.get_record_type(old["id"]))["archived"]
 
 
 async def test_restore_is_refused_when_the_project_is_full(agg: AggregatorService) -> None:
@@ -400,7 +399,8 @@ async def test_two_concurrent_edits_each_compare_against_the_version_before_them
         record_types.edit_type(agg, row["id"], with_x, author=AUTHOR),
         record_types.edit_type(agg, row["id"], with_y, author=AUTHOR),
     )
-    versions = {v["version"]: v["summary"] for v in await agg.cache.list_type_versions(row["id"])}
+    listed = await agg.cache.records.list_type_versions(row["id"])
+    versions = {v["version"]: v["summary"] for v in listed}
     first_added = "x" if "Added field x" in versions[2] else "y"
     assert f"Removed field {first_added}" in versions[3]
 
@@ -417,4 +417,4 @@ async def test_two_concurrent_defines_never_pass_the_type_limit(
         return_exceptions=True,
     )
     assert sum(isinstance(r, ConflictError) for r in results) == 1
-    assert len(await agg.cache.list_record_types(project)) == 1
+    assert len(await agg.cache.records.list_record_types(project)) == 1

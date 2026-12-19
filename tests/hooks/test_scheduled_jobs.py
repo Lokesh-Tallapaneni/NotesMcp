@@ -149,7 +149,8 @@ async def test_record_failures_are_pruned_by_age_and_cap_in_every_project(
         "'{}', ?, ?)",
         [(f"{p}-{sig}", p, sig, at, at) for p, sig, at in rows],
     )
-    await cache.prune_record_failures(older_than=(NOW - timedelta(days=30)).isoformat(), keep=3)
+    older = (NOW - timedelta(days=30)).isoformat()
+    await cache.records.prune_record_failures(older_than=older, keep=3)
     async with conn.execute("SELECT project_id, signature FROM record_failures") as cur:
         left = {(str(r[0]), str(r[1])) async for r in cur}
     assert left == {("p1", "n0"), ("p1", "n1"), ("p1", "n2"), ("p2", "keep")}

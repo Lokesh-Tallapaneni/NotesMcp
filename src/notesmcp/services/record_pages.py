@@ -45,11 +45,12 @@ class RecordPage(TypedDict):
 async def overview(agg: AggregatorService) -> RecordOverview:
     """Each project that has record types, with its types in the short form and their mode."""
     projects: list[dict[str, Any]] = []
-    for project_id in await agg.cache.list_record_type_projects():
+    for project_id in await agg.cache.records.list_record_type_projects():
         project = await agg.cache.get_project_row(project_id)
         if project is None or project["archived"]:
             continue
-        modes = {t["name"]: t["mode"] for t in await agg.cache.list_record_types(project_id)}
+        rows = await agg.cache.records.list_record_types(project_id)
+        modes = {t["name"]: t["mode"] for t in rows}
         described = await describe_types(agg, project_id)
         types = [{**entry, "mode": modes[entry["name"]]} for entry in described["types"]]
         projects.append({"id": project_id, "name": project["name"], "types": types})
@@ -70,16 +71,16 @@ async def search_records(
     wanted = start + size
     rows: list[dict[str, Any]] = []
     total = 0
-    for project_id in await agg.cache.list_record_type_projects():
+    for project_id in await agg.cache.records.list_record_type_projects():
         project = await agg.cache.get_project_row(project_id)
         if project is None or project["archived"]:
             continue
-        for type_row in await agg.cache.list_record_types(project_id):
+        for type_row in await agg.cache.records.list_record_types(project_id):
             definition = RecordTypeDef.from_json(type_row["schema"])
             names = [f.name for f in definition.fields if f.kind in TEXT_KINDS]
             if not names:
                 continue
-            found, count = await agg.cache.list_records(
+            found, count = await agg.cache.records.list_records(
                 type_row["id"],
                 filters=[],
                 sort=None,
@@ -113,8 +114,8 @@ async def search_records(
 
 async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
     """One record with its type, resolved references, what points at it, links and violations."""
-    record = await agg.cache.get_record(record_id)
-    type_row = await agg.cache.get_record_type(record["type_id"]) if record else None
+    record = await agg.cache.records.get_record(record_id)
+    type_row = await agg.cache.records.get_record_type(record["type_id"]) if record else None
     if record is None or type_row is None:
         raise NotFoundError(f"record not found: {record_id}")
     definition = RecordTypeDef.from_json(type_row["schema"])
@@ -139,7 +140,7 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
         "references": await _references(agg, reader, definition, record),
         "referenced_by": await _referenced_by(agg, reader, record_id),
         "links": await _links(agg, record_id),
-        "violations": await agg.cache.get_record_violations(record_id),
+        "violations": await agg.cache.records.get_record_violations(record_id),
     }
 
 
@@ -177,9 +178,9 @@ async def _referenced_by(
     agg: AggregatorService, reader: RecordReader, record_id: str
 ) -> list[dict[str, Any]]:
     groups = []
-    for group in await agg.cache.count_referrers_by_field(record_id):
+    for group in await agg.cache.records.count_referrers_by_field(record_id):
         await reader.definition(group["type_id"])
-        rows, _ = await agg.cache.list_referrers(
+        rows, _ = await agg.cache.records.list_referrers(
             record_id,
             limit=REFERRERS_SHOWN,
             include_archived=False,
@@ -202,7 +203,7 @@ async def _referenced_by(
 
 
 async def _links(agg: AggregatorService, record_id: str) -> list[dict[str, str]]:
-    found = await agg.cache.list_record_item_links(record_id)
+    found = await agg.cache.records.list_record_item_links(record_id)
     rows = await agg.cache.get_item_rows_by_ids([link["item_id"] for link in found])
     titles = {str(row["id"]): str(row["title"]) for row in rows}
     return [

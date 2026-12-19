@@ -92,7 +92,7 @@ async def _record_pages(cache: UnifiedCache) -> _Pages:
     """Every record of every type (archived too), oldest first, a page at a time."""
     after: tuple[str, str] | None = None
     while True:
-        rows = await cache.list_all_records(limit=EXPORT_PAGE, after=after)
+        rows = await cache.records.list_all_records(limit=EXPORT_PAGE, after=after)
         if not rows:
             return
         yield rows
@@ -147,9 +147,9 @@ async def _small_sections(cache: UnifiedCache) -> dict[str, Any]:
         "project_people": await cache.list_all_local_people(),
         "attachments": await cache.list_all_attachments(),
         "agent_rules": await cache.agents.get_agent_rules(),
-        "record_types": await cache.list_all_record_types(),
-        "record_type_versions": await cache.list_all_type_versions(),
-        "record_item_links": await cache.list_all_record_item_links(),
+        "record_types": await cache.records.list_all_record_types(),
+        "record_type_versions": await cache.records.list_all_type_versions(),
+        "record_item_links": await cache.records.list_all_record_item_links(),
     }
 
 

@@ -46,7 +46,7 @@ async def test_archiving_a_type_does_not_block_editing_a_type_that_references_it
     company = await record_types.require_type(agg, project, "Company")
     contact = await record_types.require_type(agg, project, "Contact")
     # Archived before archiving a type others point at was refused.
-    await agg.cache.set_record_type_archived(company.row["id"], True)
+    await agg.cache.records.set_record_type_archived(company.row["id"], True)
     wider = replace(
         contact.definition, fields=(*contact.definition.fields, FieldDef("phone", FieldKind.TEXT))
     )
@@ -57,7 +57,7 @@ async def test_archiving_a_type_does_not_block_editing_a_type_that_references_it
 async def test_a_new_reference_to_an_archived_type_is_still_refused(agg: AggregatorService) -> None:
     project = await _jobs(agg)
     company = await record_types.require_type(agg, project, "Company")
-    await agg.cache.set_record_type_archived(company.row["id"], True)
+    await agg.cache.records.set_record_type_archived(company.row["id"], True)
     pointer = RecordTypeDef(
         name="Pointer",
         purpose="",
@@ -76,10 +76,10 @@ async def test_a_type_is_not_left_half_created_when_its_history_row_fails(
     async def boom(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("history write failed")
 
-    monkeypatch.setattr(agg.cache, "_write_type_version", boom)
+    monkeypatch.setattr(agg.cache.records, "_write_type_version", boom)
     with pytest.raises(RuntimeError):
         await record_types.define_type(agg, project, job_types()["Company"], author=AUTHOR)
-    assert await agg.cache.list_record_types(project, include_archived=True) == []
+    assert await agg.cache.records.list_record_types(project, include_archived=True) == []
 
 
 async def test_previews_and_counts_ignore_archived_referrers_but_a_delete_is_still_blocked(
@@ -240,13 +240,13 @@ async def test_a_reference_repeated_in_a_list_is_looked_up_once(
     await _shortlist(agg, project)
     company = (await _write(agg, project, "Company", {"name": "G"})).record["id"]
     seen: list[str] = []
-    real = agg.cache.get_record
+    real = agg.cache.records.get_record
 
     async def counting(record_id: str) -> Any:
         seen.append(record_id)
         return await real(record_id)
 
-    monkeypatch.setattr(agg.cache, "get_record", counting)
+    monkeypatch.setattr(agg.cache.records, "get_record", counting)
     await _write(agg, project, "Shortlist", {"label": "x", "companies": [company] * 40})
     assert seen.count(company) == 1
 
@@ -258,14 +258,14 @@ async def test_a_key_change_reads_the_types_records_once(
     for n in range(3):
         await _write(agg, project, "Company", {"name": f"Acme {n}", "website": f"https://{n}.io"})
     company = await record_types.require_type(agg, project, "Company")
-    real = agg.cache.list_records
+    real = agg.cache.records.list_records
     reads: list[str] = []
 
     async def spy(type_id: str, **kw: Any) -> Any:
         reads.append(type_id)
         return await real(type_id, **kw)
 
-    monkeypatch.setattr(agg.cache, "list_records", spy)
+    monkeypatch.setattr(agg.cache.records, "list_records", spy)
     fields = tuple(
         replace(f, required=True) if f.name == "website" else f for f in company.definition.fields
     )
@@ -341,7 +341,7 @@ async def test_a_record_of_an_archived_type_cannot_be_referenced_through_its_old
     project = await _jobs(agg)
     old = await record_types.require_type(agg, project, "Company")
     stale = (await _write(agg, project, "Company", {"name": "Old Co"})).record["id"]
-    await agg.cache.set_record_type_archived(old.row["id"], True)
+    await agg.cache.records.set_record_type_archived(old.row["id"], True)
     await record_types.define_type(agg, project, job_types()["Company"], author=AUTHOR)
     with pytest.raises(RecordValidationError) as raised:
         await _write(agg, project, "Job", {"title": "Role", "company": stale})

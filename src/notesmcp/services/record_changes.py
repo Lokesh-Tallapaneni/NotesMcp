@@ -48,7 +48,7 @@ async def log_change(
 ) -> None:
     """Log a change by the current caller; the server itself is logged as "web", a person."""
     actor = current_actor()
-    await agg.cache.add_record_change(
+    await agg.cache.records.add_record_change(
         record_id,
         op,
         actor=actor.label if actor is not None else "web",
@@ -62,9 +62,9 @@ async def list_record_changes(
 ) -> RecordChanges:
     """A record's History, newest first; changes made between pages never repeat."""
     size, query = clip_limit(limit, MAX_PAGE), query_fingerprint("record_changes", record_id)
-    if await agg.cache.get_record(record_id) is None:
+    if await agg.cache.records.get_record(record_id) is None:
         raise NotFoundError(f"record not found: {record_id}")
-    rows = await agg.cache.list_record_changes(
+    rows = await agg.cache.records.list_record_changes(
         record_id, limit=size + 1, before_id=read_after_id(cursor, query)
     )
     page = keyset_page(rows, size, query, lambda r: int(r["id"]))
