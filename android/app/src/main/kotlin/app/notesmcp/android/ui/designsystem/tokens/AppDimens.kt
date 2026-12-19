@@ -55,10 +55,13 @@ object Radii {
 /** Control and row sizes. Touch targets are at least 48 dp for anything tappable. */
 object Sizes {
     /**
-     * Content at least this wide shows a list beside the page it opened (Material's expanded width): narrower, the
-     * list would be a column of truncated titles.
+     * Content at least this wide shows a list beside the page it opened: two phone widths, so a 10-inch tablet in
+     * portrait with the rail splits. Narrower, the list would be a column of truncated titles.
      */
-    val twoPaneMin = 840.dp
+    val twoPaneMin = 720.dp
+
+    /** The narrowest the list pane gets beside an open page: a phone's width, which rows are laid out for. */
+    val listPaneMin = 360.dp
 
     /** The widest a markdown table cell grows before it ends with an ellipsis. */
     val tableCellMax = 240.dp

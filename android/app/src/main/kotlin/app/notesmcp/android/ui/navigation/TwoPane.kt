@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.max
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.designsystem.components.EmptyState
@@ -22,8 +24,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 /** The list's share of the width beside an open item. */
-private const val LIST_WEIGHT = 0.42f
-private const val DETAIL_WEIGHT = 1f - LIST_WEIGHT
+private const val LIST_SHARE = 0.42f
 
 /**
  * The two pages shown side by side: [list] on the left (null for the top-level screen) and [detail] on the right (null
@@ -88,6 +89,7 @@ object TwoPane {
 
     private val item: (DetailRoute) -> Boolean = { it is DetailRoute.Item }
     private val OPENS: Map<Destination, (DetailRoute) -> Boolean> = mapOf(
+        Destination.TODAY to item,
         Destination.TASKS to item,
         Destination.NOTES to item,
         Destination.INBOX to item,
@@ -111,18 +113,21 @@ class TwoPaneSlot(val key: Any, val content: @Composable () -> Unit)
 @Composable
 fun TwoPaneLayout(@StringRes hint: Int, openItem: String?, list: TwoPaneSlot, detail: TwoPaneSlot?) {
     val slots = listOf(list, detail ?: TwoPaneSlot(HINT_KEY) { EmptyState(stringResource(hint)) })
-    Row(Modifier.fillMaxSize()) {
-        slots.forEachIndexed { index, slot ->
-            key(slot.key) {
-                Box(
-                    Modifier.weight(if (index == 0) LIST_WEIGHT else DETAIL_WEIGHT).fillMaxHeight()
-                        .testTag(if (index == 0) "pane-list" else "pane-detail"),
-                    contentAlignment = if (index == 0) Alignment.TopStart else Alignment.Center
-                ) {
-                    CompositionLocalProvider(LocalOpenItem provides openItem) { slot.content() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val listWidth = max(Sizes.listPaneMin, maxWidth * LIST_SHARE)
+        Row(Modifier.fillMaxSize()) {
+            slots.forEachIndexed { index, slot ->
+                key(slot.key) {
+                    Box(
+                        (if (index == 0) Modifier.width(listWidth) else Modifier.weight(1f)).fillMaxHeight()
+                            .testTag(if (index == 0) "pane-list" else "pane-detail"),
+                        contentAlignment = if (index == 0) Alignment.TopStart else Alignment.Center
+                    ) {
+                        CompositionLocalProvider(LocalOpenItem provides openItem) { slot.content() }
+                    }
                 }
+                if (index == 0) Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(AppTheme.colors.line))
             }
-            if (index == 0) Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(AppTheme.colors.line))
         }
     }
 }
