@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Android names projects by path with the same "›" as the server and the web, and Insights counts tasks.** Pickers, chips and Insights showed "Work / API" while Today showed "Work › API". Insights counted notes as open work, so its numbers disagreed with Today and the web; it now counts tasks, and a project with only notes is not listed.
 - **Editing a record type no longer holds every other write while its records are checked.** The records are read and checked first; the write that follows takes a moment and happens only if nothing changed meanwhile, otherwise the edit is worked out again (up to three times, then a conflict). A type's version history pages in SQL.
 - **An edit on Android reads again only what is on screen, plus the bar's counts.** One edit used to re-read the item, its history, Tasks, Today, the counts, Inbox tasks and Notes, whether shown or not. Now the lists on screen are read before the edit returns, as before, and every other list reads when it is next opened, even when its saved copy is only seconds old. The same rule applies after a batch, a queued send and a review.
 - **Android reads its lists far less often while the live stream is connected.** Item changes and gaps on the stream already start a read within about 1.5 s, so while the stream is up the timer that re-reads Today, Tasks, Notes and the rest waits 15 minutes instead of 1 to 5; when the stream drops, the screen's own cadence comes back at once.

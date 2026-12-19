@@ -32,7 +32,7 @@ sealed interface BatchNotice {
         val changed: List<String> = emptyList(),
         /** The item's title when one named item changed, so the toast can say which. */
         val title: String? = null,
-        /** Where the items went, named for people ("Data / API"), when the change has a destination. */
+        /** Where the items went, named for people ("Data › API"), when the change has a destination. */
         val target: String? = null
     ) : BatchNotice
 

@@ -55,7 +55,7 @@ class ItemExtras(
     val checklist: Checklist,
     val relations: RelationEdits,
     val commentActions: CommentThreadActions,
-    /** The item's project by full path ("Payments / Ledger"), when the project list is saved. */
+    /** The item's project by full path ("Payments › Ledger"), when the project list is saved. */
     val projectPath: String? = null,
     /** Sets (or with null clears) the assignee; null when the item takes none here (a note, archived, synced). */
     val onAssign: ((String?) -> Unit)? = null,

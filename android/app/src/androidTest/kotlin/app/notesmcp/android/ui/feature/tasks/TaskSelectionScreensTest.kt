@@ -117,9 +117,9 @@ class TaskSelectionScreensTest {
         show {
             BatchSheets(BatchSheet.MOVE, clock, {}, { events += it }, BatchUiState(canWrite = true), projects)
         }
-        rule.onNodeWithText("Data / API").performClick()
+        rule.onNodeWithText("Data › API").performClick()
         assertEquals(
-            listOf<BatchEvent>(BatchEvent.RunOnSelection(ItemAction.MoveToProject("p2"), target = "Data / API")),
+            listOf<BatchEvent>(BatchEvent.RunOnSelection(ItemAction.MoveToProject("p2"), target = "Data › API")),
             events
         )
     }
@@ -133,19 +133,19 @@ class TaskSelectionScreensTest {
                     1,
                     ItemAction.MoveToProject("p2"),
                     title = "Pay rent",
-                    target = "Data / API"
+                    target = "Data › API"
                 ),
                 {
                 }
             )
         }
-        rule.onNodeWithText("Moved to Data / API: Pay rent").assertIsDisplayed()
+        rule.onNodeWithText("Moved to Data › API: Pay rent").assertIsDisplayed()
     }
 
     @Test
     fun aMoveOfSeveralCountsThem() {
-        show { BatchToast(BatchNotice.Done(1, 3, ItemAction.MoveToProject("p2"), target = "Data / API"), {}) }
-        rule.onNodeWithText("Moved 3 items to Data / API").assertIsDisplayed()
+        show { BatchToast(BatchNotice.Done(1, 3, ItemAction.MoveToProject("p2"), target = "Data › API"), {}) }
+        rule.onNodeWithText("Moved 3 items to Data › API").assertIsDisplayed()
     }
 
     @Test

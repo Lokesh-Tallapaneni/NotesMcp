@@ -37,9 +37,9 @@ class InsightsRowsTest {
     @Test
     fun aProjectRowOpensItsProjectAndATileIsOneStop() {
         var opened: String? = null
-        val api = ProjectStat("a1", "Data / API", open = 1, done = 1, total = 2)
+        val api = ProjectStat("a1", "Data › API", open = 1, done = 1, total = 2)
         show(Insights(total = 2, open = 1, done = 1, byProject = listOf(api), days = emptyList())) { opened = it }
-        rule.onNodeWithText("Data / API").performClick()
+        rule.onNodeWithText("Data › API").performClick()
         assertEquals("a1", opened)
         rule.onNode(hasText("Total") and hasText("2")).assertExists()
     }

@@ -332,12 +332,12 @@ class ReadRepositoryTest {
     fun aLargeMapListsProjectClusters() = runBlocking {
         exact["/api/ui/map/clusters"] = ok(
             """{"view":"clusters","total":3925,"threshold":120,"clusters":[""" +
-                """{"project_id":"p1","name":"Payments","path":"Eng / Payments","nodes":140,"blocked":61,"overdue":9}]}"""
+                """{"project_id":"p1","name":"Payments","path":"Eng › Payments","nodes":140,"blocked":61,"overdue":9}]}"""
         )
         maps.overview().refresh()
         val overview = maps.overview().observe().first()?.value as MapOverview.Clusters
         assertEquals(3925, overview.total)
-        assertEquals(MapCluster("p1", "Eng / Payments", 140, 61, 9), overview.clusters.single())
+        assertEquals(MapCluster("p1", "Eng › Payments", 140, 61, 9), overview.clusters.single())
     }
 
     @Test

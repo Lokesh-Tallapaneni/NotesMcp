@@ -3,14 +3,14 @@ package app.notesmcp.android.domain.project
 import app.notesmcp.android.domain.model.ProjectSummary
 import java.util.Locale
 
-/** One project in tree order: how deep it sits and its full path ("Payments / Ledger / Refunds"). */
+/** One project in tree order: how deep it sits and its full path ("Payments › Ledger › Refunds"). */
 data class ProjectNode(val project: ProjectSummary, val depth: Int, val path: String)
 
 /** Projects as a tree. Same-named sub-projects are told apart by their full path, in every picker and chip. */
 object ProjectTree {
-    const val SEPARATOR = " / "
+    const val SEPARATOR = " › "
 
-    /** The one way a project is labelled for a person: its names from the top, "Payments / Ledger / Refunds". */
+    /** The one way a project is labelled for a person: its names from the top, "Payments › Ledger › Refunds". */
     fun label(names: List<String>): String = names.joinToString(SEPARATOR)
 
     /** The longest project name the server accepts, as for item titles. */

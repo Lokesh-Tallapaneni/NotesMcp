@@ -341,23 +341,24 @@ fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
     val days = (stats.createdPerDay.keys + stats.donePerDay.keys).toSortedSet().map {
         DayCount(it, stats.createdPerDay[it] ?: 0, stats.donePerDay[it] ?: 0)
     }
+    // Work is tasks, as on Today and the web's Insights: a note is never open or done.
     val sources = stats.bySource.values
     return Insights(
-        total = sources.sumOf { it.total },
-        open = sources.sumOf { it.openAll },
+        total = sources.sumOf { it.openTasks + it.done },
+        open = sources.sumOf { it.openTasks },
         done = sources.sumOf { it.done },
         byProject = stats.byProject.map { (id, counts) ->
             val path = ProjectTree.pathOf(id, summaries)
             ProjectStat(
                 id,
                 path ?: id.takeLast(SHORT_ID),
-                counts.openAll,
+                counts.openTasks,
                 counts.done,
-                counts.total,
+                counts.openTasks + counts.done,
                 known =
                 path != null
             )
-        }.sortedByDescending { it.total },
+        }.filter { it.total > 0 }.sortedByDescending { it.total },
         days = days
     )
 }

@@ -21,13 +21,13 @@ class ProjectTreeTest {
         val nodes = ProjectTree.ordered(projects)
         assertEquals(listOf("mob", "led2", "pay", "led", "ref"), nodes.map { it.project.id })
         assertEquals(listOf(0, 1, 0, 1, 2), nodes.map { it.depth })
-        assertEquals("Payments / Ledger / Refunds", nodes.last().path)
+        assertEquals("Payments › Ledger › Refunds", nodes.last().path)
     }
 
     @Test
     fun `same-named sub-projects are told apart by their path`() {
-        assertEquals("Mobile / Ledger", ProjectTree.pathOf("led2", projects))
-        assertEquals("Payments / Ledger", ProjectTree.pathOf("led", projects))
+        assertEquals("Mobile › Ledger", ProjectTree.pathOf("led2", projects))
+        assertEquals("Payments › Ledger", ProjectTree.pathOf("led", projects))
         assertNull(ProjectTree.pathOf("nope", projects))
     }
 

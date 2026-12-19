@@ -26,6 +26,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
+from notesmcp.services._shared import PATH_SEPARATOR
 from notesmcp.web.app import create_app
 from tests.web._android_calls import android_calls
 from tests.web.conftest import _build_aggregator
@@ -234,3 +235,12 @@ def test_the_app_is_built_for_the_servers_api_revision() -> None:
     header = re.search(r'const val API_REVISION_HEADER = "([^"]+)"', source)
     assert built_for and int(built_for.group(1)) == API_REVISION, "raise both revisions together"
     assert header and header.group(1) == API_REVISION_HEADER
+
+
+def test_the_app_names_projects_by_path_with_the_servers_separator() -> None:
+    source = (
+        ROOT / "android/app/src/main/kotlin/app/notesmcp/android/domain/project/ProjectTree.kt"
+    ).read_text(encoding="utf-8")
+    separator = re.search(r'const val SEPARATOR = "([^"]+)"', source)
+    # One project written two ways (Today from the server, a picker on the phone) reads as two.
+    assert separator and separator.group(1) == PATH_SEPARATOR

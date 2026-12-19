@@ -310,7 +310,7 @@ private fun doneText(notice: BatchNotice.Done): String {
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
 
-/** Several items: the same words as the web ("Moved 3 items to Data / API"), or a plain count. */
+/** Several items: the same words as the web ("Moved 3 items to Data › API"), or a plain count. */
 @Composable
 private fun countedText(notice: BatchNotice.Done): String {
     val n = notice.count

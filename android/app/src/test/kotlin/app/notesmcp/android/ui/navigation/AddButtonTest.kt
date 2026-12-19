@@ -46,7 +46,7 @@ class AddButtonTest {
 
     @Test
     fun `a map cluster survives being written down, the no-project one included`() {
-        val cluster = DetailRoute.MapCluster("p1", "Eng / Payments")
+        val cluster = DetailRoute.MapCluster("p1", "Eng › Payments")
         assertEquals(cluster, DetailRoute.decode(cluster.encode()))
         val none = DetailRoute.MapCluster(null, "No project")
         assertEquals(none, DetailRoute.decode(none.encode()))

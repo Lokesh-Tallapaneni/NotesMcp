@@ -254,7 +254,7 @@ class ReadMapperTest {
     }
 
     @Test
-    fun `the insight tiles count every item, with or without a project, so open plus done is the total`() {
+    fun `the insight tiles count tasks in every project and none, so open plus done is the total`() {
         val stats = StatsDto(
             total = 9,
             bySource = mapOf(
@@ -264,9 +264,25 @@ class ReadMapperTest {
             byProject = mapOf("p1" to SourceStatsDto(total = 3, openAll = 2, openTasks = 2, done = 1))
         )
         val result = insights(stats, ProjectListDto(emptyList()))
-        assertEquals(9, result.total)
-        assertEquals(6, result.open)
+        // Two notes are open items but not open work, as on Today and the web's Insights.
+        assertEquals(7, result.total)
+        assertEquals(4, result.open)
         assertEquals(3, result.done)
+        assertEquals(2, result.byProject.single().open)
+        assertEquals(3, result.byProject.single().total)
+    }
+
+    @Test
+    fun `a project holding only notes has no work, so insights leave it out`() {
+        val stats = StatsDto(
+            total = 4,
+            bySource = mapOf("local" to SourceStatsDto(total = 4, openAll = 4, openTasks = 1, done = 0)),
+            byProject = mapOf(
+                "notes" to SourceStatsDto(total = 3, openAll = 3, openTasks = 0, done = 0),
+                "work" to SourceStatsDto(total = 1, openAll = 1, openTasks = 1, done = 0)
+            )
+        )
+        assertEquals(listOf("work"), insights(stats, ProjectListDto(emptyList())).byProject.map { it.projectId })
     }
 
     @Test
@@ -285,8 +301,8 @@ class ReadMapperTest {
         val counts = SourceStatsDto(total = 2, openAll = 1, openTasks = 1, done = 1)
         val stats = StatsDto(total = 4, bySource = emptyMap(), byProject = mapOf("a1" to counts, "a2" to counts))
         val rows = insights(stats, list).byProject.associateBy { it.projectId }
-        assertEquals("Data / API", rows.getValue("a1").projectName)
-        assertEquals("Web / API", rows.getValue("a2").projectName)
+        assertEquals("Data › API", rows.getValue("a1").projectName)
+        assertEquals("Web › API", rows.getValue("a2").projectName)
         assertTrue(rows.values.all { it.known })
     }
 
