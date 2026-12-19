@@ -48,7 +48,6 @@
       broadcast: function (text) { return post("/messages/broadcast", { body: text }); }
     },
     agentChats: {
-      list: function (params) { return withQuery("/agent-chats", params); },
       update: function (id, body) { return send("PATCH", "/agent-chats/" + enc(id), body); },
       post: function (id, body) { return post("/agent-chats/" + enc(id) + "/posts", body); },
       approve: function (ids) { return post("/agent-chats/messages/approve", { ids: ids }); },
