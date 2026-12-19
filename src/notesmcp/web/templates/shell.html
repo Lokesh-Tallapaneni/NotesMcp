@@ -6,6 +6,11 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <title>{% block title %}{{ view_title }} · NotesMCP{% endblock %}</title>
 <link rel="preload" href="/static/fonts/inter-latin-v20.woff2" as="font" type="font/woff2" crossorigin>
+{% if palette == "console" %}
+<link rel="preload" href="/static/fonts/intertight-latin-wght-v1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/fraunces-latin-wght-v1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/ibmplexmono-latin-500-v1.woff2" as="font" type="font/woff2" crossorigin>
+{% endif %}
 <script nonce="{{ csp_nonce }}">
 (function(){
   var saved = null;

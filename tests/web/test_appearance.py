@@ -60,3 +60,17 @@ def test_a_restart_opens_in_the_saved_palette() -> None:
         assert '<html lang="en" data-palette="console">' in page
     finally:
         asyncio.run(svc.cache.close())
+
+
+def test_console_preloads_its_own_faces_and_graphite_does_not(
+    client: TestClient,  # noqa: F811
+) -> None:
+    # Console draws titles, figures and the UI in faces CSS finds late; a preload avoids a reflow.
+    faces = ("intertight-latin-wght", "fraunces-latin-wght", "ibmplexmono-latin-500")
+    graphite = client.get("/today").text
+    assert not any(f in graphite for f in faces)
+    client.put(URL, json={"palette": "console"}, headers=H)
+    for page in ("/today", "/settings/login"):
+        head = client.get(page).text.split("</head>", 1)[0]
+        for face in faces:
+            assert f'<link rel="preload" href="/static/fonts/{face}-v1.woff2"' in head, (page, face)
