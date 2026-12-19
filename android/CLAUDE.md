@@ -74,7 +74,7 @@ domain depends on nothing in the app except core.result
 ## 3. Readability
 
 - **Names say what, not how.** `TasksViewModel`, `OutboxWorker`, `StatusIcon`, `ConnectivityMonitor`. Functions are verbs (`refreshTasks`, `enqueueCreate`). Booleans read as predicates (`isOffline`, `hasPending`). No Hungarian prefixes, no `Manager`/`Helper`/`Util`/`Impl` unless there is a real second implementation.
-- **Size limits** (enforced by detekt): functions ≤ 40 lines, files ≤ 300 lines, classes ≤ 250 lines, parameters ≤ 6 (use a data class beyond that), nesting ≤ 3, cyclomatic complexity ≤ 12. A composable counts like a function; split it at layout boundaries.
+- **Size limits:** functions ≤ 40 lines, files ≤ 300 lines, classes ≤ 250 lines, parameters ≤ 6 (use a data class beyond that), nesting ≤ 3, cyclomatic complexity ≤ 12. detekt enforces them for plain functions and classes; it skips composables for length, parameters and complexity (they are laid out, not branched), so keep a composable short by hand and split it at layout boundaries. File length is held by `FileSizeTest`: a new file over 300 lines fails, and the files already over it are listed there until they are split at a real boundary (never just to hit the number).
 - **Comments are rare and explain why**, one line, never what the code obviously does. No task history, no ticket narration, no commented-out code, **no TODO comments** (open a note in `docs/backlog.md` instead).
 - **KDoc** (one line) on every public class and function in `core`, `domain`, `data.repository` and `designsystem`. Not needed on private code or composable screens.
 - **Early returns** over deep nesting. **`when` over long `if` chains.** Prefer immutable `val`, `List`/`Map` (read-only), `data class`.
