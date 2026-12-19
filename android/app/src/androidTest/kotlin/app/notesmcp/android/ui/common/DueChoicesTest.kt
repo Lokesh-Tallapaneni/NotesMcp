@@ -52,4 +52,10 @@ class DueChoicesTest {
         rule.onNode(hasSetTextAction()).performTextInput("tomorrow")
         rule.onNodeWithText("Due Thu 26 Nov", substring = false).assertExists()
     }
+
+    @Test
+    fun aDayCanBeChosenOnACalendar() {
+        show(Locale.UK)
+        rule.onNodeWithText("Choose on calendar…").assertExists()
+    }
 }

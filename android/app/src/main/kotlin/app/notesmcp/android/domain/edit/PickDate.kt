@@ -39,6 +39,10 @@ object PickDate {
         OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalTime().withSecond(0).withNano(0)
     }
 
+    /** The day a platform calendar answers: its month counts from 0 (java.util.Calendar). */
+    fun calendarDay(year: Int, zeroBasedMonth: Int, dayOfMonth: Int): LocalDate =
+        LocalDate.of(year, zeroBasedMonth + 1, dayOfMonth)
+
     /** The due time the server is sent for [day] in [zone] (at [time], else the default), with its offset. */
     fun dueAt(day: LocalDate, zone: ZoneId, time: LocalTime? = null): String = DateTimeFormatter.ISO_OFFSET_DATE_TIME
         .format(ZonedDateTime.of(day, time ?: DEFAULT_DUE_TIME, zone).toOffsetDateTime())

@@ -77,4 +77,12 @@ class PickDateTest {
             )
         }
     }
+
+    @Test
+    fun `a calendar day counts its month from zero and is due at midnight on the server's clock`() {
+        assertEquals(LocalDate.of(2026, 1, 31), PickDate.calendarDay(2026, 0, 31))
+        assertEquals(LocalDate.of(2026, 12, 23), PickDate.calendarDay(2026, 11, 23))
+        val zone = ZoneId.of("Asia/Kolkata")
+        assertEquals("2026-12-23T00:00:00+05:30", PickDate.dueAt(PickDate.calendarDay(2026, 11, 23), zone))
+    }
 }

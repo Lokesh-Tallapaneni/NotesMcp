@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.common
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import app.notesmcp.android.R
@@ -25,7 +27,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * The due date choices one item and a selection share: the coming days, a typed date, and Clear when [canClear].
+ * The due date choices one item and a selection share: the coming days, a calendar opened on the server's today, a
+ * typed date, and Clear when [canClear].
  * A picked day keeps [keep] (one item's time of day, from [PickDate.keepTime]), else it starts at local midnight;
  * a typed time wins over both.
  */
@@ -42,6 +45,19 @@ fun DueChoices(
         ChoiceButton(stringResource(choice.label())) {
             choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, now, zone), zone, keep)))
         }
+    }
+    val context = LocalContext.current
+    val today = now.atZone(zone).toLocalDate()
+    ChoiceButton(stringResource(R.string.due_calendar)) {
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                choose(ItemAction.SetDue(PickDate.dueAt(PickDate.calendarDay(year, month, day), zone, keep)))
+            },
+            today.year,
+            today.monthValue - 1,
+            today.dayOfMonth
+        ).show()
     }
     PickADate(now, zone) { picked ->
         choose(ItemAction.SetDue(PickDate.dueAt(picked.day, zone, picked.time ?: keep)))

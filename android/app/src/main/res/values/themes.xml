@@ -2,5 +2,7 @@
     <!-- Platform theme only (no AppCompat/Material3); Compose draws the UI. Window background avoids a white flash. -->
     <style name="Theme.NotesMCP" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
+        <!-- The platform date picker (Due sheet) marks the chosen day in the app's accent. -->
+        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>
