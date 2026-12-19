@@ -112,7 +112,6 @@ private fun Shell(
     val opening = remember { ListOpening() }
     var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
-    var quickAddSession by rememberSaveable { mutableStateOf(0) }
     var quickAddAsTask by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var quickAddProject by rememberSaveable { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<AddedItem?>(null) }
@@ -154,6 +153,7 @@ private fun Shell(
         container.openChat.value = null
     }
     val stack = BackStack.decode(stackText)
+    val pages: PageStores = viewModel(key = "pages", factory = viewModelFactory { initializer { PageStores() } })
     var twoPaneShown by remember { mutableStateOf(false) }
     val counts by remember(container) {
         container.sync.counts.observe()
@@ -275,10 +275,10 @@ private fun Shell(
             val scope = accountScope(account)
             val reduced = AppTheme.reduceMotion
             val saveable = rememberSaveableStateHolder()
-            val routes = rememberRouteStates(saveable)
-            LaunchedEffect(stack.size) {
+            val routes = rememberRouteStates(saveable, pages)
+            LaunchedEffect(stackText) {
                 delay(PURGE_STATE_DELAY_MS)
-                routes.dropDeeperThan(stack.size)
+                routes.keepOnly(BackStack.decode(stackText))
             }
             CompositionLocalProvider(LocalListSteps provides listSteps) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -364,19 +364,21 @@ private fun Shell(
                     }
                 }
             }
-            QuickAdd(
-                container,
-                scope,
-                quickAddSession,
-                quickAddOpen,
-                QuickAddOpening(quickAddAsTask, quickAddProject),
-                onSaved = { added = it }
-            ) {
-                quickAddOpen = false
-                quickAddAsTask = null
-                quickAddProject = null
-                quickAddSession++
-                container.sharedText.value = null
+            // Quick add's view model lives in a store of its own, cleared on close, so the next one starts empty.
+            ProvideViewModels(pages.storeFor(QUICK_ADD_STORE), QUICK_ADD_STORE) {
+                QuickAdd(
+                    container,
+                    scope,
+                    quickAddOpen,
+                    QuickAddOpening(quickAddAsTask, quickAddProject),
+                    onSaved = { added = it }
+                ) {
+                    quickAddOpen = false
+                    quickAddAsTask = null
+                    quickAddProject = null
+                    pages.clear(QUICK_ADD_STORE)
+                    container.sharedText.value = null
+                }
             }
             AddedToast(added, onUndo = { item ->
                 addScope.launch { undoAdded(container, item).errorOrNull()?.let { undoError = it } }
@@ -404,6 +406,7 @@ private class ListOpening {
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
 
 private const val PURGE_STATE_DELAY_MS = 600L
+private const val QUICK_ADD_STORE = "quick-add"
 
 /** The + button: a record on a record type's list, a task on a project's page, else the kind the screen lists. */
 private fun addFrom(

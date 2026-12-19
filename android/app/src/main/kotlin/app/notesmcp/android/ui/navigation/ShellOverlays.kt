@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal fun QuickAdd(
     container: AppContainer,
     scope: String,
-    session: Int,
     visible: Boolean,
     opening: QuickAddOpening,
     onSaved: (AddedItem) -> Unit,
@@ -42,7 +41,7 @@ internal fun QuickAdd(
 ) {
     val shared by container.sharedText.collectAsStateWithLifecycle()
     val viewModel: QuickAddViewModel =
-        viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
+        viewModel(key = "quickadd:$scope", factory = container.quickAddFactory())
     val projects by remember(container) { container.readRepository.projects().observe() }
         .collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }

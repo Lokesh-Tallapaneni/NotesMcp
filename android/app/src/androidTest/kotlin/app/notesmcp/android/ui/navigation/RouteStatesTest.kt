@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -40,7 +41,7 @@ class RouteStatesTest {
         var stack by mutableStateOf<List<DetailRoute>>(listOf(type))
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                val routes = rememberRouteStates(rememberSaveableStateHolder())
+                val routes = rememberRouteStates(rememberSaveableStateHolder(), remember { PageStores() })
                 // The same calls AppRoot makes for a wide Records screen: one function draws a route in either pane.
                 val split = TwoPane.split(Destination.RECORDS, stack, 1000.dp)!!
                 fun page(depth: Int, route: DetailRoute) =

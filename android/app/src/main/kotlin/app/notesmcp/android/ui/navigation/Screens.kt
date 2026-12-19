@@ -116,7 +116,7 @@ private fun rememberTaskSelecting(
     scope: String,
     projects: List<ProjectSummary> = rememberProjects(container)
 ): TaskSelecting = TaskSelecting(
-    batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+    batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
     clock = { container.serverClock() },
     projects = projects
 )
@@ -174,12 +174,12 @@ internal fun DetailScreen(
             }
         }
         DetailRoute.Queue -> QueueRoute(
-            viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+            viewModel = viewModel(sessionViewModels(), key = "queue:$scope", factory = container.queueFactory()),
             onBack = onBack
         )
         is DetailRoute.Item -> if (isLocalRef(route.id)) {
             PendingItemRoute(
-                viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+                viewModel = viewModel(sessionViewModels(), key = "queue:$scope", factory = container.queueFactory()),
                 localRef = route.id,
                 onBack = onBack
             )
@@ -333,7 +333,7 @@ internal fun TopLevelScreen(
             val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
             TodayRoute(
                 viewModel = vm,
-                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
@@ -349,7 +349,7 @@ internal fun TopLevelScreen(
                 viewModel = vm,
                 views = resourceModel("saved-views", scope, container, reads.savedViews()),
                 catalog = catalogModel(container, scope, "catalog-views"),
-                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 initialFilter = pendingText,
@@ -497,7 +497,7 @@ internal fun TopLevelScreen(
         Destination.ARCHIVE -> ArchiveRoute(
             resourceModel("archive", scope, container, reads.archive()),
             catalog = catalogModel(container, scope, "catalog-admin"),
-            batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+            batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
             onOpen = openItem,
             onLoadMore = { reads.loadMoreArchive() }
         )
@@ -528,7 +528,7 @@ private const val OPEN_ITEM_INTERVAL_MS = 60_000L
  */
 @Composable
 private fun catalogModel(container: AppContainer, scope: String, name: String): CatalogActionsViewModel =
-    viewModel(key = "$name:$scope", factory = container.catalogActionsFactory())
+    viewModel(sessionViewModels(), key = "$name:$scope", factory = container.catalogActionsFactory())
 
 /** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
 @Composable
