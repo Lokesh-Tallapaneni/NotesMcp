@@ -359,7 +359,7 @@
 
   function renderBulk() {
     var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
-    bar.hidden = state.sel.size === 0;
+    NM.showBulkbar(bar, state.sel.size > 0);
     if (panel) panel.classList.toggle("selecting", state.sel.size > 0);
     // Picked rows another tab or filter hides still count; the bar says so, so an action never surprises.
     var hidden = Array.from(state.sel).filter(function (id) { return !document.querySelector('.task[data-id="' + CSS.escape(id) + '"]'); }).length;

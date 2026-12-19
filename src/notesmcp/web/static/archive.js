@@ -30,7 +30,7 @@
     var bar = document.getElementById("bulk"), n = pickedIds().length;
     if (!bar) return;
     // The bar lies over the top of the page like the Tasks one, so selecting never moves the list.
-    bar.hidden = !n;
+    NM.showBulkbar(bar, n > 0);
     var all = document.getElementById("pick-all"), shown = state.items.length;
     if (all) { all.checked = shown > 0 && n >= shown && state.items.every(function (i) { return state.picked[i.id]; }); all.indeterminate = n > 0 && !all.checked; }
     bar.innerHTML = n ? "<b>" + n + ' selected</b><button class="btn" data-restore-picked>Restore</button><button class="btn" data-delete-picked>Delete for good…</button><button class="btn s-6d00061" data-clear-picked>Clear</button>' : "";

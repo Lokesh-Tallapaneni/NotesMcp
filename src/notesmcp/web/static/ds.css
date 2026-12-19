@@ -3307,10 +3307,10 @@ tr.kb-cursor > td:first-child {
   color: var(--on-ink);
 }
 /* While it shows, the last row can scroll clear of it and toasts stack above it. */
-body:has(.bulkbar:not([hidden])) .main {
+body.has-bulkbar .main {
   padding-bottom: 96px;
 }
-body:has(.bulkbar:not([hidden])) .toast-stack {
+body.has-bulkbar .toast-stack {
   bottom: 88px;
 }
 @media (max-width: 599.98px) {
@@ -3319,14 +3319,14 @@ body:has(.bulkbar:not([hidden])) .toast-stack {
     right: 16px;
     bottom: calc(var(--bottom-chrome) + 12px);
   }
-  body:has(.bulkbar:not([hidden])) .main {
+  body.has-bulkbar .main {
     padding-bottom: calc(var(--bottom-chrome) + 140px);
   }
-  body:has(.bulkbar:not([hidden])) .toast-stack {
+  body.has-bulkbar .toast-stack {
     bottom: calc(var(--bottom-chrome) + 88px);
   }
   /* Picking rows is not adding: the + steps aside while the bar is up. */
-  body:has(.bulkbar:not([hidden])) .fab {
+  body.has-bulkbar .fab {
     display: none;
   }
 }
@@ -7327,7 +7327,7 @@ body[data-page="item"] .v-thumb[aria-current="true"] {
   body[data-page="item"] #actions.action-bar .btn {
     flex: 1;
   }
-  body[data-page="item"]:has(#actions.action-bar) .toast-stack {
+  body[data-page="item"].has-action-bar .toast-stack {
     bottom: calc(var(--bottom-chrome) + 76px);
   }
   body[data-page="item"] .main {
@@ -7495,7 +7495,7 @@ body[data-page="notes"] .note-tools {
     gap: 8px 12px;
   }
   /* Reading on a phone: the note, not the list's header; Back and the actions share one row, details below. */
-  body[data-page="notes"]:has(.notes-wrap.reading) .page-head {
+  body[data-page="notes"].reading-note .page-head {
     display: none;
   }
   body[data-page="notes"] .note-bar .hstack {

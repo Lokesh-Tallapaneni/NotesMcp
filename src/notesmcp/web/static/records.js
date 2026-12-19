@@ -501,7 +501,7 @@
   function pickedCount() { return pick.all ? tab.total : pick.ids.size; }
   function paintBulk() {
     var bar = $("rec-bulk"), n = pickedCount();
-    bar.hidden = !n;
+    NM.showBulkbar(bar, n > 0);
     var table = body.querySelector(".rec-table");
     if (table) table.classList.toggle("selecting", n > 0);
     if (!n) return;

@@ -469,3 +469,12 @@ def test_a_dialog_filled_by_a_script_is_named_by_its_heading() -> None:
         if '<h2 class="h2 u-dialog-title">' in line and FILLS_DIALOG.search(line)
     ]
     assert unnamed == [], "give a dialog heading the id its dialog's aria-labelledby names"
+
+
+def test_no_rule_matches_the_whole_page_through_has() -> None:
+    """A :has() on <body> re-matches on each list change; JS sets a class instead."""
+    assert not re.search(r"\bbody(\[[^\]]*\])*:has\(", CSS)
+    assert "body.has-bulkbar .main {" in CSS
+    for page in ("tasks.js", "archive.js", "records.js"):
+        js = (WEB / "static" / page).read_text(encoding="utf-8")
+        assert "NM.showBulkbar(bar," in js and "bar.hidden =" not in js, page

@@ -10,6 +10,12 @@
     });
   };
 
+  /* Show or hide a selection bar; the page makes room for it through a class on <body>. */
+  NM.showBulkbar = function (bar, shown) {
+    bar.hidden = !shown;
+    document.body.classList.toggle("has-bulkbar", !!shown);
+  };
+
   /* Cut to ``max`` characters counted by code point, so an emoji is never split in half. */
   NM.clip = function (text, max) {
     var chars = Array.from(String(text == null ? "" : text));

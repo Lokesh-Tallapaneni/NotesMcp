@@ -190,6 +190,7 @@
     $("actions").innerHTML = acts;
     // A phone gives the actions a fixed bar only for Complete or Reopen; quiet ones stay in the top bar.
     $("actions").classList.toggle("action-bar", !!(completes || reopens));
+    document.body.classList.toggle("has-action-bar", !!(completes || reopens));
     applySourceState();
 
     // A tag opens the tasks that carry it (as on the phone); its × is a separate button that removes it.

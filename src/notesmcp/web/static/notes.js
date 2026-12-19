@@ -206,6 +206,7 @@
     state.conflict = null;
     history.replaceState(null, "", "/notes?note=" + id);
     document.querySelector(".notes-wrap").classList.add("reading");
+    document.body.classList.add("reading-note");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton s-9d3f963"></div>';
     NM.watchSkeleton($("note-pane").firstChild);
@@ -278,6 +279,7 @@
       state.sel = null; state.view = null; state.editing = false;
       history.replaceState(null, "", "/notes");
       document.querySelector(".notes-wrap").classList.remove("reading");
+      document.body.classList.remove("reading-note");
       renderList();
       return;
     }
