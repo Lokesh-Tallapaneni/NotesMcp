@@ -122,6 +122,14 @@
     if (target) target.focus();
   }
   function leaveRow() {
+    if (kind === "tags") {
+      var tag = state.editing;
+      state.editing = null;
+      paintTags(state.tagData);
+      var more = tag && host.querySelector('[data-tag-more="' + CSS.escape(tag) + '"]');
+      if (more) more.focus();
+      return;
+    }
     var id = state.editing || state.moving || (state.confirm || "").replace(/^archive:/, "");
     state.editing = null; state.moving = null; state.confirm = null;
     redrawProjects();
@@ -178,15 +186,19 @@
     return NM.server.tags.list({ cursor: cursor, q: state.tagFilter.trim() }).then(function (d) { return { items: d.items, next: d.next_cursor, total: d.total }; });
   });
   if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
-  function fetchTags(paged) {
-    return Promise.all([
-      paged ? Promise.resolve(tagPager) : tagPager.load(),
+  // ``how``: true for the next page, "filter" for a new filter, else a full read. The per-tag counts do not depend
+  // on the filter or the page, so only a full read (the first load, a live refresh, a change) asks for them again.
+  function fetchTags(how) {
+    var reuse = (how === true || how === "filter") && state.tagSums;
+    var sums = reuse ? Promise.resolve(state.tagSums) : Promise.all([
       NM.server.queries.summarize({ group_by: ["tag", "status"], is_task: true }),
       NM.server.queries.summarize({ group_by: ["tag"], is_task: false }),
       NM.server.queries.summarize({ group_by: ["tag", "source"] }),
-    ]);
+    ]).then(function (got) { state.tagSums = got; return got; });
+    return Promise.all([how === true ? Promise.resolve(tagPager) : tagPager.load(), sums]).then(function (r) { return [r[0]].concat(r[1]); });
   }
   function paintTags(r) {
+    state.tagData = r;
     var by = {};
     r[1].rows.forEach(function (x) {
       var t = by[x.group[0]] = by[x.group[0]] || { open: 0, overdue: 0, done: 0 };
@@ -349,7 +361,7 @@
     host.classList.add("is-searching");
     host.setAttribute("aria-busy", "true");
     var done = function () { host.classList.remove("is-searching"); host.setAttribute("aria-busy", "false"); };
-    return loadTags(false).then(done, function (err) { done(); fail(err); });
+    return loadTags("filter").then(done, function (err) { done(); fail(err); });
   }
   function loadActivity(more) { return load(more); }
 
@@ -422,7 +434,13 @@
       return;
     }
     if ((a = t.closest("[data-archive]"))) { run(NM.server.projects.archive(a.getAttribute("data-archive")), "Archived: " + projectName(a)); return; }
-    if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-tagedit]"))) {
+      state.editing = a.getAttribute("data-tagedit"); state.confirm = null;
+      paintTags(state.tagData);
+      var field = host.querySelector("form[data-tagrename] input");
+      if (field) { field.focus(); field.select(); }
+      return;
+    }
     // The second click of a double click must not delete the row that moved under it.
     if ((a = t.closest("[data-tagdel]")) && e.detail > 1) return;
     if ((a = t.closest("[data-tagdel]"))) { a.disabled = true; deleteTag(a.getAttribute("data-tagdel")); return; }

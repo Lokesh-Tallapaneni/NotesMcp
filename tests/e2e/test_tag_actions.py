@@ -77,3 +77,35 @@ async def test_one_menu_per_tag_row_and_delete_and_merge_can_be_undone(seeded: S
     assert out["buttons_in_a_row"] == 1
     assert out["merged"] == ["perf"] and out["unmerged"] == ["prf"]
     assert out["deleted"] == [] and out["restored"] == ["perf"]
+
+
+def _quiet(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tags")
+        rows = page.locator("#list tbody tr")
+        expect(rows).to_have_count(2)
+        asked: list[str] = []
+        page.on("request", lambda r: asked.append(r.url) if "/queries/summarize" in r.url else None)
+        page.locator("#tag-filter").fill("per")
+        expect(rows).to_have_count(1)
+        perf = rows.filter(has=page.get_by_role("link", name="#perf", exact=True))
+        perf.get_by_role("button", name="Actions for #perf, used by 1 item").click()
+        page.get_by_role("menuitem", name="Rename").click()
+        field = page.get_by_role("textbox", name="New tag name")
+        expect(field).to_be_focused()
+        page.get_by_role("button", name="Cancel").click()
+        back = page.evaluate("() => document.activeElement.getAttribute('aria-label')")
+        page.wait_for_timeout(300)
+        browser.close()
+        return {"summaries": len(asked), "back": back}
+
+
+async def test_filtering_and_renaming_tags_reuse_the_counts(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="One", tags=["perf"])
+    await seeded.svc.add_item(title="Two", tags=["docs"])
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _quiet(seeded))
+    # The per-tag counts do not depend on the filter: a filter pause and Rename used to ask three
+    # summary queries each. Cancel puts focus back on the row's menu button.
+    assert out == {"summaries": 0, "back": "Actions for #perf, used by 1 item"}, out
