@@ -364,7 +364,8 @@ private fun Shell(
                     }
                 }
             }
-            // Quick add's view model lives in a store of its own, cleared on close, so the next one starts empty.
+            // Quick add's view model lives in a store of its own, cleared after a save or an empty close, so the next
+            // one starts empty; closed with words typed, it is kept and the next open shows them.
             ProvideViewModels(pages.storeFor(QUICK_ADD_STORE), QUICK_ADD_STORE) {
                 QuickAdd(
                     container,
@@ -372,11 +373,11 @@ private fun Shell(
                     quickAddOpen,
                     QuickAddOpening(quickAddAsTask, quickAddProject),
                     onSaved = { added = it }
-                ) {
+                ) { keepDraft ->
                     quickAddOpen = false
                     quickAddAsTask = null
                     quickAddProject = null
-                    pages.clear(QUICK_ADD_STORE)
+                    if (!keepDraft) pages.clear(QUICK_ADD_STORE)
                     container.sharedText.value = null
                 }
             }

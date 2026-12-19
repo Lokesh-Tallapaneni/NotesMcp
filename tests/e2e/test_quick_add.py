@@ -416,3 +416,36 @@ async def test_the_dialog_title_follows_the_kind_chosen_in_it(
         _in_browser_thread, lambda: _headings_while_switching(seeded, path, button)
     )
     assert out == seen
+
+
+def _draft_kept(seeded: Seeded) -> dict[str, Any]:
+    pw, browser, page = _open_today(seeded)
+    try:
+        dlg = page.locator("#new-item")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        dlg.locator("input[name=title]").fill("Half typed")
+        page.keyboard.press("Escape")
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out: dict[str, Any] = {"after_escape": dlg.locator("input[name=title]").input_value()}
+        dlg.get_by_role("button", name="Create", exact=True).click()
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out["after_save"] = dlg.locator("input[name=title]").input_value()
+        page.keyboard.press("Escape")
+        dlg.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dlg.wait_for()
+        out["after_empty_close"] = dlg.locator("input[name=title]").input_value()
+    finally:
+        browser.close()
+        pw.stop()
+    return out
+
+
+async def test_closing_the_dialog_keeps_what_was_typed_until_it_is_saved(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _draft_kept(seeded))
+    assert out == {"after_escape": "Half typed", "after_save": "", "after_empty_close": ""}

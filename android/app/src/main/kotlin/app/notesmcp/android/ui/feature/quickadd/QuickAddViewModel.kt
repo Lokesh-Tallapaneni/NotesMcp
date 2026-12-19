@@ -53,7 +53,10 @@ data class QuickAddUiState(
     val addedCount: Int = 0,
     /** The server's tags, most used first, offered in the Tag sheet. */
     val knownTags: List<TagSummary> = emptyList()
-)
+) {
+    /** Closed without saving while words or notes are typed: the next open shows them again. */
+    val keepsDraft: Boolean get() = !saved && (text.isNotBlank() || details.isNotBlank())
+}
 
 sealed interface QuickAddEvent {
     data class TextChanged(val text: String) : QuickAddEvent

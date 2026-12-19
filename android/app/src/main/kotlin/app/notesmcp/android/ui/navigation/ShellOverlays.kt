@@ -37,7 +37,7 @@ internal fun QuickAdd(
     visible: Boolean,
     opening: QuickAddOpening,
     onSaved: (AddedItem) -> Unit,
-    onClose: () -> Unit
+    onClose: (keepDraft: Boolean) -> Unit
 ) {
     val shared by container.sharedText.collectAsStateWithLifecycle()
     val viewModel: QuickAddViewModel =

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** closing quick add without saving (a tap outside or Back on Android; Esc or Cancel on the web's New item dialog) keeps what was typed for the next open instead of throwing it away; a save or an empty close still starts the next one fresh.
 - **Added:** Android's Change due date sheet has "Choose on calendar…", the phone's own date picker opened on today (the server's day), so a date no longer has to be typed; typing a date still works.
 - **Fixed:** on Android 8 to 11 an agent chat waiting more than an hour for an answer no longer crashes the app (the "no answer for 1 h 5 min" line used a Java call those versions lack); the Android lint check passes again.
 - **Fixed:** editing, archiving or restoring a record, or a live change to it, redraws only its fields: a comment being typed, the comment list and the chosen History tab stay, and leaving the page with an unsent comment asks first.

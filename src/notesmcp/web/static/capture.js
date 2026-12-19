@@ -210,8 +210,21 @@
       syncKind();
       if (openedFor) heading.textContent = KIND_TITLE[e.target.value];
     });
+    /* Closed without saving (Esc or Cancel) while a title or notes are typed, the dialog keeps them for its next
+       open, as the phone's sheet does; a save or an empty close starts the next one fresh. */
+    var saved = false, keepDraft = false;
+    dlg.addEventListener("close", function () {
+      keepDraft = !saved && !!(form.elements.title.value.trim() || form.elements.body.value.trim());
+      saved = false;
+    });
     // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
     function open(kind) {
+      if (keepDraft) {
+        err.textContent = "";
+        dlg.showModal();
+        form.elements.title.focus();
+        return;
+      }
       if (!KIND_TITLE[kind]) {
         var own = document.querySelector('[data-new-item="note"], [data-new-item="task"]');
         kind = own ? own.getAttribute("data-new-item") : "";
@@ -268,6 +281,7 @@
             qa = NM.quickAdd.session();
             form.elements.title.focus();
           } else {
+            saved = true;
             dlg.close();
           }
           NM.quickAdd.addedText(item).then(function (text) {

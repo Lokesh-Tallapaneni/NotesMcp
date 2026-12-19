@@ -319,4 +319,21 @@ class QuickAddViewModelTest {
         assertEquals(listOf("big-bills", "bills"), tagSuggestions(known, "#Bi", taken = emptyList()))
         assertEquals(listOf("calls", "bills"), tagSuggestions(known, "", taken = listOf("big-bills")))
     }
+
+    @Test
+    fun `closing with words or notes typed keeps the draft, an empty or saved one does not`() = runTest {
+        val vm = connected(true)
+        runCurrent()
+        assertFalse(vm.state.value.keepsDraft)
+        vm.onEvent(QuickAddEvent.TextChanged("   "))
+        assertFalse(vm.state.value.keepsDraft)
+        vm.onEvent(QuickAddEvent.DetailsChanged("call before noon"))
+        assertTrue(vm.state.value.keepsDraft)
+        vm.onEvent(QuickAddEvent.DetailsChanged(""))
+        vm.onEvent(QuickAddEvent.TextChanged("Call Sam"))
+        assertTrue(vm.state.value.keepsDraft)
+        vm.onEvent(QuickAddEvent.Save)
+        runCurrent()
+        assertFalse(vm.state.value.keepsDraft)
+    }
 }
