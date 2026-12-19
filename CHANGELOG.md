@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** a Tree refresh reads every open row together and draws once, keeping the rows on screen until then; it used to redraw after each answer (seven times for four open rows). A new project, filter or search still draws its rows as they arrive.
 - **Changed:** on Projects, opening Rename, Move or the Archive question, cancelling, grouping and switching Active or Archived redraw the list already loaded instead of asking the server four times. Focus goes to the name field, the parent picker or Keep, and back to the row after Cancel.
 - **Changed:** Settings › MCP server's Connect an AI tool is the same panel as the first-run steps, drawn from the server's list of tools, so it now offers "On this computer" (no key) beside "On another computer". The hand-written MCP config and its Create a key link moved under Advanced, and the Search tool set no longer claims a tool count.
 - **Added:** open records pages follow what agents write. A record or record type write sends a `record_changed` live event (`project_id`, plus `record_id` for one record; a fenced key hears only its projects), and the types overview, a table or board and a record page read again when one arrives, and every minute for writes made in another process. They wait while you are typing, have a dialog open, have a comment draft or have rows picked; the schema editor is never redrawn under you.

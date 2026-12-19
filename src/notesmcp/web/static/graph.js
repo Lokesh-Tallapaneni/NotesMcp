@@ -69,27 +69,28 @@
     return slot;
   }
   // One page of rows under ``key`` (a parent id, or "__loose"), written only into the tree that asked.
-  function fetchPart(key, query, put) {
+  // ``quiet`` leaves the drawing to the caller, which draws once after a batch of parts.
+  function fetchPart(key, query, put, quiet) {
     var t = tree;
     if (t.loading[key]) return Promise.resolve();
     t.loading[key] = true;
     return NM.server.graph.tree(query).then(function (d) { if (t === tree) put(d); })
       .catch(function (e) { if (t === tree) document.getElementById("err").textContent = "Could not load: " + e.message; })
-      .then(function () { if (t !== tree) return; t.loading[key] = false; render(); });
+      .then(function () { if (t !== tree) return; t.loading[key] = false; if (!quiet) render(); });
   }
-  function fetchKids(id, more) {
+  function fetchKids(id, more, quiet) {
     var have = tree.kids[id];
     return fetchPart(id, treeQuery({ parent_id: id }, more && have ? have.next : null), function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
       openSmall(d.items);
       openMatches(d.items);
-    });
+    }, quiet);
   }
-  function fetchLoose(more) {
+  function fetchLoose(more, quiet) {
     var have = tree.loose;
     return fetchPart("__loose", treeQuery({ loose: "true" }, more && have ? have.next : null), function (d) {
       tree.loose = more ? addPage(have, d) : addPage(null, d);
-    });
+    }, quiet);
   }
   function fetchTree(more) {
     var cursor = more && tree.top ? tree.top.next : null, first = !tree.top;
@@ -100,7 +101,9 @@
     if (more) tree.top = addPage(tree.top, d);
     else {
       // A new answer starts a new tree, so parts still on their way for the old one are dropped.
+      var shown = tree.top ? tree.scope : null;
       tree = newTree(tree.autoOpen);
+      tree.scope = [project, filter, treeQ].join("|");
       tree.top = addPage(null, d);
       if (first && d.total <= TREE_OPEN_ALL) {
         tree.autoOpen = TREE_OPEN_ALL;
@@ -109,9 +112,16 @@
       }
       if (treeQ && d.loose_total) open.__loose = true;
       openMatches(d.items);
-      // A refresh re-reads what was open, so the rows a person opened stay open.
-      Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
-      if (open.__loose) fetchLoose(false);
+      // A refresh re-reads what was open, so the rows a person opened stay open. A refresh of the tree on screen reads
+      // them all at once and draws once, keeping the rows shown until then; a new project, filter or search draws at once.
+      var batch = shown === tree.scope;
+      var parts = Object.keys(open).filter(function (id) { return open[id] && id !== "__loose"; }).map(function (id) { return fetchKids(id, false, batch); });
+      if (open.__loose) parts.push(fetchLoose(false, batch));
+      if (batch && parts.length) {
+        var asked = tree;
+        Promise.all(parts).then(function () { if (asked === tree) render(); });
+        return;
+      }
     }
     render();
   }
