@@ -100,8 +100,6 @@ fun rememberRowTextCache(): RowTextCache {
     return remember(measurer, density, colors) { RowTextCache(measurer) }
 }
 
-private const val LARGE_FONT_SCALE = 1.3f
-private const val LARGE_FONT_TITLE_LINES = 2
 private const val SEPARATOR = " · "
 private val TAG_PADDING_X = 5.dp
 private val BADGE_PADDING_X = 6.dp

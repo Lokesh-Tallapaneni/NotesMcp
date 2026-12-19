@@ -22,7 +22,7 @@ import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.toRowContent
-import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.FlatListRow
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 
@@ -54,8 +54,9 @@ fun SelectableTaskRow(
     val selecting = selection?.state?.selecting == true
     val actable = selectable && !selecting && selection?.state?.busy != true
     val run = { action: ItemAction -> selection?.onEvent(BatchEvent.RunOn(id, action, task.title)) }
+    // Every task list draws the flat row (one node), so a task looks the same on Tasks, Today, Inbox and Upcoming.
     SwipeableTaskRow(enabled = actable, run = { run(it) }, dueAt = task.dueAt) {
-        ListRow(
+        FlatListRow(
             task.toRowContent(showTags = showTags, showDue = showDue, showProject = showProject),
             onClick = { if (selectable && selecting) selection?.onEvent(BatchEvent.Toggle(id)) else onOpen(id) },
             modifier = modifier.padding(horizontal = Spacing.md),

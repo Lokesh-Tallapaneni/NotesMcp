@@ -58,7 +58,7 @@ class UpcomingDayRowsTest {
         assertEquals(0, rule.onAllNodesWithText("Due Today", substring = true).fetchSemanticsNodes().size)
         rule.onNodeWithText("2 days overdue", substring = true).assertExists()
         // The day row keeps the rest of its line: just the project.
-        rule.onNodeWithText("Payments revamp", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Payments revamp", substring = true, useUnmergedTree = true).assertExists()
         assertEquals(1, rule.onAllNodesWithText("Due ", substring = true).fetchSemanticsNodes().size)
     }
 }

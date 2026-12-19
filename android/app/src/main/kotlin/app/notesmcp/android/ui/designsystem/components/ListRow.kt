@@ -227,8 +227,9 @@ private fun MetaText(parts: List<MetaPart>, color: Color, maxLines: Int) {
 }
 
 /** From this font scale a title may take two lines, so large text does not cut every title to a few words. */
-private const val LARGE_FONT_SCALE = 1.3f
-private const val LARGE_FONT_TITLE_LINES = 2
+/** From this font scale a row's title may take two lines, on the composed and the flat row alike. */
+internal const val LARGE_FONT_SCALE = 1.3f
+internal const val LARGE_FONT_TITLE_LINES = 2
 
 internal fun Modifier.divider(color: Color): Modifier = drawBehind {
     val y = size.height - 0.5f

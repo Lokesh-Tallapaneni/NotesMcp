@@ -50,6 +50,6 @@ class ProjectTaskRowsTest {
             }
         }
         assertEquals(0, rule.onAllNodesWithText("Home renovation", substring = true).fetchSemanticsNodes().size)
-        rule.onNodeWithText("waits on 1 · #errand", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("waits on 1 · #errand", substring = true, useUnmergedTree = true).assertExists()
     }
 }
