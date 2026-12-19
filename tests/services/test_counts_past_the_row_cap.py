@@ -32,6 +32,26 @@ async def test_project_counts_hold_past_the_row_cap(
     assert (counts["total"], counts["done"]) == (6, 1)
 
 
+async def test_the_burnup_and_notes_hold_past_the_row_cap(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, both were built from the first rows only, so they disagreed with the counts.
+    monkeypatch.setattr(projects, "TASK_ROW_CAP", 3)
+    project = await agg.create_project("Big")
+    for n in range(4):
+        await agg.add_item(title=f"t{n}", is_task=True, project_id=project.id)
+    for n in range(3):
+        finished = await agg.add_item(title=f"d{n}", is_task=True, project_id=project.id)
+        await agg.mark_done(finished.id)
+    note = await agg.add_item(title="Plan", project_id=project.id)
+    view = await projects.project_view(agg, str(project.id))
+    now = view["burnup"][-1]
+    counts = view["counts"]
+    assert (now["scope"], now["done"]) == (7, 3) == (counts["total"], counts["done"])
+    assert [n["id"] for n in view["notes"]] == [str(note.id)]
+    assert len(view["tasks"]) == 3 and not any(t["done"] for t in view["tasks"])
+
+
 async def test_accept_all_clears_more_than_one_batch(
     agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -151,24 +152,34 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     found = await get_project(agg, project_id)
     project = found.project
     now = agg.local_day.now()
+    # Open tasks and notes are read apart, so neither crowds the other out of the row cap.
     rows = await agg.cache.find_item_rows(
         project_id=project_id,
+        is_task=True,
+        done=False,
         include_snoozed=True,
         limit=TASK_ROW_CAP,
         projection="summary",
         order_by="due",
         order="asc",
     )
+    notes = await agg.cache.find_item_rows(
+        project_id=project_id,
+        is_task=False,
+        include_snoozed=True,
+        limit=TASK_ROW_CAP,
+        projection="summary",
+        order_by="updated",
+        order="desc",
+    )
     graph = await agg.relationship_graph()
     names = {project_id: project.name}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
-    tasks = [
+    open_tasks = [
         task_row(r, graph=graph, projects=names, tags=tags, now=now, priorities=priorities)
         for r in rows
-        if r["is_task"]
     ]
-    open_tasks = [t for t in tasks if not t["done"]]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
     counts = await _counts(agg, project_id)
     updates = await agg.cache.list_project_updates(project_id, limit=20)
@@ -202,16 +213,14 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
         "health": health,
         "health_reported": reported is not None,
         "updates": updates,
-        "burnup": _burnup(rows, now),
+        "burnup": await _burnup(agg, project_id, counts, now),
         "blocking": sorted(
             (t for t in open_tasks if t["holds_up"]), key=lambda t: -int(t["holds_up"])
         )[:5],
         "next_due": dated[:5],
         "tasks": open_tasks,
         "notes": [
-            {"id": str(r["id"]), "title": r["title"], "updated_at": r["updated_at"]}
-            for r in rows
-            if not r["is_task"] and not r["archived"]
+            {"id": str(r["id"]), "title": r["title"], "updated_at": r["updated_at"]} for r in notes
         ],
     }
 
@@ -247,16 +256,26 @@ async def _counts(agg: AggregatorService, project_id: str) -> dict[str, int]:
     }
 
 
-def _burnup(rows: list[dict[str, Any]], now: datetime, weeks: int = 4) -> list[dict[str, Any]]:
+async def _burnup(
+    agg: AggregatorService, project_id: str, counts: dict[str, int], now: datetime, weeks: int = 4
+) -> list[dict[str, Any]]:
     """Scope (tasks created by then) and done (tasks finished by then) at the end of each week.
 
+    Counted in SQL from the totals in ``counts``, so the chart agrees with them at any size.
     ``now`` is ``LocalDay.now()``, so each point's date is a local date.
     """
-    tasks = [r for r in rows if r["is_task"]]
-    points = []
-    for back in range(weeks - 1, -1, -1):
-        end = now - timedelta(days=7 * back)
-        scope = sum(1 for r in tasks if (parse_time(r["created_at"]) or now) <= end)
-        done = sum(1 for r in tasks if r["done"] and (parse_time(r["done_at"]) or now) <= end)
-        points.append({"at": end.date().isoformat(), "scope": scope, "done": done})
-    return points
+    tasks: dict[str, Any] = {"project_id": project_id, "is_task": True, "include_snoozed": True}
+    count = agg.cache.count_item_rows
+    ends = [now - timedelta(days=7 * back) for back in range(weeks - 1, -1, -1)]
+    later = await asyncio.gather(
+        *(count(**tasks, created_after=end) for end in ends),
+        *(count(**tasks, done=True, done_after=end) for end in ends),
+    )
+    return [
+        {
+            "at": end.date().isoformat(),
+            "scope": counts["total"] - later[i],
+            "done": counts["done"] - later[weeks + i],
+        }
+        for i, end in enumerate(ends)
+    ]
