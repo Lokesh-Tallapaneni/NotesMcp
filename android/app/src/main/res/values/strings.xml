@@ -883,6 +883,10 @@
     <string name="queue_change_unsnooze">Unsnooze</string>
     <string name="queue_change_due">Due date</string>
     <string name="queue_discard">Discard</string>
+    <string name="edit_discard_title">Discard your changes?</string>
+    <string name="edit_discard_message">What you changed here has not been saved.</string>
+    <string name="edit_discard_confirm">Discard</string>
+    <string name="edit_discard_keep">Keep editing</string>
     <string name="queue_discarded">Discarded: %1$s</string>
     <string name="queue_check">Check</string>
     <string name="queue_send_anyway">Send anyway</string>

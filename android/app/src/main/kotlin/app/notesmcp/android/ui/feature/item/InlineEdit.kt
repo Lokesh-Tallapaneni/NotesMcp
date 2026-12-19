@@ -41,6 +41,7 @@ import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** The part of an item that is being edited where it is shown. */
@@ -64,7 +65,7 @@ class InlineEdits(
     }
 }
 
-/** The title as a field: Done on the keyboard or Save keeps it, Cancel or Back leaves it as it was. */
+/** The title as a field: Done on the keyboard or Save keeps it, Cancel leaves it as it was (Back asks first). */
 @Composable
 internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
     var title by rememberSaveable(detail.id) { mutableStateOf(detail.title) }
@@ -73,7 +74,7 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
         title = detail.title
         edits.onCancel()
     }
-    InPlaceEditor(cancel, title.isNotBlank(), save) { focus ->
+    InPlaceEditor(cancel, title.isNotBlank(), save, changed = title != detail.title) { focus ->
         AppTextField(
             title,
             { title = it },
@@ -85,7 +86,7 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
     }
 }
 
-/** The notes as one field, with the same @ suggestions as a comment; Save keeps them, Cancel or Back does not. */
+/** The notes as one field, with the same @ suggestions as a comment; Save keeps them, Cancel does not (Back asks). */
 @Composable
 internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
     // A note can be hundreds of KB, more than the saved-state Bundle may hold (about 1 MB, crashing the app when it
@@ -105,7 +106,12 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
         restored = null
         edits.onCancel()
     }
-    InPlaceEditor(cancel, canSave = true, onSave = { edits.finish(detail, detail.title, body) }) { focus ->
+    InPlaceEditor(
+        cancel,
+        canSave = true,
+        onSave = { edits.finish(detail, detail.title, body) },
+        changed = body != detail.body
+    ) { focus ->
         AppTextField(
             body,
             edit,
@@ -128,8 +134,9 @@ private fun notesMaxHeight(): Dp {
 }
 
 /**
- * A field with Cancel and Save under it; it takes the cursor on arrival, and Back cancels. When the keyboard opens or
- * closes, the whole editor is brought into view, so the buttons are never left under the keyboard.
+ * A field with Cancel and Save under it; it takes the cursor on arrival. Back cancels, but once the text is [changed]
+ * it asks first: Back is also how a keyboard is put away, so one press too many must not lose an edit. When the
+ * keyboard opens or closes, the whole editor is brought into view, so the buttons are never left under the keyboard.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -137,6 +144,7 @@ private fun InPlaceEditor(
     onCancel: () -> Unit,
     canSave: Boolean,
     onSave: () -> Unit,
+    changed: Boolean,
     field: @Composable (FocusRequester) -> Unit
 ) {
     val focus = remember { FocusRequester() }
@@ -144,7 +152,22 @@ private fun InPlaceEditor(
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(keyboard) { whole.bringIntoView() }
-    BackHandler(onBack = onCancel)
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (changed) askDiscard = true else onCancel() }
+    if (askDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.edit_discard_title),
+            message = stringResource(R.string.edit_discard_message),
+            confirmLabel = stringResource(R.string.edit_discard_confirm),
+            onConfirm = {
+                askDiscard = false
+                onCancel()
+            },
+            onDismiss = { askDiscard = false },
+            cancelLabel = stringResource(R.string.edit_discard_keep),
+            danger = true
+        )
+    }
     Column(
         Modifier.fillMaxWidth().bringIntoViewRequester(whole).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)

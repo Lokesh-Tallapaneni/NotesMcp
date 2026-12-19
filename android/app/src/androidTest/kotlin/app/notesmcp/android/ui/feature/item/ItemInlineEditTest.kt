@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.format.Markdown
@@ -119,6 +120,32 @@ class ItemInlineEditTest {
         rule.onNodeWithContentDescription("Notes").performTextReplacement("Cash")
         rule.onNodeWithText("Cancel").performClick()
         assertEquals(emptyList<ItemAction>(), saved)
+        rule.onNodeWithText("Bank transfer").assertIsDisplayed()
+    }
+
+    @Test
+    fun backAsksBeforeDroppingChangedNotesAndKeepEditingKeepsThem() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        rule.onNodeWithContentDescription("Notes").performTextReplacement("Cash")
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+        rule.onNodeWithText("Keep editing").performClick()
+        rule.onNodeWithText("Cash").assertIsDisplayed()
+        Espresso.pressBack()
+        rule.onNodeWithText("Discard").performClick()
+        assertEquals(emptyList<ItemAction>(), saved)
+        rule.onNodeWithText("Bank transfer").assertIsDisplayed()
+    }
+
+    @Test
+    fun backLeavesUnchangedNotesWithoutAsking() {
+        show()
+        rule.onNodeWithText("Bank transfer").performClick()
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.onAllNodesWithText("Discard your changes?").assertCountEquals(0)
         rule.onNodeWithText("Bank transfer").assertIsDisplayed()
     }
 
