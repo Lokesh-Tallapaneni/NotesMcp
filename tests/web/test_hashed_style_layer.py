@@ -17,7 +17,7 @@ TESTS = Path(__file__).resolve().parents[1]
 HASH = re.compile(r"\bs-[0-9a-f]{7}\b")
 LAYER_RULE = re.compile(r"^\.(s-[0-9a-f]{7}) \{$", re.MULTILINE)
 # The layer's size when this guard was added; lower it as classes are folded into components.
-MOST_CLASSES = 224
+MOST_CLASSES = 223
 
 
 def _layer_and_rest() -> tuple[str, str]:

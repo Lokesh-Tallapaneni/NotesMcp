@@ -79,7 +79,7 @@
       dialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-session-dialog-h">Delete ' + NM.esc(v.name) + "?</h2>" +
         '<p class="meta u-my-8-12">It stops, its key is revoked and its turns are deleted. Messages already sent to it stay unread. This cannot be undone.</p>' +
         '<p class="due-over" id="as-delete-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="button" class="btn danger" data-as-delete-go="' + NM.esc(v.id) + '">Delete agent</button></div>';
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="button" class="btn danger" data-as-delete-go="' + NM.esc(v.id) + '">Delete agent</button></div>';
       dialog.showModal();
     }
     function openForm() {
@@ -102,7 +102,7 @@
         '<label class="s-fae00db"><span>Projects it can reach</span><select class="field" name="project"><option value="">Every project</option></select></label>' +
         '<label class="s-fae00db"><span>Model (optional)</span><input class="field" name="model" autocomplete="off" placeholder="The runtime\'s default"></label>' +
         '<p class="due-over" id="as-form-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="submit" class="btn primary"' + (first ? "" : " disabled") + ">Create agent</button></div></form>";
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="submit" class="btn primary"' + (first ? "" : " disabled") + ">Create agent</button></div></form>";
       if (first) dialog.querySelector("[name=runtime]").value = first.runtime;
       else dialog.querySelector("#as-form-err").textContent = "No runtime is installed on the server's computer.";
       fitModes();

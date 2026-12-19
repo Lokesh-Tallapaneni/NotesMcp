@@ -687,7 +687,7 @@
         '<button type="button" data-ac-new-mode="approve" aria-pressed="true">Approve each</button><button type="button" data-ac-new-mode="auto" aria-pressed="false">Auto</button></div>' +
         '<p class="meta" data-ac-new-note>You see each message one agent sends another before it is sent.</p></fieldset>' +
         '<p class="due-over" id="ac-new-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Make group</button></div></form>';
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Make group</button></div></form>';
       newDialog.showModal();
       newDialog.querySelector("[name=name]").focus();
     }
@@ -702,7 +702,7 @@
       if (field && field.note) box += '<p class="meta">' + NM.esc(field.note) + "</p>";
       newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18" id="agent-chat-dialog-h">' + NM.esc(title) + "</h2>" + box +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">' + NM.esc(label) + "</button></div></form>";
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">' + NM.esc(label) + "</button></div></form>";
       newDialog.nmDone = done;
       newDialog.showModal();
       newDialog.querySelector("[name=body]").focus();
@@ -735,7 +735,7 @@
       var n = c.waiting;
       newDialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-chat-dialog-h">' + NM.esc(switchQuestion(n)) + "</h2>" +
         '<p class="meta u-my-8-12">From now on, messages between the agents in ' + NM.esc(c.title) + " go straight through.</p>" +
-        '<div class="s-b82508e"><button type="button" class="btn" data-ac-auto="keep">Keep them waiting</button>' +
+        '<div class="dialog-actions"><button type="button" class="btn" data-ac-auto="keep">Keep them waiting</button>' +
         '<button type="button" class="btn primary" data-ac-auto="send">Send them</button></div>';
       newDialog.nmSwitch = switchTo;
       newDialog.showModal();
@@ -823,7 +823,7 @@
         '<label class="meta" for="ac-decline-reason">Tell ' + NM.esc(author) + " why (optional)</label>" +
         '<textarea class="field" id="ac-decline-reason" name="reason" rows="3" maxlength="500" aria-label="Reason"></textarea>' +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Don\'t send</button></div></form>';
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">Don\'t send</button></div></form>';
       newDialog.nmDone = function (reason) {
         return NM.server.agentChats.decline(id, reason).then(function () {
           NM.toast("Not sent: " + author + "'s message to " + to);
@@ -932,7 +932,7 @@
     function confirmFullAccess(agent, anchor) {
       newDialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-chat-dialog-h">Give ' + NM.esc(agent.name) + " full access?</h2>" +
         '<p class="meta u-my-8-12">' + NM.esc(NM.agentSessions.modeNote("full", agent)) + "</p>" +
-        '<div class="s-b82508e"><button type="button" class="btn" data-ac-cancel>Keep ' + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + "</button>" +
+        '<div class="dialog-actions"><button type="button" class="btn" data-ac-cancel>Keep ' + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + "</button>" +
         '<button type="button" class="btn primary" data-ac-full>Give full access</button></div>';
       newDialog.nmFull = function () { changeAgent(anchor, agent, { permission_mode: "full" }, "Permissions changed for " + agent.name + ": Full access"); };
       newDialog.showModal();

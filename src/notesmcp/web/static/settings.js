@@ -191,7 +191,7 @@
     dlg.innerHTML = '<h2 class="h2 u-text-18" id="revoke-dialog-h">Revoke ' + NM.esc(label) + "'s key?</h2>" +
       '<p class="meta u-my-8-12">Its next call fails straight away. Anything still using <span class="mono">' + NM.esc(prefix) + '</span> stops until it gets a new key. This cannot be undone.</p>' +
       '<label class="s-fae00db"><span>Type <b>' + NM.esc(label) + '</b> to confirm</span><input class="field" id="revoke-type" autocomplete="off"></label>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" data-label="' + NM.esc(label) + '" disabled>Revoke key</button></div>';
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" data-label="' + NM.esc(label) + '" disabled>Revoke key</button></div>';
     $("revoke-type").addEventListener("input", function () { dlg.querySelector("[data-revoke-go]").disabled = this.value.trim() !== label; });
     dlg.showModal();
     $("revoke-type").focus();
@@ -201,7 +201,7 @@
     var dlg = $("revoke-dialog");
     dlg.innerHTML = '<h2 class="h2 u-text-18" id="revoke-dialog-h">Sign out every browser, this one included?</h2>' +
       '<p class="meta u-my-8-12">Each one, and every phone that signed in with the password, has to sign in again. Other API keys, such as a phone paired with the QR code, keep working.</p>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-sign-out-go>Sign out every browser</button></div>';
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-sign-out-go>Sign out every browser</button></div>';
     dlg.showModal();
     dlg.querySelector("[data-revoke-cancel]").focus();
   }
@@ -257,7 +257,7 @@
     if (!key) return;
     var dlg = $("limits-dialog");
     dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18" id="limits-dialog-h">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key, false) +
-      '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
+      '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="dialog-actions"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }
   var SCOPE_WORDS = SCOPE_CHOICES.reduce(function (m, c) { m[c[0]] = c[1]; return m; }, {});
@@ -271,7 +271,7 @@
       field("Expires", '<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select>') + "</div>" +
       '<details class="mint-limits" data-limits-more><summary>Limit to some projects or actions</summary>' + limitsFields(keyData, null, false) + "</details>" +
       '<p class="due-over" role="alert" data-form-err></p>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-mint-cancel>Cancel</button><button type="submit" class="btn primary">Create key</button></div></form>';
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-mint-cancel>Cancel</button><button type="submit" class="btn primary">Create key</button></div></form>';
     dlg.showModal();
     dlg.querySelector("input[name=kind]:checked").focus();
   }

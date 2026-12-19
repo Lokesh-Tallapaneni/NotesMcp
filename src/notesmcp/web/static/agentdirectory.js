@@ -312,7 +312,7 @@
         choice("fresh", W.NEW_CONVERSATION.fresh[0], W.NEW_CONVERSATION.fresh[1], true, false) +
         choice("remember", rememberLabel, W.NEW_CONVERSATION.remember[1], false, !remember) + cannot + "</fieldset>" +
         '<p class="due-over" data-dir-err role="alert"></p>' +
-        '<div class="s-b82508e"><button type="button" class="btn quiet" data-dir-cancel>Cancel</button><button type="submit" class="btn primary">Start conversation</button></div></form>';
+        '<div class="dialog-actions"><button type="button" class="btn quiet" data-dir-cancel>Cancel</button><button type="submit" class="btn primary">Start conversation</button></div></form>';
       dialog.showModal();
       dialog.querySelector("[name=title]").focus();
     }

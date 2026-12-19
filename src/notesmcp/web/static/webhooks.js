@@ -96,7 +96,7 @@
       }).join("") + "</fieldset>" +
       '<label class="s-fae00db"><span>Project</span><select class="field" name="project"><option value="">Every project</option>' + NM.projectOptions(data.projects, w ? w.project_id : "") + '</select><span class="meta">Sub-projects are included. A deleted item reaches only webhooks for every project.</span></label>' +
       '<p class="due-over" id="webhook-form-err" role="alert"></p>' +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>");
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="submit" class="btn primary">' + (w ? "Save" : "Add webhook") + "</button></div></form>");
     dlg.querySelector("[name=url]").focus();
   }
 
@@ -105,7 +105,7 @@
     var dlg = dialog();
     show(dlg, '<h2 class="h2 u-text-18" id="webhook-dialog-h">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">The current secret stops working at once: ' + NM.esc(w.host) + " rejects every delivery until you paste the new secret into it. The new one is shown once.</p>" +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '"' + (rotating[w.id] ? " disabled" : "") + ">" + (rotating[w.id] ? "Making a new secret…" : "Make a new secret") + "</button></div>");
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '"' + (rotating[w.id] ? " disabled" : "") + ">" + (rotating[w.id] ? "Making a new secret…" : "Make a new secret") + "</button></div>");
     dlg.querySelector("[data-wh-cancel]").focus();
   }
 
@@ -113,7 +113,7 @@
     var dlg = dialog();
     show(dlg, '<h2 class="h2 u-text-18" id="webhook-dialog-h">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">Nothing more is sent to <span class="mono">' + NM.esc(w.url) + "</span>. Its call log and signing secret are deleted too. This cannot be undone.</p>" +
-      '<div class="s-b82508e"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
+      '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
   }
 
   function submit(form) {
