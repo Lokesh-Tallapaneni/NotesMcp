@@ -64,7 +64,9 @@ import app.notesmcp.android.domain.model.Recipient
 import app.notesmcp.android.domain.model.StepOutcome
 import app.notesmcp.android.domain.model.ToolAsk
 import app.notesmcp.android.domain.model.TurnStep
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.MarkdownBlocks
+import app.notesmcp.android.ui.common.clockFormat
 import app.notesmcp.android.ui.common.shortDate
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppRichText
@@ -77,10 +79,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.agentChip
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -91,8 +90,9 @@ private const val SWIPE_RESIST = 0.5f
 internal fun postTime(at: Instant): String {
     val zone = ZoneId.systemDefault()
     val local = at.atZone(zone)
-    return if (local.toLocalDate() == LocalDate.now(zone)) {
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(local)
+    val clock = clockFormat()
+    return if (local.toLocalDate() == LocalAppClock.current.now().atZone(zone).toLocalDate()) {
+        clock.format(local)
     } else {
         shortDate(local.toOffsetDateTime().toString())
     }
@@ -287,12 +287,13 @@ private const val NO_ANSWER_TICK_MS = 30_000L
 @Composable
 private fun noAnswerText(post: ChatPost): String {
     val due = awaitsAnswer(post)
-    var now by remember { mutableStateOf(Instant.now()) }
+    val clock = LocalAppClock.current
+    var now by remember { mutableStateOf(clock.now()) }
     LaunchedEffect(due) {
-        now = Instant.now()
+        now = clock.now()
         while (due) {
             delay(NO_ANSWER_TICK_MS)
-            now = Instant.now()
+            now = clock.now()
         }
     }
     val waited = noAnswerFor(post, now) ?: return ""

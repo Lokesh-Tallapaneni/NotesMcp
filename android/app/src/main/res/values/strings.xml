@@ -371,7 +371,8 @@
     <string name="record_remove">Remove %1$s</string>
     <string name="record_one_per_line">One per line</string>
     <string name="record_date_hint">YYYY-MM-DD</string>
-    <string name="record_datetime_hint">2026-12-09 09:30, or fri 3pm</string>
+    <string name="record_datetime_hint">YYYY-MM-DD HH:MM, or fri 3pm</string>
+    <string name="record_datetime_pattern">YYYY-MM-DD HH:MM</string>
     <string name="record_datetime_help">A date and time on the server’s clock (%1$s), or words such as “tomorrow 9am”.</string>
     <string name="record_url_hint">https://</string>
     <string name="record_email_hint">name@example.com</string>
@@ -552,6 +553,8 @@
     <string name="agents_chat_unread">Unread</string>
     <string name="agents_chat_copy_folder">Copy folder path %1$s</string>
     <string name="agents_state_slow">%1$s %2$s, longer than usual</string>
+    <!-- An agent's state and how long it has been in it ("Starting 12 s"). -->
+    <string name="agents_state_for">%1$s %2$s</string>
     <string name="agents_state_until">%1$s until %2$s</string>
     <string name="agents_chat_restore_named">Restore %1$s</string>
     <string name="agents_group_new">New group</string>
@@ -923,7 +926,14 @@
     <string name="pending_item_discarded">Discarded. Undo brings it back.</string>
     <string name="pending_item_gone">This item has been sent. Open it from the lists.</string>
     <string name="pending_item_locked">It was already sent once, so it can no longer be edited here.</string>
-    <string name="settings_sign_out_pending">%1$d items are still waiting to send. They will be lost.</string>
+    <plurals name="settings_sign_out_pending">
+        <item quantity="one">%1$d item is still waiting to send. It will be lost.</item>
+        <item quantity="other">%1$d items are still waiting to send. They will be lost.</item>
+    </plurals>
+    <!-- Two whole sentences shown together; a language that writes them without a space changes it here. -->
+    <string name="two_sentences">%1$s %2$s</string>
+    <!-- A record filter on a chip: the field, how it compares, and the value ("Due before 2026-12-09"). -->
+    <string name="record_filter_chip">%1$s %2$s %3$s</string>
     <string name="shortcut_new_item">New item</string>
     <string name="error_already_reviewed">This change was already reviewed.</string>
     <string name="error_refused">The server refused this request. Check that your key is allowed to do it.</string>

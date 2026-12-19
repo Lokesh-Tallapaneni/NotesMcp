@@ -158,6 +158,15 @@ private fun doneText(notice: RecordBatchNotice.Done): String {
     return said + pluralStringResource(R.plurals.record_batch_refused, notice.refused, notice.refused)
 }
 
+/** The value a set field wrote, as the toast says it: Yes or No for a yes/no field, else as it was typed. */
+@Composable
+private fun shownValue(notice: RecordBatchNotice.Done): String =
+    when ((notice.action as? RecordBatchAction.SetField)?.value as? Boolean) {
+        true -> stringResource(R.string.record_yes)
+        false -> stringResource(R.string.record_no)
+        null -> notice.shown.orEmpty()
+    }
+
 /** One record changed: the action and the record's title. */
 @Composable
 private fun oneText(notice: RecordBatchNotice.Done, title: String): String {
@@ -166,7 +175,7 @@ private fun oneText(notice: RecordBatchNotice.Done, title: String): String {
         is RecordBatchAction.SetField -> if (notice.action.value == null) {
             stringResource(R.string.record_batch_cleared_one, field, title)
         } else {
-            stringResource(R.string.record_batch_set_one, field, notice.shown.orEmpty(), title)
+            stringResource(R.string.record_batch_set_one, field, shownValue(notice), title)
         }
         RecordBatchAction.Archive -> stringResource(R.string.record_batch_archived_one, title)
         RecordBatchAction.Restore -> stringResource(R.string.record_batch_restored_one, title)
@@ -183,7 +192,7 @@ private fun countText(notice: RecordBatchNotice.Done): String {
         is RecordBatchAction.SetField -> if (notice.action.value == null) {
             pluralStringResource(R.plurals.record_batch_cleared, count, count, field)
         } else {
-            pluralStringResource(R.plurals.record_batch_set, count, count, field, notice.shown.orEmpty())
+            pluralStringResource(R.plurals.record_batch_set, count, count, field, shownValue(notice))
         }
         RecordBatchAction.Archive -> pluralStringResource(R.plurals.record_batch_archived, count, count)
         RecordBatchAction.Restore -> pluralStringResource(R.plurals.record_batch_restored, count, count)

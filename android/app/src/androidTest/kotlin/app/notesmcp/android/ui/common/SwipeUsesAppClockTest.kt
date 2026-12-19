@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.settings.SwipeAction
+import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
@@ -37,7 +38,8 @@ class SwipeUsesAppClockTest {
         val ran = mutableListOf<ItemAction>()
         rule.setContent {
             CompositionLocalProvider(
-                LocalSwipeConfig provides SwipeConfig(SwipeAction.COMPLETE, SwipeAction.SNOOZE_TOMORROW) { serverNow },
+                LocalSwipeConfig provides SwipeConfig(SwipeAction.COMPLETE, SwipeAction.SNOOZE_TOMORROW),
+                LocalAppClock provides AppClock { serverNow },
                 LocalServerZone provides zone
             ) {
                 AppTheme(dark = false, reduceMotion = true) {

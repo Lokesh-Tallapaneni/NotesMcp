@@ -84,6 +84,7 @@ data class ChatNotice(
         ALLOWED,
         DENIED,
         RENAMED,
+        SHARE_FAILED,
         FAILED
     }
 }
@@ -143,6 +144,9 @@ data class AgentChatState(
 /** The busy mark of an action on the chat itself rather than on one post. */
 internal const val CHAT_BUSY = "chat"
 
+/** The state without notice [id] once it has been shown; a newer notice stays. */
+private fun AgentChatState.withoutNotice(id: Long): AgentChatState = if (notice?.id == id) copy(notice = null) else this
+
 /** Marks [key] busy; false when it already was, so the second tap is dropped. */
 private fun MutableStateFlow<AgentChatState>.markBusy(key: String): Boolean {
     if (key in value.busy) return false
@@ -163,6 +167,9 @@ sealed interface ChatEvent {
     data class ReplyTo(val post: ChatPost) : ChatEvent
 
     data object CancelReply : ChatEvent
+
+    /** The chat could not be exported for sharing; said in the chat's own toast. */
+    data object ShareFailed : ChatEvent
 
     /** Keep an agent's answer as a note, or as a task in the Inbox. */
     data class Save(val post: ChatPost, val asTask: Boolean) : ChatEvent
@@ -279,8 +286,8 @@ class AgentChatViewModel(
                 shown = event.shown
                 markReadIfSeen()
             }
-            is ChatEvent.NoticeShown ->
-                mutableState.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
+            is ChatEvent.NoticeShown -> mutableState.update { it.withoutNotice(event.id) }
+            ChatEvent.ShareFailed -> notice(ChatNotice.Kind.SHARE_FAILED)
             ChatEvent.Archived -> mutableState.update { it.copy(closed = true) }
             ChatEvent.Resume, ChatEvent.Pause, ChatEvent.SendNow, ChatEvent.StopAll, is ChatEvent.AnswerAsk,
             is ChatEvent.Rename ->

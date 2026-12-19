@@ -28,6 +28,7 @@ import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.PriorityChoices
@@ -45,7 +46,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
-import java.time.LocalDate
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -327,9 +328,9 @@ private fun countedText(notice: BatchNotice.Done): String {
 }
 
 /** "Due today" and "Due tomorrow" say the day, as the web's row buttons do; any other day is "Due date set". */
-private fun dueSetText(due: String, zone: ZoneId): Int {
+private fun dueSetText(due: String, zone: ZoneId, now: Instant): Int {
     val day = OffsetDateTime.parse(due).atZoneSameInstant(zone).toLocalDate()
-    val today = LocalDate.now(zone)
+    val today = now.atZone(zone).toLocalDate()
     return when (day) {
         today -> R.string.toast_due_today
         today.plusDays(1) -> R.string.toast_due_tomorrow
@@ -346,10 +347,7 @@ private fun listText(action: ItemAction, target: String?, title: String): String
     action is ItemAction.MoveToProject && action.projectId == null -> stringResource(R.string.toast_moved_out, title)
     action is ItemAction.MoveToProject && target != null -> stringResource(R.string.toast_moved_to, target, title)
     action is ItemAction.SetDue -> stringResource(
-        dueSetText(
-            action.due,
-            LocalServerZone.current ?: ZoneId.systemDefault()
-        ),
+        dueSetText(action.due, LocalServerZone.current ?: ZoneId.systemDefault(), LocalAppClock.current.now()),
         title
     )
     action is ItemAction.ClearDue -> stringResource(R.string.toast_due_cleared, title)

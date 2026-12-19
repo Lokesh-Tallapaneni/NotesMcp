@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -178,14 +179,19 @@ fun SettingsScreen(
     if (state.confirmingSignOut) {
         ConfirmDialog(
             title = stringResource(R.string.settings_sign_out_title),
-            message = stringResource(R.string.settings_sign_out_body) +
-                if (state.pendingCount >
-                    0
-                ) {
-                    " " + stringResource(R.string.settings_sign_out_pending, state.pendingCount)
+            message = stringResource(R.string.settings_sign_out_body).let { body ->
+                if (state.pendingCount > 0) {
+                    val pending =
+                        pluralStringResource(
+                            R.plurals.settings_sign_out_pending,
+                            state.pendingCount,
+                            state.pendingCount
+                        )
+                    stringResource(R.string.two_sentences, body, pending)
                 } else {
-                    ""
-                },
+                    body
+                }
+            },
             confirmLabel = stringResource(R.string.settings_sign_out_confirm),
             cancelLabel = stringResource(R.string.action_cancel),
             onConfirm = { onEvent(SettingsUiEvent.ConfirmSignOut) },
@@ -354,7 +360,11 @@ private fun AppearancePanel(
                     }
                 )
                 AppText(
-                    stringResource(palette.current.hint()) + " " + stringResource(R.string.settings_palette_saved),
+                    stringResource(
+                        R.string.two_sentences,
+                        stringResource(palette.current.hint()),
+                        stringResource(R.string.settings_palette_saved)
+                    ),
                     style = AppTheme.type.secondary,
                     color = AppTheme.colors.ink3,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

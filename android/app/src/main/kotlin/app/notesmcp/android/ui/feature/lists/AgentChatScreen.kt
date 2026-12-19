@@ -118,7 +118,7 @@ fun AgentChatRoute(
         val chatId = state.chat?.id ?: return@LaunchedEffect
         if (archivedHere(catalogState.notice, chatId, noticeOnArrival)) viewModel.onEvent(ChatEvent.Archived)
     }
-    val share = exportChat?.let { rememberChatShare(it) }
+    val share = exportChat?.let { rememberChatShare(it) { viewModel.onEvent(ChatEvent.ShareFailed) } }
     val agentActions = AgentActions(catalogState.adminAvailable, catalog::onEvent, share)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         AgentChatScreen(state, viewModel::onEvent, agentActions, onBack, focusPost)
@@ -714,6 +714,7 @@ private fun noticeText(notice: ChatNotice): String {
         ChatNotice.Kind.DENIED -> stringResource(R.string.agents_toast_denied, w[0])
         ChatNotice.Kind.SENT_NOW -> stringResource(R.string.agents_toast_sent_now, w[0])
         ChatNotice.Kind.RENAMED -> stringResource(R.string.agents_toast_renamed, w[0])
+        ChatNotice.Kind.SHARE_FAILED -> stringResource(R.string.agents_chat_share_failed)
         ChatNotice.Kind.FAILED -> notice.error?.message().orEmpty()
     }
 }

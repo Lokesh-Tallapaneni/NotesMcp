@@ -14,6 +14,7 @@ import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalAppClock
 import app.notesmcp.android.ui.common.LocalAttachmentLinks
 import app.notesmcp.android.ui.common.LocalNoteImages
 import app.notesmcp.android.ui.common.LocalOpenSearch
@@ -71,7 +72,8 @@ internal fun ShellLocals(
         LocalOpenSearch provides openSearch,
         LocalSearchFor provides onSearchFor,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
-        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd, container.clock),
+        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
+        LocalAppClock provides container.clock,
         LocalSourceCount provides enabledSourceCount(sources),
         LocalSources provides remember(sources) { sourceLabels(sources) },
         // [[Title]] opens the saved note of that title.

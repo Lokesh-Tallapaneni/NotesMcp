@@ -1,6 +1,6 @@
 package app.notesmcp.android.ui.feature.connect
 
-import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +32,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -62,18 +67,17 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier, keyLeftWorking: Boolean = false) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking = keyLeftWorking, onScan = {
+    // Said under the Scan button, where the person is looking, rather than in a system toast.
+    var scanProblem by remember { mutableStateOf<Int?>(null) }
+    ConnectScreen(state, viewModel::onEvent, modifier, keyLeftWorking, scanProblem, onScan = {
+        scanProblem = null
         startQrScan(context) { result ->
             when (result) {
                 is ScanResult.Link -> viewModel.onEvent(
                     ConnectUiEvent.Prefill(result.address, result.key, connectNow = true)
                 )
-                ScanResult.NotOurs -> Toast.makeText(context, R.string.connect_scan_not_ours, Toast.LENGTH_LONG).show()
-                ScanResult.Unavailable -> Toast.makeText(
-                    context,
-                    R.string.connect_scan_unavailable,
-                    Toast.LENGTH_LONG
-                ).show()
+                ScanResult.NotOurs -> scanProblem = R.string.connect_scan_not_ours
+                ScanResult.Unavailable -> scanProblem = R.string.connect_scan_unavailable
             }
         }
     })
@@ -100,6 +104,7 @@ fun ConnectScreen(
     onEvent: (ConnectUiEvent) -> Unit,
     modifier: Modifier = Modifier,
     keyLeftWorking: Boolean = false,
+    @StringRes scanProblem: Int? = null,
     onScan: () -> Unit = {}
 ) {
     Box(
@@ -141,6 +146,14 @@ fun ConnectScreen(
                     style = if (typed) ButtonStyle.DEFAULT else ButtonStyle.PRIMARY,
                     fillWidth = true
                 )
+                scanProblem?.let {
+                    AppText(
+                        stringResource(it),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = AppTheme.colors.signal,
+                        style = AppTheme.type.secondary
+                    )
+                }
             }
             val keyboard = LocalSoftwareKeyboardController.current
             val focusManager = LocalFocusManager.current

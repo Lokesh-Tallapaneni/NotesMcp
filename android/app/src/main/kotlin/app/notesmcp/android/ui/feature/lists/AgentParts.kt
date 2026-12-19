@@ -24,6 +24,8 @@ import app.notesmcp.android.domain.format.elapsedText
 import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.AgentState
 import app.notesmcp.android.domain.model.ChatMember
+import app.notesmcp.android.ui.common.LocalAppClock
+import app.notesmcp.android.ui.common.clockFormat
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -31,7 +33,6 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 private const val TICK_MS = 1_000L
@@ -49,12 +50,13 @@ private fun dashed(length: Float) = PathEffect.dashPathEffect(floatArrayOf(lengt
 /** Seconds since [start], counted every second; null when there is no start. */
 @Composable
 internal fun secondsSince(start: Instant?): Long? {
-    var now by remember(start) { mutableStateOf(Instant.now()) }
+    val clock = LocalAppClock.current
+    var now by remember(start) { mutableStateOf(clock.now()) }
     LaunchedEffect(start) {
         // Cancelled with the row or a new start, which ends the loop at its next delay.
         while (start != null) {
             delay(TICK_MS)
-            now = Instant.now()
+            now = clock.now()
         }
     }
     return start?.let { Duration.between(it, now).seconds }
@@ -132,7 +134,6 @@ internal fun moreActionsFor(state: AgentState?): List<AgentMainAction> = mainAct
 
 // A start usually takes seconds; past this the words say it is slow, as on the web.
 private const val SLOW_START_S = 30L
-private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** A member's state in words as on the web: how long a start has taken, and until when a usage limit lasts. */
 @Composable
@@ -144,10 +145,20 @@ internal fun memberState(member: ChatMember): String? {
         since != null -> {
             val seconds = secondsSince(since) ?: 0
             val time = elapsedText(seconds)
-            if (seconds >= SLOW_START_S) stringResource(R.string.agents_state_slow, text, time) else "$text $time"
+            stringResource(
+                if (seconds >=
+                    SLOW_START_S
+                ) {
+                    R.string.agents_state_slow
+                } else {
+                    R.string.agents_state_for
+                },
+                text,
+                time
+            )
         }
         resume != null -> {
-            val at = CLOCK.format(resume.atZone(ZoneId.systemDefault()))
+            val at = clockFormat().format(resume.atZone(ZoneId.systemDefault()))
             stringResource(R.string.agents_state_until, text, at)
         }
         else -> text

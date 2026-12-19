@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.common
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,12 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.core.os.ConfigurationCompat
@@ -48,6 +51,16 @@ import java.util.Locale
 internal fun currentLocale(): Locale =
     ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
 
+/** Hours and minutes as this phone shows them: 24-hour or 12-hour as set in its settings, in its language. */
+@Composable
+fun clockFormat(): DateTimeFormatter {
+    val locale = currentLocale()
+    val twentyFour = DateFormat.is24HourFormat(LocalContext.current)
+    return remember(locale, twentyFour) {
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (twentyFour) "Hm" else "hm"), locale)
+    }
+}
+
 /** "Nov 13" for a server timestamp, on the server's calendar day. Unreadable text is shown as it came. */
 @Composable
 fun shortDate(iso: String?): String = shortDay(iso, LocalServerZone.current ?: ZoneId.systemDefault(), currentLocale())
@@ -67,10 +80,9 @@ internal fun shortDay(iso: String?, zone: ZoneId, locale: Locale): String {
 fun shortTime(iso: String?): String {
     if (iso.isNullOrBlank()) return ""
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
-    val locale = currentLocale()
+    val clock = clockFormat()
     return try {
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
-            .format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
+        clock.format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
     } catch (_: DateTimeException) {
         iso
     }

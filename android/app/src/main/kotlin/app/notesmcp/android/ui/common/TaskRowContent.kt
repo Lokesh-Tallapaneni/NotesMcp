@@ -137,7 +137,8 @@ fun dayWords(day: LocalDate, words: RowWords): String {
 @Composable
 fun rowWords(): RowWords {
     val zone = LocalServerZone.current
-    val today = LocalRowToday.current ?: LocalDate.now(zone ?: ZoneId.systemDefault())
+    val today = LocalRowToday.current
+        ?: LocalAppClock.current.now().atZone(zone ?: ZoneId.systemDefault()).toLocalDate()
     return RowWords(LocalContext.current.resources, zone, rowDayFormatter(), today)
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.lock.PinCheck
+import app.notesmcp.android.ui.common.clockFormat
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -28,8 +29,6 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
 /** How the locked app is opened: the phone's screen lock, the app's PIN, or choosing that PIN first. */
@@ -114,6 +113,6 @@ private fun pinError(check: PinCheck): String? = when (check) {
     }
     is PinCheck.Wait -> stringResource(
         R.string.lock_pin_wait,
-        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(check.until)
+        clockFormat().withZone(ZoneId.systemDefault()).format(check.until)
     )
 }

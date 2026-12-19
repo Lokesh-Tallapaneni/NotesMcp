@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android times follow the phone's 12- or 24-hour setting; a failed chat export and a QR code that is not a NotesMCP link are said in the app instead of a system pop-up; a yes/no record change says Yes or No in the phone's language; sign-out says "1 item is" for one waiting change.
 - **Fixed:** Android checkboxes with words (Let this phone run agents, Allow http, yes/no record fields, picking agents for a new group) toggle when the words are tapped and are read once by TalkBack; the new group's agent picks now show the agents' names.
 - **Fixed:** on Android's Agents list, a card for something without its own page (such as a key listed as a member) is no longer a button that does nothing; TalkBack reads it as text.
 - **Fixed:** an Android chat with one agent no longer lists Restart twice for a failed agent, and a key that may not run agents is told so for Restart too instead of being refused by the server.

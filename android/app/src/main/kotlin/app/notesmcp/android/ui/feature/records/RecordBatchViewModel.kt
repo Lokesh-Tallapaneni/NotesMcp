@@ -38,7 +38,7 @@ sealed interface RecordBatchNotice {
         override val id: Long,
         val action: RecordBatchAction,
         val fieldName: String?,
-        /** The value a set field wrote, as typed; null when it cleared the field. */
+        /** The value a set field wrote, as typed; null when it cleared the field or set yes/no (the UI words that). */
         val shown: String?,
         val count: Int,
         val title: String?,
@@ -186,11 +186,12 @@ class RecordBatchViewModel(
         }
     }
 
-    private fun shownOf(input: FieldInput?): String = when (input) {
+    // A yes/no value is worded by the screen, in the reader's language, from the action's own value.
+    private fun shownOf(input: FieldInput?): String? = when (input) {
         is FieldInput.Text -> input.value.trim()
-        is FieldInput.Flag -> if (input.checked) "Yes" else "No"
+        is FieldInput.Flag -> null
         is FieldInput.Picked -> input.records.joinToString(", ") { it.title }
-        is FieldInput.Group -> input.fields.values.joinToString(" ") { shownOf(it) }.trim()
+        is FieldInput.Group -> input.fields.values.mapNotNull { shownOf(it) }.joinToString(" ").trim()
         null -> ""
     }
 
