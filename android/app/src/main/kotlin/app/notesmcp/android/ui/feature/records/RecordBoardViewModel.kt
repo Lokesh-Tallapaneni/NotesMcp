@@ -15,8 +15,6 @@ import app.notesmcp.android.domain.record.RecordFilterValue
 import app.notesmcp.android.domain.record.RecordTableQuery
 import java.time.ZoneId
 import java.time.ZoneOffset
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,17 +95,15 @@ class RecordBoardViewModel(
         val field = mutableState.value.field ?: return
         mutableState.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val keys = mutableState.value.keys
-            val pages = keys.map { key -> async { read(type, field, key, null) } }.awaitAll()
-            val failure = pages.filterIsInstance<AppResult.Failure>().firstOrNull()
+            // Every column in one read; a column's next page goes through read() with its own filters.
+            val read = editor.board(projectId, type, query, field, tableFilters(type))
             mutableState.update { state ->
-                if (failure != null) {
-                    state.copy(loading = false, error = failure.error)
-                } else {
-                    val read = keys.zip(pages).associate { (key, page) -> key to (page as AppResult.Success).value }
-                    val columns = RecordBoard.settled(read)
-                    val shown = shownFor(columns)
-                    state.copy(loading = false, columns = columns, shown = shown, targets = targetsOf(shown))
+                when (read) {
+                    is AppResult.Failure -> state.copy(loading = false, error = read.error)
+                    is AppResult.Success -> {
+                        val shown = shownFor(read.value)
+                        state.copy(loading = false, columns = read.value, shown = shown, targets = targetsOf(shown))
+                    }
                 }
             }
         }
@@ -227,12 +223,16 @@ class RecordBoardViewModel(
         key: String,
         cursor: String?
     ): AppResult<RecordBoardColumn> {
-        val filters = query.filters.mapNotNull { filter ->
-            val def = type.field(filter.field) ?: return@mapNotNull null
-            RecordFilterValue.of(def, filter.value, zone)?.let { Triple(filter.field, filter.op, it) }
-        } + type.field(field)?.let { RecordBoard.filters(it, key) }.orEmpty()
+        val filters = tableFilters(type) + type.field(field)?.let { RecordBoard.filters(it, key) }.orEmpty()
         return editor.boardColumn(projectId, type, query, RecordColumnRead(field, filters, cursor))
     }
+
+    /** The table's own conditions, as the board and each column send them. */
+    private fun tableFilters(type: RecordTypeDefinition): List<Triple<String, String, Any>> =
+        query.filters.mapNotNull { filter ->
+            val def = type.field(filter.field) ?: return@mapNotNull null
+            RecordFilterValue.of(def, filter.value, zone)?.let { Triple(filter.field, filter.op, it) }
+        }
 }
 
 /** A moved card now holds [value], so "Other values" and the stray mark follow it. */

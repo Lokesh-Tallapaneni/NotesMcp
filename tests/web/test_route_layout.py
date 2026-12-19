@@ -88,7 +88,7 @@ API_ROOTS = {
 }  # fmt: skip
 UI_ROOTS = {
     "agent-chats", "agent-groups", "agents", "dates", "graph", "items", "map", "nav", "palette",
-    "projects", "record-search", "record-types", "tasks", "today", "tree",
+    "projects", "record-search", "record-types", "records", "tasks", "today", "tree",
 }  # fmt: skip
 # Names from before the verb_noun rule. Each is an MCP tool or a stored key action, so renaming
 # one needs a migration of api_key_limits.actions; they leave as their routes are consolidated.

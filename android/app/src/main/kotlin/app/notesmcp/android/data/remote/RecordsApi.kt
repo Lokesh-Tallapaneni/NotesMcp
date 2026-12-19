@@ -2,6 +2,7 @@ package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.remote.dto.BulkResultDto
+import app.notesmcp.android.data.remote.dto.RecordBoardDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -46,27 +48,63 @@ class RecordsApi(private val client: ApiClient) {
             put("fit", true)
             if (withViolations) put("include", JsonArray(listOf(JsonPrimitive("violations"))))
             cursor?.let { put("cursor", it) }
-            if (text.isNotBlank()) put("q", text.trim())
-            orderBy?.let {
-                put("order_by", it)
-                put("order", if (descending) "desc" else "asc")
-            }
-            if (filters.isNotEmpty()) {
-                put(
-                    "filters",
-                    JsonArray(
-                        filters.map { (field, op, value) ->
-                            buildJsonObject {
-                                put("field", field)
-                                put("op", op)
-                                put("value", jsonOf(value))
-                            }
-                        }
-                    )
-                )
-            }
+            putQuery(orderBy, descending, filters, text)
         }
         return client.post(Endpoints.RECORDS_FIND, body.toString(), strategy = RecordRowsDto.serializer())
+    }
+
+    /**
+     * A board of one type grouped by the enum [field]: the first [perColumn] records of every column, with the
+     * table's sort, [filters] and [text]; a column's next page is [rows] with its cursor and the column's filters.
+     */
+    suspend fun board(
+        projectId: String,
+        typeName: String,
+        field: String,
+        orderBy: String? = null,
+        descending: Boolean = false,
+        filters: List<Triple<String, String, Any>> = emptyList(),
+        text: String = "",
+        fields: List<String> = emptyList(),
+        perColumn: Int = ROWS_PAGE
+    ): AppResult<RecordBoardDto> {
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            put("type_name", typeName)
+            put("field", field)
+            put("fields", JsonArray(fields.map(::JsonPrimitive)))
+            put("per_column", perColumn)
+            putQuery(orderBy, descending, filters, text)
+        }
+        return client.post(Endpoints.RECORDS_BOARD, body.toString(), strategy = RecordBoardDto.serializer())
+    }
+
+    /** The table's search, sort and conditions, sent the same way by a page and by a board. */
+    private fun JsonObjectBuilder.putQuery(
+        orderBy: String?,
+        descending: Boolean,
+        filters: List<Triple<String, String, Any>>,
+        text: String
+    ) {
+        if (text.isNotBlank()) put("q", text.trim())
+        orderBy?.let {
+            put("order_by", it)
+            put("order", if (descending) "desc" else "asc")
+        }
+        if (filters.isNotEmpty()) {
+            put(
+                "filters",
+                JsonArray(
+                    filters.map { (field, op, value) ->
+                        buildJsonObject {
+                            put("field", field)
+                            put("op", op)
+                            put("value", jsonOf(value))
+                        }
+                    }
+                )
+            )
+        }
     }
 
     /** One type's full definition: its fields and rules, the shape of the form. */

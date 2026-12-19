@@ -111,6 +111,21 @@ class RecordFindResponse(PageFields):
     violations: dict[str, list[dict[str, Any]]] | None = omit_none()
 
 
+class RecordBoardColumnResponse(WireModel):
+    # An option, "" for "No value", null for "Other values".
+    key: str | None
+    total: int
+    next_cursor: str | None
+    items: list[dict[str, Any]]
+
+
+class RecordBoardResponse(WireModel):
+    """Every column of a board grouped by one enum field: its first page and total."""
+
+    field: str
+    columns: list[RecordBoardColumnResponse]
+
+
 class RecordPageTypeResponse(WireModel):
     name: str
     purpose: str

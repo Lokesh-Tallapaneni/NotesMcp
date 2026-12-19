@@ -53,6 +53,26 @@ class RecordBoardViewModelTest {
         var page: AppResult<List<RecordBoardCard>> = AppResult.Success(emptyList())
         var gate: CompletableDeferred<Unit>? = null
 
+        /** The table's filters each board read sent. */
+        val boards = mutableListOf<List<Triple<String, String, Any>>>()
+
+        override suspend fun board(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            field: String,
+            filters: List<Triple<String, String, Any>>
+        ): AppResult<Map<String, RecordBoardColumn>> {
+            boards += filters
+            val keys = listOf("Lead", "Won", RecordBoard.NO_VALUE, RecordBoard.OTHER)
+            return AppResult.Success(
+                keys.associateWith { key ->
+                    val cards = RecordBoard.kept(key, columns[key].orEmpty())
+                    RecordBoardColumn(cards.size, cards, leadNext.takeIf { key == "Lead" })
+                }
+            )
+        }
+
         override suspend fun boardColumn(
             projectId: String,
             definition: RecordTypeDefinition,
@@ -120,11 +140,13 @@ class RecordBoardViewModelTest {
         RecordBoardViewModel(editor, "p1").also { it.show(deal, query, null) }
 
     @Test
-    fun `each column is read with the table's filters plus its own value`() {
-        shown(RecordTableQuery(filters = listOf(RecordFilter("title", "contains", "ac"))))
-        assertEquals(4, editor.reads.size)
-        assertTrue(editor.reads.all { it.first() == Triple("title", "contains", "ac") })
-        assertEquals(listOf("eq", "eq", "is_empty", "ne"), editor.reads.map { it.last().second })
+    fun `the board is one read with the table's filters and a column's next page adds its own`() {
+        editor.leadNext = "c2"
+        val model = shown(RecordTableQuery(filters = listOf(RecordFilter("title", "contains", "ac"))))
+        assertEquals(listOf(listOf(Triple("title", "contains", "ac"))), editor.boards)
+        assertTrue(editor.reads.isEmpty())
+        model.loadMore("Lead")
+        assertEquals(listOf(Triple("title", "contains", "ac"), Triple("stage", "eq", "Lead")), editor.reads.single())
     }
 
     @Test
@@ -172,7 +194,7 @@ class RecordBoardViewModelTest {
         editor.answer = AppResult.Failure(AppError.Conflict("changed"))
         model.move("r1", "")
         assertTrue(model.state.value.notice is RecordBoardNotice.Stale)
-        assertEquals(8, editor.reads.size)
+        assertEquals(2, editor.boards.size)
         assertEquals("r1", model.state.value.columns.getValue("Lead").cards.single().id)
     }
 

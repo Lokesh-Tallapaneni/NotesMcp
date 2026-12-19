@@ -22,6 +22,7 @@
   }
   function withQuery(path, params) { var q = params ? query(params) : ""; return get(path + (q ? "?" + q : "")); }
   function uiQuery(path, params) { var q = params ? query(params) : ""; return ui(path + (q ? "?" + q : "")); }
+  function uiPost(path, body) { return NM.api("/api/ui" + path, { body: body }); }
   // every row of a list, following next_cursor, so a picker never silently stops at the page size;
   // the answer is the first page's with all the rows in ``items``
   function allPages(path, params, size) {
@@ -199,6 +200,8 @@
       archiveType: function (typeId, archived) { return post("/record-types/" + enc(typeId) + (archived ? "/archive" : "/restore"), {}); },
       editType: function (typeId, definition, confirmBreaking) { return send("PUT", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
+      // A board's first page of every column, read together; a column's next page is find.
+      board: function (body) { return uiPost("/records/board", body); },
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
       history: function (id, limit, cursor) { return withQuery("/records/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },

@@ -40,13 +40,6 @@ class RecordBoardTest {
         )
         val stray = RecordBoardCard("r1", "Acme", null, "v1", value = "Lost")
         val blank = RecordBoardCard("r2", "Beta", null, "v1", value = null)
-        val columns = RecordBoard.settled(
-            mapOf(
-                "" to RecordBoardColumn(1, listOf(blank), null),
-                RecordBoard.OTHER to RecordBoardColumn(2, listOf(stray, blank), null)
-            )
-        )
-        assertEquals(RecordBoardColumn(1, listOf(stray), null), columns[RecordBoard.OTHER])
         assertEquals(listOf(stray), RecordBoard.kept(RecordBoard.OTHER, listOf(stray, blank)))
         assertEquals(listOf(stray, blank), RecordBoard.kept("Lead", listOf(stray, blank)))
     }

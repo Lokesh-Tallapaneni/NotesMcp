@@ -2,6 +2,7 @@ package app.notesmcp.android.data.mapper
 
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.dto.RecordBoardDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
 import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordSearchDto
@@ -12,6 +13,7 @@ import app.notesmcp.android.domain.model.RecordFieldDef
 import app.notesmcp.android.domain.model.RecordFieldKind
 import app.notesmcp.android.domain.model.RecordRef
 import app.notesmcp.android.domain.model.RecordTypeDefinition
+import app.notesmcp.android.domain.record.RecordBoard
 import java.time.ZoneId
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -295,5 +297,16 @@ class RecordMapperTest {
             .toSaved(deal)
         assertEquals("Echo", saved.title)
         assertEquals(1, saved.breaks)
+    }
+
+    @Test
+    fun `a board answer keys Other values as OTHER and keeps each column's count, cards and versions`() {
+        val board = json.decodeFromString(RecordBoardDto.serializer(), Fixtures.load("record_board")).toBoardColumns()
+        assertEquals(listOf("new", "won", "", RecordBoard.OTHER), board.keys.toList())
+        val other = board.getValue(RecordBoard.OTHER)
+        assertEquals(1, other.total)
+        assertEquals("lost", other.cards.single().value)
+        assertEquals("2026-12-19T09:30:00+00:00", board.getValue("new").cards.single().updatedAt)
+        assertNull(board.getValue("").cards.single().value)
     }
 }

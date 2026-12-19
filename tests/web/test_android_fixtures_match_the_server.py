@@ -227,6 +227,41 @@ def test_the_recorded_rule_breaks_have_only_fields_the_server_still_sends(
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 
+BOARD_TYPE = {**PIPELINE, "name": "board_deal"}
+
+
+def test_the_recorded_board_has_only_fields_the_server_still_sends(client: TestClient) -> None:
+    project = client.get("/api/v1/projects", headers=H).json()["items"][0]["id"]
+    made = client.post(
+        "/api/v1/record-types", json={"project_id": project, "definition": BOARD_TYPE}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    for values in ({"name": "Acme", "stage": "new"}, {"name": "Dune", "stage": "lost"}):
+        client.post(
+            "/api/v1/records",
+            json={"project_id": project, "type_name": "board_deal", "values": values},
+            headers=H,
+        )
+    r = client.post(
+        "/api/ui/records/board",
+        json={
+            "project_id": project,
+            "type_name": "board_deal",
+            "field": "stage",
+            "fields": ["name", "stage", "updated_at"],
+        },
+        headers=H,
+    )
+    assert r.status_code == 200, r.text[:200]
+    recorded = json.loads((FIXTURES / "record_board.json").read_text(encoding="utf-8"))
+    live = r.json()
+    # Columns differ in what they hold; compare one filled column with one live filled column.
+    gone = _missing({**recorded, "columns": []}, live, "record_board")
+    filled = [c for c in live["columns"] if c["items"]]
+    gone += _missing(recorded["columns"][0], filled[0], "record_board.columns[]")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
 def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
     client: TestClient,
 ) -> None:

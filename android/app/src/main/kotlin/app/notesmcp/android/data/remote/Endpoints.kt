@@ -24,6 +24,7 @@ internal object Endpoints {
     const val SYNC_SOURCES = "$API/sources/sync"
     const val TASKS = "$UI/tasks/view"
     const val TASKS_BY_PROJECT = "$UI/tasks/by-project"
+    const val RECORDS_BOARD = "$UI/records/board"
     const val SAVED_VIEWS = "$API/saved-views"
     const val EVENTS = "$API/events"
     const val ME = "$API/settings/me"

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** a record board reads the first page of every column in one request (`POST /api/ui/records/board`) on the web and Android, instead of one request per column; a column's next page is still `records/find`, and the server now leaves empty values out of "Other values" and its count.
 - **Changed:** at startup the server warns, by name only, about any `NOTESMCP_*` variable in the environment or `.env` that no setting reads (for example a typo such as `NOTESMCP_GITHUB_STALE_SEC`).
 - **Fixed:** after a server restart, an open page or the phone reconnecting to the live stream could keep showing old lists until the next refresh; it now always reloads.
 - **Fixed:** two webhooks created at the same moment can no longer pass the limit of 20 together.

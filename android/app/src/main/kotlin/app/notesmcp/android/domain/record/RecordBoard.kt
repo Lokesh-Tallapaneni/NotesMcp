@@ -34,7 +34,7 @@ data class RecordBoardColumn(val total: Int, val cards: List<RecordBoardCard>, v
  * Records as a board, with the web's rules: one column per option of an enum field, then "No value" (key "", always
  * shown when the field may be empty, else only while a record has none) and "Other values" ([OTHER]: a value outside
  * the options, kept in report mode, shown only while a record has one), so the board holds every record the table
- * does. Each column is its own query, so a long column pages on its own.
+ * does. The first page of every column comes in one board read; each column then pages on its own.
  */
 object RecordBoard {
     const val NO_VALUE = ""
@@ -63,7 +63,7 @@ object RecordBoard {
     /**
      * The conditions that read one column. An empty field is matched by `is_empty`, whose value is not read; "Other
      * values" is every value that is none of the options, and since `ne` also matches an empty field, [kept] drops
-     * those rows and [settled] takes them out of its count.
+     * those rows from its later pages (the server's board answer has already left them, and their count, out).
      */
     fun filters(field: RecordFieldDef, key: String): List<Triple<String, String, Any>> = when (key) {
         OTHER -> field.options.map { Triple(field.name, "ne", it) }
@@ -74,14 +74,6 @@ object RecordBoard {
     /** The cards a page of column [key] keeps: "Other values" leaves the empty ones to "No value". */
     fun kept(key: String, cards: List<RecordBoardCard>): List<RecordBoardCard> =
         if (key == OTHER) cards.filterNot { it.value.isNullOrEmpty() } else cards
-
-    /** The columns as first read: "Other values" counts only what "No value" does not. */
-    fun settled(columns: Map<String, RecordBoardColumn>): Map<String, RecordBoardColumn> {
-        val other = columns[OTHER] ?: return columns
-        val empty = columns[NO_VALUE]?.total ?: 0
-        val kept = other.copy(total = (other.total - empty).coerceAtLeast(0), cards = kept(OTHER, other.cards))
-        return columns + (OTHER to kept)
-    }
 
     /** Why a move into [to] is not sent: no option is "Other values", and a required field cannot be emptied. */
     enum class Refusal { PICK_AN_OPTION, REQUIRED }

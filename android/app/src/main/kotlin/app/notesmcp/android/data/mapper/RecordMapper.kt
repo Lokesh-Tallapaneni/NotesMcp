@@ -2,6 +2,7 @@ package app.notesmcp.android.data.mapper
 
 import app.notesmcp.android.data.remote.ErrorMapper
 import app.notesmcp.android.data.remote.dto.BulkResultDto
+import app.notesmcp.android.data.remote.dto.RecordBoardDto
 import app.notesmcp.android.data.remote.dto.RecordFieldDefDto
 import app.notesmcp.android.data.remote.dto.RecordHitDto
 import app.notesmcp.android.data.remote.dto.RecordPageDto
@@ -96,6 +97,13 @@ fun RecordRowsDto.toBoardColumn(field: String, zone: ZoneId = ZoneOffset.UTC): R
     }
     return RecordBoardColumn(total, cards, nextCursor)
 }
+
+/** Every column of a board as the view model keys them: "Other values" (null on the wire) is [RecordBoard.OTHER]. */
+fun RecordBoardDto.toBoardColumns(zone: ZoneId = ZoneOffset.UTC): Map<String, RecordBoardColumn> =
+    columns.associate { column ->
+        val key = column.key ?: RecordBoard.OTHER
+        key to RecordRowsDto(column.total, column.nextCursor, column.items).toBoardColumn(field, zone)
+    }
 
 private const val BOARD_CARD_VALUES = 2
 

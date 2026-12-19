@@ -21,6 +21,19 @@ data class RecordTypeDto(
     val mode: String = "enforce"
 )
 
+/** A board of one type grouped by an enum [field]: every column's first page, read together. */
+@Serializable
+data class RecordBoardDto(val field: String, val columns: List<RecordBoardColumnDto>)
+
+/** One board column: [key] is an option, "" for "No value", or null for "Other values". */
+@Serializable
+data class RecordBoardColumnDto(
+    val key: String?,
+    val total: Int,
+    @SerialName("next_cursor") val nextCursor: String?,
+    val items: List<JsonObject>
+)
+
 /** One page of compact rows from `records/find`; each row holds its id and the type's summary values. */
 @Serializable
 data class RecordRowsDto(

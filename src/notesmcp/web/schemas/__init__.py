@@ -185,6 +185,8 @@ from notesmcp.web.schemas.reach import (
 )
 from notesmcp.web.schemas.records import (
     NamedRefResponse,
+    RecordBoardColumnResponse,
+    RecordBoardResponse,
     RecordChangeResponse,
     RecordErrorResponse,
     RecordFailurePayloadResponse,
@@ -451,6 +453,8 @@ __all__ = [
     "PurgeResponse",
     "ReachResponse",
     "RecentEntryResponse",
+    "RecordBoardColumnResponse",
+    "RecordBoardResponse",
     "RecordChangeResponse",
     "RecordCommentsResponse",
     "RecordErrorResponse",

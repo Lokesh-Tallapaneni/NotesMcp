@@ -66,6 +66,14 @@ class RecordFormViewModelTest {
             return matches
         }
 
+        override suspend fun board(
+            projectId: String,
+            definition: RecordTypeDefinition,
+            query: RecordTableQuery,
+            field: String,
+            filters: List<Triple<String, String, Any>>
+        ): AppResult<Map<String, RecordBoardColumn>> = AppResult.Failure(AppError.Offline)
+
         override suspend fun boardColumn(
             projectId: String,
             definition: RecordTypeDefinition,

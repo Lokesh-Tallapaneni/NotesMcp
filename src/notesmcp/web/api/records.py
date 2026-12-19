@@ -15,7 +15,14 @@ from notesmcp.core import limits
 from notesmcp.core.errors import RecordValidationError
 from notesmcp.core.paths import record_url
 from notesmcp.core.records import RecordTypeDef
-from notesmcp.services import record_bulk, record_changes, record_pages, record_reads, records
+from notesmcp.services import (
+    record_board,
+    record_bulk,
+    record_changes,
+    record_pages,
+    record_reads,
+    records,
+)
 from notesmcp.services import record_types as type_service
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.web.api._responses import (
@@ -30,6 +37,7 @@ from notesmcp.web.api._responses import (
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
     BulkResultResponse,
+    RecordBoardResponse,
     RecordErrorResponse,
     RecordFindResponse,
     RecordHistoryResponse,
@@ -48,9 +56,10 @@ types_router = APIRouter(prefix="/record-types", tags=["records"])
 ui_types_router = APIRouter(prefix="/record-types", tags=["records"])
 router = APIRouter(prefix="/records", tags=["records"])
 search_router = APIRouter(prefix="/record-search", tags=["records"])
+ui_router = APIRouter(prefix="/records", tags=["records"])
 project_types_router = APIRouter(prefix="/projects", tags=["records"])
 routers = (types_router, router, project_types_router)
-ui_routers = (ui_types_router, search_router)
+ui_routers = (ui_types_router, search_router, ui_router)
 
 
 def _definition(data: dict[str, Any]) -> RecordTypeDef:
@@ -103,6 +112,39 @@ async def get_record_type(agg: Agg, project_id: str, type_name: str) -> RecordTy
     """One record type's full definition, by name."""
     described = await type_service.describe_type(agg, project_id, type_name)
     return RecordTypeDetailResponse.model_validate(described)
+
+
+@ui_router.post("/board", dependencies=[needs_scope("read")])
+async def record_board_view(
+    agg: Agg,
+    project_id: Annotated[str, Body(embed=True)],
+    type_name: Annotated[str, Body(embed=True)],
+    field: Annotated[str, Body(embed=True)],
+    filters: Annotated[list[Any] | None, Body(None, embed=True)] = None,
+    q: Annotated[str | None, Body(None, embed=True)] = None,
+    order_by: Annotated[str | None, Body(None, embed=True)] = None,
+    order: Annotated[str, Body("asc", embed=True)] = "asc",
+    fields: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    include_archived: Annotated[Flag, Body(False, embed=True)] = False,
+    per_column: Annotated[
+        int, Body(limits.RECORD_DEFAULT_LIMIT, embed=True)
+    ] = limits.RECORD_DEFAULT_LIMIT,
+) -> RecordBoardResponse:
+    """A board of one type grouped by an enum field: every column's first page in one read."""
+    board = await record_board.record_board(
+        agg,
+        project_id,
+        type_name,
+        field=field,
+        filters=_filters(filters),
+        q=q,
+        order_by=order_by,
+        order=order,
+        fields=fields,
+        include_archived=read_flag(include_archived, "include_archived", False),
+        per_column=per_column,
+    )
+    return RecordBoardResponse.model_validate(board)
 
 
 @search_router.get("")
