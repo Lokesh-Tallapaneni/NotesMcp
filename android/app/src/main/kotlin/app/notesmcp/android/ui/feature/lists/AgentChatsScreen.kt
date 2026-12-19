@@ -51,12 +51,12 @@ import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.LocalCloseDialog
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -421,11 +421,15 @@ internal fun NewChatDialog(
         AppText(stringResource(R.string.agents_new_group_agents), style = AppTheme.type.captionLabel)
         if (agents.isEmpty()) RowDetail(stringResource(R.string.agents_new_group_none))
         agents.forEach { agent ->
-            AppCheckbox(
-                checked = agent.prefix in picked,
-                onCheckedChange = { on -> if (on) picked += agent.prefix else picked -= agent.prefix },
-                label = agent.name
-            )
+            // The name is drawn beside the box, and a tap on it picks the agent.
+            CheckboxRow(agent.name, agent.prefix in picked, { on ->
+                if (on) {
+                    picked += agent.prefix
+                } else {
+                    picked -=
+                        agent.prefix
+                }
+            })
         }
         problem?.let { AppText(it, color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
         AppText(stringResource(R.string.agents_mode_title), style = AppTheme.type.captionLabel)

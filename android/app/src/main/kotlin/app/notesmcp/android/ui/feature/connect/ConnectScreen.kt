@@ -40,13 +40,13 @@ import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.domain.address.AddressResult
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
@@ -249,21 +249,12 @@ private fun PasswordFields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> U
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { submit() })
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        AppCheckbox(
-            state.runAgents,
-            { onEvent(ConnectUiEvent.RunAgentsChanged(it)) },
-            label = stringResource(R.string.connect_run_agents)
-        )
-        Column(Modifier.weight(1f)) {
-            AppText(stringResource(R.string.connect_run_agents))
-            AppText(
-                stringResource(R.string.connect_run_agents_help),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
-        }
-    }
+    CheckboxRow(
+        stringResource(R.string.connect_run_agents),
+        state.runAgents,
+        { onEvent(ConnectUiEvent.RunAgentsChanged(it)) },
+        hint = stringResource(R.string.connect_run_agents_help)
+    )
     AppText(
         stringResource(R.string.connect_password_help),
         style = AppTheme.type.secondary,
@@ -322,10 +313,7 @@ private fun StepStatus.label(): Int = when (this) {
 
 @Composable
 private fun InsecureOverride(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        AppCheckbox(checked, onChange, label = stringResource(R.string.connect_allow_http))
-        AppText(stringResource(R.string.connect_allow_http), modifier = Modifier.weight(1f))
-    }
+    CheckboxRow(stringResource(R.string.connect_allow_http), checked, onChange)
 }
 
 private fun ConnectStep.label(): Int = when (this) {

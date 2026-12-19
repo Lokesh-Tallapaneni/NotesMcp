@@ -52,10 +52,10 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.Divider
 import app.notesmcp.android.ui.designsystem.components.MenuItem
@@ -291,12 +291,7 @@ private const val CURRENCY_CODE_LENGTH = 3
 @Composable
 private fun Flag(label: String, path: List<String>, input: FieldInput?, form: FormHandle, error: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        AppCheckbox(
-            checked = (input as? FieldInput.Flag)?.checked == true,
-            onCheckedChange = { form.edit(path, FieldInput.Flag(it)) },
-            label = label
-        )
-        AppText(label)
+        CheckboxRow(label, (input as? FieldInput.Flag)?.checked == true, { form.edit(path, FieldInput.Flag(it)) })
         error?.let { FieldError(it) }
     }
 }

@@ -172,6 +172,41 @@ fun AppCheckbox(
     ) { CheckboxMark(checked, enabled) }
 }
 
+/**
+ * A checkbox with its words: the whole row toggles it, and TalkBack reads it once, as the label (and [hint]) with
+ * checked or not checked. Use it wherever a checkbox has visible text beside it.
+ */
+@Composable
+fun CheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    hint: String? = null
+) {
+    TouchTarget(
+        { onCheckedChange(!checked) },
+        modifier.fillMaxWidth(),
+        enabled,
+        Role.Checkbox,
+        toggleState = ToggleableState(checked),
+        description = listOfNotNull(label, hint).joinToString(". ")
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = Spacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CheckboxMark(checked, enabled)
+            Column(Modifier.weight(1f)) {
+                AppText(label)
+                hint?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.ink3) }
+            }
+        }
+    }
+}
+
 /** The drawn box of [AppCheckbox], for a row that is itself the checkbox (its label is part of the target). */
 @Composable
 fun CheckboxMark(checked: Boolean, enabled: Boolean = true) {
