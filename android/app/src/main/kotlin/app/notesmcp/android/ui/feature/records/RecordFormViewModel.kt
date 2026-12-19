@@ -25,6 +25,8 @@ data class RecordFormState(
     val definition: RecordTypeDefinition? = null,
     val editing: RecordDetail? = null,
     val inputs: Map<String, FieldInput> = emptyMap(),
+    /** The inputs as the form opened, so leaving it can ask before typed changes are lost. */
+    val openedWith: Map<String, FieldInput> = emptyMap(),
     /** The server's sentences for each field it refused, keyed by field name. */
     val fieldErrors: Map<String, String> = emptyMap(),
     /** Rule breaks that are not about one of the form's fields. */
@@ -44,6 +46,7 @@ data class RecordFormState(
     val zone: String = "UTC"
 ) {
     val loading: Boolean get() = definition == null && loadError == null
+    val changed: Boolean get() = inputs != openedWith
 
     /** The first field, in the type's order, that the last refusal named; null when none did. */
     val firstInError: String? get() = definition?.fields?.firstOrNull { it.name in fieldErrors }?.name
@@ -92,6 +95,7 @@ class RecordFormViewModel(
                     definition = definition,
                     editing = record,
                     inputs = inputs,
+                    openedWith = inputs,
                     fieldErrors = breaks.byField,
                     formMessage = breaks.loose
                 )

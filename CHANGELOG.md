@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** an Android record page is headed by its title, Edit explains itself when it cannot work, and leaving a record form with typed changes asks first.
 - **Changed:** Android's Agents tab is shorter: connected keys, review rules and the week's figures moved to a Keys and rules page in its header.
 - **Changed:** on Android the item page's actions stay in reach while you scroll a long note, and the Plan and Repeat sheets mark what is set.
 - **Changed:** Android Insights names projects by path (two sub-projects called API no longer look the same), opens a project on tap, and reads each total as one TalkBack stop.

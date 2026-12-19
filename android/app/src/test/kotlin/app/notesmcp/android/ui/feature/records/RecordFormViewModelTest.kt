@@ -130,6 +130,16 @@ class RecordFormViewModelTest {
     }
 
     @Test
+    fun `the form counts as changed only once an input differs from how it opened`() {
+        val model = model("r1")
+        assertFalse(model.state.value.changed)
+        model.edit(listOf("title"), FieldInput.Text("Backend lead"))
+        assertTrue(model.state.value.changed)
+        model.edit(listOf("title"), FieldInput.Text("Backend"))
+        assertFalse(model.state.value.changed)
+    }
+
+    @Test
     fun `a definition that cannot be read shows the load error and no form`() {
         val failing = FakeEditor(AppResult.Failure(AppError.Offline))
         val model = RecordFormViewModel(failing, "p1", "Job", null) { AppResult.Success(detail()) }

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.records
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -57,6 +59,7 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.CheckboxRow
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Divider
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.Panel
@@ -95,16 +98,33 @@ fun RecordFormRoute(
         }
     }
     val title = if (edited) R.string.record_edit_title else R.string.record_new_title
+    // Back, the header arrow and Cancel all ask first when something typed would be lost, as the item editor does.
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (state.changed && state.saved == null) askDiscard = true else onBack() }
+    BackHandler(enabled = state.changed) { leave() }
+    if (askDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.edit_discard_title),
+            message = stringResource(R.string.edit_discard_message),
+            confirmLabel = stringResource(R.string.edit_discard_confirm),
+            onConfirm = {
+                askDiscard = false
+                onBack()
+            },
+            onDismiss = { askDiscard = false },
+            cancelLabel = stringResource(R.string.edit_discard_keep)
+        )
+    }
     // A form reads best in one column of a set width, so on a tablet it sits centred rather than edge to edge.
     Box(modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.formMaxWidth).fillMaxSize().testTag(RECORD_FORM_TAG)) {
-            PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = onBack)
+            PageHeader(stringResource(title, Names.midSentence(typeName)), onBack = leave)
             val loadError = state.loadError
             val definition = state.definition
             when {
                 loadError != null -> ErrorState(loadError, viewModel::load)
                 definition == null -> LoadingRows(Modifier.padding(top = Spacing.lg))
-                else -> RecordFormBody(state, definition.fields, viewModel, onBack)
+                else -> RecordFormBody(state, definition.fields, viewModel, leave)
             }
         }
     }

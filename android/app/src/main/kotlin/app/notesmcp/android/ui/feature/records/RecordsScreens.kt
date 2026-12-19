@@ -35,6 +35,7 @@ import app.notesmcp.android.domain.record.RecordView
 import app.notesmcp.android.ui.common.BoardMoveSheet
 import app.notesmcp.android.ui.common.CommentThreadActions
 import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -212,7 +213,13 @@ fun RecordRoute(
         writing = true
     }
     Box(modifier) {
-        RecordPage(viewModel, actions, thread.comments, onBack, onOpenRecord, onOpenItem, onEdit, headerEnd)
+        RecordPage(
+            viewModel,
+            RecordPageActions(actions, thread.canWrite, onBack, onOpenRecord, onOpenItem, onEdit),
+            thread.comments,
+            shown?.title,
+            headerEnd
+        )
         if (shown != null && writing) {
             RecordCommentBox(shown.projectId, editing, comments) {
                 writing = false
@@ -223,36 +230,46 @@ fun RecordRoute(
     }
 }
 
+/** What a record's page does; [canEdit] is false offline or with a read-only key, like the comment buttons. */
+private class RecordPageActions(
+    val comments: CommentThreadActions,
+    val canEdit: Boolean,
+    val onBack: () -> Unit,
+    val onOpenRecord: (String) -> Unit,
+    val onOpenItem: (String) -> Unit,
+    val onEdit: (RecordDetail) -> Unit
+)
+
 @Composable
 private fun RecordPage(
     viewModel: ResourceViewModel<RecordDetail>,
-    commentActions: CommentThreadActions,
+    actions: RecordPageActions,
     comments: List<ItemComment>,
-    onBack: () -> Unit,
-    onOpenRecord: (String) -> Unit,
-    onOpenItem: (String) -> Unit,
-    onEdit: (RecordDetail) -> Unit,
+    title: String?,
     headerEnd: (@Composable () -> Unit)?
 ) {
+    // The record's own title heads the page; its type and project are the line under it.
     ResourceRoute(
         viewModel,
-        stringResource(R.string.record_title),
+        title ?: stringResource(R.string.record_title),
         Modifier,
-        onBack,
+        actions.onBack,
         subtitle = { "${Names.human(it.typeName)} · ${it.projectName}" },
         headerEnd = headerEnd
     ) { detail ->
-        item(key = "heading") { SectionHeader(detail.title) }
         item(key = "edit") {
-            AppButton(
-                stringResource(R.string.action_edit),
-                { onEdit(detail) },
-                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-            )
+            Guarded(actions.canEdit, actions.comments.onExplain) {
+                AppButton(
+                    stringResource(R.string.action_edit),
+                    { actions.onEdit(detail) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    enabled = actions.canEdit
+                )
+            }
         }
         recordFields(detail)
-        recordLinks(detail, onOpenRecord, onOpenItem)
-        commentThread("record-comments", comments, commentActions)
+        recordLinks(detail, actions.onOpenRecord, actions.onOpenItem)
+        commentThread("record-comments", comments, actions.comments)
     }
 }
 
