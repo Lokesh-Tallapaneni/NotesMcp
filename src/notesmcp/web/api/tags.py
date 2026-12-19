@@ -57,7 +57,7 @@ async def list_tags(
 
 
 async def _with_count(svc: AggregatorService, tag: Tag) -> TagCountResponse:
-    counts = await tag_counts(svc, include_archived=True)
+    counts = await tag_counts(svc, include_archived=True, tag_ids=[str(tag.id)])
     return TagCountResponse(id=str(tag.id), name=tag.name, item_count=counts.get(str(tag.id), 0))
 
 

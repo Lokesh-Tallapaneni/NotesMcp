@@ -207,12 +207,22 @@ class AggregatesMixin(CacheHost):
             }
 
     async def count_items_per_tag(
-        self, *, source: str | None = None, include_archived: bool = True
+        self,
+        *,
+        source: str | None = None,
+        include_archived: bool = True,
+        tag_ids: Sequence[str] | None = None,
     ) -> dict[str, int]:
-        """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
+        """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``; ``tag_ids``
+        counts only those tags (a tag write answers its own count without counting all)."""
         db = self._db
         wheres = ["i.is_placeholder = 0"]
         params: list[Any] = []
+        if tag_ids is not None:
+            if not tag_ids:
+                return {}
+            wheres.append(f"it.tag_id IN ({', '.join('?' for _ in tag_ids)})")
+            params.extend(tag_ids)
         if source is not None:
             wheres.append("i.source = ?")
             params.append(source)

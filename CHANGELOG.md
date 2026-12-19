@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** creating, renaming or merging a tag counts only that tag's items for its answer, through a new index on `item_tags (tag_id, item_id)` (migration 0079), which also serves deleting a tag.
 - **Changed:** on Postgres, a read waiting for a free connection sleeps until one comes back instead of checking every 5 ms, and streamed reads (`db copy`) arrive 500 rows at a time through a server-side cursor.
 - **Added:** a `refresh_planner_stats` job (every 6 hours) gives SQLite's query planner statistics, and closing the database runs `PRAGMA optimize`; Postgres keeps its own through autovacuum.
 - **Changed (Android):** sending queued actions reads the lists again once per run, not once per action (30 offline captures were about 150 list reads on reconnect).
