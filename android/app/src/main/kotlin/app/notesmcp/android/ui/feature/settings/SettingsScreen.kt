@@ -59,6 +59,7 @@ import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.components.ValueRow
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -152,7 +153,11 @@ fun SettingsScreen(
                 .padding(bottom = listBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            AppText(stringResource(R.string.settings_title), style = AppTheme.type.pageTitleCompact)
+            AppText(
+                stringResource(R.string.settings_title),
+                Modifier.asHeading(),
+                style = AppTheme.type.pageTitleCompact
+            )
             // What people change comes first, one topic per section; the server details people rarely touch are last.
             if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
             if (palette != null) AppearancePanel(palette, local, onLocal)

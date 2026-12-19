@@ -68,6 +68,7 @@ import app.notesmcp.android.ui.designsystem.components.LocalRowTextCache
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.components.rememberRowTextCache
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -405,7 +406,7 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
+            AppText(stringResource(R.string.tasks_title), Modifier.asHeading(), style = AppTheme.type.pageTitleCompact)
             if (state != null) {
                 // A cut list without the server's count only knows its own rows: the figure is a lower bound.
                 val exact = !state.truncated || state.totals.open != state.totals.listed

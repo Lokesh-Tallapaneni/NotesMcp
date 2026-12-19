@@ -51,6 +51,7 @@ import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -110,7 +111,11 @@ fun ConnectScreen(
                 .padding(Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            AppText(stringResource(R.string.connect_title), style = AppTheme.type.pageTitleCompact)
+            AppText(
+                stringResource(R.string.connect_title),
+                Modifier.asHeading(),
+                style = AppTheme.type.pageTitleCompact
+            )
             val intro = if (state.usePassword) R.string.connect_intro_password else R.string.connect_intro
             AppText(stringResource(intro), color = AppTheme.colors.ink2)
             SegmentedControl(

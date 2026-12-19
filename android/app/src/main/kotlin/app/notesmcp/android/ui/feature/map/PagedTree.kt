@@ -36,6 +36,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listContentPadding
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -94,7 +95,11 @@ private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = nu
         Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.md, top = Spacing.lg, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(stringResource(R.string.tree_title), Modifier.weight(1f), style = AppTheme.type.pageTitleCompact)
+        AppText(
+            stringResource(R.string.tree_title),
+            Modifier.weight(1f).asHeading(),
+            style = AppTheme.type.pageTitleCompact
+        )
         if (onRefresh != null) {
             AppButton(
                 stringResource(R.string.action_refresh),

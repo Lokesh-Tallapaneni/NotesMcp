@@ -32,6 +32,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.LocalRowInset
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.divider
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -103,7 +104,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(title, style = AppTheme.type.bodyStrong)
+        AppText(title, Modifier.asHeading(), style = AppTheme.type.bodyStrong)
         if (count != null) AppText(count, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         if (action != null) {
             Spacer(Modifier.weight(1f))

@@ -43,6 +43,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -300,7 +301,7 @@ private fun SectionTitle(title: Int, count: Int?) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(stringResource(title), style = AppTheme.type.bodyStrong)
+        AppText(stringResource(title), Modifier.asHeading(), style = AppTheme.type.bodyStrong)
         if (count != null) AppText(itemCountText(count), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
     }
 }
@@ -320,7 +321,7 @@ private fun Header(date: LocalDate?) {
                     color = AppTheme.colors.ink3
                 )
             }
-            AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
+            AppText(stringResource(R.string.today_title), Modifier.asHeading(), style = AppTheme.type.pageTitleCompact)
         }
         SearchIcon()
     }

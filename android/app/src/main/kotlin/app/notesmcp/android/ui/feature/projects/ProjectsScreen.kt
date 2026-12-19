@@ -56,6 +56,7 @@ import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -296,7 +297,7 @@ internal fun LazyListScope.archivedProject(
 ) {
     item(key = "archived", contentType = "notice") {
         Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
-            AppText(project.name, style = AppTheme.type.sectionTitle)
+            AppText(project.name, Modifier.asHeading(), style = AppTheme.type.sectionTitle)
             AppText(
                 stringResource(R.string.project_archived_hidden),
                 Modifier.padding(vertical = Spacing.sm),

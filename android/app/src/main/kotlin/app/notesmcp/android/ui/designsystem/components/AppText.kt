@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -78,3 +80,6 @@ fun AppIcon(
         colorFilter = ColorFilter.tint(tint)
     )
 }
+
+/** Marks a page title or section heading, so TalkBack can jump between headings. */
+fun Modifier.asHeading(): Modifier = semantics { heading() }

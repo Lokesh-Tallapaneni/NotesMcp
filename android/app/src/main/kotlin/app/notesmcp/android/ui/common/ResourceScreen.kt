@@ -30,6 +30,7 @@ import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -71,7 +72,7 @@ fun PageHeader(
         }
         Column(Modifier.weight(1f)) {
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
-            AppText(title, style = AppTheme.type.pageTitleCompact, maxLines = 2)
+            AppText(title, Modifier.asHeading(), style = AppTheme.type.pageTitleCompact, maxLines = 2)
         }
         end?.invoke()
         // Search is a header icon on top-level pages (it left the bottom bar); a page opened from another has Back.

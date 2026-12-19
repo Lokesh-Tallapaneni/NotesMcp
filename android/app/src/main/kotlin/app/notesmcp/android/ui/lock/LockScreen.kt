@@ -22,6 +22,7 @@ import app.notesmcp.android.core.lock.PinCheck
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.asHeading
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -47,7 +48,7 @@ fun LockScreen(
         verticalArrangement = Arrangement.spacedBy(Spacing.lg, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AppText(stringResource(R.string.lock_title), style = AppTheme.type.pageTitleCompact)
+        AppText(stringResource(R.string.lock_title), Modifier.asHeading(), style = AppTheme.type.pageTitleCompact)
         when (mode) {
             LockMode.SCREEN_LOCK -> {
                 AppText(stringResource(R.string.lock_body), color = AppTheme.colors.ink2)
