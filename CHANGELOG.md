@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Android parses a message's Markdown once per change instead of on every redraw, so a streaming agent answer does less work per word.
 - **Fixed:** Android's Menu sheet fits a phone held sideways (it takes at most 70% of the window height), and every size on Android screens now comes from the design system's tokens.
 - **Fixed:** the Android app lock opens with the keyboard ready, Done on the keyboard unlocks (and saves a new PIN), TalkBack reads a wrong-PIN message, and a typed PIN is no longer kept in the app's saved state.
 - **Fixed:** on Android a toast such as "Completed: Pay rent" stays on the list where it happened and no longer shows again on the next list you open, and a running batch on one list no longer blocks swipes on another.

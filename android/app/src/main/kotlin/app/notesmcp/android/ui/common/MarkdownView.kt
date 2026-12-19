@@ -74,9 +74,12 @@ private fun inline(text: String): AnnotatedString {
     val wiki = LocalWikiLinks.current
     val refs = LocalItemRefs.current
     val files = LocalAttachmentLinks.current
-    return buildAnnotatedString {
-        val look = InlineLook(colors.selected, code, colors.accent, colors.accentSoft)
-        Markdown.spans(text).forEach { span -> appendSpan(span, look, Opens(wiki, refs, files)) }
+    // Built once per text and look, so a streamed chat answer does not rebuild every finished paragraph per token.
+    return remember(text, colors, code, wiki, refs, files) {
+        buildAnnotatedString {
+            val look = InlineLook(colors.selected, code, colors.accent, colors.accentSoft)
+            Markdown.spans(text).forEach { span -> appendSpan(span, look, Opens(wiki, refs, files)) }
+        }
     }
 }
 
@@ -179,8 +182,9 @@ fun MarkdownView(body: String, modifier: Modifier = Modifier, checklist: Checkli
 /** The blocks of [body] without a page's width and padding, for a body inside a card or a chat bubble. */
 @Composable
 fun MarkdownBlocks(body: String, modifier: Modifier = Modifier, checklist: Checklist? = null) {
+    val blocks = remember(body) { Markdown.blocks(body) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Markdown.blocks(body).forEach { block -> BlockView(block, checklist) }
+        blocks.forEach { block -> BlockView(block, checklist) }
     }
 }
 
