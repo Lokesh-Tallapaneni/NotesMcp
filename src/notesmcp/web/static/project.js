@@ -85,10 +85,7 @@
     // Nothing posted yet: the section stays hidden; Post update above the figures is how one starts.
     $("updates-section").hidden = !d.updates.length;
     $("tasks-n").textContent = d.tasks.length + " open";
-    $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
-      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "";
-      return line(t, [due, t.waiting_on ? "waits on " + t.waiting_on : ""].filter(Boolean).join(" · "));
-    }).join("") : '<div class="empty">Nothing open in this project.</div>';
+    $("tasks").innerHTML = d.tasks.length ? taskRows(d) : '<div class="empty">Nothing open in this project.</div>';
     // The side sections are drawn only when they have something in them.
     $("blocking-sec").hidden = !d.blocking.length;
     $("notes-sec").hidden = !d.notes.length;
@@ -96,24 +93,27 @@
     $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row s-9efc871"><a class="title grow" href="/notes?note=' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
   /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
-  function place(projects) {
-    var tree = NM.projectTree(projects), byId = {};
-    tree.forEach(function (e) { byId[e.project.id] = e.project; });
-    var chain = [];
-    for (var at = byId[pid] && byId[byId[pid].parent_id]; at && chain.length < 20; at = byId[at.parent_id]) chain.unshift(at);
-    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + chain.map(function (p) { return ' › <a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a>"; }).join("");
-    var kids = tree.filter(function (e) { return e.project.parent_id === pid; });
-    $("sub-sec").hidden = !kids.length;
-    $("sub-n").textContent = kids.length ? String(kids.length) : "";
-    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row s-9efc871"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
+  function place(p) {
+    var link = function (x) { return '<a class="link" href="/projects/' + encodeURIComponent(x.id) + '">' + NM.esc(x.name) + "</a>"; };
+    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + p.path.map(function (x) { return " › " + link(x); }).join("");
+    $("sub-sec").hidden = !p.children.length;
+    $("sub-n").textContent = p.children.length ? String(p.children.length) : "";
+    $("subprojects").innerHTML = p.children.map(function (x) { return '<div class="row s-9efc871">' + link(x).replace('class="link"', 'class="title grow"') + "</div>"; }).join("");
+  }
+  // The open tasks are drawn a hundred at a time; a refresh keeps as many as were shown.
+  var TASK_STEP = 100, shownTasks = TASK_STEP;
+  function taskRows(d) {
+    var rows = d.tasks.slice(0, shownTasks).map(function (t) {
+      var due = t.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "";
+      return line(t, [due, t.waiting_on ? "waits on " + t.waiting_on : ""].filter(Boolean).join(" · "));
+    }).join("");
+    var left = d.tasks.length - shownTasks;
+    return rows + (left > 0 ? '<div class="more-bar" role="status"><span class="meta">Showing the first ' + shownTasks + " of " + d.tasks.length + '</span><button type="button" class="btn" data-tasks-more>Show more</button></div>' : "");
   }
   var refresh = NM.page({
     host: function () { return $("error"); },
-    load: function () {
-      NM.server.projects.all({ include_archived: true }).then(function (r) { place(r.items); }).catch(function () {});
-      return NM.server.projects.view(pid);
-    },
-    render: function (d) { $("error").hidden = true; render(d); },
+    load: function () { return NM.server.projects.view(pid); },
+    render: function (d) { $("error").hidden = true; place(d.project); render(d); },
     failed: function (e) {
       $("sub").textContent = "";
       // A project that does not exist is one empty state, without the controls of a project.
@@ -190,6 +190,15 @@
   document.addEventListener("click", function (e) {
     var done = e.target.closest('#main [data-act="done"]');
     if (done) { complete(done.getAttribute("data-id"), done); return; }
+    if (e.target.closest("[data-tasks-more]") && view) {
+      // The next hundred arrive below; focus moves to the first of them, where reading goes on.
+      var from = shownTasks;
+      shownTasks += TASK_STEP;
+      $("tasks").innerHTML = taskRows(view);
+      var next = $("tasks").querySelectorAll(".row a.title")[from];
+      if (next) next.focus();
+      return;
+    }
     if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
     if (e.target.id === "ud-cancel") { dlg.close(); return; }
     if (e.target.id === "restore-project") {

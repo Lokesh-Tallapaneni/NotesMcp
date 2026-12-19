@@ -775,7 +775,9 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     script = (DS.parent / "project.js").read_text(encoding="utf-8")
     assert page.index('id="add-task"') < page.index('<div id="tasks">')
     assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
-    assert "NM.projectTree(" in script and '$("sub-sec").hidden = !kids.length' in script
+    # The path and sub-projects come with the project's own view, not a read of every project.
+    assert "place(d.project)" in script and '$("sub-sec").hidden = !p.children.length' in script
+    assert "projects.all(" not in script
 
 
 def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:

@@ -175,6 +175,7 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
     target_at = found.target_at
     target = parse_time(target_at)
     reported = (await agg.cache.get_reported_health()).get(project_id)
+    known = {str(r["id"]): r for r in await agg.cache.list_project_rows()}
     health = project_updates.project_health(
         reported, overdue=counts["overdue"], waiting=counts["waiting"]
     )
@@ -183,6 +184,15 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
             "id": project_id,
             "name": project.name,
             "archived": project.archived,
+            "path": _ancestors(project_id, known),
+            "children": sorted(
+                (
+                    {"id": pid, "name": str(r["name"])}
+                    for pid, r in known.items()
+                    if r["parent_id"] == project_id and not r["archived"]
+                ),
+                key=lambda c: c["name"].lower(),
+            ),
         },
         "counts": counts,
         "target_at": target_at,
@@ -204,6 +214,19 @@ async def project_view(agg: AggregatorService, project_id: str) -> ProjectView:
             if not r["is_task"] and not r["archived"]
         ],
     }
+
+
+def _ancestors(project_id: str, known: dict[str, Any]) -> list[dict[str, str]]:
+    """The project's parents, outermost first, as far as the caller sees them; stops at a cycle."""
+    chain: list[dict[str, str]] = []
+    seen = {project_id}
+    parent = known[project_id]["parent_id"] if project_id in known else None
+    while parent and str(parent) in known and str(parent) not in seen:
+        at = str(parent)
+        seen.add(at)
+        chain.append({"id": at, "name": str(known[at]["name"])})
+        parent = known[at]["parent_id"]
+    return chain[::-1]
 
 
 async def _counts(agg: AggregatorService, project_id: str) -> dict[str, int]:

@@ -49,10 +49,17 @@ class ProjectUpdatesResponse(PageFields):
     items: list[ProjectUpdateResponse]
 
 
+class ProjectLinkResponse(WireModel):
+    id: str
+    name: str
+
+
 class ProjectBriefResponse(WireModel):
     id: str
     name: str
     archived: bool
+    path: list[ProjectLinkResponse]
+    children: list[ProjectLinkResponse]
 
 
 class ProjectCountsResponse(WireModel):
