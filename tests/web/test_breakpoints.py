@@ -1,6 +1,7 @@
-"""Every page switches layout at the same three widths as the Android app: 600, 840 and 1200 px.
+"""Every page switches layout at three widths: 600, 840 and 1200 px.
 
-Phone below 600, two panes from 840, the full sidebar from 1200. CSS cannot read a custom property
+Phone below 600, two panes from 840, the full sidebar from 1200; Android uses 600 and 1200 too
+(test_android_breakpoints_match_web.py). CSS cannot read a custom property
 in a media query, so the widths are numbers checked here; scripts ask through ``NM.below`` and
 ``NM.atLeast`` in ds.js.
 """

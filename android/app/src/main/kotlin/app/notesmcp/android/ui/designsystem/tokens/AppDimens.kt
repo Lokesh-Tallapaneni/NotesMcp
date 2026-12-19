@@ -94,11 +94,12 @@ object Sizes {
 }
 
 /**
- * Breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED] unless the window
- * is shorter than [SHORT_HEIGHT] (a phone in landscape), which keeps the rail.
+ * Breakpoints in dp, the web's widths (`NM.BREAKPOINTS`, pinned by test_android_breakpoints_match_web.py): phone below
+ * [MEDIUM], navigation rail from [MEDIUM], sidebar from [WIDE] unless the window is shorter than [SHORT_HEIGHT] (a
+ * phone or tablet on its side), which keeps the rail.
  */
 object Breakpoints {
     const val MEDIUM = 600
-    const val EXPANDED = 840
+    const val WIDE = 1200
     const val SHORT_HEIGHT = 480
 }
