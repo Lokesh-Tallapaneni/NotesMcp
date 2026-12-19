@@ -2038,3 +2038,27 @@ def test_a_calendar_day_reads_as_words() -> None:
         " NM.dayOfKey('2031-03-14')].map(function (k, i) { return i < 3 ? NM.dayOfKey(k) : k; })"
     )
     assert days == ["Today", "Tomorrow", "Yesterday", "Fri 14 Mar"]
+
+
+DUE_ON_DAY_CASES = json.loads(
+    (DS.parents[4] / "android" / "fixtures" / "due_on_day.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", DUE_ON_DAY_CASES, ids=[c["why"] for c in DUE_ON_DAY_CASES])
+def test_a_day_picked_for_an_item_keeps_its_time_as_on_the_phone(
+    browser_in_los_angeles: None, case: dict[str, Any]
+) -> None:
+    # The same cases drive Android's PickDate test. Upcoming sent 12:00 and the item page midnight.
+    sent = run_ds(
+        f"NM.dueOnDay({json.dumps(case['day'])}, {json.dumps(case['due_at'])})",
+        meta={"source-catalog": source_catalog_json(), "server-zone": case["zone"]},
+    )
+    assert sent == case["wall"] + ":00"
+
+
+def test_upcoming_and_the_item_page_move_a_due_with_the_shared_rule() -> None:
+    upcoming = (DS.parent / "upcoming.js").read_text(encoding="utf-8")
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    assert '"12:00"' not in upcoming and "NM.dueOnDay(NM.ymd(day), before)" in upcoming
+    assert "NM.dueOnDay(c.date, v.item.due_at)" in item

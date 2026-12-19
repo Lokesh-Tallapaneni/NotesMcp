@@ -492,8 +492,8 @@
     if (!btn) return;
     NM.pickDate(btn, { value: v.item.due_at ? NM.dayKey(new Date(v.item.due_at)) : "", writesTo: v.can.title ? "" : NM.srcName(v.source) }).then(function (c) {
       if (!c) return;
-      // A plain date is that calendar day in the server's zone (the server reads it so).
-      save({ due: c.clear ? null : c.date }, c.clear ? "Due date cleared" : "Due date saved");
+      // That day on the server's clock, at the time it was due, else midnight.
+      save({ due: c.clear ? null : NM.dueOnDay(c.date, v.item.due_at) }, c.clear ? "Due date cleared" : "Due date saved");
     });
   });
   function planChoice() {

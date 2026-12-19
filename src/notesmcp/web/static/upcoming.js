@@ -79,9 +79,9 @@
 
   /* ``day`` null clears the due date (the date picker's No date). */
   function reschedule(id, day) {
-    var due = day ? serverTime(day, "12:00") : null;
     var was = taskOf(id);
     var before = was && was.due_at ? was.due_at : null;
+    var due = day ? NM.dueOnDay(NM.ymd(day), before) : null;
     return NM.server.items.edit(id, { due: due }).then(function () {
       NM.toast((due ? "Moved to " + NM.day(due) : "Due date cleared") + (was ? ": " + NM.plainTitle(was.title) : ""), function () {
         NM.server.items.edit(id, { due: before || null }).then(load).catch(function (e) { NM.toast(e.message); return load(); });

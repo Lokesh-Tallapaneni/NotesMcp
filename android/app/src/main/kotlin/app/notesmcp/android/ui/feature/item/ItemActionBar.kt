@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
@@ -200,7 +201,13 @@ private fun ActionSheets(
         }
     }
     BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
-        DueChoices(clock.now, clock.zone, canClear = detail.dueAt != null, choose = choose)
+        DueChoices(
+            clock.now,
+            clock.zone,
+            canClear = detail.dueAt != null,
+            keep = PickDate.keepTime(detail.dueAt, clock.zone),
+            choose = choose
+        )
     }
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))

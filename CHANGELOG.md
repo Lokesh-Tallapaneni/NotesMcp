@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** moving one item to another day (dragging on Upcoming, the Due picker on the item page, the phone's Due sheet) keeps its time of day on the server's clock, or midnight when it had none. Upcoming used to set 12:00 and the item page midnight, so the same move sorted differently by surface.
 - **Changed:** a `413` names its limit as `details.limit_bytes`: `too_large` now sends it, and `webhook_too_large` renames `details.limit` to it. The Android app shows the limit instead of "bad response", reads a `405` as a call this server lacks, and shows the server's own words for a 5xx.
 - **Changed:** `POST /api/v1/agent-groups` answers `{group, chat}` (the group it made and its first conversation) with `Location: /api/v1/agent-groups/{id}`, instead of the bare conversation. The web and Android apps read `chat`.
 - **Changed:** phone sign-in (`POST /settings/login/phone`) answers its back-off as `429 rate_limited` with `details.retry_after` (was `too_many_attempts`) and a malformed body as `422 validation` naming the field (was `400 invalid_body`). `sign_in_failed`, `sign_in_codes_needed`, `unauthorized` and `internal` are now in the documented error table.

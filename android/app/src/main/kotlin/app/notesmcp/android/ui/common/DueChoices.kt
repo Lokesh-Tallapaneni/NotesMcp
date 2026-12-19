@@ -21,21 +21,31 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
  * The due date choices one item and a selection share: the coming days, a typed date, and Clear when [canClear].
- * A due date is a day, at its local midnight, as a typed "tomorrow" is.
+ * A picked day keeps [keep] (one item's time of day, from [PickDate.keepTime]), else it starts at local midnight;
+ * a typed time wins over both.
  */
 @Composable
-fun DueChoices(now: Instant, zone: ZoneId, canClear: Boolean, choose: (ItemAction) -> Unit) {
+fun DueChoices(
+    now: Instant,
+    zone: ZoneId,
+    canClear: Boolean,
+    keep: LocalTime? = null,
+    choose: (ItemAction) -> Unit
+) {
     SheetTitle(stringResource(R.string.due_title))
     SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
         ChoiceButton(stringResource(choice.label())) {
-            choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, now, zone), zone)))
+            choose(ItemAction.SetDue(PickDate.dueAt(SnoozeChoices.day(choice, now, zone), zone, keep)))
         }
     }
-    PickADate(now, zone) { picked -> choose(ItemAction.SetDue(PickDate.dueAt(picked.day, zone, picked.time))) }
+    PickADate(now, zone) { picked ->
+        choose(ItemAction.SetDue(PickDate.dueAt(picked.day, zone, picked.time ?: keep)))
+    }
     if (canClear) ChoiceButton(stringResource(R.string.due_clear)) { choose(ItemAction.ClearDue) }
 }
 

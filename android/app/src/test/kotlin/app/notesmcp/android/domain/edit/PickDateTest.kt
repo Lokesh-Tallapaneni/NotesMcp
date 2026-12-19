@@ -3,6 +3,11 @@ package app.notesmcp.android.domain.edit
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -53,5 +58,23 @@ class PickDateTest {
             PickedDue(today.plusDays(1), LocalTime.of(21, 30)),
             PickDate.whenOf("tomorrow !9:30pm", today, morning)
         )
+    }
+
+    @Test
+    fun `a day picked for an item keeps its time as on the web`() {
+        // fixtures/due_on_day.json also drives the web's NM.dueOnDay test.
+        val text = checkNotNull(javaClass.classLoader?.getResource("due_on_day.json")).readText()
+        Json.parseToJsonElement(text).jsonObject.getValue("cases").jsonArray.forEach { element ->
+            val case = element.jsonObject
+            val zone = ZoneId.of(case.getValue("zone").jsonPrimitive.content)
+            val dueAt = case.getValue("due_at").jsonPrimitive.contentOrNull
+            val day = LocalDate.parse(case.getValue("day").jsonPrimitive.content)
+            val sent = PickDate.dueAt(day, zone, PickDate.keepTime(dueAt, zone))
+            assertEquals(
+                case.getValue("why").jsonPrimitive.content,
+                case.getValue("wall").jsonPrimitive.content,
+                sent.take(16)
+            )
+        }
     }
 }
