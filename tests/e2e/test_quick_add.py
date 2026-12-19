@@ -480,3 +480,52 @@ def _undo_capture(seeded: Seeded) -> dict[str, Any]:
 async def test_undoing_a_capture_takes_the_row_off_every_open_list(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _undo_capture(seeded))
     assert out["archived"] in ([], [True])
+
+
+def _create_from_palette_and_search(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list").wait_for()
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("Call Sam about the qzx invoice #billing")
+        offer = page.locator(
+            "#palette-list .pal-row",
+            has_text="Create task “Call Sam about the qzx invoice #billing”",
+        )
+        offer.wait_for()
+        out["rows"] = page.locator("#palette-list .pal-row").all_inner_texts()
+        offer.click()
+        expect(
+            page.locator(".toast.show", has_text="Call Sam about the qzx invoice")
+        ).to_be_visible()
+        made = _items_titled(page, "Call Sam about the qzx invoice")
+        # Found by the title without "#billing": the tag word was read as a tag, as quick add reads it.
+        out["palette_made"] = [(i.get("is_task"), len(i.get("tag_ids") or [])) for i in made]
+        # A filter is a search, not a title: nothing is offered.
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("tag:nosuchtagqzx")
+        page.wait_for_timeout(600)
+        out["filter_offer"] = page.locator("#palette-list .pal-row", has_text="Create task").count()
+        page.keyboard.press("Escape")
+        # The search page's empty answer offers the same.
+        page.goto(f"{seeded.base_url}/search?q=Paint%20the%20qzx%20fence")
+        button = page.get_by_role("button", name="Create task “Paint the qzx fence”")
+        button.click()
+        expect(page.locator(".toast.show", has_text="Paint the qzx fence")).to_be_visible()
+        out["search_made"] = len(_items_titled(page, "Paint the qzx fence"))
+        browser.close()
+    return out
+
+
+async def test_the_palette_and_an_empty_search_create_what_was_typed(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _create_from_palette_and_search(seeded)
+    )
+    rows = [r for r in out["rows"] if r != "See all results"]
+    assert rows[-1].startswith("Create task"), out["rows"]
+    assert out["palette_made"] == [(True, 1)], out
+    assert out["filter_offer"] == 0
+    assert out["search_made"] == 1

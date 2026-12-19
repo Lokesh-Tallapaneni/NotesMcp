@@ -834,6 +834,7 @@
     <string name="search_jump">Jump to</string>
     <string name="search_results">Results</string>
     <string name="search_none">No matches</string>
+    <string name="search_create_task">Create task “%1$s”</string>
     <plurals name="search_hidden_matches">
         <item quantity="one">%1$s match is hidden: it is archived, in an archived project, or snoozed.</item>
         <item quantity="other">%1$s matches are hidden: they are archived, in an archived project, or snoozed.</item>

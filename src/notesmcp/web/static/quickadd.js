@@ -117,6 +117,26 @@
     }, function () { return NM.addedText(item); });
   };
 
+  /* A capture made away from a list (the palette, an empty search): the toast with Undo, the counts, and every
+   * open list told, as the New item dialog does. */
+  quickAdd.announce = function (item) {
+    quickAdd.addedText(item).then(function (text) {
+      NM.toast(text, function () { quickAdd.undoAdded(item); });
+    });
+    NM.refreshNav();
+    document.dispatchEvent(new CustomEvent("nm:created", { detail: item }));
+    document.dispatchEvent(new CustomEvent("nm:changed"));
+  };
+
+  /* Whether typed words can be offered as a new task. A search filter (tag:x, source:github) or a palette mode
+   * (#tag, @person, >command, #12) makes it a search; a #tag or a time later in the words is quick-add syntax.
+   * The filter names are core/search_query.py's; Android's createOffer uses the same rule. */
+  var SEARCH_ONLY = /^[#@>]|\b(source|project|is|assignee|type|state|due|tag|done|assigned|mention):\S/i;
+  quickAdd.offers = function (text) {
+    var typed = String(text || "").trim();
+    return !!typed && !SEARCH_ONLY.test(typed);
+  };
+
   /* Undo on the "Added" toast: the new item goes to Archive (the archive job clears it later), every open
    * list drops it, and a toast says where it went. */
   quickAdd.undoAdded = function (item) {

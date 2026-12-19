@@ -284,12 +284,7 @@
             saved = true;
             dlg.close();
           }
-          NM.quickAdd.addedText(item).then(function (text) {
-            NM.toast(text, function () { NM.quickAdd.undoAdded(item); });
-          });
-          NM.refreshNav();
-          document.dispatchEvent(new CustomEvent("nm:created", { detail: item }));
-          document.dispatchEvent(new CustomEvent("nm:changed"));
+          NM.quickAdd.announce(item);
         })
         .catch(function (e2) {
           err.textContent = e2.message;

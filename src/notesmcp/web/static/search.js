@@ -102,6 +102,7 @@
     var none = "No matches for “" + NM.esc(found.query) + "”.";
     if (found.did_you_mean) none += ' <p class="u-mt-8">Did you mean <a class="link" href="/search?q=' + encodeURIComponent(found.did_you_mean) + '" data-suggest="' + NM.esc(found.did_you_mean) + '">' + NM.esc(found.did_you_mean) + "</a>? " + found.did_you_mean_count + " result" + (found.did_you_mean_count === 1 ? "" : "s") + ".</p>";
     if (found.hidden_matches) none += ' <p class="meta u-mt-8">' + hiddenLine(found.hidden_matches) + "</p>";
+    if (NM.quickAdd.offers(found.query)) none += '<p class="u-mt-8"><button type="button" class="btn" data-create-from-search>Create task “' + NM.esc(found.query.trim()) + "”</button></p>";
     host.innerHTML = head + (body || '<div class="panel"><div class="empty s-6be0d8b">' + none + "</div></div>");
   }
   /* Search hides what every list hides; an empty answer still says such matches exist (the server stops at 100). */
@@ -202,6 +203,13 @@
     if (more && found) { moreRecords(found, more); return; }
     var moreItems = e.target.closest("#more-hits");
     if (moreItems && found) { moreHits(found, moreItems); return; }
+    var make = e.target.closest("[data-create-from-search]");
+    if (make && found) {
+      make.disabled = true;
+      NM.quickAdd.session().submit(found.query, {}).then(function (item) { if (item) NM.quickAdd.announce(item); })
+        .catch(function (err) { make.disabled = false; NM.reportError(err); });
+      return;
+    }
     var sug = e.target.closest("[data-suggest]");
     if (sug) { e.preventDefault(); $("q").value = sug.getAttribute("data-suggest"); history.replaceState(null, "", "/search?q=" + encodeURIComponent($("q").value)); doSearch($("q").value); return; }
     var sin = e.target.closest("[data-search-in]");

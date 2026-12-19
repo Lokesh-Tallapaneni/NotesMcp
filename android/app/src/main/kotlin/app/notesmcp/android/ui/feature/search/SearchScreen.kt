@@ -36,9 +36,11 @@ import app.notesmcp.android.domain.model.SearchResults
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.PageHeader
+import app.notesmcp.android.ui.common.QuickAddLauncher
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.openingFrom
@@ -152,7 +154,15 @@ fun SearchScreen(
                 }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
-                is SearchUiState.Results -> Results(state, onJump, onMoreRecords, scope, { scope = it }, onTextChanged)
+                is SearchUiState.Results -> Results(
+                    state,
+                    onJump,
+                    onMoreRecords,
+                    scope,
+                    { scope = it },
+                    onTextChanged,
+                    createOffer(text, LocalQuickAdd.current)
+                )
             }
         }
     }
@@ -200,14 +210,34 @@ private fun Results(
     onMoreRecords: () -> Unit,
     scope: SearchScope,
     onScope: (SearchScope) -> Unit,
-    onSuggest: (String) -> Unit
+    onSuggest: (String) -> Unit,
+    create: CreateOffer?
 ) {
     // The rows dim in place while a newer query is asked for; they are not tapped by mistake as stale ones.
     val dim by animateFloatAsState(if (state.searching) SEARCHING_ALPHA else 1f, Motion.feedback(), label = "searching")
     LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = dim }, contentPadding = listContentPadding()) {
-        searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest)
+        searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest, create)
     }
 }
+
+/** What a search that found nothing offers to create: the typed words as a task, through quick add. */
+internal class CreateOffer(val text: String, val onCreate: () -> Unit)
+
+/**
+ * Offered unless the words are a search: a filter (tag:x, source:github) or a leading #, @ or >. A #tag or a time
+ * later in the words is quick-add syntax. The web's quickAdd.offers uses the same rule.
+ */
+internal fun createOffer(text: String, add: QuickAddLauncher?): CreateOffer? {
+    val typed = text.trim()
+    if (add == null || typed.isEmpty() || SEARCH_SYNTAX.containsMatchIn(typed)) return null
+    return CreateOffer(typed) { add.open(asTask = true, projectId = null, text = typed) }
+}
+
+private val SEARCH_SYNTAX = Regex(
+    """^[#@>]|\b(source|project|is|assignee|type|state|due|tag|done|assigned|mention):\S""",
+    RegexOption.IGNORE_CASE
+)
+private const val OFFER_CHARS = 40
 
 internal fun LazyListScope.searchRows(
     state: SearchUiState.Results,
@@ -215,7 +245,8 @@ internal fun LazyListScope.searchRows(
     onMoreRecords: () -> Unit = {},
     scope: SearchScope = SearchScope.ALL,
     onScope: (SearchScope) -> Unit = {},
-    onSuggest: (String) -> Unit = {}
+    onSuggest: (String) -> Unit = {},
+    create: CreateOffer? = null
 ) {
     val results = state.results
     val shownScope = scopeFor(scope, results)
@@ -235,7 +266,7 @@ internal fun LazyListScope.searchRows(
     }
     if (shownScope == SearchScope.ALL || shownScope == SearchScope.RECORDS) recordRows(state, onJump, onMoreRecords)
     if (showsItems(shownScope, results)) {
-        itemRows(results, results.items.filter { it.matches(shownScope) }, onJump, onSuggest)
+        itemRows(results, results.items.filter { it.matches(shownScope) }, onJump, onSuggest, create)
     }
 }
 
@@ -265,12 +296,21 @@ private fun LazyListScope.itemRows(
     results: SearchResults,
     shown: List<NoteSummary>,
     onJump: (JumpTarget) -> Unit,
-    onSuggest: (String) -> Unit
+    onSuggest: (String) -> Unit,
+    create: CreateOffer?
 ) {
     item(key = "results-title") {
         SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
     }
-    if (shown.isEmpty()) item(key = "none") { EmptyState(stringResource(R.string.search_none)) }
+    if (shown.isEmpty()) {
+        item(key = "none") {
+            EmptyState(
+                stringResource(R.string.search_none),
+                actionLabel = create?.let { stringResource(R.string.search_create_task, shortened(it.text)) },
+                onAction = create?.onCreate
+            )
+        }
+    }
     didYouMeanRow(results, onSuggest)
     if (results.items.isEmpty() && results.hiddenMatches > 0) {
         item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }
@@ -404,3 +444,5 @@ private fun hiddenMatchesLine(count: Int): String =
 
 private const val HIDDEN_MATCHES_CAP = 100
 private const val SEARCHING_ALPHA = 0.55f
+
+private fun shortened(text: String): String = if (text.length <= OFFER_CHARS) text else text.take(OFFER_CHARS) + "…"

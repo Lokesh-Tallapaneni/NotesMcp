@@ -233,9 +233,11 @@ private fun Shell(
     }
 
     val openQuickAdd: QuickAddLauncher? = if (account.canWrite && !quickAddOpen) {
-        QuickAddLauncher { asTask, projectId ->
+        QuickAddLauncher { asTask, projectId, text ->
             quickAddAsTask = asTask
             quickAddProject = projectId
+            // Handed to the sheet the way text shared from another app is, so date and tag words still apply.
+            if (text != null) container.sharedText.value = text
             quickAddOpen = true
         }
     } else {

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** "Create task “…”" from what was typed: the last row of the command palette, and the empty answer of Search on the web and Android, through quick add (dates, #tags and projects in the words apply).
 - **Changed:** the connect-a-source wizard ends with "See your items", a search of what the first sync pulled in; Sources is the quiet link.
 - **Changed:** Android graph nodes show each task's status by shape (the list rows' glyph), not by border colour alone.
 - **Added:** Android can disconnect a source from its sheet, with the web's confirmation and an opt-in to delete its items.

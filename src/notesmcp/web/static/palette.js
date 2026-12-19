@@ -44,9 +44,9 @@
     var hint = document.getElementById("palette-hint");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
-    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
+    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People", create: "Create" };
     function ordered(list) {
-      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "more"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command", "create", "more"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -124,7 +124,10 @@
         var acts = NM.paletteActions.entries(ctx, ctxView, input.value);
         // Before anything is typed: the items opened lately, then the screens the server lists.
         if (!input.value.trim()) acts = acts.concat(NM.recentItems(window.localStorage).list().map(function (r) { return { kind: r.is_task ? "item" : "note", group: "recent", id: r.id, label: r.title, sub: "", href: "/item/" + encodeURIComponent(r.id) }; }));
-        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
+        // Near the end (See all stays last), so Enter still opens the top hit; with no hits Enter creates the task.
+        var typed = input.value.trim();
+        var create = NM.quickAdd && NM.quickAdd.offers(typed) ? [{ kind: "create", group: "create", label: "Create task “" + typed + "”", action: "create-task", text: typed, href: "#" }] : [];
+        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }), create)); active = 0; paint();
         var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
         if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
       }).catch(function () { items = []; paint(); });
@@ -153,9 +156,11 @@
       open();
       ui.mode(Object.assign({}, spec, { apply: function (value) { dlg.close(); spec.apply(value); } }));
     };
-    function runCommand(id) {
+    function runCommand(id, row) {
       dlg.close();
-      if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
+      // Through quick add, so date, tag, priority and project words in the text still apply.
+      if (id === "create-task") NM.quickAdd.session().submit(row.text, {}).then(function (item) { if (item) NM.quickAdd.announce(item); }).catch(function (err) { NM.reportError(err); });
+      else if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
       else if (id === "sync-all") NM.server.sources.sync().then(function (r) { NM.toast(NM.syncSummary(r.results)); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
@@ -164,7 +169,7 @@
       if (!items[i]) return;
       if (items[i].kind === "choice") { if (mode) mode.apply(items[i].value); return; }
       if (items[i].paletteAction) { NM.paletteActions.run(items[i].paletteAction, ctx, ui); return; }
-      if (items[i].action) { runCommand(items[i].action); return; }
+      if (items[i].action) { runCommand(items[i].action, items[i]); return; }
       if (newTab) window.open(items[i].href, "_blank", "noopener");
       else location.href = items[i].href;
     }
