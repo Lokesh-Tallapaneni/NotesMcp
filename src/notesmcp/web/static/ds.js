@@ -10,6 +10,15 @@
     });
   };
 
+  /* Grow a textarea with its text. Where CSS can (field-sizing) it does, without a layout per key. */
+  NM.fieldSizing = !!(window.CSS && CSS.supports && CSS.supports("field-sizing", "content"));
+  NM.fitText = function (el, max, extra) {
+    if (NM.fieldSizing || !el) return;
+    el.style.height = "auto";
+    var h = el.scrollHeight + (extra || 0);
+    el.style.height = (max ? Math.min(h, max) : h) + "px";
+  };
+
   /* Show or hide a selection bar; the page makes room for it through a class on <body>. */
   NM.showBulkbar = function (bar, shown) {
     bar.hidden = !shown;

@@ -1139,9 +1139,7 @@
       }, function (err) { delete box.dataset.loaded; list.innerHTML = '<li class="due-over">' + NM.esc(err.message) + "</li>"; });
     }, true);
     root.addEventListener("input", function (e) {
-      if (!e.target.classList.contains("ac-box")) return;
-      e.target.style.height = "auto";
-      e.target.style.height = Math.min(e.target.scrollHeight, 200) + "px";
+      if (e.target.classList.contains("ac-box")) NM.fitText(e.target, 200);
     });
     root.addEventListener("scroll", function (e) {
       if (!e.target.classList || !e.target.classList.contains("ac-log")) return;
@@ -1181,7 +1179,13 @@
       root.style.setProperty("--ac-h", Math.max(window.innerHeight - top - below, 320) + "px");
     }
     new MutationObserver(fitPhone).observe(root, { attributes: true, attributeFilter: ["data-view", "hidden"] });
-    window.addEventListener("resize", fitPhone);
+    // A phone fires resize many times while its address bar moves; measure once a frame.
+    var fitQueued = false;
+    window.addEventListener("resize", function () {
+      if (fitQueued) return;
+      fitQueued = true;
+      requestAnimationFrame(function () { fitQueued = false; fitPhone(); });
+    });
     if (seenBefore()) { root.hidden = false; listHost.innerHTML = '<div class="empty">Loading…</div>'; }
     if (opts && opts.autoload !== false) load();
     return { load: load, any: any, seenBefore: seenBefore, canManage: canManage, canAddAgent: canAddAgent, newAgent: function () { sessions.newAgent(); } };

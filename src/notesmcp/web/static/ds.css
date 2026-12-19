@@ -6574,6 +6574,15 @@ button.ac-folder::after {
   max-height: 200px;
   resize: none;
 }
+/* Text boxes that grow with their text; NM.fitText does it in script where this is missing. */
+@supports (field-sizing: content) {
+  .ac-box,
+  body[data-page="item"] .title-in,
+  body[data-page="item"] #body-text,
+  body[data-page="notes"] .note-body-in {
+    field-sizing: content;
+  }
+}
 .ac-edit-box {
   width: 100%;
   margin: 8px 0;

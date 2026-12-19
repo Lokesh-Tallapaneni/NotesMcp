@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** chat, title and note boxes grow with their text through CSS `field-sizing` where the browser has it (script elsewhere), and the phone chat height is measured at most once a frame while the screen resizes.
 - **Changed:** the selection bar, the item action bar and notes reading mode set a class on the page instead of page-wide `:has()` rules, so a list change no longer re-checks the whole page's styles.
 - **Changed:** agent CPU and memory are read only while someone has the live stream open, and an `agent_usage` event is sent only when the readings change.
 - **Changed:** bulk record actions by id and the record violations list read their records in one query instead of one per record.

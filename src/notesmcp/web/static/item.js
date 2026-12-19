@@ -325,18 +325,10 @@
   }
 
   /* The title wraps instead of clipping: the box grows with its text. */
-  function fitTitle() {
-    var el = $("title");
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + 2 + "px";
-  }
+  function fitTitle() { NM.fitText($("title"), 0, 2); }
   $("title").addEventListener("input", fitTitle);
   /* The body editor grows with its text, as the reading view it replaces does. */
-  function fitBody() {
-    var el = $("body-text");
-    el.style.height = "auto";
-    el.style.height = el.scrollHeight + 2 + "px";
-  }
+  function fitBody() { NM.fitText($("body-text"), 0, 2); }
   $("title").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   window.addEventListener("resize", fitTitle);
   $("title").addEventListener("change", function () {

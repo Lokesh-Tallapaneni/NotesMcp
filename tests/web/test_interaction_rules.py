@@ -478,3 +478,15 @@ def test_no_rule_matches_the_whole_page_through_has() -> None:
     for page in ("tasks.js", "archive.js", "records.js"):
         js = (WEB / "static" / page).read_text(encoding="utf-8")
         assert "NM.showBulkbar(bar," in js and "bar.hidden =" not in js, page
+
+
+def test_text_boxes_grow_through_css_where_it_can() -> None:
+    """Measuring a textarea on each key forces a layout; field-sizing grows it without one."""
+    sized = CSS[CSS.index("@supports (field-sizing: content)") :]
+    for box in (".ac-box", ".title-in", "#body-text", ".note-body-in"):
+        assert box in sized[: sized.index("}")], box
+    for page in ("agentchats.js", "item.js", "notes.js"):
+        js = (WEB / "static" / page).read_text(encoding="utf-8")
+        assert 'style.height = "auto"' not in js, page
+    chats = (WEB / "static" / "agentchats.js").read_text(encoding="utf-8")
+    assert 'window.addEventListener("resize", fitPhone)' not in chats

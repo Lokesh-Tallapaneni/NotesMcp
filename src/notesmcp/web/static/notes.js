@@ -164,7 +164,7 @@
       });
     });
   }
-  function fitBody() { var el = $("note-body"); if (!el) return; el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; }
+  function fitBody() { NM.fitText($("note-body"), 0, 2); }
   function focusReading() { var a = document.querySelector("#note-pane article.doc.editable"); if (a) a.focus(); }
   NM.bodyEditor.session({
     root: function () { return $("note-form"); },
