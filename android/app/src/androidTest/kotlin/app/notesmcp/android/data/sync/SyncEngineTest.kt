@@ -162,7 +162,10 @@ class SyncEngineTest {
         routes["/api/ui/tasks/view"] = ok(fixture("tasks_view"))
         assertTrue(engine.refreshTasks() is AppResult.Success)
         assertEquals("false", server.takeRequest().requestUrl?.queryParameter("include_done"))
-        assertEquals("true", server.takeRequest().requestUrl?.queryParameter("include_done"))
+        // The second read asks for finished tasks only, never the open ones again.
+        val done = server.takeRequest().requestUrl
+        assertEquals("done", done?.queryParameter("tab"))
+        assertEquals("false", done?.queryParameter("include_done"))
         val limits = decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)
         assertEquals(4, limits?.doneTotal)
     }

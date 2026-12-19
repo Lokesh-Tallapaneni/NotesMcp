@@ -35,9 +35,12 @@ MAX_QUERY_LEN = 200
 TASKS_PAGE_MAX = TASK_ROW_CAP
 
 # A Tasks tab, "upcoming" (due today or later, for the phone's Upcoming), "inbox" (the Inbox:
-# no project and no date, newest capture first, as the web Inbox) or "open" (neither overdue nor
-# waiting, the Open column of Insights); "all" is every task.
-TasksTab = Literal["all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox", "open"]
+# no project and no date, newest capture first, as the web Inbox), "open" (neither overdue nor
+# waiting, the Open column of Insights) or "done" (finished tasks only, so the phone reads them
+# without the open ones again); "all" is every task.
+TasksTab = Literal[
+    "all", "overdue", "today", "waiting", "nodue", "upcoming", "inbox", "open", "done"
+]
 # A due week as Insights keys it: an ISO week (2026-W51), or "none" for tasks without a date.
 _ISO_WEEK = re.compile(r"^(\d{4})-W(\d{2})$")
 _COUNTED_TABS: tuple[TasksTab, ...] = ("all", "overdue", "today", "waiting", "nodue")
@@ -191,6 +194,7 @@ def _tab_filters(agg: AggregatorService, tab: TasksTab) -> dict[str, Any]:
         "upcoming": {"due_from": start},
         "inbox": _inbox_filters(agg),
         "open": {"not_overdue_before": start, "ready_only": True},
+        "done": {"done": True},
     }
     return by_tab[tab]
 

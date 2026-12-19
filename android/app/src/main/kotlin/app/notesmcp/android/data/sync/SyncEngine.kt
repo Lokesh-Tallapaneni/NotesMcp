@@ -139,8 +139,9 @@ class SyncEngine(
             is AppResult.Failure -> return@recorded result
             is AppResult.Success -> result.value
         }
+        // Only the finished ones: the open ones were just read.
         val withDone = if (open.doneTotal > 0) {
-            when (val result = api.tasks(includeDone = true)) {
+            when (val result = api.tasks(tab = DONE_TAB)) {
                 is AppResult.Failure -> return@recorded result
                 is AppResult.Success -> result.value
             }
@@ -222,6 +223,9 @@ internal data class TaskListParts(val rows: List<TaskRowDto>, val limits: TaskLi
  * Every open task from [open], then the done tasks from [withDone] (null when the server has none). The list is cut
  * only when open tasks are missing: the server caps the done rows it sends, and their total is counted anyway.
  */
+/** The server's Tasks tab of finished tasks. */
+private const val DONE_TAB = "done"
+
 internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskListParts {
     val openRows = open.tasks.filter { !it.done }
     val openIds = openRows.mapTo(mutableSetOf()) { it.id }
