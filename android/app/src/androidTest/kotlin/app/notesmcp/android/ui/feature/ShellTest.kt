@@ -137,9 +137,13 @@ class ShellTest {
     }
 
     @Test
-    fun mediumRailListsEveryDestination() {
+    fun mediumRailIsThePhoneBarAndItsMenuOpensTheRest() {
         shell(WindowSize.MEDIUM)
-        Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithText("Archive").assertDoesNotExist()
+        rule.onNodeWithText("Menu").performClick()
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Archive").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("content").assertIsDisplayed()
     }
 
@@ -148,6 +152,9 @@ class ShellTest {
         shell(WindowSize.EXPANDED)
         rule.onNodeWithText("NotesMCP").assertIsDisplayed()
         Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        // Grouped as the phone's Menu and the web sidebar are.
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("System").performScrollTo().assertIsDisplayed()
     }
 
     @Test

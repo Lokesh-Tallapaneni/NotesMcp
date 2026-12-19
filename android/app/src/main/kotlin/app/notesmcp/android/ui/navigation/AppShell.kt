@@ -48,6 +48,7 @@ import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
 import app.notesmcp.android.ui.designsystem.components.LocalStatusChipShown
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
+import app.notesmcp.android.ui.designsystem.components.NavSection
 import app.notesmcp.android.ui.designsystem.components.SheetTracker
 import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -89,7 +90,6 @@ fun AppShell(
     var tabsOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
     val pagesInUse = state.counts?.pagesInUse
-    val all = navEntries(Destination.reachable(state.canAdmin, pagesInUse, state.destination), state.counts)
     val barDestinations = Destination.phoneBar(state.phoneTabs, state.canAdmin)
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry(state.counts, barDestinations)
     val onKey: (String) -> Unit = { key ->
@@ -140,9 +140,15 @@ fun AppShell(
             // whatever the width, so its saved state (scroll position, open dialogs, the page read) survives a
             // rotation or a fold that switches between bottom bar, rail and sidebar.
             Row(Modifier.fillMaxSize()) {
-                if (windowSize == WindowSize.MEDIUM) NavRail(all, state.destination.name, onKey)
+                // The rail is the phone's bar (your tabs and Menu); the sidebar is the Menu laid open, with projects.
+                if (windowSize == WindowSize.MEDIUM) NavRail(phoneEntries, phoneSelected, onKey)
                 if (windowSize == WindowSize.EXPANDED) {
-                    Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                    val sections = menuSections(state, pagesInUse, bar = emptyList()).map { section ->
+                        NavSection(section.title?.let { stringResource(it) }, section.entries)
+                    } + NavSection(null, navEntries(listOf(Destination.MENU_PINNED), state.counts))
+                    Sidebar(stringResource(R.string.app_name), sections, state.destination.name, { key ->
+                        MenuProjects.projectIdOf(key)?.let(onOpenProject) ?: onKey(key)
+                    })
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // The bar already covers this much of the screen's bottom (navigation bar included), so the
@@ -188,7 +194,7 @@ private fun menuSections(
     bar: List<Destination>
 ): List<MenuSection> {
     val projects = state.counts?.projects.orEmpty().map {
-        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects)
+        NavEntry(MenuProjects.key(it.id), it.name, R.drawable.ic_projects, nested = true)
     }
     return Destination.menuGroups(state.canAdmin, pagesInUse, state.destination, bar).map { group ->
         val entries = navEntries(group.destinations, state.counts)

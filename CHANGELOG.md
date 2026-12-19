@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** on Android tablets the rail shows the same tabs as the phone bar plus Menu (which opens the Menu sheet), and the sidebar groups its pages under Workspace and System with your projects under Projects, as the phone's Menu and the web sidebar do.
 - **Changed:** Android shows a list and the page it opened side by side from 720 dp of content (was 840), so a 10-inch tablet in portrait splits, with the list never narrower than a phone; Today now opens an item beside its list too.
 - **Added:** the agent chat list's `asking` carries the ask's `id`. On Android an agent's tool-call notification has Deny and Allow (Android 12 and later with a screen lock; the tap unlocks the phone first), and while an agent is answering the app checks for asks and answers every minute instead of every 15.
 - **Added:** an overdue task on Today has Tomorrow and Date… beside its snooze, which move its due date (keeping the time of day, with Undo) so it stops being overdue; its snooze menu now reads "Hide until". Android adds a "Due tomorrow" swipe choice, and a due change from a list says "Due today" or "Due tomorrow" as the web does.
