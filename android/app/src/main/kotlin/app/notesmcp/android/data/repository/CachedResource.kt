@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.SingleFlight
 import app.notesmcp.android.core.logging.AppLog
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
@@ -27,6 +28,13 @@ class DispatchedResource<D>(private val inner: Resource<D>, private val work: Co
     override fun observe(): Flow<Cached<D>?> = inner.observe().flowOn(work)
 
     override suspend fun refresh(): AppResult<Unit> = withContext(work) { inner.refresh() }
+}
+
+/** A paged list's refreshes, one at a time through [flight], so the newest page count is what is stored last. */
+class OneAtATime<D>(private val inner: Resource<D>, private val flight: SingleFlight<AppResult<Unit>>) : Resource<D> {
+    override fun observe(): Flow<Cached<D>?> = inner.observe()
+
+    override suspend fun refresh(): AppResult<Unit> = flight.run { inner.refresh() }
 }
 
 /** One read-only endpoint whose answer is saved so the screen can be drawn offline. */

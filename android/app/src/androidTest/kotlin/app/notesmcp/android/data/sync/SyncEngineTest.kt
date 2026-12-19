@@ -13,8 +13,11 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.NotesApi
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -238,6 +241,19 @@ class SyncEngineTest {
     }
 
     @Test
+    fun aSlowRefreshThatStartedBeforeLoadMoreNeverStoresTheShorterList() = runBlocking {
+        exact["/api/ui/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = "c2")
+        exact["/api/ui/tasks/view?include_done=false&cursor=c2&limit=1000"] = taskPage(listOf("c", "d"), 4, null)
+        engine.refreshTasks()
+        exact.getValue("/api/ui/tasks/view?include_done=false").setBodyDelay(SLOW_MS, TimeUnit.MILLISECONDS)
+        val slow = async(Dispatchers.IO) { engine.refreshTasks() }
+        delay(SLOW_MS / 4)
+        assertTrue(engine.loadMoreTasks() is AppResult.Success)
+        slow.await()
+        assertEquals(listOf("a", "b", "c", "d"), scopeIds(SyncScope.TASKS_ALL))
+    }
+
+    @Test
     fun aFailedLoadMoreDoesNotMakeTheNextRefreshReadThatPage() = runBlocking {
         exact["/api/ui/tasks/view?include_done=false"] = taskPage(listOf("a", "b"), total = 4, next = "c2")
         engine.refreshTasks()
@@ -247,5 +263,9 @@ class SyncEngineTest {
         engine.refreshTasks()
         assertEquals(before + 1, server.requestCount)
         assertEquals(listOf("a", "b"), scopeIds(SyncScope.TASKS_ALL))
+    }
+
+    private companion object {
+        const val SLOW_MS = 800L
     }
 }

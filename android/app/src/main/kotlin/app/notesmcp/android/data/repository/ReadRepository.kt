@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.dispatchers.SingleFlight
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
@@ -127,29 +128,36 @@ class ReadRepository(
     fun notesWithTotal(): Resource<NotesPage> = notesPage()
 
     private var notePages = FIRST_NOTE_PAGES
+    private val notesFlight = SingleFlight<AppResult<Unit>>()
 
     /** Reads one more page of notes and keeps it on later refreshes this session. */
     suspend fun loadMoreNotes(): AppResult<Unit> {
-        notePages++
+        notesFlight.exclusive { notePages++ }
         return notes().refresh()
     }
 
     private fun fetchNotes() = suspend { collectPages(notePages, { api.notes(it) }) }
 
     /** Notes, newest first, as many pages as this session has asked for (1,000 at first). */
-    fun notes(): Resource<List<NoteSummary>> =
-        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page -> page.items.map { it.toNoteSummary() } }
+    fun notes(): Resource<List<NoteSummary>> = OneAtATime(
+        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page -> page.items.map { it.toNoteSummary() } },
+        notesFlight
+    )
 
     /** The same saved answer as [notes], with the server's total and whether more can be read. */
-    private fun notesPage(): Resource<NotesPage> = resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
-        NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
-    }
+    private fun notesPage(): Resource<NotesPage> = OneAtATime(
+        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
+            NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null)
+        },
+        notesFlight
+    )
 
     private var archivePages = FIRST_ARCHIVE_PAGES
+    private val archiveFlight = SingleFlight<AppResult<Unit>>()
 
     /** Reads one more page of the archive and keeps it on later refreshes this session. */
     suspend fun loadMoreArchive(): AppResult<Unit> {
-        archivePages++
+        archiveFlight.exclusive { archivePages++ }
         return archive().refresh()
     }
 
@@ -157,10 +165,12 @@ class ReadRepository(
      * Archived items, newest first, as many pages as this session has asked for; an older server's active items are
      * dropped. The page says how many are archived in all and whether more can be read, as Notes does.
      */
-    fun archive(): Resource<NotesPage> =
+    fun archive(): Resource<NotesPage> = OneAtATime(
         resource("archive", ItemPageDto.serializer(), {
             collectPages(archivePages, { api.archived(it) }) { it.archived }
-        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) }
+        }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) },
+        archiveFlight
+    )
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
@@ -255,17 +265,26 @@ class ReadRepository(
 
     /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
     private var inboxPages = 1
+    private val inboxFlight = SingleFlight<AppResult<Unit>>()
 
     /** The Inbox's tasks (no project, no date), as many pages as this session has asked for. */
-    fun inboxTasks(): Resource<InboxTasks> = resource("inbox-tasks", TaskListDto.serializer(), {
-        collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
-    }) { page ->
-        InboxTasks(page.tasks.map { it.toTaskSummary() }, page.total ?: page.tasks.size, more = page.nextCursor != null)
-    }
+    fun inboxTasks(): Resource<InboxTasks> = OneAtATime(
+        resource("inbox-tasks", TaskListDto.serializer(), {
+            collectTaskPages(inboxPages) { api.tasks(cursor = it, limit = NotesApi.INBOX_TASK_PAGE, tab = "inbox") }
+        }) { page ->
+            InboxTasks(
+                page.tasks.map { it.toTaskSummary() },
+                page.total ?: page.tasks.size,
+                more =
+                page.nextCursor != null
+            )
+        },
+        inboxFlight
+    )
 
     /** Reads one more page of the Inbox and keeps it on later refreshes this session. */
     suspend fun loadMoreInbox(): AppResult<Unit> {
-        inboxPages++
+        inboxFlight.exclusive { inboxPages++ }
         return inboxTasks().refresh()
     }
 

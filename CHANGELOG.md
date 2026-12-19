@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, rows just loaded with Load more (Tasks, Notes, Archive, Inbox) no longer vanish when a scheduled refresh that started earlier finishes later: each list refreshes one at a time, and refreshes asked for together share one request.
 - **Fixed:** an Android change made offline (complete, reopen, snooze, due) no longer overwrites what another device changed since: it carries the version it was made on, and if the item changed elsewhere the queue says so and offers Apply anyway or Discard. The phone's own earlier queued change never counts as a change made elsewhere.
 - **Fixed:** on Android, TalkBack reads the Agents page's Other chats and Archived folds as expanded or collapsed, as it already did for the folds inside a chat.
 - **Fixed:** in Android Settings, the agent limits are read once per visit instead of on every redraw, a failed read offers Try again, and offline they stay on screen as information with "You're offline"; ticking two phone tabs quickly keeps both.
