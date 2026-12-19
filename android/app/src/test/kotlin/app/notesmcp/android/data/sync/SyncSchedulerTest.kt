@@ -81,6 +81,24 @@ class SyncSchedulerTest {
     }
 
     @Test
+    fun `an item changed elsewhere refreshes the visible list soon, and a burst of changes reads once`() = runTest {
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { } }
+        runCurrent()
+        assertEquals(1, scenario.tasks.refreshCount)
+        repeat(5) {
+            scenario.itemChanges.emit(Unit)
+            advanceTimeBy(200)
+        }
+        advanceTimeBy(2_000)
+        assertEquals(2, scenario.tasks.refreshCount)
+        // The timer starts over after that read (at 1.5 s), so the next one is a full interval later.
+        advanceTimeBy(298_000)
+        assertEquals(2, scenario.tasks.refreshCount)
+        advanceTimeBy(1_000)
+        assertEquals(3, scenario.tasks.refreshCount)
+    }
+
+    @Test
     fun `reports every result to the screen`() = runTest {
         val results = mutableListOf<AppResult<Unit>>()
         backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { results += it } }

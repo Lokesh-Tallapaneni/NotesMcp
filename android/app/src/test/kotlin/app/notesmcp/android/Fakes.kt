@@ -19,6 +19,7 @@ import app.notesmcp.android.domain.task.TaskServerQuery
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -133,7 +134,8 @@ class Scenario {
     val counts = FakeCountsRepository()
     val connectivity = FakeConnectivity()
     val keyRejected = MutableStateFlow(false)
-    val scheduler = SyncScheduler(connectivity, today, tasks, counts, keyRejected as StateFlow<Boolean>)
+    val itemChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val scheduler = SyncScheduler(connectivity, today, tasks, counts, keyRejected as StateFlow<Boolean>, itemChanges)
 }
 
 val OFFLINE: AppResult<Unit> = AppResult.Failure(AppError.Offline)

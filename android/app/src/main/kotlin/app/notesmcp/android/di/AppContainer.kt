@@ -193,7 +193,7 @@ class AppContainer(context: Context) {
     }
 
     val sync: SyncModule by lazy {
-        SyncModule(notesApi, database, clock, connectivity, sessionRepository)
+        SyncModule(notesApi, database, clock, connectivity, sessionRepository, live.itemChanges())
     }
 
     val signOut: SignOut by lazy { SignOut(sessionRepository, accountWork, wiper) }
@@ -312,6 +312,8 @@ class AppContainer(context: Context) {
             }
         }
         appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outbox.kick) }
+        // A stream the server turned away opens again once the key is accepted.
+        appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected) { live.resume() } }
         appScope.launch { sessionRepository.refreshIdentity() }
         appScope.launch {
             // Only a key that sees agent chats checks them; signing out or a narrower key stops the check.

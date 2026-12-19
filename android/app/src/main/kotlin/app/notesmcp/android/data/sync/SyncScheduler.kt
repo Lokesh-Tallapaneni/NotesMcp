@@ -7,11 +7,17 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The screens that keep themselves fresh while visible, with the extra work each one does. */
 enum class RefreshTarget { TODAY, TASKS }
@@ -19,20 +25,24 @@ enum class RefreshTarget { TODAY, TASKS }
 private const val TODAY_INTERVAL_MS = 60_000L
 private const val TASKS_INTERVAL_MS = 300_000L
 
+/** After an item change the read waits this long, so a burst of edits elsewhere ends in one read. */
+private const val ITEM_CHANGE_SETTLE_MS = 1_500L
+
 /** A saved answer younger than this is not fetched again just because a screen became visible. */
 const val FRESH_ENOUGH_MS = 30_000L
 
 /**
  * The one place that decides when data is refreshed (spec 7.2). A visible screen calls [keepFresh]; it refreshes
  * at once and then on a timer, but only while the server is reachable and the key is accepted, and straight away
- * when that becomes true again. Screens never choose the cadence.
+ * when that becomes true again, and soon after the live stream says items changed. Screens never choose the cadence.
  */
 class SyncScheduler(
     private val connectivity: ConnectivityMonitor,
     private val today: TodayRepository,
     private val tasks: TaskRepository,
     private val counts: CountsRepository,
-    private val keyRejected: StateFlow<Boolean>
+    private val keyRejected: StateFlow<Boolean>,
+    private val itemChanges: Flow<Unit> = emptyFlow()
 ) {
     /**
      * Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult].
@@ -65,13 +75,24 @@ class SyncScheduler(
                     onResult(AppResult.Failure(blocked))
                     return@collectLatest
                 }
-                val age = ageMs()
-                if (age != null && age in 0 until FRESH_ENOUGH_MS) delay(intervalMs - age)
-                while (true) {
-                    onResult(refresh())
-                    delay(intervalMs)
+                coroutineScope {
+                    val changed = Channel<Unit>(Channel.CONFLATED)
+                    launch { itemChanges.collect { changed.trySend(Unit) } }
+                    val age = ageMs()
+                    if (age != null && age in 0 until FRESH_ENOUGH_MS) waitForNext(intervalMs - age, changed)
+                    while (true) {
+                        onResult(refresh())
+                        waitForNext(intervalMs, changed)
+                    }
                 }
             }
+    }
+
+    /** Waits out [ms], or less when items change: then a short settle, so the changes after it fold into one read. */
+    private suspend fun waitForNext(ms: Long, changed: Channel<Unit>) {
+        if (withTimeoutOrNull(ms) { changed.receive() } == null) return
+        delay(ITEM_CHANGE_SETTLE_MS)
+        changed.tryReceive()
     }
 
     private fun blockedBy(state: ConnectionState, rejected: Boolean): AppError? = when {

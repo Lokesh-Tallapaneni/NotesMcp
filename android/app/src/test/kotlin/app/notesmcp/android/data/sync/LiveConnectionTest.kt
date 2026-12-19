@@ -8,6 +8,7 @@ import app.notesmcp.android.domain.model.UsageReadings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -42,7 +43,8 @@ class LiveConnectionTest {
 
     private val connected = LiveFrame(null, null, connected = true)
 
-    private fun TestScope.connectionOver(stream: LiveStream) = LiveConnection(stream, backgroundScope)
+    private fun TestScope.connectionOver(stream: LiveStream) =
+        LiveConnection(stream, backgroundScope, now = { testScheduler.currentTime })
 
     @Test
     fun `connects_on_foreground_and_closes_on_background`() = runTest {
@@ -71,14 +73,26 @@ class LiveConnectionTest {
         assertEquals(listOf(null, "9"), stream.askedWith)
     }
 
-    /** A stream that ends at once, connecting only on the tries in [connectsOn]; it notes when each try began. */
-    private class Timed(private val now: () -> Long, private val connectsOn: Set<Int> = emptySet()) : LiveStream {
+    /**
+     * A stream that ends with [end], connecting only on the tries in [connectsOn] and then staying up for [stays] ms;
+     * it notes when each try began.
+     */
+    private class Timed(
+        private val now: () -> Long,
+        private val connectsOn: Set<Int> = emptySet(),
+        private val stays: Long = 0,
+        private val end: StreamEnd = StreamEnd.REFUSED
+    ) : LiveStream {
         val triedAt = mutableListOf<Long>()
 
         override suspend fun open(lastEventId: String?, onFrame: suspend (LiveFrame) -> Unit): StreamEnd {
-            if (triedAt.size in connectsOn) onFrame(LiveFrame(null, null, connected = true))
+            val connects = triedAt.size in connectsOn
             triedAt += now()
-            return StreamEnd.REFUSED
+            if (connects) {
+                onFrame(LiveFrame(null, null, connected = true))
+                delay(stays)
+            }
+            return end
         }
     }
 
@@ -91,11 +105,55 @@ class LiveConnectionTest {
     }
 
     @Test
-    fun `a stream that connected starts the waits over`() = runTest {
-        val stream = Timed({ testScheduler.currentTime }, connectsOn = setOf(2))
+    fun `a stream that stayed up starts the waits over`() = runTest {
+        val stream = Timed({ testScheduler.currentTime }, connectsOn = setOf(2), stays = 60_000)
         connectionOver(stream).start()
-        advanceTimeBy(6_001)
-        assertEquals(listOf(0L, 1_000L, 3_000L, 4_000L, 6_000L), stream.triedAt)
+        advanceTimeBy(66_001)
+        assertEquals(listOf(0L, 1_000L, 3_000L, 64_000L, 66_000L), stream.triedAt)
+    }
+
+    @Test
+    fun `a server that accepts and drops at once keeps backing off`() = runTest {
+        val stream = Timed({ testScheduler.currentTime }, connectsOn = setOf(0, 1, 2, 3))
+        connectionOver(stream).start()
+        advanceTimeBy(18_001)
+        assertEquals(listOf(0L, 1_000L, 3_000L, 8_000L, 18_000L), stream.triedAt)
+    }
+
+    @Test
+    fun `a rejected stream stops trying until the key is accepted again, and only in the foreground`() = runTest {
+        val stream = Timed({ testScheduler.currentTime }, end = StreamEnd.REJECTED)
+        val live = connectionOver(stream)
+        live.start()
+        advanceTimeBy(120_000)
+        assertEquals(1, stream.triedAt.size)
+        live.resume()
+        runCurrent()
+        assertEquals(2, stream.triedAt.size)
+        live.stop()
+        runCurrent()
+        live.resume()
+        runCurrent()
+        assertEquals(2, stream.triedAt.size)
+    }
+
+    @Test
+    fun `item changes and gaps tell the lists to read again, chat events do not`() = runTest {
+        val stream = ScriptedStream(
+            listOf(
+                listOf(
+                    connected,
+                    LiveFrame("1", LiveEvent.ItemsChanged),
+                    LiveFrame("2", LiveEvent.AgentChat("c", "post"))
+                )
+            )
+        )
+        val live = connectionOver(stream)
+        var changes = 0
+        backgroundScope.launch { live.itemChanges().collect { changes++ } }
+        live.start()
+        runCurrent()
+        assertEquals(1, changes)
     }
 
     @Test
@@ -170,5 +228,6 @@ class LiveConnectionTest {
         // CPU and memory every two seconds change numbers, not the lists.
         val reading = LiveEvent.AgentUsage(UsageReadings(emptyMap(), emptyMap(), null))
         assertEquals(false, reading.changesChats())
+        assertEquals(false, LiveEvent.ItemsChanged.changesChats())
     }
 }

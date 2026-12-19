@@ -10,7 +10,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -86,8 +85,7 @@ class LiveEventsTest {
         assertEquals(ToolAsk("k1", "Run npm test", "npm test"), progress.asking)
         assertEquals(StepOutcome.DONE, progress.steps.single().outcome)
         assertEquals(LiveEvent.AgentSession("a1", "working"), frames[3].event)
-        assertEquals("11", frames[4].id)
-        assertNull(frames[4].event)
+        assertEquals(LiveFrame("11", LiveEvent.ItemsChanged), frames[4])
     }
 
     @Test
@@ -106,6 +104,14 @@ class LiveEventsTest {
         assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
         assertEquals("12", request.getHeader("Last-Event-ID"))
         assertEquals("text/event-stream", request.getHeader("Accept"))
+    }
+
+    @Test
+    fun `a key the server turns away, or a server without the stream, is told apart from a busy server`() = runTest {
+        listOf(401, 403, 404).forEach {
+            server.enqueue(MockResponse().setResponseCode(it).setBody("{}"))
+            assertEquals(it.toString(), StreamEnd.REJECTED, read().first)
+        }
     }
 
     @Test

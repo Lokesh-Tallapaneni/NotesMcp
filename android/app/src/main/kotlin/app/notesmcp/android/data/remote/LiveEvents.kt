@@ -26,8 +26,11 @@ import okio.BufferedSource
 /** One frame of the stream: its id (asked for again after a drop), the event if this app reads it, or the hello. */
 data class LiveFrame(val id: String?, val event: LiveEvent?, val connected: Boolean = false)
 
-/** Why a stream ended: it dropped or the server closed it, the server refused it, or there is no server or key. */
-enum class StreamEnd { DROPPED, REFUSED, NO_SERVER }
+/**
+ * Why a stream ended: it dropped or the server closed it, the server refused it for now (busy), the server turned this
+ * key away or has no stream (trying again cannot help), or there is no server or key.
+ */
+enum class StreamEnd { DROPPED, REFUSED, REJECTED, NO_SERVER }
 
 /** Opens the live stream once and reads it until it ends. */
 fun interface LiveStream {
@@ -59,7 +62,9 @@ class LiveEvents(
         val cancelOnLeave = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) return@withContext StreamEnd.REFUSED
+                if (!response.isSuccessful) {
+                    return@withContext if (response.code in REJECTING) StreamEnd.REJECTED else StreamEnd.REFUSED
+                }
                 response.body?.source()?.let { readFrames(it, onFrame) }
             }
             StreamEnd.DROPPED
@@ -117,9 +122,11 @@ class LiveEvents(
             LiveEvent.AgentSession(it.id, it.state)
         }
         "agent_usage" -> LiveEvent.AgentUsage(json.decodeFromString(AgentUsageEventDto.serializer(), data).toReadings())
-        // The server's word for "you missed more than it kept": everything is read again.
-        "item_changed" -> LiveEvent.Gap.takeIf {
-            json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync"
+        // "resync" is the server's word for "you missed more than it kept": everything is read again.
+        "item_changed" -> if (json.decodeFromString(ChangeEventDto.serializer(), data).op == "resync") {
+            LiveEvent.Gap
+        } else {
+            LiveEvent.ItemsChanged
         }
         else -> null
     }
@@ -178,5 +185,8 @@ class LiveEvents(
 
     private companion object {
         val SILENCE: Duration = Duration.ofSeconds(90)
+
+        /** Unauthorized, forbidden, or no stream on this server. */
+        val REJECTING = setOf(401, 403, 404)
     }
 }

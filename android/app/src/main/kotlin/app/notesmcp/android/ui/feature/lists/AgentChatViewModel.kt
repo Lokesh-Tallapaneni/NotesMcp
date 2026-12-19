@@ -444,7 +444,7 @@ class AgentChatViewModel(
             is LiveEvent.AgentProgress -> if (event.chatId == chatId) progress(event)
             is LiveEvent.AgentSession ->
                 if (state.value.chat?.members?.any { it.agentId == event.id } == true) refresh()
-            is LiveEvent.AgentUsage -> Unit
+            is LiveEvent.AgentUsage, LiveEvent.ItemsChanged -> Unit
             LiveEvent.Gap -> {
                 // What was streamed may have gaps of its own; the chat's answer brings back what is still running.
                 mutableState.update { it.copy(answers = emptyMap()) }

@@ -32,4 +32,7 @@ sealed interface LiveEvent {
 
     /** Events were missed and cannot be replayed: what the screens show should be read again. */
     data object Gap : LiveEvent
+
+    /** Items were written on the server (here or on another device): the visible lists should be read again. */
+    data object ItemsChanged : LiveEvent
 }
