@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -104,6 +105,9 @@ data class GraphViewport(val scale: Float = 1f, val pan: Offset = Offset.Zero) {
 
     fun moved(by: Offset): GraphViewport = copy(pan = pan + by)
 
+    /** The part of the graph a [screen] of this size shows, in graph coordinates. */
+    fun visible(screen: Size): Rect = Rect(-pan / scale, Size(screen.width / scale, screen.height / scale))
+
     companion object {
         /** The whole graph on [screen], centred, and never drawn larger than full size. */
         fun fit(content: Size, screen: Size): GraphViewport {
@@ -167,6 +171,12 @@ fun GraphCanvas(
     val description =
         pluralStringResource(R.plurals.map_graph_description, layout.placements.size, layout.placements.size)
     val byId = remember(layout) { layout.placements.associateBy { it.node.id } }
+    // Titles are laid out once per graph and font, not on every frame of a pan or pinch.
+    val titles = remember(layout, geometry, style) {
+        layout.placements.associate { placement ->
+            placement.node.id to measureTitle(measurer, placement, style, geometry)
+        }
+    }
 
     Canvas(
         modifier
@@ -191,6 +201,7 @@ fun GraphCanvas(
             }
     ) {
         val view = state.viewport
+        val seen = view.visible(size)
         withTransform({
             translate(view.pan.x, view.pan.y)
             scale(view.scale, view.scale, Offset.Zero)
@@ -198,10 +209,24 @@ fun GraphCanvas(
             layout.edges.forEach { (from, to) ->
                 val a = byId[from]?.let(geometry::bounds) ?: return@forEach
                 val b = byId[to]?.let(geometry::bounds) ?: return@forEach
-                drawEdge(a, b, colors.ink3, geometry)
+                if (seen.overlaps(
+                        Rect(
+                            minOf(a.left, b.left),
+                            minOf(a.top, b.top),
+                            maxOf(a.right, b.right),
+                            maxOf(a.bottom, b.bottom)
+                        )
+                    )
+                ) {
+                    drawEdge(a, b, colors.ink3, geometry)
+                }
             }
-            val paint = NodePaint(measurer, style, colors, geometry)
-            layout.placements.forEach { drawNode(geometry.bounds(it), it, paint) }
+            val paint = NodePaint(colors, geometry)
+            layout.placements.forEach { placement ->
+                val box = geometry.bounds(placement)
+                val title = titles[placement.node.id]
+                if (title != null && seen.overlaps(box)) drawNode(box, placement, title, paint)
+            }
         }
     }
 }
@@ -225,15 +250,23 @@ private fun DrawScope.drawEdge(from: Rect, to: Rect, color: Color, geometry: Gra
     drawPath(head, color)
 }
 
-/** What a node is drawn with: the text tools, the theme colours and the sizes. */
-private class NodePaint(
-    val measurer: TextMeasurer,
-    val style: TextStyle,
-    val colors: AppColors,
-    val geometry: GraphGeometry
+/** What a node is drawn with: the theme colours and the sizes. */
+private class NodePaint(val colors: AppColors, val geometry: GraphGeometry)
+
+private fun measureTitle(
+    measurer: TextMeasurer,
+    placement: GraphPlacement,
+    style: TextStyle,
+    geometry: GraphGeometry
+): TextLayoutResult = measurer.measure(
+    placement.node.title,
+    style,
+    overflow = TextOverflow.Ellipsis,
+    maxLines = TITLE_LINES,
+    constraints = Constraints(maxWidth = (geometry.bounds(placement).width - HALF * geometry.padding).toInt())
 )
 
-private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, paint: NodePaint) {
+private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, text: TextLayoutResult, paint: NodePaint) {
     val colors = paint.colors
     val geometry = paint.geometry
     val accent = when (placement.node.status) {
@@ -245,13 +278,6 @@ private fun DrawScope.drawNode(box: Rect, placement: GraphPlacement, paint: Node
     val corner = CornerRadius(CORNER_DP * density, CORNER_DP * density)
     drawRoundRect(colors.surface, box.topLeft, box.size, corner)
     drawRoundRect(accent, box.topLeft, box.size, corner, style = Stroke(width = BORDER_DP * density))
-    val text = paint.measurer.measure(
-        placement.node.title,
-        paint.style,
-        overflow = TextOverflow.Ellipsis,
-        maxLines = TITLE_LINES,
-        constraints = Constraints(maxWidth = (box.width - HALF * geometry.padding).toInt())
-    )
     drawText(text, topLeft = Offset(box.left + geometry.padding, box.top + (box.height - text.size.height) / HALF))
 }
 

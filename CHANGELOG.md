@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, panning and pinching the dependency map no longer lays out every task title again on each frame; titles are laid out once per graph, and boxes and arrows off screen are not drawn.
 - **Fixed:** on Android, touching and holding an agent chat message works while an answer is still streaming; the press was restarted on every streamed word and never opened the message's choices.
 - **Fixed:** Android shows one toast at a time on every screen: where a screen had two (an agent chat and its archive, Archive's restore and batch, a record type's batch and board), the newer one replaces the other instead of being drawn over it and hiding its Undo.
 - **Fixed:** on Android, "Load more" on Archive, Notes, Inbox and a record table says why when the next page could not be read ("Couldn't load more. You're offline...") and tries again on the next tap; a record board column says so in a toast, and a card moved out of a column while its next page loaded no longer comes back into it.
