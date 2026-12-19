@@ -17,6 +17,7 @@ import app.notesmcp.android.domain.reminder.AgentChatNotices
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val WORK_NAME = "agent_chats"
 private const val EVERY_MINUTES = 15L
@@ -37,7 +38,13 @@ class AgentChatWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val soon = container.accountWork.withLock {
             if (container.sessionRepository.account.value?.canAdmin != true) return Result.success()
             val chats = container.agentSessions.chatList()
-            if (chats.refresh() !is AppResult.Success) return Result.success()
+            // Capped like the reminder check's refresh: the sign-out lock is held.
+            if (withTimeoutOrNull(BACKGROUND_REFRESH_MS) {
+                    chats.refresh()
+                } !is AppResult.Success
+            ) {
+                return Result.success()
+            }
             val list = chats.observe().first()?.value ?: return Result.success()
             val notices = AgentChatNotices.plan(list, container.clock.now(), container.settings.notified())
             if (notices.isNotEmpty() && container.agentChatNotifier.show(notices)) {

@@ -68,6 +68,20 @@ class ItemEditorTest {
     private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
 
     @Test
+    fun `a change for later is queued even online and never waits on the server`() = runTest {
+        assertEquals(AppResult.Success(Unit), editor.performLater("item1", ItemAction.Complete()))
+        assertEquals(listOf("item1" to ItemAction.Complete()), queued)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a change for later is still refused for a read only key`() = runTest {
+        canWrite = false
+        assertTrue(editor.performLater("item1", ItemAction.Complete()) is AppResult.Failure)
+        assertTrue(queued.isEmpty())
+    }
+
+    @Test
     fun `completing is one edit that sets done and then refreshes what shows the item`() = runTest {
         reply(200, Fixtures.load("item_done"))
         val result = editor.perform("item1", ItemAction.Complete())

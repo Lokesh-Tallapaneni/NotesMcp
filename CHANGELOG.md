@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android's Complete and Snooze buttons on a reminder are stored and sent in the background, so they are not lost when the notification's short time runs out, and signing out no longer waits behind a slow background check.
 - **Fixed:** Android remembers where the server's time zone came from across restarts, forgets the reminders notified longest ago rather than random ones, clears its saved copies when the same address now answers from a reinstalled server, and snoozes from a reminder in the same zone as Today.
 - **Fixed:** in an Android agent chat, a half-typed message survives the app being stopped in the background, an open sheet stays open when the phone turns, and a failed read mark no longer leaves unread dots until the chat is reopened.
 - **Fixed:** Android's picture viewer cannot be dragged off screen, zooms in and back with a double tap, and a download of unknown size shows a moving bar instead of one stuck at 0%.

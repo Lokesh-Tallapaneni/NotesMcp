@@ -26,6 +26,12 @@ interface ItemEditor {
 
     /** True when a change goes to the server now (online, with a key that can write) rather than wait or be refused. */
     fun canSendNow(): Boolean
+
+    /**
+     * Stores the change to be sent in the background and returns at once, for callers with seconds to live (a
+     * notification's button): the send survives the caller's process ending. Actions that cannot wait are performed.
+     */
+    suspend fun performLater(itemId: String, action: ItemAction): AppResult<Unit> = perform(itemId, action)
 }
 
 class DefaultItemEditor(
@@ -34,10 +40,16 @@ class DefaultItemEditor(
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
     private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit,
-    /** Keeps an action for later when the phone is offline; only [queueable] actions get here. */
+    /** Keeps an action to send later (offline, or [performLater]); only [queueable] actions get here. */
     private val queue: suspend (itemId: String, action: ItemAction) -> AppResult<Unit>
 ) : ItemEditor {
     override fun canSendNow(): Boolean = isOnline() && canWrite()
+
+    override suspend fun performLater(itemId: String, action: ItemAction): AppResult<Unit> {
+        if (!action.queueable()) return perform(itemId, action)
+        val refusal = refusal(itemId, action) ?: invalid(itemId, action)
+        return if (refusal != null) AppResult.Failure(refusal) else queue(itemId, action)
+    }
 
     override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
         val refusal = refusal(itemId, action) ?: invalid(itemId, action)
