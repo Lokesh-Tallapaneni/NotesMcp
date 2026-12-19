@@ -222,11 +222,13 @@ async def today_view(agg: AggregatorService) -> TodayView:
     projects = {pid: str(p["name"]) for pid, p in project_rows.items()}
 
     # The lists come from the same bounded queries as the today API (``agg.today``).
-    buckets = await agg.today(overdue_limit=ACT_NOW_OVERDUE_SHOWN)
-    overdue_ids = [str(i.id) for i in buckets.overdue]
-    act_ids = overdue_ids + [str(i.id) for i in buckets.due_today]
+    overdue, due_today, planned_items = await agg.today_to_act_on(
+        overdue_limit=ACT_NOW_OVERDUE_SHOWN
+    )
+    overdue_ids = [str(i.id) for i in overdue]
+    act_ids = overdue_ids + [str(i.id) for i in due_today]
     plans = await agg.cache.get_plans(up_to=today.isoformat())
-    planned_ids = [str(i.id) for i in buckets.planned_today]
+    planned_ids = [str(i.id) for i in planned_items]
     week_raw = await agg.cache.find_item_rows(
         is_task=True,
         done=False,
@@ -305,7 +307,7 @@ async def today_view(agg: AggregatorService) -> TodayView:
     woken = await agg.cache.find_item_rows(
         snoozed_between=(start, now),
         include_snoozed=True,
-        limit=NO_LIMIT,
+        limit=BACK_FROM_SNOOZE_SHOWN + len(listed),
         projection="summary",
     )
     # A task already under "act now" is not listed a second time as a snooze return.

@@ -473,22 +473,15 @@ class ViewsCollaborator(CallerCache):
         start = self._day.start_of(today)
         tomorrow = self._day.start_of(today + timedelta(days=1))
         yesterday = self._day.start_of(today - timedelta(days=1))
-        overdue = await self.find_items(
-            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
-            source=source,
+        overdue, due_today, planned_today = await self.today_to_act_on(
+            source=source, limit=limit, overdue_limit=overdue_limit
         )
-        due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
         snoozed_waking_today = await self.find_items(
             ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=snoozed_limit),
             source=source,
         )
         recently_done = await self.find_items(
             ItemQuery(is_task=True, done=True, done_after=yesterday, limit=done_limit),
-            source=source,
-        )
-        planned_today = await self._planned_today(
-            today.isoformat(),
-            skip={str(i.id) for i in (*overdue, *due_today)},
             source=source,
         )
         return TodayBuckets(
@@ -498,6 +491,22 @@ class ViewsCollaborator(CallerCache):
             recently_done=tuple(recently_done),
             planned_today=tuple(planned_today),
         )
+
+    async def today_to_act_on(
+        self, *, source: str | None = None, limit: int = NO_LIMIT, overdue_limit: int | None = None
+    ) -> tuple[list[Item], list[Item], list[Item]]:
+        """Today's overdue, due-today and planned tasks, as :meth:`today` lists them."""
+        overdue = await self.find_items(
+            self._overdue_query(limit=limit if overdue_limit is None else overdue_limit),
+            source=source,
+        )
+        due_today = await self.find_items(self._due_today_query(limit=limit), source=source)
+        planned_today = await self._planned_today(
+            self._day.today().isoformat(),
+            skip={str(i.id) for i in (*overdue, *due_today)},
+            source=source,
+        )
+        return overdue, due_today, planned_today
 
     async def _planned_today(
         self, today_iso: str, *, skip: set[str], source: str | None
