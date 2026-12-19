@@ -663,7 +663,11 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
         chip.focus()
         page.keyboard.press("d")
         later = today + timedelta(days=2)
-        page.locator("#date-pick").fill(later.strftime("%Y-%m-%d"))
+        # D opens the same picker as the agenda's Reschedule.
+        picker = page.get_by_role("dialog", name="Due date")
+        picker.get_by_role("textbox", name="Type a date").fill(later.strftime("%Y-%m-%d"))
+        expect(picker.locator("#dp-preview")).not_to_be_empty()
+        picker.get_by_role("textbox", name="Type a date").press("Enter")
         page.locator(".toast.show").wait_for()
         due = page.request.get(f"{seeded.base_url}/api/v1/items/{made}", headers=hdr).json()[
             "item"
@@ -890,7 +894,12 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Snooze", exact=True).click()
         menu.wait_for()
         later = datetime.now(UTC) + timedelta(days=5)
-        page.locator("#snooze-date").fill(later.strftime("%Y-%m-%d"))
+        # Any other day is the shared date picker, here with typed text.
+        menu.get_by_role("menuitem", name="Pick a date…").click()
+        picker = page.get_by_role("dialog", name="Snooze until")
+        picker.get_by_role("textbox", name="Type a date").fill(later.strftime("%Y-%m-%d"))
+        sync_api.expect(picker.locator("#dp-preview")).not_to_be_empty()
+        picker.get_by_role("textbox", name="Type a date").press("Enter")
         page.locator(".toast.show", has_text="Snoozed until").wait_for()
         picked = page.request.get(f"{base}/api/v1/items/{ids[1]}", headers=hdr).json()["item"][
             "snoozed_until"
@@ -903,7 +912,8 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
 
 async def test_snooze_menu_offers_when_and_applies_the_choice(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _snooze(seeded))
-    assert out["choices"][-2:] == ["Tomorrow", "Next week"]  # type: ignore[index]
+    # The set times, then any other day in the shared date picker.
+    assert out["choices"][-3:] == ["Tomorrow", "Next week", "Pick a date…"]  # type: ignore[index]
     assert out["untouched"] is None
     assert out["stored"] == out["expected"] and "until" in str(out["toast"])
     assert out["picked"] == out["picked_expected"]

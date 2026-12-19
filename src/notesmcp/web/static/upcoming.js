@@ -246,9 +246,11 @@
     if (e.key.toLowerCase() !== "d" || e.metaKey || e.ctrlKey || e.altKey || !c || !c.classList || !c.classList.contains("cal-chip")) return;
     if (c.getAttribute("draggable") !== "true") { NM.toast("Synced tasks change date at their source"); return; }
     e.preventDefault();
-    var input = $("date-pick");
-    input.onchange = function () { if (input.value) { var p = input.value.split("-"); reschedule(c.getAttribute("data-id"), new Date(+p[0], +p[1] - 1, +p[2])); } input.value = ""; };
-    if (input.showPicker) input.showPicker(); else input.focus();
+    // The same picker as the agenda's Reschedule: typed words ("next thu") or the calendar.
+    var task = taskOf(c.getAttribute("data-id"));
+    NM.pickDate(c, { value: task && task.due_at ? NM.dayKey(new Date(task.due_at)) : "" }).then(function (p) {
+      if (p) reschedule(c.getAttribute("data-id"), p.clear ? null : NM.fromYmd(p.date));
+    });
   });
 
   // J and K walk the agenda's rows (Enter opens, X completes), as on every list.

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** one date picker everywhere. Snooze's "Pick a date…" and Upcoming's `D` key now open the same picker as the Item page (typed words such as "next thu" work in all of them). A month step keeps focus on its button and keeps the typed text, the arrow keys walk the days (a week up or down, across months), and each day reads in full ("Friday 19 December 2026").
 - **Changed:** on Tasks, J, K, Space and a row click move the cursor by marking two rows instead of filtering, sorting and redrawing the whole list, so holding J stays smooth on a long list.
 - **Fixed:** Review's Keep all is one request (`POST /changes/accept-all`) that keeps every waiting change, loaded or not, and its label counts them all. The web used to keep only the loaded rows, one request each. `accept-all` takes `up_to_id`, which the web and the phone send as the newest change shown, so a change an agent makes after the list loaded is never kept unseen.
 - **Fixed:** Undo of Close the day's "Move planned tasks to tomorrow" puts each moved task back on the plan it had (today or an earlier day, evening or not) and reports a task it could not put back. It used to clear the plan, so the tasks left Today, and it also touched tasks whose move had failed. `GET /api/ui/today/close` answers each slipped task's `plan`.
