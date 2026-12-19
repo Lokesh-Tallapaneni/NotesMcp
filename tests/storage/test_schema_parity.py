@@ -19,6 +19,13 @@ _TYPES = {
 }
 
 Catalog = dict[str, Any]
+# Index keys that differ on purpose. Postgres has no immutable julianday(), and ISO 8601 text sorts
+# the same, so it indexes the raw column; queries still use instant() there (PERF-003). A fixed
+# difference must leave this list, so it only shrinks.
+_KNOWN_INDEX_DIFFERENCES = {
+    "items index idx_items_snoozed",
+    "items index idx_items_task_due_order",
+}
 
 
 async def _rows(cache: UnifiedCache, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
@@ -26,11 +33,14 @@ async def _rows(cache: UnifiedCache, sql: str, params: tuple[Any, ...] = ()) -> 
 
 
 def _key(text: str) -> str:
-    return re.sub(r"[\s\"]", "", text).lower()
+    return re.sub(r"[\s\"]", "", text).lower().replace("public.", "")
 
 
 _LITE_TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-_LITE_COLUMNS = 'SELECT name, type, "notnull", pk FROM pragma_table_info(?)'
+_LITE_COLUMNS = 'SELECT name, type, "notnull", pk, dflt_value FROM pragma_table_info(?)'
+_LITE_INDEXES = (
+    "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL"
+)
 _LITE_UNIQUES = 'SELECT name, origin FROM pragma_index_list(?) WHERE "unique" = 1'
 _LITE_KEYS = "SELECT name, coll FROM pragma_index_xinfo(?) WHERE key = 1 ORDER BY seqno"
 _LITE_FKS = 'SELECT "from", "table", "to", on_delete FROM pragma_foreign_key_list(?)'
@@ -39,8 +49,13 @@ _PG_TABLES = (
     "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
 )
 _PG_COLUMNS = (
-    "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+    "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "
     "WHERE table_schema = current_schema() AND table_name = ?"
+)
+_PG_INDEXES = (
+    "SELECT c.relname, pg_get_indexdef(i.indexrelid) FROM pg_index i "
+    "JOIN pg_class c ON c.oid = i.indexrelid "
+    "WHERE i.indrelid = ?::regclass AND NOT i.indisprimary AND NOT i.indisunique"
 )
 _PG_PK = (
     "SELECT a.attname FROM pg_index i "
@@ -82,6 +97,16 @@ async def _lite_unique_key(cache: UnifiedCache, index: str) -> tuple[str, ...]:
     )
 
 
+def _default(value: object) -> str | None:
+    """A column default as both backends can state it: no casts, quotes or outer parentheses."""
+    if value is None:
+        return None
+    text = re.sub(r"::[a-z ]+(\[\])?", "", str(value))
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1]
+    return _key(text)
+
+
 def _index_keys(create_index: str) -> tuple[str, ...]:
     """The keys of ``CREATE INDEX x ON t (a, lower(b)) WHERE ...``, split at top-level commas."""
     start = create_index.index("(")
@@ -114,6 +139,16 @@ async def _sqlite_catalog(cache: UnifiedCache) -> Catalog:
             if index["origin"] != "pk"
         }
         fks = {(r[0], r[1], r[2], r[3].upper()) for r in await _rows(cache, _LITE_FKS, (table,))}
+        unique_names = {i["name"] for i in await _rows(cache, _LITE_UNIQUES, (table,))}
+        # A lower(x) key is the nocase collation on Postgres: both compare without case.
+        indexes = {
+            str(r[0]): tuple(
+                re.sub(r"^lower\((\w+)\)$", r"\1collatenocase", key)
+                for key in _index_keys(str(r[1]))
+            )
+            for r in await _rows(cache, _LITE_INDEXES, (table,))
+            if r[0] not in unique_names
+        }
         tables[table] = {
             "columns": {
                 r["name"]: (r["type"].upper(), bool(r["notnull"]) or r["name"] in pk) for r in cols
@@ -121,6 +156,8 @@ async def _sqlite_catalog(cache: UnifiedCache) -> Catalog:
             "pk": pk,
             "unique": uniques,
             "fk": fks,
+            "index": indexes,
+            "default": {r["name"]: _default(r["dflt_value"]) for r in cols},
         }
     return tables
 
@@ -135,10 +172,13 @@ async def _postgres_catalog(cache: UnifiedCache) -> Catalog:
             # The whole definition: the per-column form leaves the collation out.
             (definition,) = (await _rows(cache, "SELECT pg_get_indexdef(?)", (index_id,)))[0]
             uniques.add(_index_keys(str(definition)))
+        columns = await _rows(cache, _PG_COLUMNS, (table,))
         tables[table] = {
-            "columns": {
-                r[0]: (r[1], r[2] == "NO") for r in await _rows(cache, _PG_COLUMNS, (table,))
+            "columns": {r[0]: (r[1], r[2] == "NO") for r in columns},
+            "index": {
+                str(r[0]): _index_keys(str(r[1])) for r in await _rows(cache, _PG_INDEXES, (table,))
             },
+            "default": {r[0]: _default(r[3]) for r in columns},
             "pk": tuple(r[0] for r in await _rows(cache, _PG_PK, (table,))),
             "unique": uniques,
             "fk": {
@@ -165,6 +205,11 @@ def _differences(sqlite: Catalog, postgres: Catalog) -> list[str]:
         for part in ("pk", "unique", "fk"):
             if lite[part] != pg[part]:
                 found.append(f"{table} {part}: SQLite {lite[part]} but Postgres {pg[part]}")
+        for part in ("index", "default"):
+            for name in sorted(set(lite[part]) | set(pg[part])):
+                left, right = lite[part].get(name, "missing"), pg[part].get(name, "missing")
+                if left != right:
+                    found.append(f"{table} {part} {name}: SQLite {left} but Postgres {right}")
     return found
 
 
@@ -178,7 +223,10 @@ async def test_both_backends_migrate_to_the_same_schema(
     try:
         await sqlite.migrate()
         await postgres.migrate()
-        assert _differences(await _sqlite_catalog(sqlite), await _postgres_catalog(postgres)) == []
+        found = _differences(await _sqlite_catalog(sqlite), await _postgres_catalog(postgres))
+        known = {f.split(":", 1)[0] for f in found} & _KNOWN_INDEX_DIFFERENCES
+        assert [f for f in found if f.split(":", 1)[0] not in known] == []
+        assert known == _KNOWN_INDEX_DIFFERENCES, "a known difference is gone: drop it"
         assert await sqlite.list_schema_versions() == await postgres.list_schema_versions()
     finally:
         await sqlite.close()
@@ -212,3 +260,22 @@ async def test_the_ported_triggers_bump_the_graph_and_drop_an_items_comments(
         assert await db.fetch_all("SELECT id FROM comments") == []
     finally:
         await cache.close()
+
+
+def test_an_index_or_default_on_one_backend_only_is_reported() -> None:
+    def table(column_type: str, index: tuple[str, ...], default: str) -> Catalog:
+        return {
+            "t": {
+                "columns": {"a": (column_type, False)},
+                "pk": (),
+                "unique": set(),
+                "fk": set(),
+                "index": {"idx_t_a": index},
+                "default": {"a": default},
+            }
+        }
+
+    assert _differences(table("TEXT", ("a",), "'x'"), table("text", ("a", "b"), "'y'")) == [
+        "t index idx_t_a: SQLite ('a',) but Postgres ('a', 'b')",
+        "t default a: SQLite 'x' but Postgres 'y'",
+    ]
