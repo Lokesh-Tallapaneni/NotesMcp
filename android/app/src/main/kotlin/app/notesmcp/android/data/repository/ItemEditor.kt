@@ -84,7 +84,7 @@ class DefaultItemEditor(
         ItemAction.Restore -> api.restore(itemId)
         ItemAction.Pin -> api.pin(itemId)
         ItemAction.Unpin -> api.unpin(itemId)
-        is ItemAction.SetPriority -> api.setPriority(itemId, action.level.name.lowercase())
+        is ItemAction.SetPriority -> api.setPriority(itemId, action.level?.name?.lowercase())
         is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
         is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
         is ItemAction.Rename ->

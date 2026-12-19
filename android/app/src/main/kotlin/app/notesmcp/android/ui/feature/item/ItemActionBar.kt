@@ -12,14 +12,13 @@ import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.PickDate
-import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.SheetTitle
-import app.notesmcp.android.ui.common.snoozeChoiceText
+import app.notesmcp.android.ui.common.SnoozeTimeChoices
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -193,12 +192,7 @@ private fun ActionSheets(
         run(action)
     }
     BottomSheet(visible = sheet == ItemSheet.SNOOZE, onDismiss = close) {
-        SheetTitle(stringResource(R.string.snooze_title))
-        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
-            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
-                choose(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
-            }
-        }
+        SnoozeTimeChoices(clock.now, clock.zone) { choose(ItemAction.Snooze(it)) }
     }
     BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
         DueChoices(
@@ -216,11 +210,8 @@ private fun ActionSheets(
         if (detail.isTask) MoreSchedule(open)
     }
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
-        SheetTitle(stringResource(R.string.item_priority))
-        Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes()), selected = level == detail.priority) {
-                choose(ItemAction.SetPriority(level))
-            }
+        PriorityChoices(stringResource(R.string.item_priority), detail.priority, canClear = detail.priority != null) {
+            choose(ItemAction.SetPriority(it))
         }
     }
     BottomSheet(visible = sheet == ItemSheet.PLAN, onDismiss = close) {

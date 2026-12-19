@@ -34,7 +34,7 @@ private fun TaskStatus.labelRes(): Int = when (this) {
     TaskStatus.PLACEHOLDER -> R.string.status_placeholder
 }
 
-internal fun Priority.rowLabelRes(): Int = when (this) {
+internal fun Priority.labelRes(): Int = when (this) {
     Priority.URGENT -> R.string.priority_urgent
     Priority.HIGH -> R.string.priority_high
     Priority.MEDIUM -> R.string.priority_medium
@@ -85,7 +85,7 @@ fun TaskSummary.rowContent(
         assignee?.let { add("@$it") }
         if (waitingOn > 0) add(res.getString(R.string.row_waits_on, waitingOn))
         if (holdsUp > 0) add(res.getString(R.string.row_holds_up, holdsUp))
-        priority?.let { add(res.getString(it.rowLabelRes())) }
+        priority?.let { add(res.getString(it.labelRes())) }
         if (showTags) {
             visibleTags(tags, maxTags).forEach { add("#$it") }
             if (tags.size > maxTags) add(res.getString(R.string.row_more_tags, tags.size - maxTags))

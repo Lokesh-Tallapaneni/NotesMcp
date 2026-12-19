@@ -21,16 +21,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.model.Priority
-import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.DueChoices
+import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
-import app.notesmcp.android.ui.feature.item.labelRes
 
 /** Which picker over the Quick add sheet is open. */
 enum class QuickAddPicker { PROJECT, DUE, PRIORITY, TAG }
@@ -89,18 +87,10 @@ internal fun QuickAddPickers(
         }
     }
     BottomSheet(visible = picker == QuickAddPicker.PRIORITY, onDismiss = onClose) {
-        SheetTitle(stringResource(R.string.quick_add_priority))
-        Priority.entries.forEach { priority ->
-            ChoiceButton(stringResource(priority.labelRes()), selected = state.parsed.priority == priority) {
-                onEvent(QuickAddEvent.SetPriority(priority))
-                onClose()
-            }
-        }
-        if (state.parsed.priority != null) {
-            ChoiceButton(stringResource(R.string.quick_add_priority_none)) {
-                onEvent(QuickAddEvent.SetPriority(null))
-                onClose()
-            }
+        val current = state.parsed.priority
+        PriorityChoices(stringResource(R.string.quick_add_priority), current, canClear = current != null) {
+            onEvent(QuickAddEvent.SetPriority(it))
+            onClose()
         }
     }
     BottomSheet(visible = picker == QuickAddPicker.TAG, onDismiss = onClose) {

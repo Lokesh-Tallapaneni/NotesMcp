@@ -38,7 +38,12 @@ fun ItemAction.bulkAction(): BulkAction? = when (this) {
     ItemAction.ClearDue -> BulkAction("set_due", mapOf("due" to JsonNull))
     ItemAction.Pin -> BulkAction("pin")
     ItemAction.Unpin -> BulkAction("unpin")
-    is ItemAction.SetPriority -> BulkAction("set_priority", mapOf("priority" to JsonPrimitive(level.name.lowercase())))
+    is ItemAction.SetPriority -> BulkAction(
+        "set_priority",
+        mapOf(
+            "priority" to (level?.name?.lowercase()?.let(::JsonPrimitive) ?: JsonNull)
+        )
+    )
     is ItemAction.SetPlan -> BulkAction(
         "plan",
         mapOf("plan" to (day?.let(::JsonPrimitive) ?: JsonNull), "plan_evening" to JsonPrimitive(evening))

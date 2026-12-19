@@ -153,6 +153,7 @@ class BatchEditorTest {
             ItemAction.AddTag(" #Ops ") to """{"action":"tag","ids":["a"],"add_tags":["Ops"]}""",
             ItemAction.Pin to """{"action":"pin","ids":["a"]}""",
             ItemAction.SetPriority(Priority.HIGH) to """{"action":"set_priority","ids":["a"],"priority":"high"}""",
+            ItemAction.SetPriority(null) to """{"action":"set_priority","ids":["a"],"priority":null}""",
             ItemAction.SetPlan(null) to """{"action":"plan","ids":["a"],"plan":null,"plan_evening":false}""",
             ItemAction.Unsnooze to """{"action":"wake","ids":["a"]}"""
         )

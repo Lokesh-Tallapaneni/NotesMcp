@@ -38,7 +38,6 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
@@ -63,6 +62,7 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.isWebLink
+import app.notesmcp.android.ui.common.labelRes
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.titleStyle
 import app.notesmcp.android.ui.common.toItemStatus
@@ -462,13 +462,6 @@ private fun AssigneeRow(assignee: String?, projectId: String?, extras: ItemExtra
             assign(name)
         }, { editing = false })
     }
-}
-
-internal fun Priority.labelRes(): Int = when (this) {
-    Priority.URGENT -> R.string.priority_urgent
-    Priority.HIGH -> R.string.priority_high
-    Priority.MEDIUM -> R.string.priority_medium
-    Priority.LOW -> R.string.priority_low
 }
 
 private fun LazyListScope.related(

@@ -19,6 +19,7 @@ import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.edit.PickedDue
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
+import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -90,4 +91,26 @@ private fun PickADate(now: Instant, zone: ZoneId, onPick: (PickedDue) -> Unit) {
             fillWidth = true
         )
     }
+}
+
+/** The snooze times one item and a selection share; [choose] gets when the item wakes, as the server writes it. */
+@Composable
+fun SnoozeTimeChoices(now: Instant, zone: ZoneId, choose: (String) -> Unit) {
+    SheetTitle(stringResource(R.string.snooze_title))
+    SnoozeChoices.offered(now, zone).forEach { choice ->
+        ChoiceButton(snoozeChoiceText(choice, now, zone)) { choose(SnoozeChoices.until(choice, now, zone)) }
+    }
+}
+
+/**
+ * The priority levels one item, a selection and quick add share, [current] marked; No priority when [canClear],
+ * picked as null.
+ */
+@Composable
+fun PriorityChoices(title: String, current: Priority?, canClear: Boolean, choose: (Priority?) -> Unit) {
+    SheetTitle(title)
+    Priority.entries.forEach { level ->
+        ChoiceButton(stringResource(level.labelRes()), selected = level == current) { choose(level) }
+    }
+    if (canClear) ChoiceButton(stringResource(R.string.priority_none)) { choose(null) }
 }

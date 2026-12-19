@@ -54,7 +54,7 @@ fun ChangeSentence.text(): String = when (this) {
             ?: stringResource(R.string.change_snoozed)
     ChangeSentence.Woken -> stringResource(R.string.change_woken)
     is ChangeSentence.PriorityChanged ->
-        level?.let { stringResource(R.string.change_priority_set, stringResource(it.rowLabelRes())) }
+        level?.let { stringResource(R.string.change_priority_set, stringResource(it.labelRes())) }
             ?: stringResource(R.string.change_priority_changed)
     ChangeSentence.PriorityRemoved -> stringResource(R.string.change_priority_removed)
     is ChangeSentence.Tagged ->

@@ -23,7 +23,8 @@ sealed interface ItemAction {
 
     data object Unpin : ItemAction
 
-    data class SetPriority(val level: Priority) : ItemAction
+    /** A null level clears the priority. */
+    data class SetPriority(val level: Priority?) : ItemAction
 
     /** Repeats a local task: [rule] is a phrase the server reads (daily, weekly, every weekday, none to stop). */
     data class SetRepeat(val rule: String?) : ItemAction

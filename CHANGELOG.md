@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android's Snooze and Priority sheets are the same on an item, a selection and quick add. The item and the selection can now clear a priority ("No priority"), as the web's item page can, and an item's sheet marks its current level.
 - **Fixed:** on Android a list keeps room under a toast even when another screen part with nothing to show lays out after it; each toast host reports its own height and the tallest is kept, so the last row is never left under a visible toast.
 - **Fixed:** Android's project picker (move, batch move, quick add) builds only the rows in view, so it opens and filters without a hitch in a workspace with hundreds of projects, and it no longer stops at 200: every project can be reached by scrolling.
 - **Fixed:** Android's Today writes its date in the phone's own order ("Thursday, December 17" in the US, "Thursday 17 December" in the UK) and uses the shared page header, section header and refresh banner instead of its own copies.

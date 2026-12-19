@@ -20,25 +20,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
-import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.AssigneeDialog
-import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.DueChoices
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
+import app.notesmcp.android.ui.common.PriorityChoices
 import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.SheetTitle
+import app.notesmcp.android.ui.common.SnoozeTimeChoices
 import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.namedDoneText
-import app.notesmcp.android.ui.common.snoozeChoiceText
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.MenuItem
@@ -47,7 +45,6 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
-import app.notesmcp.android.ui.feature.item.labelRes
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -197,12 +194,7 @@ fun BatchSheets(
         DueChoices(clock.now, clock.zone, canClear = true, choose = run)
     }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
-        SheetTitle(stringResource(R.string.snooze_title))
-        SnoozeChoices.offered(clock.now, clock.zone).forEach { choice ->
-            ChoiceButton(snoozeChoiceText(choice, clock.now, clock.zone)) {
-                run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone)))
-            }
-        }
+        SnoozeTimeChoices(clock.now, clock.zone) { run(ItemAction.Snooze(it)) }
     }
     if (sheet == BatchSheet.ASSIGN) {
         AssigneeDialog(stringResource(R.string.batch_assign_title), null, null, {
@@ -210,9 +202,9 @@ fun BatchSheets(
         }, close)
     }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
-        SheetTitle(stringResource(R.string.batch_priority))
-        Priority.entries.forEach { level ->
-            ChoiceButton(stringResource(level.labelRes())) { run(ItemAction.SetPriority(level)) }
+        // A selection mixes levels, so none is marked and No priority is always offered.
+        PriorityChoices(stringResource(R.string.batch_priority), current = null, canClear = true) {
+            run(ItemAction.SetPriority(it))
         }
     }
 }

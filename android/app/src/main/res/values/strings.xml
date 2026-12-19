@@ -859,7 +859,7 @@
     <string name="quick_add_another">Add another</string>
     <string name="quick_add_date">Date</string>
     <string name="quick_add_priority">Priority</string>
-    <string name="quick_add_priority_none">No priority</string>
+    <string name="priority_none">No priority</string>
     <string name="quick_add_tag">Tag</string>
     <string name="quick_add_tag_title">Add a tag</string>
     <string name="quick_add_tag_hint">Type a tag or pick one</string>
