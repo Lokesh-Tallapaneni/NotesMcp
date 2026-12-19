@@ -39,7 +39,7 @@ def test_pages_render_the_shell_with_assets_and_no_inline_data(client, path, mar
 
 
 def test_root_redirects_to_today(client) -> None:  # noqa: F811
-    r = client.get("/", follow_redirects=False)
+    r = client.get("/", follow_redirects=False, headers={"Cookie": "nm_setup_later=1"})
     assert r.status_code == 307 and r.headers["location"] == "/today"
 
 

@@ -33,7 +33,7 @@ def welcome_banner(*, base_url: str, setup_url: str | None, key_where: str) -> s
     lines += [
         "",
         f"  {key_where}",
-        "  Connect Claude or a phone: Settings -> Connect, or open /welcome.",
+        f"  Connect Claude or a phone: Settings > MCP server, or open {base_url}/welcome.",
         "",
     ]
     return "\n".join(lines)

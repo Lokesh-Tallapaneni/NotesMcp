@@ -16,6 +16,8 @@ from notesmcp.web.pages.settings.security import start_session
 
 router = APIRouter(tags=["setup"])
 
+_A_YEAR = 365 * 24 * 3600
+
 
 def _token_ok(request: Request, presented: str) -> bool:
     expected = str(request.app.state.get("setup_token") or "")
@@ -50,7 +52,13 @@ async def _gate(request: Request, token: str) -> Any | None:
     if reason is not None:
         return app_state.templates(request).TemplateResponse(
             "settings/setup.html",
-            {"request": request, "token": "", "error": None, "blocked": reason},
+            {
+                "request": request,
+                "token": "",
+                "error": None,
+                "blocked": reason,
+                "had_token": bool(token),
+            },
             status_code=403,
         )
     return None
@@ -60,6 +68,16 @@ async def _gate(request: Request, token: str) -> Any | None:
 async def setup_get(request: Request) -> Any:
     token = request.query_params.get("token") or ""
     return await _gate(request, token) or await _page(request, token=token)
+
+
+@router.get("/setup/later")
+async def setup_later(request: Request) -> RedirectResponse:
+    """Put setup off in this browser: / opens Today, and the setup link still works."""
+    resp = RedirectResponse(url="/today", status_code=303)
+    resp.set_cookie(
+        app_state.SETUP_LATER_COOKIE, "1", max_age=_A_YEAR, httponly=True, samesite="lax"
+    )
+    return resp
 
 
 @router.post("/setup")

@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from notesmcp.security.two_step import PendingSignIns
     from notesmcp.services.agents import SendRefusals
 
+# Set by "do this later" on the setup page: / opens Today in that browser until a password is set.
+SETUP_LATER_COOKIE = "nm_setup_later"
+
 
 def _state(request: Any) -> Any:
     return request.app.state

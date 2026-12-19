@@ -95,16 +95,62 @@ def test_s02_setup_refuses_a_remote_visitor_even_with_the_token(
     assert page.status_code == 403 and "only on this computer" in page.text
 
 
-@pytest.mark.parametrize("query", ["", "?token=wrong"])
+@pytest.mark.parametrize(
+    ("query", "heading"),
+    [("", "Finish setting up NotesMCP"), ("?token=wrong", "This setup link has expired")],
+)
 def test_s02_on_this_computer_a_missing_code_is_named_not_the_place(
-    monkeypatch: pytest.MonkeyPatch, query: str
+    monkeypatch: pytest.MonkeyPatch, query: str, heading: str
 ) -> None:
     app, _, _token = _app(monkeypatch)
     page = TestClient(app).get(f"/setup{query}")
     assert page.status_code == 403
-    assert "This setup link has expired or is missing its code" in page.text
-    assert "only on this computer" not in page.text
-    assert "Open the address printed in the terminal" in page.text
+    assert heading in page.text and "only on this computer" not in page.text
+    # Where the link is, for each way of running NotesMCP, and the two ways round it.
+    assert "First time? Choose a sign-in password" in page.text
+    assert "docker logs" in page.text and "service's log" in page.text
+    assert 'href="/settings/login"' in page.text and 'href="/setup/later"' in page.text
+
+
+def test_s02_the_first_screen_is_setup_until_a_password_is_chosen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, _, _token = _app(monkeypatch)
+    c = TestClient(app)
+    assert c.get("/", follow_redirects=False).headers["location"] == "/setup"
+    asyncio.run(app.state.app_settings_store.set_password_hash("scrypt$x"))
+    assert c.get("/", follow_redirects=False).headers["location"] == "/today"
+
+
+def test_s02_do_this_later_opens_today_in_this_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _, token = _app(monkeypatch)
+    c = TestClient(app)
+    later = c.get("/setup/later", follow_redirects=False)
+    assert later.status_code == 303 and later.headers["location"] == "/today"
+    cookie = later.headers.get("set-cookie") or ""
+    assert "nm_setup_later=1" in cookie and "HttpOnly" in cookie
+    assert (
+        c.get("/", follow_redirects=False, headers={"Cookie": "nm_setup_later=1"}).headers[
+            "location"
+        ]
+        == "/today"
+    )
+    # Putting it off does not spend the link.
+    assert c.get(f"/setup?token={token}").status_code == 200
+
+
+def test_s02_sign_in_without_a_password_points_at_the_setup_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, _, _token = _app(monkeypatch)
+    page = TestClient(app).get("/settings/login")
+    assert 'href="/setup"' in page.text and "No password yet?" in page.text
+
+
+def test_s01_the_banner_names_a_settings_tab_that_exists() -> None:
+    text = welcome_banner(base_url="http://h:1", setup_url=None, key_where="k")
+    assert "Settings > MCP server" in text and "http://h:1/welcome" in text
+    assert "Settings -> Connect" not in text
 
 
 @pytest.mark.parametrize(

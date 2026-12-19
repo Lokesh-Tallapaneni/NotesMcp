@@ -43,7 +43,8 @@ async def _build_aggregator_with_mixed_items() -> AggregatorService:
 
 def test_root_redirects_today() -> None:
     c = _client()
-    r = c.get("/", follow_redirects=False)
+    # Once setup is put off (or a password chosen: test_first_run_setup.py), / is Today.
+    r = c.get("/", follow_redirects=False, headers={"Cookie": "nm_setup_later=1"})
     assert r.status_code in (302, 307)
     assert r.headers["location"].endswith("/today")
 

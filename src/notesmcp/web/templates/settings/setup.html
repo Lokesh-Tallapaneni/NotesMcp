@@ -2,12 +2,21 @@
 {% from "_macros.html" import setup_steps with context %}
 {% block title %}Set up · NotesMCP{% endblock %}
 {% block content %}
-{% if blocked == "no_token" %}
-<h1 class="h2 auth-title">This setup link has expired or is missing its code</h1>
-<p class="meta">Open the address printed in the terminal where NotesMCP started. It carries a one-time code; a restart prints a new one. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
-{% elif blocked %}
+{% if blocked %}
+{% if blocked == "no_token" and had_token %}
+<h1 class="h2 auth-title">This setup link has expired</h1>
+{% elif blocked == "no_token" %}
+<h1 class="h2 auth-title">Finish setting up NotesMCP</h1>
+{% else %}
 <h1 class="h2 auth-title">Setup is only on this computer</h1>
-<p class="meta">Open the address printed in the terminal where NotesMCP started, on that computer. It carries a one-time code. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
+{% endif %}
+<p class="meta auth-lede">Choose a sign-in password with the setup link NotesMCP printed when it started{% if blocked != "no_token" %}, on the computer that runs it{% endif %}. The line starts with “First time? Choose a sign-in password”, and a restart prints a new link.</p>
+<ul class="meta auth-where">
+  <li>Started in a terminal: it is in that window.</li>
+  <li>Running in Docker: <span class="mono">docker logs</span> with the container's name shows it.</li>
+  <li>Running as a service: it is in the service's log.</li>
+</ul>
+<p class="meta auth-foot">You can also <a class="link" href="/settings/login">sign in with the master key</a> and set a password in Settings, or <a class="link" href="/setup/later">do this later</a>.</p>
 {% else %}
 {{ setup_steps(1) }}
 <h1 class="h2 auth-title">Choose a sign-in password</h1>

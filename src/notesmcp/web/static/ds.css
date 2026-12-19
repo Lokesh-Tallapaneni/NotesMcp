@@ -7338,6 +7338,11 @@ body[data-page="notes"] .note-tools {
 .auth-foot {
   margin: 16px 0 0;
 }
+.auth-where {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
 .auth-check {
   display: flex;
   gap: 8px;
