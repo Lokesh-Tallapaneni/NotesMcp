@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, turning the phone or closing New agent, New chat or New conversation while it is being created no longer cancels the create, so trying again cannot make a second one; the form, the agents picked and any refusal survive a rotation, and saving your name or the palette works the same way.
 - **Security:** the Android Today widget hides task titles whenever the app is locked, including on a phone signed in with a key that runs agents (which always locks the app); before, it hid them only when the person had turned the lock on.
 - **Fixed:** on Android, panning and pinching the dependency map no longer lays out every task title again on each frame; titles are laid out once per graph, and boxes and arrows off screen are not drawn.
 - **Fixed:** on Android, touching and holding an agent chat message works while an answer is still streaming; the press was restarted on every streamed word and never opened the message's choices.

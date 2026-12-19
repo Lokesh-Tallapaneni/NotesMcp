@@ -19,8 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,9 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
-import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.core.settings.SwipeAction
 import app.notesmcp.android.domain.model.Account
@@ -44,8 +40,10 @@ import app.notesmcp.android.ui.common.ChoiceButton
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -337,9 +335,7 @@ private fun AppearancePanel(
     local: LocalSettingsUiState?,
     onLocal: (LocalSettingsEvent) -> Unit
 ) {
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, Unit>("palette")
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             AppText(stringResource(R.string.settings_appearance), style = AppTheme.type.bodyStrong)
@@ -354,13 +350,7 @@ private fun AppearancePanel(
                     selectedKey = palette.current.wire,
                     onSelect = { wire ->
                         val picked = Palette.parse(wire)
-                        if (!saving && picked != palette.current) {
-                            scope.launch {
-                                saving = true
-                                error = choose(picked).errorOrNull()
-                                saving = false
-                            }
-                        }
+                        if (picked != palette.current) call.submit { choose(picked) }
                     }
                 )
                 AppText(
@@ -369,7 +359,7 @@ private fun AppearancePanel(
                     color = AppTheme.colors.ink3,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
-                error?.let {
+                call.error?.let {
                     AppText(
                         stringResource(R.string.settings_palette_not_saved, it.message()),
                         style = AppTheme.type.secondary,
@@ -475,21 +465,15 @@ private fun YourNameRow(me: MyName) {
 @Composable
 private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<Unit>, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(current) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, Unit>("your-name")
+    call.OnDone { close() }
     val tooLong = text.trim().length > MAX_ASSIGNEE
     AppDialog(stringResource(R.string.settings_your_name), close, actions = {
         AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
         AppButton(stringResource(R.string.action_save), {
-            scope.launch {
-                busy = true
-                val result = save(text)
-                busy = false
-                error = result.errorOrNull()
-                if (error == null) close()
-            }
-        }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
+            val name = text
+            call.submit { save(name) }
+        }, style = ButtonStyle.PRIMARY, enabled = !tooLong && text.trim() != current, loading = call.saving)
     }) {
         MutedText(stringResource(R.string.settings_your_name_hint))
         AppTextField(
@@ -498,7 +482,7 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
             label = stringResource(R.string.settings_your_name),
             error = when {
                 tooLong -> stringResource(R.string.name_too_long, MAX_ASSIGNEE, text.trim().length)
-                else -> error?.message()
+                else -> call.error?.message()
             }
         )
     }

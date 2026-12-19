@@ -11,8 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -20,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
-import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.format.shortFolder
@@ -33,10 +30,12 @@ import app.notesmcp.android.domain.model.GroupPage
 import app.notesmcp.android.domain.model.NewConversation
 import app.notesmcp.android.domain.model.UsageReadings
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppRadio
@@ -53,7 +52,6 @@ import app.notesmcp.android.ui.feature.projects.CatalogToast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.launch
 
 /** What a conversations page reads besides itself: chat changes, live use, and where a conversation opens. */
 class ConversationsInput(
@@ -344,28 +342,20 @@ internal fun NewConversationDialog(
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var how by rememberSaveable { mutableStateOf(ConversationStart.FRESH) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, NewConversation>("new-conversation")
+    call.OnDone(onStarted)
     AppDialog(title, onDismiss, actions = {
         val close = LocalCloseDialog.current ?: onDismiss
         AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
         AppButton(
             stringResource(R.string.agents_conversation_go),
             onClick = {
-                if (!saving) {
-                    saving = true
-                    scope.launch {
-                        when (val result = start(name.trim().ifEmpty { null }, how)) {
-                            is AppResult.Success -> onStarted(result.value)
-                            is AppResult.Failure -> error = result.error
-                        }
-                        saving = false
-                    }
-                }
+                val named = name.trim().ifEmpty { null }
+                val chosen = how
+                call.submit { start(named, chosen) }
             },
             style = ButtonStyle.PRIMARY,
-            loading = saving
+            loading = call.saving
         )
     }) {
         AppTextField(
@@ -390,7 +380,7 @@ internal fun NewConversationDialog(
             enabled = cannot == null
         ) { how = ConversationStart.REMEMBER }
         cannot?.let { RowDetail(it) }
-        error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
+        call.error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
     }
 }
 

@@ -19,9 +19,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,7 +33,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import app.notesmcp.android.R
-import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.chatFolders
 import app.notesmcp.android.domain.model.AgentState
@@ -44,8 +44,10 @@ import app.notesmcp.android.domain.model.ChatMode
 import app.notesmcp.android.domain.model.ChatSearchHit
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -59,7 +61,6 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import kotlinx.coroutines.launch
 
 /** What the chat list needs from the screen around it. */
 internal class ChatListActions(
@@ -349,12 +350,13 @@ internal fun NewChatDialog(
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf("") }
-    val picked = remember { mutableStateListOf<String>() }
+    val picked = rememberSaveable(saver = listSaver({ it.toList() }, { it.toMutableStateList() })) {
+        mutableStateListOf<String>()
+    }
     var mode by rememberSaveable { mutableStateOf(ChatMode.APPROVE) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val call = rememberDialogCall<Unit, Chat>("new-chat")
+    call.OnDone(onCreated)
     val pickOne = stringResource(R.string.agents_new_chat_pick)
     AppDialog(stringResource(R.string.agents_chat_new), onDismiss, actions = {
         val close = LocalCloseDialog.current ?: onDismiss
@@ -363,20 +365,16 @@ internal fun NewChatDialog(
             stringResource(R.string.agents_new_chat_create),
             onClick = {
                 problem = pickOne.takeIf { picked.isEmpty() }
-                if (problem == null && name.isNotBlank() && !saving) {
-                    saving = true
-                    scope.launch {
-                        when (val result = create(name.trim(), picked.toList(), mode)) {
-                            is AppResult.Success -> onCreated(result.value)
-                            is AppResult.Failure -> error = result.error
-                        }
-                        saving = false
-                    }
+                if (problem == null && name.isNotBlank()) {
+                    val members = picked.toList()
+                    val chosen = mode
+                    val title = name.trim()
+                    call.submit { create(title, members, chosen) }
                 }
             },
             style = ButtonStyle.PRIMARY,
             enabled = name.isNotBlank(),
-            loading = saving
+            loading = call.saving
         )
     }) {
         RowDetail(stringResource(R.string.agents_new_chat_note))
@@ -398,7 +396,7 @@ internal fun NewChatDialog(
         problem?.let { AppText(it, color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
         AppText(stringResource(R.string.agents_mode_title), style = AppTheme.type.captionLabel)
         ModeChoice(mode) { mode = it }
-        error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
+        call.error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
     }
 }
 

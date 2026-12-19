@@ -11,21 +11,21 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
-import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.format.shortFolder
 import app.notesmcp.android.domain.model.NewAgent
 import app.notesmcp.android.domain.model.NewAgentForm
 import app.notesmcp.android.domain.model.RuntimeChoice
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.OnDone
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.rememberDialogCall
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -36,7 +36,6 @@ import app.notesmcp.android.ui.designsystem.components.LocalCloseDialog
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import kotlinx.coroutines.launch
 
 /** What New agent reads when it opens and what it sends. */
 class NewAgentInput(
@@ -84,20 +83,14 @@ private class NewAgentFields {
 @Composable
 internal fun NewAgentDialog(input: NewAgentInput, onCreated: (String) -> Unit, onDismiss: () -> Unit) {
     val fields = rememberSaveable(saver = fieldsSaver) { NewAgentFields() }
-    var form by remember { mutableStateOf<NewAgentForm?>(null) }
-    var error by remember { mutableStateOf<AppError?>(null) }
+    val call = rememberDialogCall<NewAgentForm, String>("new-agent")
     var problem by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(input) {
-        when (val read = input.form()) {
-            is AppResult.Success -> {
-                form = read.value
-                if (fields.runtime == null) fields.runtime = read.value.runtimes.firstOrNull { it.available }?.runtime
-            }
-            is AppResult.Failure -> error = read.error
-        }
+    LaunchedEffect(input) { call.load(input.form) }
+    val form = call.form
+    LaunchedEffect(form) {
+        if (form != null && fields.runtime == null) fields.runtime = form.runtimes.firstOrNull { it.available }?.runtime
     }
+    call.OnDone(onCreated)
     AppDialog(stringResource(R.string.agents_new_agent_title), onDismiss, actions = {
         val nameNeeded = stringResource(R.string.agents_new_agent_name_needed)
         val folderNeeded = stringResource(R.string.agents_new_agent_folder_needed)
@@ -112,29 +105,22 @@ internal fun NewAgentDialog(input: NewAgentInput, onCreated: (String) -> Unit, o
                     fields.workdir.isBlank() -> folderNeeded
                     else -> null
                 }
-                if (!saving && problem == null && runtime != null) {
-                    saving = true
-                    scope.launch {
-                        when (val made = input.create(fields.toAgent(runtime))) {
-                            is AppResult.Success -> onCreated(made.value)
-                            is AppResult.Failure -> error = made.error
-                        }
-                        saving = false
-                    }
+                if (problem == null && runtime != null) {
+                    val agent = fields.toAgent(runtime)
+                    call.submit { input.create(agent) }
                 }
             },
             enabled = form?.runtimes?.any { it.available } == true,
             style = ButtonStyle.PRIMARY,
-            loading = saving
+            loading = call.saving
         )
     }) {
-        val loaded = form
-        if (loaded == null) {
-            if (error == null) LoadingRows(rows = 2)
+        if (form == null) {
+            if (call.error == null) LoadingRows(rows = 2)
         } else {
-            AgentFields(loaded, fields)
+            AgentFields(form, fields)
         }
-        (problem ?: error?.message())?.let {
+        (problem ?: call.error?.message())?.let {
             AppText(it, color = AppTheme.colors.signal, style = AppTheme.type.secondary)
         }
     }
