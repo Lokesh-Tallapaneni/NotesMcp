@@ -82,7 +82,9 @@ async def post_from_owner(
         reachable, mentions=tagged, reply_to_author=reply_author
     )
     if not recipients:
-        raise ValidationError(field="body", reason="nobody in this conversation can read that message")
+        raise ValidationError(
+            field="body", reason="nobody in this conversation can read that message"
+        )
     async with cache.transaction():
         sent = await messaging.send_post(
             cache,
@@ -145,7 +147,9 @@ async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:
     """The chat, or an agent's direct chat opened by the person's first message to it."""
     chat = await cache.get_chat(chat_id)
     if chat is not None and chat.archived_at is not None:
-        raise ConflictError("this conversation is archived; restore it to post", details={"chat": chat_id})
+        raise ConflictError(
+            "this conversation is archived; restore it to post", details={"chat": chat_id}
+        )
     if chat is not None:
         return chat
     prefix = await unstarted_direct_agent(cache, chat_id)
@@ -250,7 +254,9 @@ async def change_chat(
         if chat is None:
             raise NotFoundError(f"conversation not found: {chat_id}")
         if chat.kind == "pair" and name is not None:
-            raise ValidationError(field="name", reason="a conversation between two agents has no name")
+            raise ValidationError(
+                field="name", reason="a conversation between two agents has no name"
+            )
         group_id = await cache.get_chat_group(chat_id)
         if members is not None and group_id is None:
             raise ValidationError(field="members", reason="only a group changes members")
@@ -406,7 +412,8 @@ async def pause(
         raise NotFoundError(f"conversation not found: {chat_id}")
     if chat.kind == "direct":
         raise ValidationError(
-            field="paused", reason="a conversation with one agent has nothing to pause; stop the agent"
+            field="paused",
+            reason="a conversation with one agent has nothing to pause; stop the agent",
         )
     async with cache.transaction():
         await cache.set_chat_paused_by_you(chat_id, now=datetime.now(UTC).isoformat())
