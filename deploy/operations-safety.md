@@ -104,7 +104,7 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
   - Timed syncs and scheduled jobs run in one process only (the lock file `<db>.background.lock`); when that process ends, another takes over on its next tick.
   - A message sent from another process is found by a waiting reader on its next look at the inbox, within 2 s (an agent run by this server: within 5 s), rather than at once.
   - A write waits up to 5 s while another process holds the write lock. After that it is refused with `503 database_busy` and a `Retry-After` header; nothing is half written, so the caller can simply try again.
-- To run more than one server against the same data, there is no supported setup yet: use one server and connect every client to it.
+- **One server per database is a design choice, not a gap.** The live updates browsers and phones receive, the per-source sync locks, agent wake-ups and the job runner all live in the server's memory; a second server would need a shared channel for each (on Postgres, `LISTEN/NOTIFY` and leases). One server covers a person's or a small team's use, so connect every client to it, and on Postgres let the advisory lock refuse a second one.
 
 Pinned by `tests/storage/test_sqlite_busy.py`, `tests/web/test_database_busy_shape.py` and `tests/agents/test_messaging.py`.
 
