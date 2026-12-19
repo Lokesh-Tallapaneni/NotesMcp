@@ -455,8 +455,9 @@ private fun coverTheWholeScreen(window: Window) {
     }
 }
 
+/** The scrim and the sheet inside [BottomSheet]'s window. */
 @Composable
-private fun SheetFrame(
+internal fun SheetFrame(
     visible: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier,
@@ -494,6 +495,7 @@ private fun SheetFrame(
             Column(
                 modifier
                     .offset { IntOffset(0, drag.value.roundToInt()) }
+                    .widthIn(max = SHEET_MAX_WIDTH)
                     .fillMaxWidth()
                     .clip(Radii.sheetTop)
                     .background(colors.surface)
@@ -543,3 +545,6 @@ private fun SheetFrame(
 }
 
 private val SHEET_DISMISS_DRAG = 96.dp
+
+/** A sheet's width on a wide window, centred, as the web's (`min(100%, 640px)`). */
+private val SHEET_MAX_WIDTH = 640.dp
