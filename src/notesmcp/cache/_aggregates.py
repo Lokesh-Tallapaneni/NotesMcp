@@ -233,12 +233,13 @@ class AggregatesMixin(CacheHost):
     ) -> dict[str, int]:
         """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``.
 
-        Days are calendar days in IANA ``zone``.
+        Days are calendar days in IANA ``zone``. Both columns are stored as UTC text, so the
+        bound is compared as text and the range is read through an index.
         """
         if column not in {"created_at", "done_at"}:
             raise ValidationError(field="column", reason=f"cannot bucket by {column!r}")
         db = self._db
-        wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
+        wheres = ["is_placeholder = 0", "archived = 0", f"{column} >= ?"]
         params: list[Any] = [zone, utc_iso(since)]
         if source is not None:
             wheres.append("source = ?")

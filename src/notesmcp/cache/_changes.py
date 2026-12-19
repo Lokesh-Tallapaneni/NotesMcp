@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import chunks, fenced_items_sql, instant, utc_iso
+from notesmcp.cache._types import chunks, fenced_items_sql, utc_iso
 from notesmcp.core.sync_changes import SOURCE_ACTOR_PREFIX
 
 if TYPE_CHECKING:
@@ -248,7 +248,7 @@ class ChangesMixin(CacheHost):
         async with db.query(
             "SELECT COUNT(DISTINCT c.item_id) FROM item_changes c JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.by_agent = 1 AND c.op = 'mark_done' "
-            f"AND i.done = 1 AND {instant('i.done_at')} >= julianday(?){fence}",
+            f"AND i.done = 1 AND i.done_at >= ?{fence}",
             (utc_iso(since), *fence_params),
         ) as cur:
             row = await cur.fetchone()

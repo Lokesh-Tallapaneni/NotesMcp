@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the Insights and Activity day counts and the agent-completion count read only the days asked for through an index (migration 0077 adds one on `done_at`) instead of scanning every item.
 - **Changed:** editing an item's body, or a sync that finds nothing new, no longer makes the next Today or item view reload the whole relationship graph (migration 0076 on SQLite and Postgres).
 - **Fixed:** agent processes no longer outlive the server: each running conversation notes its process in its state folder, and a server that starts after a crash stops whatever an earlier one left running (Codex keeps listening without its parent). Stopping an agent also ends helpers that moved out of its process group.
 - **Fixed:** after a provider refuses for its rate limit (a 429, or GitHub's secondary-limit 403), NotesMCP waits until its `Retry-After` (a minute without one) before calling it again, instead of calling it again on the next sync page, search or write. Notion, which sends no remaining-count header, is now paused too.

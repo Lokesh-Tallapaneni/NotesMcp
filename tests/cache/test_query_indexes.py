@@ -54,3 +54,31 @@ async def test_the_activity_log_looks_tags_up_by_key(tmp_path: Path) -> None:
         await cache.close()
     assert not any(step.startswith("SCAN t") for step in plan), plan
     assert any(step.startswith("SEARCH t USING") for step in plan), plan
+
+
+@pytest.mark.parametrize("column", ["created_at", "done_at"])
+async def test_the_activity_day_counts_search_an_index(tmp_path: Path, column: str) -> None:
+    """Counting by day narrows to the days asked for through an index, not a scan of all items."""
+    from datetime import UTC, datetime
+
+    cache = make_cache(str(tmp_path / "notes.db"))
+    await cache.open()
+    try:
+        await cache.migrate()
+        sent: list[tuple[str, object]] = []
+        real_query = cache._db.query
+
+        def recording(sql: str, params: object = ()) -> object:
+            sent.append((sql, params))
+            return real_query(sql, params)  # type: ignore[arg-type]
+
+        cache._db.query = recording  # type: ignore[method-assign]
+        since = datetime(2026, 12, 1, tzinfo=UTC)
+        await cache.count_by_day(column, since=since, zone="Asia/Kolkata")
+        cache._db.query = real_query  # type: ignore[method-assign]
+        [(sql, params)] = sent
+        async with cache._require_conn().execute(f"EXPLAIN QUERY PLAN {sql}", params) as cur:
+            plan = [str(row["detail"]) async for row in cur]
+    finally:
+        await cache.close()
+    assert any(step.startswith("SEARCH items USING INDEX") for step in plan), plan
