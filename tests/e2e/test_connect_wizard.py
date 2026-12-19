@@ -117,6 +117,9 @@ def _walk(server: Server, token: str) -> dict[str, object]:
             page.locator("#list b", has_text="First sync").wait_for()
             out["title"] = page.locator("#list b").last.inner_text()
             out["synced"] = page.locator("#list .panel .meta").last.inner_text()
+            out["next"] = page.locator("#list .panel .hstack a").evaluate_all(
+                "els => els.map(a => [a.textContent, a.getAttribute('href'), a.className])"
+            )
         except sync_api.TimeoutError:
             out["checked"] = False
             out["error"] = page.locator("#err").inner_text()
@@ -132,6 +135,11 @@ async def test_the_wizard_walks_choose_sign_in_check_and_first_sync(unlocked: Se
     assert out["done_2"] == 1 and out["checked"] is True, out
     assert "42 ms" in str(out["latency"]) and out["title"] == "First sync finished"
     assert "7 items pulled in" in str(out["synced"])
+    # The items are the next step; Sources is the quiet one.
+    assert out["next"] == [
+        ["See your items", "/search?q=source%3Atodoist", "btn primary"],
+        ["Go to Sources", "/sources", "btn quiet"],
+    ]
     assert unlocked.saved and unlocked.saved[0][0] == "todoist"
 
 
@@ -187,6 +195,7 @@ async def test_a_slow_first_sync_is_reported_as_running_not_failed(unlocked: Ser
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk(unlocked, "good-token"))
     assert out["title"] == "First sync is running"
     assert "continues in the background" in str(out["synced"])
+    assert [a[0] for a in out["next"]] == ["See what has arrived", "Go to Sources"]  # type: ignore[union-attr]
 
 
 def _locked_deep_link(server: Server) -> dict[str, Any]:

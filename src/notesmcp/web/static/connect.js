@@ -153,7 +153,12 @@
     var ok = r.outcome === "ok" || r.outcome === "partial";
     var title = running ? "First sync is running" : ok ? "First sync finished" : "First sync did not finish";
     var detail = running ? "It is taking a while, so it continues in the background. Items appear as it progresses; Sources shows when it is done." : ok ? NM.esc(String(r.items_upserted || 0)) + " items pulled in" + (r.outcome === "partial" ? ". It hit its per-run limit and will continue in the background." : ".") : NM.esc(r.error || "Open Sources to see what went wrong.");
-    host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status(running ? "waiting" : ok ? "done" : "overdue") + "<b>" + title + '</b></div><p class="meta s-2da9f59">' + detail + '</p><a class="btn primary" href="/sources">Go to Sources</a></div>';
+    // The reward of connecting is the items, so they are the next step; Sources stays for health and errors.
+    var items = "/search?q=" + encodeURIComponent("source:" + chosen);
+    var next = running ? '<a class="btn primary" href="' + items + '">See what has arrived</a><a class="btn quiet" href="/sources">Go to Sources</a>'
+      : ok && r.items_upserted ? '<a class="btn primary" href="' + items + '">See your items</a><a class="btn quiet" href="/sources">Go to Sources</a>'
+      : '<a class="btn primary" href="/sources">Go to Sources</a>';
+    host.innerHTML = head + '<div class="panel s-b01a929"><div class="s-5a5e368">' + NM.status(running ? "waiting" : ok ? "done" : "overdue") + "<b>" + title + '</b></div><p class="meta s-2da9f59">' + detail + '</p><div class="hstack">' + next + "</div></div>";
   }
 
   document.addEventListener("click", function (e) {
