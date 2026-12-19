@@ -95,6 +95,7 @@
     <string name="status_overdue">Overdue</string>
     <string name="status_done">Done</string>
     <string name="status_placeholder">Not visible</string>
+    <string name="status_note">Note</string>
     <string name="priority_urgent">Urgent</string>
     <string name="priority_high">High</string>
     <string name="priority_medium">Medium</string>

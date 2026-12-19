@@ -99,6 +99,7 @@ fun ListRow(
     val taps = content.tapsToComplete(completeLane, onComplete)
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
+    val said = stringResource(content.status.label)
     val tint by animateColorAsState(
         when {
             selected -> colors.selected
@@ -141,9 +142,9 @@ fun ListRow(
                     StatusIcon(content.status, description = null)
                 }
                 circle -> Box(Modifier.size(Sizes.touchTarget), contentAlignment = Alignment.Center) {
-                    StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+                    StatusIcon(content.status, description = said.takeIf { content.statusSaid })
                 }
-                else -> StatusIcon(content.status, description = content.status.label.takeIf { content.statusSaid })
+                else -> StatusIcon(content.status, description = said.takeIf { content.statusSaid })
             }
             Column(Modifier.weight(1f)) {
                 content.kicker?.let { AppText(it, style = AppTheme.type.caption, color = colors.ink3, maxLines = 1) }

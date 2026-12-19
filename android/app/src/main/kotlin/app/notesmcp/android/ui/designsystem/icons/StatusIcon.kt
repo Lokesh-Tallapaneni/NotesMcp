@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.designsystem.icons
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -12,20 +13,22 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 /** The state of a task or item. Shape first, colour second: every state also has words (its label). */
-enum class ItemStatus(val label: String) {
-    OPEN("Open"),
-    WAITING("Waiting"),
-    OVERDUE("Overdue"),
-    DONE("Done"),
-    PLACEHOLDER("Not visible"),
-    NOTE("Note")
+enum class ItemStatus(@StringRes val label: Int) {
+    OPEN(R.string.status_open),
+    WAITING(R.string.status_waiting),
+    OVERDUE(R.string.status_overdue),
+    DONE(R.string.status_done),
+    PLACEHOLDER(R.string.status_placeholder),
+    NOTE(R.string.status_note)
 }
 
 private const val GRID = 18f
@@ -44,7 +47,7 @@ fun StatusIcon(
     modifier: Modifier = Modifier,
     size: Dp = Sizes.statusIcon,
     /** What a screen reader says: the item status, another meaning (a connect step), or null for decoration. */
-    description: String? = status.label
+    description: String? = stringResource(status.label)
 ) {
     val colors = AppTheme.colors
     val color = when (status) {

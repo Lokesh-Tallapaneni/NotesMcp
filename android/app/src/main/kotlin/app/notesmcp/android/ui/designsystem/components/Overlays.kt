@@ -359,7 +359,7 @@ fun ConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    cancelLabel: String = "Cancel",
+    cancelLabel: String = stringResource(R.string.action_cancel),
     danger: Boolean = false
 ) {
     AppDialog(title, onDismiss, actions = {

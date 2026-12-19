@@ -31,4 +31,18 @@ class StringsTest {
             .filter { literal.containsMatchIn(it.readText()) }.map { it.name }.toList()
         assertEquals(emptyList<String>(), offenders)
     }
+
+    @Test
+    fun `the design system says nothing in English of its own`() {
+        // A label default or a status name written in Kotlin stays English in every locale and in TalkBack.
+        val english = Regex("""(?:: String\??\s*=\s*|\()"[A-Z][a-z]+(?: [a-z]+)*"\)?[,)]""")
+        val comment = Regex("""^\s*(?:\*|/\*|//)""")
+        val offenders = File(main, "kotlin/app/notesmcp/android/ui/designsystem").walkTopDown()
+            .filter { it.extension == "kt" }
+            .flatMap { file -> file.readLines().filterNot(comment::containsMatchIn).map { file.name to it } }
+            .filter { (_, line) -> english.containsMatchIn(line) }
+            .map { (name, line) -> "$name: ${line.trim()}" }
+            .toList()
+        assertEquals(emptyList<String>(), offenders)
+    }
 }
