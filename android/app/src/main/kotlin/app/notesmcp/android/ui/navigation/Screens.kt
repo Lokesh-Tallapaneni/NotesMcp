@@ -501,7 +501,8 @@ internal fun TopLevelScreen(
             catalog = catalogModel(container, scope, CatalogScreens.ARCHIVE),
             batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
             onOpen = openItem,
-            onLoadMore = { reads.loadMoreArchive() }
+            onLoadMore = { reads.loadMoreArchive() },
+            countEmptied = { reads.archivedLocalCount() }
         )
     }
 }

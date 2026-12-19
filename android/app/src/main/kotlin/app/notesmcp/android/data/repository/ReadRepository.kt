@@ -167,10 +167,14 @@ class ReadRepository(
      */
     fun archive(): Resource<NotesPage> = OneAtATime(
         resource("archive", ItemPageDto.serializer(), {
-            collectPages(archivePages, { api.archived(it) }) { it.archived }
+            collectPages(archivePages, { api.archive.archived(it) }) { it.archived }
         }) { page -> NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.nextCursor != null) },
         archiveFlight
     )
+
+    /** Asked when Empty the archive is chosen, so its question names what is really deleted. */
+    suspend fun archivedLocalCount(): AppResult<Int> =
+        api.archive.localCount()
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)

@@ -61,7 +61,13 @@
     return NM.server.queries.findItems("archived_only=true&source=local&compact=true&with_total=true&limit=1").then(function (d) { return d.total; });
   }
   function askPurge(ids, emptyAll) {
-    if (emptyAll) { localArchivedCount().then(function (n) { openPurge(ids, true, n); }).catch(NM.reportError); return; }
+    if (emptyAll) {
+      localArchivedCount().then(function (n) {
+        if (n) openPurge(ids, true, n);
+        else NM.toast("Nothing to delete: archived items synced from a source are kept; remove those at the source.");
+      }).catch(NM.reportError);
+      return;
+    }
     openPurge(ids, false, ids.length);
   }
   /* Every permanent delete confirms the same way: type the number of items it removes. */

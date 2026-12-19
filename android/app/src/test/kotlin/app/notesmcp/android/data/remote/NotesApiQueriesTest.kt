@@ -68,7 +68,7 @@ class NotesApiQueriesTest {
     @Test
     fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        assertTrue(api.archived("c2") is AppResult.Success)
+        assertTrue(api.archive.archived("c2") is AppResult.Success)
         val url = server.takeRequest().requestUrl!!
         assertEquals("true", url.queryParameter("include_archived"))
         assertEquals("c2", url.queryParameter("cursor"))
@@ -111,7 +111,7 @@ class NotesApiQueriesTest {
     @Test
     fun `the first archive page sends no cursor`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        api.archived()
+        api.archive.archived()
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
@@ -144,8 +144,8 @@ class NotesApiQueriesTest {
     fun `the first archive page asks for the total, so emptying it names every item`() = runTest {
         server.enqueue(MockResponse().setBody("""{"items":[],"total":0,"next_cursor":null}"""))
         server.enqueue(MockResponse().setBody("""{"items":[],"next_cursor":null}"""))
-        api.archived()
-        api.archived(cursor = "c2")
+        api.archive.archived()
+        api.archive.archived(cursor = "c2")
         assertEquals("true", server.takeRequest().requestUrl?.queryParameter("with_total"))
         assertEquals(null, server.takeRequest().requestUrl?.queryParameter("with_total"))
     }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +55,8 @@ fun ArchiveRoute(
     batch: BatchActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) }
+    onLoadMore: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
+    countEmptied: suspend () -> AppResult<Int> = { AppResult.Success(0) }
 ) {
     val state by catalog.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
@@ -105,10 +107,31 @@ fun ArchiveRoute(
             onTapAdminOnly = { catalog.onEvent(CatalogEvent.TappedAdminOnly) }
         )
     }
+    // Emptying deletes the archived local items on the server, loaded or not, and keeps synced ones: the server
+    // counts what goes, so the question names exactly that.
+    var emptied by remember { mutableStateOf<Int?>(null) }
+    val unreachable = stringResource(R.string.error_needs_connection)
+    val onlySynced = stringResource(R.string.archive_empty_nothing_local)
+    LaunchedEffect(confirming) {
+        emptied = null
+        if (confirming != ALL_ARCHIVED) return@LaunchedEffect
+        when (val counted = countEmptied()) {
+            is AppResult.Success -> if (counted.value > 0) {
+                emptied = counted.value
+            } else {
+                confirming = null
+                catalog.onEvent(CatalogEvent.Say(onlySynced))
+            }
+            is AppResult.Failure -> {
+                confirming = null
+                catalog.onEvent(CatalogEvent.Say(unreachable))
+            }
+        }
+    }
     confirming?.let { target ->
         val title = items.firstOrNull { it.id == target }?.title
-        // Emptying deletes every archived item on the server, not only the loaded ones: name them all.
-        DeleteDialog(title, page?.count ?: items.size, onClose = { confirming = null }) {
+        val count = if (target == ALL_ARCHIVED) emptied ?: return@let else 1
+        DeleteDialog(title, count, onClose = { confirming = null }) {
             val action = when (target) {
                 ALL_ARCHIVED -> CatalogAction.EmptyArchive
                 else -> CatalogAction.DeleteForever(listOf(target))

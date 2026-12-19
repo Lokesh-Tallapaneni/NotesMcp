@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** destructive confirmations name what they touch. Android asks "Delete #urgent from 14 items?" and "Archive Home with 6 open tasks?" (as the web does) and says archived tasks and notes are hidden until restored, no longer that they stay where they are. Empty the archive counts only the archived local items it deletes, since synced ones are kept. When there are none, both the web and Android say there is nothing to delete instead of asking to delete 0 items.
 - **Changed:** the Agents page names things one way on the web and Android: an agent or a group is who you talk to, and a thread with either is a conversation (the Conversations tab, Other conversations, Search this conversation, messages and errors); "chat" no longer appears there. Saved answers end "Saved from a conversation with …".
 - **Fixed:** Android Review shows Undo on each agent change you can undo, as the web does (the swipe stays a shortcut), and a source that needs attention opens Sources instead of doing nothing; it no longer reads "Overdue" to TalkBack.
 - **Fixed:** an Android item synced from another service shows "Open in GitHub" (the source's name), which opens its page in the browser, as the web does, instead of the address as plain text; only http and https addresses open.

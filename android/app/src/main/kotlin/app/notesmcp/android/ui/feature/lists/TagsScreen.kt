@@ -216,7 +216,14 @@ private fun TagDialogs(
             onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
         }
         TagDialog.DELETE -> ConfirmDialog(
-            title = stringResource(R.string.tag_delete_title, tag),
+            // Names how many items lose the tag, as the web's toast does.
+            title = (tags.firstOrNull { it.name == tag }?.itemCount ?: 0).let { uses ->
+                if (uses > 0) {
+                    pluralStringResource(R.plurals.tag_delete_from, uses, tag, uses)
+                } else {
+                    stringResource(R.string.tag_delete_title, tag)
+                }
+            },
             message = stringResource(R.string.tag_delete_message),
             confirmLabel = stringResource(R.string.tag_delete),
             onConfirm = {

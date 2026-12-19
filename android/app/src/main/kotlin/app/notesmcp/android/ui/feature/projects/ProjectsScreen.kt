@@ -418,8 +418,11 @@ private fun ProjectDialogs(
         )
         ProjectDialog.TARGET -> TargetDialog(project, close, onEvent)
         ProjectDialog.ARCHIVE -> ConfirmDialog(
-            title = stringResource(R.string.project_archive_title),
-            message = stringResource(R.string.project_archive_message, project.name),
+            // "Archive Home with 6 open tasks?", as on the web, and what then happens to them.
+            title = (project.total - project.done).takeIf { it > 0 }?.let { open ->
+                pluralStringResource(R.plurals.project_archive_with_open, open, project.name, open)
+            } ?: stringResource(R.string.project_archive_named, project.name),
+            message = stringResource(R.string.project_archive_message),
             confirmLabel = stringResource(R.string.action_archive),
             onConfirm = {
                 close()

@@ -1198,8 +1198,12 @@
     <string name="notice_done_deleted">Deleted.</string>
     <string name="project_rename_title">Rename project</string>
     <string name="project_name_label">Name</string>
-    <string name="project_archive_title">Archive this project?</string>
-    <string name="project_archive_message">\"%1$s\" will be archived. Its tasks and notes stay where they are.</string>
+    <string name="project_archive_named">Archive %1$s?</string>
+    <plurals name="project_archive_with_open">
+        <item quantity="one">Archive %1$s with %2$d open task?</item>
+        <item quantity="other">Archive %1$s with %2$d open tasks?</item>
+    </plurals>
+    <string name="project_archive_message">Its tasks and notes are hidden until you restore it.</string>
     <string name="tag_rename_title">Rename tag</string>
     <string name="tag_merge">Merge into…</string>
     <string name="tag_merge_title">Merge #%1$s into which tag?</string>
@@ -1216,6 +1220,10 @@
     </plurals>
     <string name="tag_delete">Delete tag</string>
     <string name="tag_delete_title">Delete #%1$s?</string>
+    <plurals name="tag_delete_from">
+        <item quantity="one">Delete #%1$s from %2$d item?</item>
+        <item quantity="other">Delete #%1$s from %2$d items?</item>
+    </plurals>
     <string name="tag_delete_message">It is removed from every item that uses it. The items stay.</string>
     <string name="today_by_project">Open work by project</string>
     <string name="today_load_open">%1$d open</string>
@@ -1324,6 +1332,7 @@
     <string name="sources_error">Last error</string>
     <string name="sources_show_items">Show its items</string>
     <string name="archive_empty_title">Empty the archive</string>
+    <string name="archive_empty_nothing_local">Nothing to delete: archived items synced from a source are kept; remove those at the source.</string>
     <string name="archive_actions">Archive actions</string>
     <plurals name="archive_delete_question">
         <item quantity="one">Delete %1$d item for good?</item>

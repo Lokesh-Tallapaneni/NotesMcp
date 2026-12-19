@@ -31,7 +31,6 @@ import app.notesmcp.android.data.remote.dto.PhoneSignInRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
-import app.notesmcp.android.data.remote.dto.PurgeRequestDto
 import app.notesmcp.android.data.remote.dto.ReviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
@@ -55,10 +54,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** The server's read calls, one function per endpoint. Paths come from [Endpoints]. */
-/** What emptying the archive must send, so a stray call cannot empty it. */
-const val EMPTY_ARCHIVE_CONFIRM = "EMPTY ARCHIVE"
-
 class NotesApi(private val client: ApiClient) {
+    val archive = ArchiveApi(client)
+
     suspend fun health(): AppResult<HealthDto> =
         client.get(Endpoints.HEALTH, strategy = HealthDto.serializer(), authenticated = false)
 
@@ -184,20 +182,6 @@ class NotesApi(private val client: ApiClient) {
             put("order_by", "updated")
             put("order", "desc")
             put("limit", NOTES_LIST_PAGE.toString())
-            firstWithTotal(cursor)
-        }
-        return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
-    }
-
-    /** A page of archived items (the first with the total "Empty archive" names); the caller drops unarchived ones. */
-    suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
-        val query = buildMap {
-            put("include_archived", "true")
-            put("archived_only", "true")
-            put("compact", "true")
-            put("order_by", "updated")
-            put("order", "desc")
-            put("limit", ARCHIVE_PAGE.toString())
             firstWithTotal(cursor)
         }
         return client.get(Endpoints.FIND_ITEMS, query, ItemPageDto.serializer())
@@ -356,12 +340,6 @@ class NotesApi(private val client: ApiClient) {
                 ?: AppResult.Failure(AppError.BadResponse("the sync answer has no result for $name"))
         }
 
-    suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
-        postJson(Endpoints.ARCHIVE_PURGE, PurgeRequestDto.serializer(), PurgeRequestDto(ids))
-
-    suspend fun emptyArchive(): AppResult<Unit> =
-        client.delete(Endpoints.ARCHIVE, listOf("confirm" to EMPTY_ARCHIVE_CONFIRM), JsonElement.serializer()).map { }
-
     suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
 
     private suspend fun sync(request: SyncRequestDto): AppResult<SyncResultsDto> = client.post(
@@ -397,7 +375,6 @@ class NotesApi(private val client: ApiClient) {
         /** Overdue and coming tasks read for Upcoming, each; the web's Upcoming reads as many. */
         const val UPCOMING_PAGE = 500
         const val SEARCH_PAGE = 50
-        const val ARCHIVE_PAGE = 500
 
         /** Inbox tasks read per page, as the web's Inbox pages them. */
         const val INBOX_TASK_PAGE = 100
@@ -412,6 +389,6 @@ class NotesApi(private val client: ApiClient) {
 }
 
 /** The first page asks for the total; a later one names the cursor it continues from. */
-private fun MutableMap<String, String>.firstWithTotal(cursor: String?) {
+internal fun MutableMap<String, String>.firstWithTotal(cursor: String?) {
     if (cursor == null) put("with_total", "true") else put("cursor", cursor)
 }
