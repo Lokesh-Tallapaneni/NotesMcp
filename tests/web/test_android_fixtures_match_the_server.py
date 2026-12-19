@@ -262,6 +262,23 @@ def test_the_recorded_board_has_only_fields_the_server_still_sends(client: TestC
     assert not gone, "the server no longer sends: " + ", ".join(gone)
 
 
+def test_the_recorded_map_has_only_fields_the_server_still_sends(client: TestClient) -> None:
+    # The Map lists only items on a dependency edge, so it needs one to answer with nodes.
+    ids = [
+        client.post("/api/v1/items", json={"title": t, "is_task": True}, headers=H).json()["id"]
+        for t in ("Blocker", "Blocked")
+    ]
+    made = client.post(
+        "/api/v1/dependencies", json={"blocker_id": ids[0], "blocked_id": ids[1]}, headers=H
+    )
+    assert made.status_code in (200, 201), made.text[:200]
+    r = client.get("/api/ui/map", headers=H)
+    assert r.status_code == 200 and r.json()["nodes"], r.text[:200]
+    recorded = json.loads((FIXTURES / "map.json").read_text(encoding="utf-8"))
+    gone = _missing(recorded, r.json(), "map")
+    assert not gone, "the server no longer sends: " + ", ".join(gone)
+
+
 def test_the_recorded_project_figures_have_only_fields_the_server_still_sends(
     client: TestClient,
 ) -> None:

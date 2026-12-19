@@ -36,6 +36,7 @@ class SearchCreateOfferTest {
             }
         }
         rule.onNodeWithText("No matches").assertExists()
+        rule.onNodeWithText("Results").assertDoesNotExist()
         rule.onNodeWithText("Create task “Call Sam fri”").performClick()
         assertEquals(1, created)
     }

@@ -9,7 +9,7 @@ from veloce import TestClient
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
-COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "project_id"}
+COMPACT = {"id", "title", "status", "due_at", "days_overdue", "waiting_on", "project_id", "source"}
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:  # noqa: F811
@@ -73,7 +73,7 @@ def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # n
     assert data["view"] == "clusters" and data["total"] == 4 and data["threshold"] == 120
     assert "nodes" not in data
     pay = next(c for c in data["clusters"] if c["project_id"] == ids["pay"])
-    assert pay["path"] == "Eng / Payments" and pay["nodes"] == 3
+    assert pay["path"] == "Eng › Payments" and pay["nodes"] == 3  # noqa: RUF001
     assert pay["blocked"] == 2 and pay["open"] == 3
     loose = next(c for c in data["clusters"] if c["project_id"] is None)
     assert loose["name"] == "No project" and loose["nodes"] == 1 and loose["blocked"] == 1

@@ -273,6 +273,23 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a search hit keeps its due time so the row can say when it is due`() {
+        val hits = parse("search", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertEquals("2026-11-19T17:00:00+05:30", hits.first { it.title == "Load-test the ledger service" }.dueAt)
+        assertEquals(null, hits.first { it.title == "Payments architecture" }.dueAt)
+    }
+
+    @Test
+    fun `the map answer decodes into a graph with its blockers and sources`() {
+        // The Map's nodes are compact; a field the app needs but the server leaves out failed the whole page.
+        val graph = parse("map", GraphDto.serializer()).toGraph()
+        assertEquals(3, graph.nodes.size)
+        assertTrue(graph.nodes.all { it.source == "local" })
+        assertEquals(TaskStatus.WAITING, graph.nodes.first { it.title == "Plan the sprint" }.status)
+        assertEquals(2, graph.blocks.size)
+    }
+
+    @Test
     fun `a project holding only notes has no work, so insights leave it out`() {
         val stats = StatsDto(
             total = 4,

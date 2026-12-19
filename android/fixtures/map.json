@@ -1,0 +1,46 @@
+{
+  "view": "map",
+  "nodes": [
+    {
+      "id": "01MA7ZMCDQ9TR34V2RM06D34DH",
+      "title": "Write the release notes",
+      "status": "waiting",
+      "due_at": "2026-12-21T00:00:00+05:30",
+      "days_overdue": 0,
+      "waiting_on": 1,
+      "project_id": "01MA7ZMCD222EJ9DPMGE9ESFYW",
+      "source": "local"
+    },
+    {
+      "id": "01MA7ZMCEHF98T6FWFT8BXQM56",
+      "title": "Plan the sprint",
+      "status": "waiting",
+      "due_at": "2026-12-27T00:00:00+05:30",
+      "days_overdue": 0,
+      "waiting_on": 1,
+      "project_id": "01MA7ZMCD222EJ9DPMGE9ESFYW",
+      "source": "local"
+    },
+    {
+      "id": "01MA7ZMCF9PCFVJVV315PWQPAZ",
+      "title": "Fix the login bug",
+      "status": "open",
+      "due_at": "2026-12-20T00:00:00+05:30",
+      "days_overdue": 0,
+      "waiting_on": 0,
+      "project_id": "01MA7ZMCD5J9SY4F932KXGG0DS",
+      "source": "local"
+    }
+  ],
+  "blocks": [
+    [
+      "01MA7ZMCF9PCFVJVV315PWQPAZ",
+      "01MA7ZMCDQ9TR34V2RM06D34DH"
+    ],
+    [
+      "01MA7ZMCDQ9TR34V2RM06D34DH",
+      "01MA7ZMCEHF98T6FWFT8BXQM56"
+    ]
+  ],
+  "total": 3
+}

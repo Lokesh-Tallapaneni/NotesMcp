@@ -300,10 +300,12 @@ private fun LazyListScope.itemRows(
     onSuggest: (String) -> Unit,
     create: CreateOffer?
 ) {
-    item(key = "results-title") {
-        SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
-    }
-    if (shown.isEmpty()) {
+    // Nothing found is one empty state, never a "Results 0" heading above it.
+    if (shown.isNotEmpty()) {
+        item(key = "results-title") {
+            SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
+        }
+    } else {
         item(key = "none") {
             EmptyState(
                 stringResource(R.string.search_none),

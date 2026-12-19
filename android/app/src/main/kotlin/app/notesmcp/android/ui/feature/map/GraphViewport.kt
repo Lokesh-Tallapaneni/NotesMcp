@@ -79,7 +79,7 @@ class GraphViewState {
 @Composable
 fun rememberGraphViewState(): GraphViewState = remember { GraphViewState() }
 
-/** Zoom out, Zoom in and Fit, the web map's buttons, in a corner of the graph. */
+/** Zoom out, Zoom in and Fit, the web map's buttons, beside the List or Graph switch. */
 @Composable
 fun GraphZoomControls(state: GraphViewState, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors

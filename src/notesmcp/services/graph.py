@@ -142,7 +142,7 @@ async def map_clusters(agg: AggregatorService) -> MapClusters:
         {
             "project_id": pid,
             "name": str(projects[pid]["name"]) if pid in projects else "No project",
-            "path": project_path(pid, projects, " / ") if pid in projects else "No project",
+            "path": project_path(pid, projects) if pid in projects else "No project",
             **figures,
         }
         for pid, figures in groups.items()
@@ -176,6 +176,8 @@ async def _map_nodes(agg: AggregatorService) -> tuple[list[dict[str, Any]], list
                 "days_overdue": days_overdue(r, now),
                 "waiting_on": waiting,
                 "project_id": r["project_id"],
+                # Rows tag their source when two or more are enabled, as every other list does.
+                "source": r["source"],
             }
         )
     present = {n["id"] for n in nodes}

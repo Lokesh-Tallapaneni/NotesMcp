@@ -30,7 +30,9 @@ data class NoteSummary(
     /** Empty when the server does not send names (older servers) or the note has none. */
     val tags: List<String> = emptyList(),
     /** How people quote it: "#123", or its source's own number; null until the server says. */
-    val ref: String? = null
+    val ref: String? = null,
+    /** A task's due time, where the list sends one (search); its row then says when it is due. */
+    val dueAt: String? = null
 )
 
 /** Who made a change: a person (shown as "You"), an agent (by its key's label) or the server itself. */

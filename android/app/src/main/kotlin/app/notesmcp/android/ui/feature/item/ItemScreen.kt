@@ -63,6 +63,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.dueDetail
 import app.notesmcp.android.ui.common.isWebLink
 import app.notesmcp.android.ui.common.labelRes
 import app.notesmcp.android.ui.common.opLabel
@@ -419,7 +420,7 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
                 FieldRow(stringResource(R.string.item_project), name)
             }
         }
-        detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
+        detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dueDetail(it)) }
         detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
         detail.repeatLabel?.let { FieldRow(stringResource(R.string.repeat_title), it) }

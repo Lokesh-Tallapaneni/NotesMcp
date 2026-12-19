@@ -25,6 +25,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.format.ChangeSentence
 import app.notesmcp.android.domain.format.ChangeSentences
+import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -45,6 +46,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 @Composable
@@ -139,8 +141,20 @@ fun MutedText(text: String, modifier: Modifier = Modifier, inset: Dp = LocalRowI
 }
 
 @Composable
+private fun openTaskDue(note: NoteSummary): String? {
+    if (!note.isTask || note.done) return null
+    val dueAt = note.dueAt ?: return null
+    val words = rowWords()
+    val day = dueDay(dueAt, words.zone) ?: return null
+    val late = ChronoUnit.DAYS.between(day, words.today).toInt().coerceAtLeast(0)
+    return dueWords(late, dueAt, words)
+}
+
+@Composable
 fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val date = shortDate(note.updatedAt)
+    // An open task says when it is due, first and never cut, as task rows and the web's search do; else its edit date.
+    val due = openTaskDue(note)
+    val date = if (due != null) "" else shortDate(note.updatedAt)
     val status = when {
         !note.isTask -> ItemStatus.NOTE
         note.done -> ItemStatus.DONE
@@ -157,9 +171,10 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
             note.title,
             status,
             meta,
+            due = due,
             source = note.source,
             done = note.done,
-            speakable = (listOf(note.title, date, note.ref.orEmpty()) + meta).filter { it.isNotBlank() }
+            speakable = (listOf(note.title, due.orEmpty(), date, note.ref.orEmpty()) + meta).filter { it.isNotBlank() }
                 .joinToString(", "),
             // The id sits by the date, away from the tags it would otherwise read as.
             aside = listOfNotNull(note.ref, date.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { null },

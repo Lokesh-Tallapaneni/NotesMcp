@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.format.dueClock
 import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
@@ -16,6 +17,7 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 fun TaskStatus.toItemStatus(): ItemStatus = when (this) {
@@ -131,6 +133,19 @@ fun dayWords(day: LocalDate, words: RowWords): String {
         words.today.minusDays(1) -> res.getString(R.string.row_day_yesterday)
         else -> words.dayFormat.format(day)
     }
+}
+
+/**
+ * When a task is due, for its details: "Today" or "Fri 18 Dec" as rows and the web say it, with the time only when
+ * one was set ("Today, 4:00 PM"); a date without a time is stored as midnight and never reads "12:00 AM".
+ */
+@Composable
+fun dueDetail(dueAt: String): String {
+    val words = rowWords()
+    val day = dueDay(dueAt, words.zone) ?: return dateTime(dueAt)
+    val clock = dueClock(dueAt, words.zone) ?: return dayWords(day, words)
+    val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(currentLocale())
+    return "${dayWords(day, words)}, ${time.format(clock)}"
 }
 
 /** The same [RowWords] as a task row uses, for other rows that say when something is due. */

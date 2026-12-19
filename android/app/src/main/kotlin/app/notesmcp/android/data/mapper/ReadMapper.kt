@@ -92,7 +92,8 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     pinned = pinned,
     pinnedAt = pinnedAt,
     tags = tagNames.orEmpty(),
-    ref = ref
+    ref = ref,
+    dueAt = dueAt
 )
 
 fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
