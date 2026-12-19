@@ -29,7 +29,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import NotFoundError, ValidationError
-from tests.databases import make_cache
+from tests.databases import make_cache, make_sqlite_cache
 
 
 @pytest.fixture
@@ -83,6 +83,37 @@ async def test_recv_wakeup_returns_within_50ms_of_send(
     assert len(inbox) == 1
     # 50ms send delay + reasonable wake-up budget. 500ms total is generous.
     assert elapsed < 0.5, f"wake-up took {elapsed:.3f}s; expected < 0.5s"
+
+
+@pytest.mark.asyncio
+async def test_a_send_from_another_process_reaches_a_waiting_reader_by_the_next_look(
+    tmp_path,
+) -> None:
+    # A stdio session and the web server share the SQLite file but not their wake registries:
+    # the waiter does not hear the send, and finds it on its next look at the inbox.
+    shared = tmp_path / "shared.db"
+    web, stdio = make_sqlite_cache(shared), make_sqlite_cache(shared)
+    await web.open()
+    await web.migrate()
+    await stdio.open()
+    try:
+        await register(web, prefix="claude", display_name="C")
+        await register(web, prefix="codex", display_name="X")
+
+        async def _send_elsewhere() -> None:
+            await asyncio.sleep(0.05)
+            await send(stdio, WakeRegistry(), from_prefix="claude", to_prefix="codex", body="hi")
+
+        task = asyncio.create_task(_send_elsewhere())
+        t0 = time.monotonic()
+        inbox = await recv(web, WakeRegistry(), recipient_prefix="codex", wait_secs=10)
+        elapsed = time.monotonic() - t0
+        await task
+        assert [m.body for m in inbox] == ["hi"]
+        assert elapsed < messaging._REVOCATION_CHECK_SECS + 1.0, elapsed
+    finally:
+        await stdio.close()
+        await web.close()
 
 
 # 3 ---------------------------------------------------------------------------

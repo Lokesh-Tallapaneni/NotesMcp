@@ -41,6 +41,9 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
         ),
         "notesmcp.sources.todoist.client.SyncTokenRejected": SyncTokenRejected,
         "notesmcp.core.errors.AdapterError": lambda: e.AdapterError(backend="notion", message="x"),
+        "notesmcp.core.errors.DatabaseBusyError": lambda: e.DatabaseBusyError(
+            backend="sqlite", message="x"
+        ),
         "notesmcp.core.errors.AlreadyReviewedError": lambda: e.AlreadyReviewedError("done"),
         "notesmcp.core.errors.BlockedByDependenciesError": lambda: e.BlockedByDependenciesError(
             blocker_ids=("a", "b")

@@ -216,6 +216,21 @@ class AdapterError(NotesMCPError):
         return {"backend": self.backend}
 
 
+class DatabaseBusyError(AdapterError):
+    """Another process holds the database's write lock past the wait; the caller may retry.
+
+    On SQLite the web server and stdio MCP sessions share one file, so one long write can keep
+    another process waiting; on Postgres one server holds the database.
+    """
+
+    code: ClassVar[str] = "database_busy"
+    status: ClassVar[int] = 503
+    retry_after: ClassVar[int] = 2
+
+    def details(self) -> dict[str, Any]:
+        return {**super().details(), "retry_after": self.retry_after}
+
+
 class HeldByRuleError(NotesMCPError):
     """An agent's change was stopped by one of the owner's agent rules."""
 
@@ -456,6 +471,7 @@ __all__ = [
     "CredentialsLockedError",
     "CredentialsUnreadableError",
     "CycleError",
+    "DatabaseBusyError",
     "DuplicateAskError",
     "HeldByRuleError",
     "LocalCallerRequiredError",

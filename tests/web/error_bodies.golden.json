@@ -48,16 +48,6 @@
       "details": {}
     }
   },
-  "notesmcp.core.errors.DuplicateAskError": {
-    "status": 409,
-    "body": {
-      "code": "duplicate_ask",
-      "message": "duplicate_ask: you sent the same message to Reviewer 2 min ago; it was not sent again. Wait for the answer instead of repeating it.",
-      "details": {
-        "post_id": "01JF1POST00000000000000001"
-      }
-    }
-  },
   "notesmcp.core.errors.ConfirmRequiredError": {
     "status": 409,
     "body": {
@@ -109,6 +99,27 @@
       "code": "cycle_detected",
       "message": "loop",
       "details": {}
+    }
+  },
+  "notesmcp.core.errors.DatabaseBusyError": {
+    "status": 503,
+    "body": {
+      "code": "database_busy",
+      "message": "[sqlite] x",
+      "details": {
+        "backend": "sqlite",
+        "retry_after": 2
+      }
+    }
+  },
+  "notesmcp.core.errors.DuplicateAskError": {
+    "status": 409,
+    "body": {
+      "code": "duplicate_ask",
+      "message": "duplicate_ask: you sent the same message to Reviewer 2 min ago; it was not sent again. Wait for the answer instead of repeating it.",
+      "details": {
+        "post_id": "01JF1POST00000000000000001"
+      }
     }
   },
   "notesmcp.core.errors.HeldByRuleError": {
@@ -203,6 +214,16 @@
       }
     }
   },
+  "notesmcp.core.errors.RateLimitedError": {
+    "status": 429,
+    "body": {
+      "code": "rate_limited",
+      "message": "too many broadcasts; try again in 7 s",
+      "details": {
+        "retry_after": 7
+      }
+    }
+  },
   "notesmcp.core.errors.ReadOnlyError": {
     "status": 409,
     "body": {
@@ -268,16 +289,6 @@
       "details": {
         "item_id": "i1",
         "current_updated_at": "2026-01-01T00:00:00+00:00"
-      }
-    }
-  },
-  "notesmcp.core.errors.RateLimitedError": {
-    "status": 429,
-    "body": {
-      "code": "rate_limited",
-      "message": "too many broadcasts; try again in 7 s",
-      "details": {
-        "retry_after": 7
       }
     }
   },

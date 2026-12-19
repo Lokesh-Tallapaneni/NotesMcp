@@ -8,7 +8,13 @@ from __future__ import annotations
 
 import logging
 
-from notesmcp.core.errors import AdapterError, ConflictError, NotesMCPError, ValidationError
+from notesmcp.core.errors import (
+    AdapterError,
+    ConflictError,
+    DatabaseBusyError,
+    NotesMCPError,
+    ValidationError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +36,14 @@ def invalid(field: str, reason: str, raw: str, *, backend: str) -> NotesMCPError
     return ValidationError(field=field, reason=reason)
 
 
+BUSY = "The database is busy with another NotesMCP process; try again in a moment."
+
+
+def busy(raw: str, *, backend: str) -> NotesMCPError:
+    logger.warning("storage_busy", extra={"backend": backend, "detail": raw})
+    return DatabaseBusyError(backend=backend, message=BUSY, driver_detail=raw)
+
+
 def store_failed(raw: str, *, backend: str) -> NotesMCPError:
     logger.error("storage_failed", extra={"backend": backend, "detail": raw})
     return AdapterError(backend=backend, message=STORE_FAILED, driver_detail=raw)
@@ -40,12 +54,14 @@ def _log_refused(raw: str, *, backend: str) -> None:
 
 
 __all__ = [
+    "BUSY",
     "DUPLICATE",
     "MISSING_REFERENCE",
     "NOT_ALLOWED",
     "NOT_VALID",
     "REQUIRED",
     "STORE_FAILED",
+    "busy",
     "duplicate",
     "invalid",
     "store_failed",

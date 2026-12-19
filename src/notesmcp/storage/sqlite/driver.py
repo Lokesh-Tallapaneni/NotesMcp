@@ -110,9 +110,11 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         not_open_message: str = "database not opened",
         on_connect: Callable[[aiosqlite.Connection], Awaitable[None]] | None = None,
         keep_migration_backups: int = 3,
+        busy_timeout_ms: int = 5000,
     ) -> None:
         super().__init__(label=label, not_open_message=not_open_message)
         self.path = path
+        self._busy_timeout_ms = busy_timeout_ms
         self._on_connect = on_connect
         self._keep_migration_backups = keep_migration_backups
         self._background: FileLock | None = None
@@ -165,9 +167,9 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.execute("PRAGMA synchronous=NORMAL")
-        # The web app, background sync and MCP callers share the file: wait up to 5 s for a
-        # lock instead of failing at once with SQLITE_BUSY.
-        await conn.execute("PRAGMA busy_timeout=5000")
+        # The web app, background sync and stdio MCP sessions share the file: wait for a lock
+        # (5 s by default) before answering DatabaseBusyError instead of failing at once.
+        await conn.execute(f"PRAGMA busy_timeout={int(self._busy_timeout_ms)}")
         await register_functions(conn)
         if self._on_connect is not None:
             await self._on_connect(conn)

@@ -96,3 +96,14 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 | `MAX_RECORD_CHANGES` | Changes kept in one record's History | 200 changes |
 
 **File types.** Uploads are accepted as any type; the type is decided from the file's own bytes, not its name or the type the client claims. PNG, JPEG, GIF, WebP and PDF can be shown inline; SVG is deliberately never shown inline; everything else is a download. File names are reduced to a plain name (no folders, no control characters, at most 120 characters).
+
+## 5. How many processes may use one database
+
+- **Postgres: one server.** The server takes an advisory lock on the database; a second `notesmcp --web` on the same database refuses to start. Stdio MCP sessions cannot use Postgres on Windows (run them through `--web` with `--mcp-bridge`).
+- **SQLite: one `--web` server, plus any stdio MCP sessions on the same file.** They share the data but not their in-memory state:
+  - Timed syncs and scheduled jobs run in one process only (the lock file `<db>.background.lock`); when that process ends, another takes over on its next tick.
+  - A message sent from another process is found by a waiting reader on its next look at the inbox, within 2 s (an agent run by this server: within 5 s), rather than at once.
+  - A write waits up to 5 s while another process holds the write lock. After that it is refused with `503 database_busy` and a `Retry-After` header; nothing is half written, so the caller can simply try again.
+- To run more than one server against the same data, there is no supported setup yet: use one server and connect every client to it.
+
+Pinned by `tests/storage/test_sqlite_busy.py`, `tests/web/test_database_busy_shape.py` and `tests/agents/test_messaging.py`.
