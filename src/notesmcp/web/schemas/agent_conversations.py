@@ -100,6 +100,12 @@ class AgentGroupsResponse(PageFields):
     items: list[AgentGroupResponse]
 
 
+class AgentGroupCreatedResponse(WireModel):
+    group: AgentGroupResponse
+    # The group's first conversation, which the person lands in.
+    chat: AgentChatResponse
+
+
 class AgentNewConversationResponse(WireModel):
     chat: AgentChatResponse
     # Members that start fresh although remembering was asked.

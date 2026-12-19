@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import Annotated
+from urllib.parse import quote
 
 from veloce import APIRouter, Body, Query, Request
 
 from notesmcp.agent_sessions import conversation_limits
 from notesmcp.agent_sessions.usage import usage_payload
 from notesmcp.core.models import require_text
+from notesmcp.core.paths import API_PREFIX
 from notesmcp.services import agent_chat_views as chat_views
 from notesmcp.services import agent_chats as chat_service
 from notesmcp.services import agent_conversation_views as views
@@ -31,6 +33,7 @@ from notesmcp.web.deps import (
 from notesmcp.web.schemas import (
     AgentChatResponse,
     AgentConversationLimitsResponse,
+    AgentGroupCreatedResponse,
     AgentGroupPageResponse,
     AgentGroupResponse,
     AgentGroupsResponse,
@@ -76,16 +79,18 @@ async def agent_groups_create(
     name: Annotated[str, Body(embed=True)],
     members: Annotated[list[str], Body(embed=True)],
     mode: Annotated[str, Body("approve", embed=True)] = "approve",
-) -> AgentChatResponse:
-    """Make a group of agents; answers its first conversation, Approve each unless told."""
+) -> AgentGroupCreatedResponse:
+    """Make a group of agents, Approve each unless told; answers it and its first conversation."""
     require_text(name, "name")
     cache, _wake = get_cache_and_wake(request)
     chat = await chat_service.create_group(
         cache, name=name, members=members, mode=mode, publish_event=get_event_publisher(request)
     )
-    answer_created()
-    return AgentChatResponse.model_validate(
-        asdict(await chat_views.get_chat_summary(cache, chat.id))
+    group = await service.get_chat_group(cache, chat.id)
+    summary = await chat_views.get_chat_summary(cache, chat.id)
+    answer_created(f"{API_PREFIX}/agent-groups/{quote(group.id, safe='')}")
+    return AgentGroupCreatedResponse(
+        group=_group(group), chat=AgentChatResponse.model_validate(asdict(summary))
     )
 
 

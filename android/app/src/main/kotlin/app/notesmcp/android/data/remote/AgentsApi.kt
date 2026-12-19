@@ -6,7 +6,6 @@ import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.AgentChatAskAnswerRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatBodyRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatDeclineRequestDto
-import app.notesmcp.android.data.remote.dto.AgentChatDto
 import app.notesmcp.android.data.remote.dto.AgentChatIdsRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatListDto
 import app.notesmcp.android.data.remote.dto.AgentChatPostDto
@@ -17,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.AgentChatUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentChatViewDto
 import app.notesmcp.android.data.remote.dto.AgentConversationLimitsDto
 import app.notesmcp.android.data.remote.dto.AgentGroupCreateRequestDto
+import app.notesmcp.android.data.remote.dto.AgentGroupCreatedDto
 import app.notesmcp.android.data.remote.dto.AgentGroupPageDto
 import app.notesmcp.android.data.remote.dto.AgentGroupUpdateRequestDto
 import app.notesmcp.android.data.remote.dto.AgentGroupsViewDto
@@ -80,11 +80,11 @@ class AgentsApi(private val client: ApiClient) {
         strategy = AgentChatViewDto.serializer()
     )
 
-    /** A group of agents; the answer is its first conversation. */
-    suspend fun createGroup(request: AgentGroupCreateRequestDto): AppResult<AgentChatDto> = client.post(
+    /** A group of agents; the answer is the group and its first conversation. */
+    suspend fun createGroup(request: AgentGroupCreateRequestDto): AppResult<AgentGroupCreatedDto> = client.post(
         Endpoints.AGENT_GROUPS,
         encode(AgentGroupCreateRequestDto.serializer(), request),
-        strategy = AgentChatDto.serializer()
+        strategy = AgentGroupCreatedDto.serializer()
     )
 
     suspend fun updateGroup(groupId: String, request: AgentGroupUpdateRequestDto): AppResult<Unit> = client.patch(

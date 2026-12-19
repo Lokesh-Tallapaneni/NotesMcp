@@ -335,7 +335,7 @@ async def test_mention_suggestions_and_only_tagged_agent_answers(live: Live) -> 
             "names": names,
             "picked": picked,
             "answers": chat.locator(".ac-agent .ac-meta b").all_inner_texts(),
-            "sent_to": _sent_to(page, live, made.json()["id"]),
+            "sent_to": _sent_to(page, live, made.json()["chat"]["id"]),
             "planner": planner["key_prefix"],
             "tag": chat.locator(".ac-mine .ac-at").first.inner_text(),
         }
@@ -377,7 +377,7 @@ async def test_an_agent_picked_from_the_menu_gets_it_after_a_rename(live: Live) 
         live.call(rename)
         box.press("Enter")
         expect(chat.locator(".ac-agent", has_text="re:")).to_have_count(1)
-        sent_to = _sent_to(page, live, made.json()["id"])
+        sent_to = _sent_to(page, live, made.json()["chat"]["id"])
         return {"sent_to": sent_to, "planner": planner["key_prefix"]}
 
     out = await _browse(live, WIDE, run)

@@ -250,8 +250,12 @@ def test_the_recorded_agent_answers_have_only_fields_the_server_still_sends(
     agent_id = agents.agent("nmcp_plan", "Planner", managed=True)
     posted = agents.post("direct:nmcp_plan", "hello")
     c = agents.client
+    group = {"name": "Launch", "members": ["nmcp_plan"]}
+    made = c.post(f"{V1}/agent-groups", json=group, headers=H)
+    assert made.status_code == 201, made.text[:200]
     live = {
         "agent_chat_post": posted,
+        "agent_group_created": made.json(),
         "agent_chat_view": agents.view("direct:nmcp_plan"),
         "agent_chats_list": c.get(f"{UI}/agent-chats/list", headers=H).json(),
         "agent_page": c.get(f"{UI}/agents/{agent_id}/view", headers=H).json(),

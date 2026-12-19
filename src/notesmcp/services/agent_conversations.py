@@ -46,6 +46,14 @@ def _view(group: StoredGroup) -> GroupView:
     )
 
 
+async def get_chat_group(cache: UnifiedCache, chat_id: str) -> GroupView:
+    """The group a conversation belongs to."""
+    group_id = await cache.get_chat_group(chat_id)
+    if group_id is None:
+        raise NotFoundError(f"conversation {chat_id} is not in a group")
+    return _view(await _group(cache, group_id))
+
+
 async def list_groups(cache: UnifiedCache, *, archived: bool = False) -> list[GroupView]:
     """Every group of agents (or the archived ones), by name."""
     groups = await cache.list_agent_groups(archived=archived)

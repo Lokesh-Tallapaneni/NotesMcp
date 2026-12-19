@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 import pytest
 
@@ -25,7 +26,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
 def _group(server: Server, name: str, members: list[str], mode: str = "auto") -> str:
     r = server.client.post(GROUPS, json={"name": name, "members": members, "mode": mode}, headers=H)
     assert r.status_code == 201, r.text
-    return str(r.json()["group_id"])
+    return str(r.json()["group"]["id"])
 
 
 def test_a_new_group_opens_its_first_conversation_and_lists_it(server: Server) -> None:
@@ -34,8 +35,16 @@ def test_a_new_group_opens_its_first_conversation_and_lists_it(server: Server) -
     made = server.client.post(
         GROUPS, json={"name": "Team", "members": ["nmcp_amy", "nmcp_bo"]}, headers=H
     )
-    chat = made.json()
+    where = "/api/v1/agent-groups/" + quote(made.json()["group"]["id"], safe="")
+    assert made.headers["Location"] == where
+    group, chat = made.json()["group"], made.json()["chat"]
+    assert (group["name"], group["mode"], group["members"]) == (
+        "Team",
+        "approve",
+        ["nmcp_amy", "nmcp_bo"],
+    )
     assert (chat["title"], chat["kind"], chat["mode"]) == ("Team", "group", "approve")
+    assert chat["group_id"] == group["id"]
     groups = server.client.get(f"{UIV}/agent-groups/view", headers=H).json()
     [row] = groups["groups"]
     assert (row["id"], row["name"], row["conversations"]) == (chat["group_id"], "Team", 1)

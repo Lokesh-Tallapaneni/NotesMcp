@@ -179,7 +179,7 @@ def test_posting_starts_the_stopped_agents_it_goes_to(server: Server) -> None:
         GROUPS, json={"name": "Team", "members": ["nmcp_plan", "nmcp_build"]}, headers=H
     )
     assert group.status_code == 201, group.text
-    server.post(group.json()["id"], "Hii")
+    server.post(group.json()["chat"]["id"], "Hii")
     assert server.sup.started == [stopped]
 
 
@@ -366,7 +366,7 @@ def test_pause_by_you_holds_the_chat_and_says_so(server: Server) -> None:
     server.agent("nmcp_zed", "Reviewer")
     launch = {"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"], "mode": "auto"}
     made = server.client.post(GROUPS, json=launch, headers=H)
-    chat = made.json()["id"]
+    chat = made.json()["chat"]["id"]
     r = server.client.patch(f"{P}/{chat}", json={"paused": True}, headers=H)
     assert r.status_code == 200, r.text
     assert (r.json()["paused"], r.json()["paused_by_you"]) == (True, True)
@@ -390,7 +390,7 @@ def test_group_chat_create_and_post_to_a_tagged_member(server: Server) -> None:
         GROUPS, json={"name": "Launch", "members": ["nmcp_amy", "nmcp_zed"]}, headers=H
     )
     assert r.status_code == 201, r.text
-    chat = r.json()
+    chat = r.json()["chat"]
     assert (chat["kind"], chat["mode"], chat["title"]) == ("group", "approve", "Launch")
     posted = server.post(chat["id"], "@Reviewer look")
     assert [x["prefix"] for x in posted["recipients"]] == ["nmcp_zed"]
@@ -446,7 +446,7 @@ def test_an_archived_group_refuses_posts_until_restored(server: Server) -> None:
     server.agent("nmcp_amy", "Builder")
     old = {"name": "Old", "members": ["nmcp_amy"]}
     made = server.client.post(GROUPS, json=old, headers=H).json()
-    chat = made["id"]
+    chat = made["chat"]["id"]
     assert server.client.patch(f"{P}/{chat}", json={"archived": True}, headers=H).json()["archived"]
     assert [
         c["id"] for c in server.client.get(f"{P}?archived=true", headers=H).json()["items"]
@@ -468,7 +468,7 @@ def test_a_refused_change_leaves_the_chat_as_it_was(server: Server, bad: dict[st
     server.agent("nmcp_amy", "Builder")
     chat = server.client.post(
         GROUPS, json={"name": "Old", "members": ["nmcp_amy"]}, headers=H
-    ).json()["id"]
+    ).json()["chat"]["id"]
     r = server.client.patch(f"{P}/{chat}", json={"name": "New", "archived": True, **bad}, headers=H)
     assert r.status_code == 422, r.text
     after = server.client.get(f"{P}/{chat}", headers=H).json()
@@ -719,7 +719,7 @@ def test_search_inside_one_chat_and_a_long_post_gives_a_snippet(server: Server) 
 def _group(server: Server, name: str, members: list[str]) -> dict[str, Any]:
     r = server.client.post(GROUPS, json={"name": name, "members": members}, headers=H)
     assert r.status_code == 201, r.text
-    return dict(r.json())
+    return dict(r.json()["chat"])
 
 
 def _search(server: Server, q: str, within: str) -> list[str]:

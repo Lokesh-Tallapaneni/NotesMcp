@@ -301,7 +301,7 @@ async def test_a_message_nobody_takes_says_how_long_it_has_waited(live: Live) ->
         )
         assert group.status == 201, group.text()
         paused = page.request.patch(
-            f"{live.base_url}/api/v1/agent-chats/{group.json()['id']}",
+            f"{live.base_url}/api/v1/agent-chats/{group.json()['chat']['id']}",
             data={"paused": True},
             headers=H,
         )

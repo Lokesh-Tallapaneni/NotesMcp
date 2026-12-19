@@ -92,6 +92,10 @@ data class AgentNewConversationRequestDto(val title: String? = null, val start: 
 @Serializable
 data class AgentGroupCreateRequestDto(val name: String, val members: List<String>, val mode: String)
 
+/** A new group and its first conversation; the app opens the conversation. */
+@Serializable
+data class AgentGroupCreatedDto(val chat: AgentChatDto)
+
 /** A change to a group; only the fields set are sent. */
 @Serializable
 data class AgentGroupUpdateRequestDto(val archived: Boolean? = null)

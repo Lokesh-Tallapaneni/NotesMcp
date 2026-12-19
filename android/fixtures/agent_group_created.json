@@ -1,0 +1,45 @@
+{
+  "group": {
+    "id": "01JF0GROUPLAUNCH0000000000",
+    "name": "Launch",
+    "mode": "approve",
+    "archived": false,
+    "members": [
+      "0W2UFm9F",
+      "s5XyitYJ"
+    ]
+  },
+  "chat": {
+    "id": "group:01JF0GROUPLAUNCH0000000000:01JF0CHATLAUNCH00000000000",
+    "kind": "group",
+    "title": "Launch",
+    "mode": "approve",
+    "paused": false,
+    "archived": false,
+    "members": [
+      {
+        "prefix": "0W2UFm9F",
+        "name": "Builder",
+        "agent_id": "01JF0AGENTBUILDER000000000",
+        "state": "idle",
+        "state_text": null,
+        "workdir": "C:/work/launch"
+      },
+      {
+        "prefix": "s5XyitYJ",
+        "name": "Reviewer",
+        "agent_id": null,
+        "state": null,
+        "state_text": null,
+        "workdir": null
+      }
+    ],
+    "last_activity_at": null,
+    "preview": null,
+    "preview_author": null,
+    "waiting": 0,
+    "unread": false,
+    "paused_by_you": false,
+    "group_id": "01JF0GROUPLAUNCH0000000000"
+  }
+}

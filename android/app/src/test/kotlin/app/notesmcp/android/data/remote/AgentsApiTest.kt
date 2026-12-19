@@ -3,6 +3,7 @@ package app.notesmcp.android.data.remote
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.AgentGroupCreateRequestDto
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -57,6 +58,16 @@ class AgentsApiTest {
         val result = (api.chats() as AppResult.Success).value
         assertEquals(false, result.allowed)
         assertTrue(result.recent.isEmpty() && result.older.isEmpty())
+    }
+
+    @Test
+    fun `a new group answers with its first conversation`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(201).setBody(Fixtures.load("agent_group_created")))
+        val request = AgentGroupCreateRequestDto("Launch", listOf("0W2UFm9F", "s5XyitYJ"), "approve")
+        val made = (api.createGroup(request) as AppResult.Success).value
+        assertEquals("group", made.chat.kind)
+        assertEquals("Launch", made.chat.title)
+        assertEquals("/api/v1/agent-groups", server.takeRequest().requestUrl!!.encodedPath)
     }
 
     @Test

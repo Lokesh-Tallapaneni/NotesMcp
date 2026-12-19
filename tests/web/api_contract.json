@@ -1508,6 +1508,11 @@
    "body": [],
    "response": []
   },
+  "GET /settings/next-steps": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
   "GET /settings/security": {
    "params": [],
    "body": [],
@@ -1519,11 +1524,6 @@
    "response": []
   },
   "GET /settings/security/master-key": {
-   "params": [],
-   "body": [],
-   "response": []
-  },
-  "GET /settings/setup": {
    "params": [],
    "body": [],
    "response": []
@@ -2035,22 +2035,8 @@
     "name*"
    ],
    "response": [
-    "archived",
-    "asking",
-    "group_id",
-    "id",
-    "kind",
-    "last_activity_at",
-    "members",
-    "mode",
-    "paused",
-    "paused_by_you",
-    "preview",
-    "preview_author",
-    "title",
-    "unread",
-    "unread_answer",
-    "waiting"
+    "chat",
+    "group"
    ]
   },
   "POST /api/v1/agent-groups/{group_id}/conversations": {

@@ -44,6 +44,7 @@ from notesmcp.web.schemas.agent_chats import (
 from notesmcp.web.schemas.agent_conversations import (
     AgentConversationLimitsResponse,
     AgentConversationRowResponse,
+    AgentGroupCreatedResponse,
     AgentGroupPageResponse,
     AgentGroupResponse,
     AgentGroupRowResponse,
@@ -318,6 +319,7 @@ __all__ = [
     "AgentContextResponse",
     "AgentConversationLimitsResponse",
     "AgentConversationRowResponse",
+    "AgentGroupCreatedResponse",
     "AgentGroupPageResponse",
     "AgentGroupResponse",
     "AgentGroupRowResponse",

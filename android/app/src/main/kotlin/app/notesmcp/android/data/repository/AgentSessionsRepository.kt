@@ -191,7 +191,7 @@ class AgentSessionsRepository(
 
     /** A group of [members] (agents' key prefixes); the answer is its first conversation, opened at once. */
     suspend fun createGroup(name: String, members: List<String>, mode: ChatMode): AppResult<Chat> =
-        api.createGroup(AgentGroupCreateRequestDto(name, members, mode.name.lowercase())).map { it.toChat() }
+        api.createGroup(AgentGroupCreateRequestDto(name, members, mode.name.lowercase())).map { it.chat.toChat() }
 
     /** The agents this server runs, each with its conversations counted, saved to draw offline. */
     fun agentsView(): Resource<AgentsView> = DispatchedResource(

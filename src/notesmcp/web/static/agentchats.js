@@ -757,7 +757,8 @@
       var err = document.getElementById("ac-new-err");
       if (!picked.length) { err.textContent = "Pick at least one agent."; return; }
       go.disabled = true;
-      NM.server.agentGroups.create({ name: form.elements.name.value.trim(), members: picked, mode: mode }).then(function (chat) {
+      NM.server.agentGroups.create({ name: form.elements.name.value.trim(), members: picked, mode: mode }).then(function (made) {
+        var chat = made.chat;
         newDialog.close();
         NM.toast("Started: " + chat.title);
         return loadList().then(function () { open(chat.id); });
