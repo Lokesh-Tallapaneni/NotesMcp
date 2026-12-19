@@ -181,11 +181,24 @@
     remember: ["Remembering the last one", "Starts with a copy of it; that conversation stays as it is."]
   };
 
+  /* A refreshed newest page joined to the older posts already shown, so reading back survives a live refresh. When the
+     newest page no longer reaches what is shown (more than a page arrived), the fresh page alone is right. */
+  function keepEarlier(before, fresh) {
+    if (!before || !before.posts.length || !fresh.posts.length) return fresh;
+    var first = fresh.posts[0].id, at = before.posts.map(function (p) { return p.id; }).indexOf(first);
+    if (at <= 0) return fresh;
+    var joined = Object.assign({}, fresh);
+    joined.posts = before.posts.slice(0, at).concat(fresh.posts);
+    joined.next_cursor = before.next_cursor;
+    return joined;
+  }
+
   NM.agentChatWords = {
     MARK: MARK, HOP_LIMIT: HOP_LIMIT, MODE_WORDS: MODE_WORDS, hasTag: hasTag, statusLine: statusLine, noAnswer: noAnswer,
     worstStatus: worstStatus, folderName: folderName, previewText: previewText, switchQuestion: switchQuestion,
     waitingText: waitingText, clock: clock, when: when, chipColours: chipColours, nameChip: nameChip, between: between,
     bodyHtml: bodyHtml, roleHtml: roleHtml, stepHtml: stepHtml, stepsHtml: stepsHtml, stepCount: stepCount, stepsLine: stepsLine,
-    usageText: usageText, conversationsLine: conversationsLine, WAITS_FOR_ROOM: WAITS_FOR_ROOM, NEW_CONVERSATION: NEW_CONVERSATION
+    usageText: usageText, conversationsLine: conversationsLine, WAITS_FOR_ROOM: WAITS_FOR_ROOM, NEW_CONVERSATION: NEW_CONVERSATION,
+    keepEarlier: keepEarlier
   };
 })();

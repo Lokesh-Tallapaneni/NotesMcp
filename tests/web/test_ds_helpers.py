@@ -2089,3 +2089,38 @@ def test_the_count_line_gives_way_to_a_fuller_line_from_the_same_render() -> Non
         ".then(function () { return heard; }); })()"
     )
     assert heard == ["March 2027. 4 tasks", "5 tasks"]
+
+
+def _posts(*ids: str) -> str:
+    return "[" + ",".join(f"{{id:'{i}'}}" for i in ids) + "]"
+
+
+@pytest.mark.parametrize(
+    ("before", "fresh", "kept"),
+    [
+        # Two earlier pages read back, one new post: the earlier ones stay above the fresh page.
+        (_posts("a", "b", "c", "d"), _posts("c", "d", "e"), ["a", "b", "c", "d", "e"]),
+        # More arrived than a page: the fresh page no longer reaches what was shown, so it stands alone.
+        (_posts("a", "b"), _posts("x", "y"), ["x", "y"]),
+        # Nothing was read back: the fresh page as it is.
+        (_posts("c", "d"), _posts("c", "d", "e"), ["c", "d", "e"]),
+    ],
+    ids=["keeps-earlier", "gap", "nothing-earlier"],
+)
+def test_a_chat_refresh_keeps_the_messages_read_back(
+    before: str, fresh: str, kept: list[str]
+) -> None:
+    out = run_ds(
+        f"(function () {{ var v = NM.agentChatWords.keepEarlier({{posts: {before}, next_cursor: 'old'}},"
+        f" {{posts: {fresh}, next_cursor: 'new', chat: {{id: 'c1'}}}});"
+        " return [v.posts.map(function (p) { return p.id; }), v.next_cursor, v.chat.id]; })()",
+        extra=("agentchatwords.js",),
+    )
+    cursor = "old" if kept[0] == "a" else "new"
+    assert out == [kept, cursor, "c1"]
+
+
+def test_a_chat_refresh_keeps_opened_step_lists() -> None:
+    js = (DS.parent / "agentchats.js").read_text(encoding="utf-8")
+    assert "view = NM.agentChatWords.keepEarlier(before, v);" in js
+    assert 'querySelectorAll("[data-ac-steps][open]")' in js

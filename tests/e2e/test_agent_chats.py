@@ -569,6 +569,53 @@ async def test_scrolled_up_new_message_shows_pill_and_page_does_not_move(live: L
     assert out["at_end"] is True
 
 
+async def test_messages_read_back_stay_when_a_new_one_arrives(live: Live) -> None:
+    live.scripts["planner"] = Script(behaviour=lambda text, n: f"re:{n}")
+
+    def run(page: Any) -> dict[str, Any]:
+        agent = _agent(page, live, "Planner")
+        chat_id = "direct:" + agent["key_prefix"]
+        for n in range(1, 61):
+            sent = page.request.post(
+                f"{live.base_url}/api/v1/agent-chats/{chat_id}/posts",
+                data={"body": f"ask {n}"},
+                headers=H,
+            )
+            assert sent.status == 201, sent.text()
+        page.goto(f"{live.base_url}/agents")
+        chat = _open_chat(page, "Planner")
+        expect(chat.locator(".ac-mine", has_text="ask 60")).to_be_visible(timeout=20000)
+        # Read back to the first message, a page at a time.
+        first = chat.locator(".ac-mine", has_text=re.compile(r"ask 1(?!\d)")).first
+        for _ in range(4):
+            if first.count():
+                break
+            chat.locator("[data-ac-older]").click()
+            page.wait_for_timeout(400)
+        expect(first).to_be_attached()
+        shown = chat.locator(".ac-post").count()
+        chat.locator(".ac-log").evaluate("el => { el.scrollTop = 0; }")
+        page.request.post(
+            f"{live.base_url}/api/v1/agent-chats/{chat_id}/posts",
+            data={"body": "ask 61"},
+            headers=H,
+        )
+        expect(chat.locator("[data-ac-pill]")).to_be_visible()
+        return {
+            "shown_before": shown,
+            "shown_after": chat.locator(".ac-post").count(),
+            "first_kept": first.count(),
+            "top": chat.locator(".ac-log").evaluate("el => el.scrollTop"),
+        }
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    assert out["shown_before"] > 50, out
+    # The earlier page stays, the new message is added, and the reader is not moved.
+    assert out["first_kept"] == 1 and out["shown_after"] > out["shown_before"], out
+    assert out["top"] == 0, out
+
+
 async def test_phone_width_list_then_chat_with_back(live: Live) -> None:
     def run(page: Any) -> dict[str, Any]:
         _agent(page, live, "Planner")

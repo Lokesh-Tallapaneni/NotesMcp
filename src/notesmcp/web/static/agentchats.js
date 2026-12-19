@@ -258,7 +258,7 @@
       return NM.server.agentChats.view(id).then(function (v) {
         if (id !== openId) return;
         var before = view;
-        view = v;
+        view = NM.agentChatWords.keepEarlier(before, v);
         settleProgress(v.progress, asked);
         if (paintedId !== id) paintChat(); else repaint(before, first);
         markRead();
@@ -366,9 +366,17 @@
       var known = {};
       (before ? before.posts : []).forEach(function (p) { known[p.id] = true; });
       var added = before ? view.posts.filter(function (p) { return !known[p.id] && !p.mine; }).length : 0;
-      var top = log.scrollTop;
+      var top = log.scrollTop, opened = {};
+      // An opened "n steps" list stays open, with the steps it already loaded.
+      log.querySelectorAll("[data-ac-steps][open]").forEach(function (d) { opened[d.getAttribute("data-ac-steps")] = d.dataset.loaded ? d.querySelector("ol").innerHTML : null; });
       log.innerHTML = (view.next_cursor ? '<button type="button" class="btn quiet ac-older-posts" data-ac-older>Earlier messages</button>' : "") +
         (view.posts.length ? view.posts.map(postHtml).join("") : '<p class="meta ac-start">' + NM.esc(startText()) + "</p>") + progressHtml();
+      Object.keys(opened).forEach(function (id) {
+        var d = log.querySelector('[data-ac-steps="' + CSS.escape(id) + '"]');
+        if (!d) return;
+        if (opened[id] !== null) { d.dataset.loaded = "1"; d.querySelector("ol").innerHTML = opened[id]; }
+        d.open = true;
+      });
       NM.codeCopy(log);
       if (atEnd) log.scrollTop = log.scrollHeight;
       else { log.scrollTop = top; unseen += added; }

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** in an agent chat, messages loaded with Earlier messages (or by opening an old search hit) and opened step lists stay put while agents keep posting. A live refresh used to drop back to the newest 50 and close every step list.
 - **Fixed:** the Connect wizard no longer empties its sign-in form when the page refreshes itself (a timer tick, a server change, or coming back to the tab after fetching a token elsewhere).
 - **Fixed:** screen readers no longer read a whole list, note, month grid or chip row again on every render. Those containers are not live regions any more; one hidden status line (`NM.announce`) says the page's count after a load ("3 open · 0 done"), the month on an Upcoming step, and the chips a capture read, after a short pause and never twice.
 - **Changed:** the Inbox's Someday is now Snooze 3 months (`S`), with the toast "Snoozed until <day>: <title>". It always stored a 91-day snooze, which the phone showed as "snoozed until" a date in March. The MCP instructions now map the screen words to the API ones (Keep and Undo in Review; plan, due and snooze).
