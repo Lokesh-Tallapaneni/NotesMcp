@@ -15,6 +15,7 @@ import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.combineResources
+import app.notesmcp.android.data.repository.combineWith
 import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.agentChatFactory
@@ -49,6 +50,7 @@ import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ListStepper
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.serverDays
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.inbox.InboxTasksRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
@@ -310,8 +312,10 @@ internal fun TopLevelScreen(
 ) {
     val openItem: (String) -> Unit = { onOpen(DetailRoute.Item(it)) }
     val reads = container.readRepository
-    val serverToday =
+    val days = remember(account.serverTimezone) { serverDays(container.clock, account.serverTimezone) }
+    val serverToday by days.collectAsStateWithLifecycle(
         remember(account.serverTimezone) { ServerDay.today(container.clock.now(), account.serverTimezone) }
+    )
     when (destination) {
         Destination.TODAY -> {
             val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
@@ -411,13 +415,16 @@ internal fun TopLevelScreen(
                 scope,
                 container,
                 combineResources(reads.datedTasks(), container.sync.tasks.asResource()) { dated, saved ->
-                    UpcomingGroups.group(
-                        UpcomingGroups.withLocal(dated.tasks, saved),
-                        serverToday,
-                        ServerDay.zoneOf(account.serverTimezone),
-                        dated.overdueMore
-                    )
+                    dated to saved
                 }
+                    .combineWith(days) { (dated, saved), today ->
+                        UpcomingGroups.group(
+                            UpcomingGroups.withLocal(dated.tasks, saved),
+                            today,
+                            ServerDay.zoneOf(account.serverTimezone),
+                            dated.overdueMore
+                        )
+                    }
             ),
             openItem,
             selecting = rememberTaskSelecting(container, scope)

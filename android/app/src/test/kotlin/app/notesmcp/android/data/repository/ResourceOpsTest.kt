@@ -29,6 +29,24 @@ class ResourceOpsTest {
     private val late = Instant.parse("2026-11-13T12:00:00Z")
 
     @Test
+    fun `combineWith redraws when the flow changes and keeps the resource's age`() = runTest {
+        val day = MutableStateFlow(1)
+        val joined = FakeResource(Cached("tasks", early)).combineWith(day) { value, d -> "$value on $d" }
+        assertEquals(Cached("tasks on 1", early), joined.observe().first())
+        day.value = 2
+        assertEquals(Cached("tasks on 2", early), joined.observe().first())
+    }
+
+    @Test
+    fun `combineWith has no data before the resource does and refreshes the resource`() = runTest {
+        val source = FakeResource<String>()
+        val joined = source.combineWith(MutableStateFlow(1)) { value, d -> "$value$d" }
+        assertNull(joined.observe().first())
+        joined.refresh()
+        assertEquals(1, source.refreshes)
+    }
+
+    @Test
     fun `mapValue transforms the value and keeps the time`() = runTest {
         val mapped = FakeResource(Cached(2, early)).mapValue { it * 10 }
         assertEquals(Cached(20, early), mapped.observe().first())

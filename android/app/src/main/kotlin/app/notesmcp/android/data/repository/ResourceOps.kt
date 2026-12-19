@@ -45,6 +45,15 @@ fun <A, B, C, D> combineResources(
     override suspend fun refresh(): AppResult<Unit> = firstFailure(a.refresh(), b.refresh(), c.refresh())
 }
 
+/** [this] joined with a flow that has no age of its own, such as the server's day, redrawn when either changes. */
+fun <A, B, C> Resource<A>.combineWith(other: Flow<B>, join: (A, B) -> C): Resource<C> = object : Resource<C> {
+    override fun observe(): Flow<Cached<C>?> = combine(this@combineWith.observe(), other) { cached, value ->
+        cached?.let { Cached(join(it.value, value), it.fetchedAt) }
+    }
+
+    override suspend fun refresh(): AppResult<Unit> = this@combineWith.refresh()
+}
+
 private fun oldest(vararg times: Instant): Instant = times.min()
 
 private fun firstFailure(vararg results: AppResult<Unit>): AppResult<Unit> =
