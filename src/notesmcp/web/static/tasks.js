@@ -377,10 +377,18 @@
     var s = peekSheet();
     if (e.matches || !s || !s.open) return;
     s.close();
-    peek(state.focus); renderList();
-    var row = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    var row = focusRow(state.focus);
     if (row) row.focus();
   });
+  /* The cursor moves by its two rows' marks, never a rebuild: J held down repeats about 30 times a second. */
+  function focusRow(id) {
+    var was = state.focus && document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"]');
+    if (was) was.setAttribute("aria-current", "false");
+    peek(id);
+    var row = id && document.querySelector('.task[data-id="' + CSS.escape(id) + '"]');
+    if (row) row.setAttribute("aria-current", "true");
+    return row;
+  }
   function peek(id) {
     state.focus = id;
     var narrow = NARROW.matches;
@@ -606,7 +614,7 @@
       if (e.target.matches("input[type=checkbox]")) {
         if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
         renderBulk();
-      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { peek(id); renderList(); if (NARROW.matches) openPeekSheet(); }
+      } else if (state.sel.size && PHONE.matches) { toggleSelected(id); } else { focusRow(id); if (NARROW.matches) openPeekSheet(); }
     }
   });
 
@@ -703,7 +711,8 @@
     var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
     if (e.key === "j" || e.key === "k") {
       var n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)))];
-      if (n) { peek(n.getAttribute("data-id")); renderList(); var f = document.querySelector('.task[data-id="' + state.focus + '"]'); if (f) f.scrollIntoView({ block: "nearest" }); }
+      var f = n && focusRow(n.getAttribute("data-id"));
+      if (f) f.scrollIntoView({ block: "nearest" });
     } else if ((e.key === "x" || e.key === "X") && state.focus && e.shiftKey) {
       // Shift X picks the row for bulk actions; plain X completes it, as on Today, Inbox and a project.
       if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
@@ -713,7 +722,7 @@
       var tick = document.querySelector('.task[data-id="' + CSS.escape(state.focus) + '"] [data-act="done"]');
       if (tick) act("done", [state.focus], null, tick);
     } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
-      e.preventDefault(); peek(t.getAttribute("data-id")); renderList(); if (NARROW.matches) openPeekSheet();
+      e.preventDefault(); focusRow(t.getAttribute("data-id")); if (NARROW.matches) openPeekSheet();
     } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }
     else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
   });

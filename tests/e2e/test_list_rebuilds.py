@@ -373,3 +373,34 @@ async def test_with_one_connected_source_nothing_offers_a_source_choice(seeded: 
     assert out["src_tags"] == 0
     assert "Source" not in out["sheet_heads"]
     assert out["group_shown"] is False
+
+
+def _tasks_cursor_marks(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        page = _page(pw, f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        page.eval_on_selector_all(".task[data-id]", MARK)
+        ids = page.eval_on_selector_all(".task[data-id]", "(rows) => rows.map((r) => r.dataset.id)")
+        for key in ("j", "j", "j", "k"):
+            page.keyboard.press(key)
+        page.wait_for_timeout(300)
+        current = page.eval_on_selector_all(
+            '.task[aria-current="true"]', "(rows) => rows.map((r) => r.dataset.id)"
+        )
+        peeked = page.locator("#peek h2").inner_text()
+        return {
+            "rows": len(ids),
+            "kept": page.eval_on_selector_all(".task[data-id]", SURVIVORS),
+            "current": current,
+            "second": ids[1],
+            "peeked": peeked,
+        }
+
+
+async def test_the_task_cursor_only_moves_its_mark_and_the_peek_follows(seeded: Seeded) -> None:
+    await _tasks(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tasks_cursor_marks(seeded))
+    # J, J, J, K lands on the second row: one row carries the mark, and no row was rebuilt.
+    assert out["current"] == [out["second"]], out
+    assert out["kept"] == out["rows"], out
+    assert out["peeked"].strip() != "", out
