@@ -215,7 +215,8 @@ private fun Results(
 ) {
     // The rows dim in place while a newer query is asked for; they are not tapped by mistake as stale ones.
     val dim by animateFloatAsState(if (state.searching) SEARCHING_ALPHA else 1f, Motion.feedback(), label = "searching")
-    LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = dim }, contentPadding = listContentPadding()) {
+    val dimmed = Modifier.fillMaxSize().graphicsLayer { alpha = dim }
+    LazyColumn(dimmed, contentPadding = listContentPadding()) {
         searchRows(state, onJump, onMoreRecords, scope, onScope, onSuggest, create)
     }
 }

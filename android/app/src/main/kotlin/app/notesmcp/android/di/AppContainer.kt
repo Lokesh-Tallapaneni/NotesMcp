@@ -45,6 +45,7 @@ import app.notesmcp.android.data.repository.AgentSessionsRepository
 import app.notesmcp.android.data.repository.AppearanceRepository
 import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.ConnectedKeysRepository
 import app.notesmcp.android.data.repository.DefaultSearchRepository
 import app.notesmcp.android.data.repository.DefaultSessionRepository
 import app.notesmcp.android.data.repository.DeviceDataWiper
@@ -131,6 +132,8 @@ class AppContainer(context: Context) {
     val records: RecordsRepository get() = recordsModule.repository
 
     val appearance: AppearanceRepository by lazy { AppearanceRepository(AppearanceApi(apiClient), settings, appScope) }
+    val connectedKeys: ConnectedKeysRepository by lazy { ConnectedKeysRepository(KeyApi(apiClient)) }
+
     val phoneTabs: PhoneTabsRepository by lazy { PhoneTabsRepository(AppearanceApi(apiClient), settings, appScope) }
 
     val agentSessions: AgentSessionsRepository by lazy {

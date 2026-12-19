@@ -77,7 +77,8 @@ fun SettingsRoute(
     myName: MyName? = null,
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null,
-    agentLimits: AgentLimitsChoice? = null
+    agentLimits: AgentLimitsChoice? = null,
+    connectedKeys: ConnectedKeysChoice? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -110,7 +111,8 @@ fun SettingsRoute(
         myName,
         palette,
         tabs,
-        agentLimits
+        agentLimits,
+        connectedKeys
     )
 }
 
@@ -143,7 +145,8 @@ fun SettingsScreen(
     myName: MyName? = null,
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null,
-    agentLimits: AgentLimitsChoice? = null
+    agentLimits: AgentLimitsChoice? = null,
+    connectedKeys: ConnectedKeysChoice? = null
 ) {
     var swipeSheet by rememberSaveable { mutableStateOf<SwipeSide?>(null) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -179,6 +182,7 @@ fun SettingsScreen(
                 }
             }
             agentLimits?.let { AgentLimitsSection(it) }
+            connectedKeys?.let { ConnectedKeysSection(it) }
             ConnectionSection(state, onOpenQueue, myName)
             AppButton(
                 label = stringResource(R.string.settings_sign_out),

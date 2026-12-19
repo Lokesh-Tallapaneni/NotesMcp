@@ -168,6 +168,21 @@
     <string name="settings_scope_write">view and edit</string>
     <string name="settings_scope_admin">full access</string>
     <string name="settings_scope_unknown">unknown</string>
+    <string name="settings_keys_title">Connected devices and tools</string>
+    <string name="settings_keys_note">Every key that can reach this server. Revoke one you have lost: it stops working at once.</string>
+    <string name="settings_keys_this_phone">This phone</string>
+    <string name="settings_keys_never_used">never used</string>
+    <string name="settings_keys_used_today">used today</string>
+    <plurals name="settings_keys_used_days">
+        <item quantity="one">used %1$d day ago</item>
+        <item quantity="other">used %1$d days ago</item>
+    </plurals>
+    <string name="settings_keys_revoke">Revoke…</string>
+    <string name="settings_keys_revoke_title">Revoke %1$s?</string>
+    <string name="settings_keys_revoke_message">It stops working at once. Whatever used it has to be connected again with a new key.</string>
+    <string name="settings_keys_revoke_go">Revoke</string>
+    <string name="settings_keys_revoked">Revoked: %1$s</string>
+    <string name="settings_keys_none">No other keys can reach this server.</string>
     <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Revert them in the Inbox.</string>
     <string name="settings_server_zone">Server time zone</string>
     <string name="settings_zone_setting">set on the server</string>

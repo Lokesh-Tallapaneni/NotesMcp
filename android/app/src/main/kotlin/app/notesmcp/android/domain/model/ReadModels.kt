@@ -409,3 +409,12 @@ data class TodayExtras(
     val recent: List<RecentChange>,
     val pinned: List<PinnedNote>
 )
+
+/** A key that can reach the server: a phone, a browser's app or an AI tool. [lastUsedAt] is null when never used. */
+data class ConnectedKey(
+    val prefix: String,
+    val label: String,
+    val kind: KeyKind?,
+    val scope: KeyScope?,
+    val lastUsedAt: String?
+)

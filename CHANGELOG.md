@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** on an admin phone, Settings lists the devices and tools connected to the server and can revoke one, so a lost laptop can be cut off from the phone.
 - **Added:** the Android Today widget has a + that opens quick add.
 - **Added:** "Create task “…”" from what was typed: the last row of the command palette, and the empty answer of Search on the web and Android, through quick add (dates, #tags and projects in the words apply).
 - **Changed:** the connect-a-source wizard ends with "See your items", a search of what the first sync pulled in; Sources is the quiet link.

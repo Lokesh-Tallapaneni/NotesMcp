@@ -30,6 +30,7 @@ internal object Endpoints {
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
     const val SETTINGS_OWN_KEY = "$API/settings/api-keys/current"
+    const val SETTINGS_KEYS = "$API/settings/api-keys"
     const val LINKS = "$API/links"
     const val COMMENTS = "$API/comments"
     const val DEPENDENCIES = "$API/dependencies"
@@ -79,6 +80,8 @@ internal object Endpoints {
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
 
     fun settingsSource(name: String) = "$API/settings/sources/$name"
+
+    fun settingsKey(prefix: String) = "$SETTINGS_KEYS/$prefix"
 
     fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
 

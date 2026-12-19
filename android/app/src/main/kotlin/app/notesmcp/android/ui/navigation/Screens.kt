@@ -87,6 +87,7 @@ import app.notesmcp.android.ui.feature.review.ReviewRoute
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.AgentLimitsChoice
+import app.notesmcp.android.ui.feature.settings.ConnectedKeysChoice
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.PaletteChoice
@@ -409,6 +410,13 @@ internal fun TopLevelScreen(
                     container.agentSessions::limits,
                     container.agentSessions::setLimits,
                     R.string.error_needs_connection.takeUnless { online }
+                ).takeIf { account.canAdmin },
+                connectedKeys = ConnectedKeysChoice(
+                    container.connectedKeys::list,
+                    container.connectedKeys::revoke,
+                    ownPrefix = account.prefix,
+                    now = { container.clock.now() },
+                    unavailable = R.string.error_needs_connection.takeUnless { online }
                 ).takeIf { account.canAdmin }
             )
         }
