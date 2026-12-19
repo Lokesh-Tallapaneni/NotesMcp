@@ -153,7 +153,7 @@
   }
 
   /* The toast for a run() result: "Completed: Call Sam" for one task with opts.title, else "Completed" or
-     "Completed 3 tasks" (countLabel); failures named, Undo only for what changed, Retry when nothing went
+     "Completed 3 tasks" (countLabel names the noun, "item" by default); failures named, Undo only for what changed, Retry when nothing went
      through and trying again can help. reload() runs after Undo. */
   actions.report = function (res, reload, opts) {
     opts = opts || {};
@@ -164,7 +164,7 @@
       return;
     }
     if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
-    var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) + nextOne(res, res.ok[0]) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
+    var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) + nextOne(res, res.ok[0]) : past + (opts.countLabel || n > 1 ? " " + n + " " + (typeof opts.countLabel === "string" ? opts.countLabel : "item") + (n === 1 ? "" : "s") : "") +
       (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
     NM.toast(text, res.undo ? function () {
       res.undo().then(function (u) {

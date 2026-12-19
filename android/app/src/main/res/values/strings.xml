@@ -168,7 +168,7 @@
     <string name="settings_scope_write">view and edit</string>
     <string name="settings_scope_admin">full access</string>
     <string name="settings_scope_unknown">unknown</string>
-    <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Undo them in the Inbox.</string>
+    <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Revert them in the Inbox.</string>
     <string name="settings_server_zone">Server time zone</string>
     <string name="settings_zone_setting">set on the server</string>
     <string name="settings_zone_detected">the server computer\'s zone</string>
@@ -515,7 +515,7 @@
     <string name="inbox_zero">Inbox zero</string>
     <string name="inbox_zero_body">Tasks you capture without a project or a date wait here until you place them.</string>
     <string name="agents_title">Agents</string>
-    <string name="agents_pending">Applied, to Keep or Undo</string>
+    <string name="agents_pending">Applied, to Keep or Revert</string>
     <string name="agents_changes_week">Changes this week</string>
     <string name="agents_keys">Connected keys</string>
     <string name="agents_rules">Review rules</string>
@@ -888,7 +888,7 @@
     <string name="queue_kind_tag">Tag</string>
     <string name="queue_kind_change">Change</string>
     <string name="queue_kind_message">Message</string>
-    <string name="queue_change_complete">Mark done</string>
+    <string name="queue_change_complete">Complete</string>
     <string name="queue_change_reopen">Reopen</string>
     <string name="queue_change_snooze">Snooze</string>
     <string name="queue_change_unsnooze">Unsnooze</string>
@@ -1006,12 +1006,12 @@
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
-    <string name="review_revert">Undo</string>
-    <string name="review_revert_item">Undo: %1$s</string>
+    <string name="review_revert">Revert</string>
+    <string name="review_revert_item">Revert: %1$s</string>
     <string name="review_notice_accepted">Kept.</string>
-    <string name="review_notice_reverted">Undone.</string>
+    <string name="review_notice_reverted">Reverted.</string>
     <string name="review_notice_kept_item">Kept: %1$s</string>
-    <string name="review_notice_undone_item">Undone: %1$s</string>
+    <string name="review_notice_undone_item">Reverted: %1$s</string>
     <string name="review_notice_all_accepted">All changes kept.</string>
     <plurals name="batch_selected">
         <item quantity="one">%1$d selected</item>

@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""C26: Review by exception: one quiet Undo per row, one primary Keep all, and an Undo undoes."""
+"""C26: Review by exception: one quiet Revert per row, one primary Keep all; a Revert undoes."""
 
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ def _flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
         out["row_buttons"] = rows.first.locator("button").all_inner_texts()
         out["quiet"] = rows.first.locator("button.quiet").count()
         row = rows.filter(has_text="Pay rent on the 1st")
-        row.get_by_role("button", name="Undo: Pay rent on the 1st").click()
-        toast = page.locator(".toast.show", has_text="Undone: Pay rent on the 1st")
+        row.get_by_role("button", name="Revert: Pay rent on the 1st").click()
+        toast = page.locator(".toast.show", has_text="Reverted: Pay rent on the 1st")
         expect(toast).to_be_visible()
         expect(rows).to_have_count(1)
         toast.get_by_role("button", name="Undo").click()
@@ -52,7 +52,7 @@ async def test_review_rows_have_one_quiet_undo_and_an_undo_can_be_undone(seeded:
         await seeded.svc.add_item(title="Call the landlord", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded, str(item.id)))
     assert out["primary"] == ["Keep 2 changes"], out
-    assert out["row_buttons"] == ["Undo"] and out["quiet"] == 1
+    assert out["row_buttons"] == ["Revert"] and out["quiet"] == 1
     after = await seeded.svc.cache.get_item_row(str(item.id))
     assert after is not None and after["title"] == "Pay rent on the 1st"
 
@@ -65,7 +65,7 @@ def _phone_run(seeded: Seeded) -> dict[str, Any]:
         head = page.locator("#list .group-head").first
         expect(head).to_be_visible()
         box = head.bounding_box()
-        undo_run = head.get_by_role("button", name="Undo 2").bounding_box()
+        undo_run = head.get_by_role("button", name="Revert 2").bounding_box()
         first_row = page.locator("#list .row[data-change]").first.bounding_box()
         browser.close()
     assert box and undo_run and first_row

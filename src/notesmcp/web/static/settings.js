@@ -206,7 +206,7 @@
     dlg.querySelector("[data-revoke-cancel]").focus();
   }
   var KIND_CHOICES = [
-    ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
+    ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Revert."],
     ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
   // Scopes in the words of what a key may do; the table shows the same words.

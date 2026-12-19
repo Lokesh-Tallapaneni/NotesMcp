@@ -193,13 +193,14 @@ def test_a7_review_vocabulary_and_singular_plural_sentence() -> None:
     out = run("""
 return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), state: NM.REVIEW.state, mode: NM.REVIEW.mode };
 """)
-    assert out["one"] == "1 agent change is applied and needs your Keep or Undo."
-    assert out["many"] == "3 agent changes are applied and need your Keep or Undo."
-    assert out["state"] == "Applied · Keep or Undo" and out["mode"] == "Apply, let me check"
+    assert out["one"] == "1 agent change is applied and needs your Keep or Revert."
+    assert out["many"] == "3 agent changes are applied and need your Keep or Revert."
+    assert out["state"] == "Applied · Keep or Revert" and out["mode"] == "Apply, let me check"
 
 
 def test_a7_no_page_script_uses_the_old_review_wording() -> None:
-    banned = ("waiting for your review", "waiting for review", ">Accept<", ">Revert<", '"Reverted"')
+    # Review is Keep or Revert; "Undo" stays the toast's word for your own last action (UX-001).
+    banned = ("waiting for your review", "waiting for review", ">Accept<", "Keep or Undo", '"Undone"')
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
         text = js.read_text(encoding="utf-8")

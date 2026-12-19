@@ -123,7 +123,7 @@
   function paintWho(w) {
     var a = w.agents, y = w.you, max = Math.max(a, y, 1);
     var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div><b class="num">' + n + "</b></div>"; };
-    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " applied and waiting for Keep or Undo, " + w.undone + " undone.</p>";
+    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " applied and waiting for Keep or Revert, " + w.undone + " reverted.</p>";
     firstPaint($("who"));
   }
 

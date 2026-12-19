@@ -58,7 +58,7 @@
   function paintSetUp(skippedSources) {
     $("sub").textContent = "Every step is done.";
     host.innerHTML = '<section class="panel welcome-done" aria-labelledby="h-set-up"><h2 class="h2" id="h-set-up">You\'re set up</h2>' +
-      '<p class="meta">Today is where each day starts: what is late, what is waiting, and what your agents changed for you to Keep or Undo.</p>' +
+      '<p class="meta">Today is where each day starts: what is late, what is waiting, and what your agents changed for you to Keep or Revert.</p>' +
       (skippedSources ? '<p class="meta"><a class="link" href="/settings/connect">Connect a source</a> any time.</p>' : "") +
       '<a class="btn primary" href="/today">Open Today</a></section>';
   }

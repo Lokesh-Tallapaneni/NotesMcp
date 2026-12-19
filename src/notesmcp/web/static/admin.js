@@ -269,7 +269,7 @@
     // The template draws the row (both filters and Export); only the action list depends on the data.
     $("act-op").innerHTML = '<option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("");
     $("act-kind").value = state.actKind;
-    $("sub").innerHTML = 'Every change and who made it, newest first. Keep or Undo an agent\'s change on <a class="link" href="/review">Review</a>.';
+    $("sub").innerHTML = 'Every change and who made it, newest first. Keep or Revert an agent\'s change on <a class="link" href="/review">Review</a>.';
     if (!shown.length) { host.innerHTML = emptyFeed(); return; }
     var last = null;
     // More than three of the same plain change in a row ("You created" six times) read as one line.

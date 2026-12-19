@@ -315,7 +315,7 @@ async def settings_connect_ai(
         note=(
             "Shown once. Its changes apply directly and count as yours."
             if kind == "person"
-            else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo."
+            else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Revert."
         )
         + handover,
     )

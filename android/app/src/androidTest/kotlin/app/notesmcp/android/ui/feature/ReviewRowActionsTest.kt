@@ -87,7 +87,7 @@ class ReviewRowActionsTest {
     fun aChangeShowsUndoAsOnTheWebAndASwipeLeftStillUndoesIt() {
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Keep").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Undo: Pay rent").performClick()
+        rule.onNodeWithContentDescription("Revert: Pay rent").performClick()
         assertEquals(listOf(ReviewActionsEvent.Revert(7, "Pay rent")), sent)
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
         assertEquals(2, sent.size)

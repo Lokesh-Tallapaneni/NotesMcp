@@ -1308,7 +1308,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
         page.locator(".toast.show", has_text="Link copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
         page.locator(f'.task[data-id="{ids["Beta"]}"]').click(button="right")
-        menu.get_by_role("menuitem", name="Mark done").click()
+        menu.get_by_role("menuitem", name="Complete").click()
         page.locator(".toast.show", has_text="Completed").wait_for()
         out["done"] = page.request.get(f"{base}/api/v1/items/{ids['Beta']}", headers=hdr).json()[
             "item"
@@ -1323,7 +1323,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
 
 async def test_right_clicking_a_task_offers_its_actions(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _row_menu(seeded))
-    assert out["items"] == ["Open", "Mark done", "Snooze…", "Copy link", "Archive"]
+    assert out["items"] == ["Open", "Complete", "Snooze…", "Copy link", "Archive"]
     assert out["still_open"] is False and out["no_menu_off_row"] == 0
     assert "/item/" in str(out["clipboard"]) and out["done"] is True
     assert out["snooze_menu"] is True

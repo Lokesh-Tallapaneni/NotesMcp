@@ -331,18 +331,18 @@
   };
 
   /* One vocabulary for reviewing an agent's change. The change is already applied (mode "Apply, let me
-     check"), so the choices are Keep or Undo; the old "waiting" wording is gone. */
+     check"), so the choices are Keep or Revert ("Undo" stays the toast's word for your own last action). */
   NM.REVIEW = {
     mode: "Apply, let me check",
-    modeNote: "Agents' changes are applied right away. Keep each one, or Undo it.",
-    state: "Applied · Keep or Undo",
+    modeNote: "Agents' changes are applied right away. Keep each one, or Revert it.",
+    state: "Applied · Keep or Revert",
     keep: "Keep",
-    undo: "Undo",
+    undo: "Revert",
     kept: "Kept",
-    undone: "Undone",
-    /* The toast after Keep or Undo on one change: "Kept: Pay rent". */
+    undone: "Reverted",
+    /* The toast after Keep or Revert on one change: "Kept: Pay rent". */
     named: function (word, title) { return title ? word + ": " + NM.plainTitle(title) : word; },
-    pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
+    pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Revert."; },
   };
 
   /* "body: must be <= 262144 bytes (got 300000)" as a sentence a person can act on. */

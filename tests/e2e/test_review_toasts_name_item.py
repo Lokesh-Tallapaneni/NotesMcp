@@ -36,9 +36,9 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.keyboard.press("a")
         out["kept"] = _toast(page, "Kept")
         page.locator("#list .row", has_text="Undone in Review").get_by_role(
-            "button", name="Undo"
+            "button", name="Revert"
         ).click()
-        out["undone"] = _toast(page, "Undone")
+        out["undone"] = _toast(page, "Reverted")
         browser.close()
     return out
 
@@ -50,4 +50,4 @@ async def test_keep_and_undo_toasts_name_the_item(seeded: Seeded) -> None:
             await svc.add_item(title=title, is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
     assert out["kept"].startswith("Kept: Kept by you"), out
-    assert out["undone"].startswith("Undone: Undone in Review"), out
+    assert out["undone"].startswith("Reverted: Undone in Review"), out

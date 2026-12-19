@@ -123,7 +123,7 @@ def _tasks_selection(seeded: Seeded) -> dict[str, Any]:
         out["scope"] = row.first.inner_text()
         out["no_copy_link"] = page.locator("#palette-list .pal-row", has_text="Copy link").count()
         row.first.click()
-        expect(page.locator(".toast.show", has_text="Archived 2 tasks")).to_be_visible()
+        expect(page.locator(".toast.show", has_text="Archived 2 items")).to_be_visible()
         browser.close()
     return out
 

@@ -127,7 +127,7 @@ async def test_the_keys_tab_mints_a_person_key_from_the_kind_choice(
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _kind_selector(locked))
     assert out["choices"] == [
-        "An AI tool\nClaude or another agent. Its changes are applied and shown for you to Keep or Undo.",
+        "An AI tool\nClaude or another agent. Its changes are applied and shown for you to Keep or Revert.",
         "An app I use myself\nLike your phone. Its changes apply directly and count as yours.",
     ]
     assert out["default"] == "agent" and float(str(out["smallest_px"])) >= 12

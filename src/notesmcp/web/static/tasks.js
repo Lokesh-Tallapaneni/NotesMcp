@@ -518,7 +518,7 @@
     var title = titleFor(ids);
     return NM.itemActions.run(kind, ids).then(function (res) {
       if (!res.ok.length) untick();
-      NM.itemActions.report(res, load, { title: title, countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
+      NM.itemActions.report(res, load, { title: title, countLabel: "task", keepSelectedNote: true, retry: function () { act(kind, ids); } });
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });
@@ -730,7 +730,7 @@
   /* ---------------- row menu: right-click a task (or press H to snooze) ---------------- */
   var ROW_ACTIONS = [
     ["open", "Open", "↵"],
-    ["done", "Mark done", "X"],
+    ["done", "Complete", "X"],
     ["snooze", "Snooze…", "H"],
     ["link", "Copy link", "Ctrl C"],
     ["archive", "Archive", "E"],

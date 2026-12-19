@@ -91,7 +91,7 @@
     var buttons = function (attr) { return clients.map(function (c) { return '<button type="button" class="btn" ' + attr + '="' + NM.esc(c.id) + '">' + NM.esc(c.title) + "</button>"; }).join(""); };
     return '<section class="panel u-pad-16"><h2 class="h2 u-mb-8" tabindex="-1">Connect an AI tool</h2>' +
       '<p><b>On this computer</b></p><p class="meta u-mb-8">No key is needed: programs on this computer are trusted.</p><div class="hstack wrap" role="group" aria-label="AI tool on this computer">' + buttons("data-ai-local") + "</div>" +
-      '<p class="u-mt-12"><b>On another computer</b></p><p class="meta u-mb-8">Makes a key for the tool. Its changes wait in Review for you to Keep or Undo.</p>' +
+      '<p class="u-mt-12"><b>On another computer</b></p><p class="meta u-mb-8">Makes a key for the tool. Its changes wait in Review for you to Keep or Revert.</p>' +
       '<label class="hstack"><input type="checkbox" data-ai-direct> Apply its changes directly</label>' +
       // A key whose changes wait in Review may be limited; one acting as you may not (the server refuses).
       '<details class="mint-limits" data-ai-limits><summary>Limit to some projects or actions</summary><div data-ai-limits-body><p class="meta">Loading projects…</p></div></details>' +

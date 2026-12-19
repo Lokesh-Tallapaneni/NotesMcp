@@ -223,7 +223,7 @@ NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
 NM.reportError = function (err) { toasts.push({ error: err.message }); };
 var r = await NM.itemActions.run("done", ["a"]);
 NM.itemActions.report(r, function () {});
-NM.itemActions.report(r, function () {}, { countLabel: true });
+NM.itemActions.report(r, function () {}, { countLabel: "task" });
 server.refuse = {};
 NM.api = function () { return Promise.reject(Object.assign(new Error("nope"), { status: 400 })); };
 var bad = await NM.itemActions.run("done", ["x"]);
@@ -260,7 +260,7 @@ return toasts;
 """)
     assert out == [
         {"text": "Completed: Call Sam", "undo": True},
-        {"text": "Archived 2 tasks", "undo": True},
+        {"text": "Archived 2 items", "undo": True},
     ]
 
 
@@ -423,5 +423,5 @@ return toasts;
     assert out == [
         {"text": "Completed: Water plants. Next one due tomorrow.", "undo": True},
         {"text": "Completed: Pay rent. Next one due Tue 4 Mar.", "undo": True},
-        {"text": "Completed 2 tasks", "undo": True},
+        {"text": "Completed 2 items", "undo": True},
     ]

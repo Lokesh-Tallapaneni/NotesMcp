@@ -25,12 +25,12 @@
 
   function changeRow(c) {
     var undoLabel = NM.REVIEW.undo + ": " + NM.plainTitle(c.item_title || "");
-    // Review by exception: a change stays unless you undo it, so each row has one quiet Undo and
+    // Review by exception: a change stays unless you revert it, so each row has one quiet Revert and
     // Keep all is the only primary button. A keeps the focused row (data-change) from the keyboard.
     return '<div class="row s-c8a0128" tabindex="-1" data-change="' + NM.esc(c.id) + '"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta s-fe7b497">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local") ? " · " + NM.srcTag(c.source || "local") : "") + '</div></div><div class="inbox-actions hstack"><button class="btn quiet" data-revert="' + NM.esc(c.id) + '" aria-label="' + NM.esc(undoLabel) + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
-  /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
+  /* Review: the agents' changes that are already applied and wait for Keep or Revert. */
   // Both lists page past their first 100 rows; a reload re-reads as many as were shown.
   var reviewPager = NM.pager(function (cursor) {
     return NM.server.changes.pending(cursor).then(function (d) {
@@ -45,10 +45,10 @@
     var rows = NM.groupRuns(r.changes).map(function (run) {
       if (run.changes.length < 2) return changeRow(run.changes[0]);
       var ids = run.changes.map(function (c) { return c.id; }).join(","), n = run.changes.length;
-      return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
+      return '<div class="group-head s-5718c38" data-key="run:' + run.changes[0].id + '"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span class="hstack"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">' + NM.REVIEW.undo + ' ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
     });
     var waiting = r.total != null ? r.total : r.changes.length;
-    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "";
+    $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Revert · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
     // The key legend describes rows; an empty list shows only its empty state.
     $("inbox-keys").hidden = !rows.length;
@@ -86,7 +86,7 @@
       return loadReview();
     }).then(NM.refreshNav).catch(fail);
   }
-  /* Keep one change from the keyboard (A): the row has no Keep button, a change stays unless undone. */
+  /* Keep one change from the keyboard (A): the row has no Keep button, a change stays unless reverted. */
   function keepRow(row) {
     var cid = row.getAttribute("data-change"), changed = rowTitle(row.querySelector("[data-revert]"));
     NM.server.changes.accept(cid).then(function () {
@@ -139,7 +139,7 @@
   }
   /* Phones get one "…" button per row; it opens the same actions the desktop row shows on hover. */
   function rowMore(anchor) {
-    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["snooze-long", "Snooze 3 months"], ["done", "Mark done"]]);
+    NM.rowMenu(anchor, "Inbox row actions", [["move-open", "Move to project…"], ["date", "Date…"], ["due-today", "Today"], ["snooze-long", "Snooze 3 months"], ["done", "Complete"]]);
   }
   var inboxPager = NM.findItemsPager("is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&compact=true&with_total=true", 100);
   function fetchInbox() {
