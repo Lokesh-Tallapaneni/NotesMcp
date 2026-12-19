@@ -152,3 +152,6 @@ internal fun AgentMainAction.label(): Int = when (this) {
     AgentMainAction.RESTART -> R.string.agents_restart
     AgentMainAction.STOP_ANSWER -> R.string.agents_chat_stop_answer
 }
+
+/** How long the agent lists wait after a live event before reading again, so a burst is one read. */
+internal const val LIVE_SETTLE_MS = 300L

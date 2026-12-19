@@ -5,9 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -136,6 +138,48 @@ internal fun ChatRow(
     } else {
         listOfNotNull(chatSentence(chat), note).joinToString(". ")
     }
+    ChatListRow(
+        title ?: chat.title,
+        chat.unread,
+        spoken,
+        modifier,
+        onOpen,
+        afterTitle = { if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word)) },
+        end = {
+            chat.lastActivityAt?.let { RowDetail(postTime(it)) }
+            if (chat.asking != null) {
+                NeedsYouBadge(stringResource(R.string.agents_chat_asks_you))
+            } else if (chat.waiting > 0) {
+                WaitingBadge(chat.waiting)
+            }
+        }
+    ) {
+        RowDetail(previewText(chat), maxLines = 1)
+        if (!own) {
+            AgentStates(chat)
+            // The whole folder they work in, in words: a phone has no tooltip.
+            chatFolders(chat.members).takeIf { it.isNotEmpty() }?.let { RowDetail(it) }
+        }
+        note?.let { RowDetail(it) }
+    }
+}
+
+/**
+ * The row every chat, agent and group list draws: an optional [lead] mark, the title (heavier with a dot when
+ * [unread]), [details] under it and [end] at the right, read by TalkBack as the one sentence [spoken].
+ */
+@Composable
+internal fun ChatListRow(
+    title: String,
+    unread: Boolean,
+    spoken: String,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    lead: (@Composable () -> Unit)? = null,
+    afterTitle: @Composable RowScope.() -> Unit = {},
+    end: @Composable ColumnScope.() -> Unit = {},
+    details: @Composable ColumnScope.() -> Unit
+) {
     Row(
         modifier.fillMaxWidth()
             .heightIn(min = Sizes.listRow)
@@ -149,39 +193,29 @@ internal fun ChatRow(
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        lead?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Unread is a heavier title and a dot, never a count: count badges mean "needs you".
-                if (chat.unread) {
-                    Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
-                }
+                if (unread) Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
                 AppText(
-                    title ?: chat.title,
+                    title,
                     Modifier.weight(1f, fill = false),
-                    style = if (chat.unread) unreadTitle() else AppTheme.type.bodyStrong,
+                    style = if (unread) unreadTitle() else AppTheme.type.bodyStrong,
                     maxLines = 1
                 )
-                if (chat.paused) RowDetail("· " + stringResource(R.string.agents_chat_paused_word))
+                afterTitle()
             }
-            RowDetail(previewText(chat), maxLines = 1)
-            if (!own) {
-                AgentStates(chat)
-                // The whole folder they work in, in words: a phone has no tooltip.
-                chatFolders(chat.members).takeIf { it.isNotEmpty() }?.let { RowDetail(it) }
-            }
-            note?.let { RowDetail(it) }
+            details()
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            chat.lastActivityAt?.let { RowDetail(postTime(it)) }
-            if (chat.asking != null) {
-                NeedsYouBadge(stringResource(R.string.agents_chat_asks_you))
-            } else if (chat.waiting > 0) {
-                WaitingBadge(chat.waiting)
-            }
-        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            content = end
+        )
     }
 }
 
@@ -293,19 +327,19 @@ internal fun LazyListScope.archivedChats(archived: List<Chat>, open: Boolean, ac
     }
     if (!open) return
     items(archived.size, key = { "archived:${archived[it].id}" }, contentType = { "archived" }) { index ->
-        ArchivedRow(archived[index]) { actions.onRestore(archived[index]) }
+        ArchivedRestoreRow(archived[index].title) { actions.onRestore(archived[index]) }
     }
 }
 
 @Composable
-private fun ArchivedRow(chat: Chat, onRestore: () -> Unit) {
+internal fun ArchivedRestoreRow(name: String, onRestore: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(start = Spacing.lg, end = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(chat.title, Modifier.weight(1f), style = AppTheme.type.body, maxLines = 1)
-        val named = stringResource(R.string.agents_chat_restore_named, chat.title)
+        AppText(name, Modifier.weight(1f), style = AppTheme.type.body, maxLines = 1)
+        val named = stringResource(R.string.agents_chat_restore_named, name)
         AppButton(
             stringResource(R.string.action_restore),
             onRestore,
@@ -319,8 +353,7 @@ private fun ArchivedRow(chat: Chat, onRestore: () -> Unit) {
 internal fun FoldToggle(label: Int, count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = Sizes.touchTarget)
-            .clickable(onClick = onToggle)
+            .foldable(open, onToggle)
             .padding(horizontal = Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically

@@ -361,16 +361,19 @@ private fun StepsFold(post: ChatPost, state: AgentChatState, onEvent: (ChatEvent
     if (open) state.steps[post.id]?.let { steps -> StepRows(steps, more = 0) }
 }
 
+/** A tap target that opens what is under it, read by TalkBack as expanded or collapsed: every fold uses it. */
+@Composable
+internal fun Modifier.foldable(open: Boolean, onToggle: () -> Unit): Modifier {
+    val stateWords = stringResource(if (open) R.string.a11y_expanded else R.string.a11y_collapsed)
+    return heightIn(min = Sizes.touchTarget)
+        .clickable(onClick = onToggle)
+        .semantics { stateDescription = stateWords }
+}
+
 /** A line that opens what is under it, read by TalkBack as expanded or collapsed. */
 @Composable
 internal fun Fold(label: String, open: Boolean, onToggle: () -> Unit) {
-    val stateWords = stringResource(if (open) R.string.a11y_expanded else R.string.a11y_collapsed)
-    Row(
-        Modifier.heightIn(min = Sizes.touchTarget)
-            .clickable(onClick = onToggle)
-            .semantics { stateDescription = stateWords },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.foldable(open, onToggle), verticalAlignment = Alignment.CenterVertically) {
         AppText((if (open) "▾ " else "▸ ") + label, style = AppTheme.type.caption, color = AppTheme.colors.ink3)
     }
 }

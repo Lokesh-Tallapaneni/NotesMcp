@@ -194,8 +194,6 @@ fun AgentsRoute(
     }
 }
 
-private const val LIVE_SETTLE_MS = 300L
-
 /** What the search box looks in on this tab, by the server's name. */
 private val DirectoryTab.within: String get() = if (this == DirectoryTab.GROUPS) "groups" else "agents"
 

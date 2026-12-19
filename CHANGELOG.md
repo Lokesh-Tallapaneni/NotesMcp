@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, TalkBack reads the Agents page's Other chats and Archived folds as expanded or collapsed, as it already did for the folds inside a chat.
 - **Fixed:** in Android Settings, the agent limits are read once per visit instead of on every redraw, a failed read offers Try again, and offline they stay on screen as information with "You're offline"; ticking two phone tabs quickly keeps both.
 - **Fixed:** a new agent's first chat, made when its worker starts, is dated with the agent, so a slow start (often on Postgres) no longer puts that empty chat above a group or conversation made since and opens it instead.
 - **Fixed:** on Android, turning the phone or closing New agent, New chat or New conversation while it is being created no longer cancels the create, so trying again cannot make a second one; the form, the agents picked and any refusal survive a rotation, and saving your name or the palette works the same way.

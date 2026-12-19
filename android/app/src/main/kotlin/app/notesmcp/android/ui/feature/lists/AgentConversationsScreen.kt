@@ -399,5 +399,4 @@ private fun StartChoice(label: String, note: String, selected: Boolean, enabled:
     }
 }
 
-private const val LIVE_SETTLE_MS = 300L
 private const val MAX_TITLE = 80

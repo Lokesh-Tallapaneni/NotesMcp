@@ -1,26 +1,18 @@
 package app.notesmcp.android.ui.feature.lists
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.cpuPercent
 import app.notesmcp.android.domain.format.memoryText
@@ -37,12 +29,9 @@ import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
-import app.notesmcp.android.ui.designsystem.theme.AppTheme
-import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 
@@ -242,8 +231,8 @@ private fun LazyListScope.archivedGroups(
         FoldToggle(R.string.agents_groups_archived, archived.size, folds.archived, actions.onToggleArchived)
     }
     if (!folds.archived) return
-    items(archived.size, key = { "archived-group:${archived[it].id}" }) {
-        ArchivedGroupRow(archived[it]) { onRestore(archived[it]) }
+    items(archived.size, key = { "archived-group:${archived[it].id}" }, contentType = { "archived" }) {
+        ArchivedRestoreRow(archived[it].name) { onRestore(archived[it]) }
     }
 }
 
@@ -320,65 +309,24 @@ private class CardText(
 /** One card, read by TalkBack as one sentence in the order it is drawn. */
 @Composable
 private fun CardRow(text: CardText, mark: (@Composable () -> Unit)?, modifier: Modifier, onOpen: () -> Unit) {
-    val title = text.title
-    val unread = text.unread
-    val lines = text.lines
-    val waiting = text.waiting
     val unreadWord = stringResource(R.string.agents_chat_unread)
-    val waitingWord = if (waiting > 0) stringResource(R.string.agents_chat_to_approve, waiting) else null
-    val spoken = (listOf(title, unreadWord.takeIf { unread }) + lines + listOf(waitingWord, text.at))
+    val waitingWord = if (text.waiting > 0) stringResource(R.string.agents_chat_to_approve, text.waiting) else null
+    val spoken = (listOf(text.title, unreadWord.takeIf { text.unread }) + text.lines + listOf(waitingWord, text.at))
         .filterNotNull()
         .joinToString(". ")
-    Row(
-        modifier.fillMaxWidth()
-            .heightIn(min = Sizes.listRow)
-            .clickable(onClick = onOpen)
-            .semantics(mergeDescendants = true) {
-                contentDescription = spoken
-                role = Role.Button
-            }
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        mark?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (unread) Box(Modifier.size(Spacing.sm).background(AppTheme.colors.accent, CircleShape))
-                AppText(
-                    title,
-                    Modifier.weight(1f, fill = false),
-                    style = if (unread) unreadTitle() else AppTheme.type.bodyStrong,
-                    maxLines = 1
-                )
-            }
-            lines.forEachIndexed { index, line -> RowDetail(line, maxLines = if (index == 0) 1 else Int.MAX_VALUE) }
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+    ChatListRow(
+        text.title,
+        text.unread,
+        spoken,
+        modifier,
+        onOpen,
+        lead = mark,
+        end = {
             text.at?.let { RowDetail(it) }
-            if (waiting > 0) WaitingBadge(waiting)
+            if (text.waiting > 0) WaitingBadge(text.waiting)
         }
-    }
-}
-
-@Composable
-private fun ArchivedGroupRow(group: GroupCard, onRestore: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(start = Spacing.lg, end = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        AppText(group.name, Modifier.weight(1f), style = AppTheme.type.body, maxLines = 1)
-        val named = stringResource(R.string.agents_chat_restore_named, group.name)
-        AppButton(
-            stringResource(R.string.action_restore),
-            onRestore,
-            Modifier.semantics { contentDescription = named },
-            style = ButtonStyle.QUIET
-        )
+        text.lines.forEachIndexed { index, line -> RowDetail(line, maxLines = if (index == 0) 1 else Int.MAX_VALUE) }
     }
 }
 
