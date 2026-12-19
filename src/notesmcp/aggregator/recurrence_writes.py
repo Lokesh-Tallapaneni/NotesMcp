@@ -3,53 +3,69 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime, tzinfo
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from notesmcp.aggregator.caller_cache import CallerCache
+from notesmcp.aggregator.locks import KeyedLocks
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import LOCAL_SOURCE, Item
 from notesmcp.core.recurrence import next_due, parse_rule
 
-if TYPE_CHECKING:
-    from notesmcp.aggregator.locks import KeyedLocks
-
-
 logger = logging.getLogger(__name__)
 
 
-class RecurrenceWrites(CallerCache):
-    """Repeating-task follow-ups, mixed into ``WritesCollaborator`` (its cache, clock and zone)."""
+class StoreNewItem(Protocol):
+    """Store an item without the caller's guards (they already allowed the completion)."""
 
-    _clock: Callable[[], datetime]
-    _zone: tzinfo
-    _spawn_locks: KeyedLocks
-    follow_up_failures: int
+    async def __call__(
+        self,
+        *,
+        title: str | None,
+        body: str | None,
+        project_id: ProjectId | None,
+        tags: Iterable[str],
+        is_task: bool,
+        due_at: datetime | None,
+        snoozed_until: datetime | None,
+    ) -> Item: ...
 
-    if TYPE_CHECKING:  # the item writes a follow-up goes through, provided by the collaborator
 
-        async def _store_new_item(
-            self,
-            *,
-            title: str | None,
-            body: str | None,
-            project_id: ProjectId | None,
-            tags: Iterable[str],
-            is_task: bool,
-            due_at: datetime | None,
-            snoozed_until: datetime | None,
-        ) -> Item: ...
+class BodyChangedHook(Protocol):
+    async def __call__(self, item_id: str, body: str, *, op: str, source: str) -> None: ...
 
-        async def _body_changed(self, item_id: str, body: str, *, op: str, source: str) -> None: ...
 
-        async def _ensure_priority(self, item_id: str, level: str | None) -> None: ...
+class RepeatFollowUps(CallerCache):
+    """The follow-up a completed repeating task creates, and taking it back on reopen.
 
-        async def archive_item(
-            self, item_id: ItemId, *, expected_updated_at: datetime | None = None
-        ) -> None: ...
+    It writes through the item writes it is given, so it never reaches into the collaborator.
+    """
 
-    async def _spawn_next_occurrence(self, done: Item) -> None:
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        clock: Callable[[], datetime],
+        zone: tzinfo,
+        store_new_item: StoreNewItem,
+        ensure_priority: Callable[[str, str | None], Awaitable[None]],
+        body_changed: BodyChangedHook,
+        archive_item: Callable[[ItemId], Awaitable[None]],
+    ) -> None:
+        self._base_cache = cache
+        self._clock = clock
+        self._zone = zone
+        self._store_new_item = store_new_item
+        self._ensure_priority = ensure_priority
+        self._body_changed = body_changed
+        self._archive_item = archive_item
+        # Checking for a follow-up and creating it must not interleave with another completion.
+        self._spawn_locks = KeyedLocks()
+        self.failures = 0
+
+    async def spawn_next(self, done: Item) -> None:
         """Completing a repeating task creates the next one, due at the next occurrence.
 
         The completion is already stored, so a failure here is logged, not raised: the caller
@@ -59,7 +75,7 @@ class RecurrenceWrites(CallerCache):
         try:
             await self._spawn_follow_up(done)
         except Exception:
-            self.follow_up_failures += 1
+            self.failures += 1
             logger.exception("recurrence_spawn_failed", extra={"item_id": str(done.id)})
 
     async def _spawn_follow_up(self, done: Item) -> None:
@@ -94,13 +110,13 @@ class RecurrenceWrites(CallerCache):
                 str(follow_up.id), follow_up.body, op="add_item", source=LOCAL_SOURCE
             )
 
-    async def _withdraw_next_occurrence(self, item_id: ItemId, follow_up: str | None) -> None:
+    async def withdraw(self, item_id: ItemId, follow_up: str | None) -> None:
         """Reopening a repeating task takes back the follow-up found before the guard."""
         if follow_up is not None:
-            await self.archive_item(ItemId(follow_up))
+            await self._archive_item(ItemId(follow_up))
         await self._cache.clear_spawn(str(item_id))
 
-    async def _open_follow_up(self, item_id: ItemId) -> str | None:
+    async def open_follow_up(self, item_id: ItemId) -> str | None:
         """The follow-up a completion created, while it is still open."""
         row = await self._open_follow_up_row(item_id)
         return str(row["id"]) if row is not None else None

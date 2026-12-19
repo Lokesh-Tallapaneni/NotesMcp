@@ -91,7 +91,8 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
     for task in (slow, quick):
         await recurrence.set_recurrence(agg, str(task.id), "weekly")
     entered, release = asyncio.Event(), asyncio.Event()
-    real_body_changed = agg._writes._body_changed
+    follow_ups = agg._writes._follow_ups
+    real_body_changed = follow_ups._body_changed
 
     async def held_body_changed(item_id: str, body: str, **kwargs: str) -> None:
         row = await agg.cache.get_item_row(item_id)
@@ -100,7 +101,7 @@ async def test_a_slow_follow_up_does_not_hold_up_another_repeating_task(
             await release.wait()
         await real_body_changed(item_id, body, **kwargs)
 
-    monkeypatch.setattr(agg._writes, "_body_changed", held_body_changed)
+    monkeypatch.setattr(follow_ups, "_body_changed", held_body_changed)
     slow_done = asyncio.create_task(agg.mark_done(slow.id))
     await asyncio.wait_for(entered.wait(), 5)
     quick_done = asyncio.create_task(agg.mark_done(quick.id))

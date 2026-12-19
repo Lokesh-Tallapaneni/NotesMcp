@@ -14,11 +14,12 @@ from notesmcp.aggregator._change_log import (
 )
 from notesmcp.aggregator.catalog_writes import CatalogWrites
 from notesmcp.aggregator.link_writes import LinkWrites
-from notesmcp.aggregator.locks import KeyedLocks, LockRegistry
+from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.overlay_writes import OverlayWrites
-from notesmcp.aggregator.recurrence_writes import RecurrenceWrites
+from notesmcp.aggregator.recurrence_writes import RepeatFollowUps
 from notesmcp.aggregator.review_writes import ReviewWrites
 from notesmcp.core.clock import Clock
+from notesmcp.core.ids import ItemId
 from notesmcp.hooks.contract import BodyChanged
 from notesmcp.providers.contract import SourceProvider
 from notesmcp.security.scope import guard_methods
@@ -46,7 +47,6 @@ class WritesCollaborator(
     ProviderWrites,
     CatalogWrites,
     LinkWrites,
-    RecurrenceWrites,
     ReviewWrites,
     OverlayWrites,
 ):
@@ -77,9 +77,24 @@ class WritesCollaborator(
         # Checking a project name and writing it must not interleave with another such pair.
         self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
-        # Checking for a follow-up and creating it must not interleave with another completion.
-        self._spawn_locks = KeyedLocks()
-        self.follow_up_failures = 0
+        self._follow_ups = RepeatFollowUps(
+            cache=cache,
+            clock=clock,
+            zone=zone,
+            store_new_item=self._store_new_item,
+            ensure_priority=self._ensure_priority,
+            body_changed=self._body_changed,
+            archive_item=self.archive_item,
+        )
+
+    @property
+    def follow_up_failures(self) -> int:
+        """Repeating-task follow-ups that failed to be created (``/metrics``)."""
+        return self._follow_ups.failures
+
+    async def next_copy_due(self, item_id: ItemId) -> str | None:
+        """When the open copy a completed repeating task made is due (ISO), else ``None``."""
+        return await self._follow_ups.next_copy_due(item_id)
 
 
 __all__ = ["WritesCollaborator"]

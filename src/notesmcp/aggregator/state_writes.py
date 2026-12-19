@@ -24,7 +24,7 @@ from notesmcp.core.models import (
 from notesmcp.providers.contract import people_capable
 
 if TYPE_CHECKING:
-    pass
+    from notesmcp.aggregator.recurrence_writes import RepeatFollowUps
 from notesmcp.aggregator.write_base import WriteBase
 
 logger = logging.getLogger(__name__)
@@ -42,15 +42,7 @@ def _require_task(row: Any, verb: str) -> None:
 class StateWrites(WriteBase):
     """State changes for local and synced items alike, through ``_apply_mutation``."""
 
-    if TYPE_CHECKING:  # the follow-up of a repeating task, from RecurrenceWrites
-
-        async def _spawn_next_occurrence(self, done: Item) -> None: ...
-
-        async def _withdraw_next_occurrence(
-            self, item_id: ItemId, follow_up: str | None
-        ) -> None: ...
-
-        async def _open_follow_up(self, item_id: ItemId) -> str | None: ...
+    _follow_ups: RepeatFollowUps
 
     async def set_body(
         self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
@@ -86,7 +78,7 @@ class StateWrites(WriteBase):
             # Already done: keep its done time; a follow-up an earlier try could not create is
             # created now.
             done_item = await self._enrich(row_to_item(row))
-            await asyncio.shield(self._spawn_next_occurrence(done_item))
+            await asyncio.shield(self._follow_ups.spawn_next(done_item))
             return done_item
         if not force:
             blocker_ids = await self._cache.list_blockers(item_id=str(item_id))
@@ -118,14 +110,14 @@ class StateWrites(WriteBase):
             expected_updated_at=expected_updated_at,
         )
         # Shielded: a client leaving mid-request must not strand a follow-up without its rule.
-        await asyncio.shield(self._spawn_next_occurrence(done))
+        await asyncio.shield(self._follow_ups.spawn_next(done))
         return done
 
     async def mark_undone(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> Item:
         _require_task(await self._require_item(str(item_id)), "reopened")
-        follow_up = await self._open_follow_up(item_id)
+        follow_up = await self._follow_ups.open_follow_up(item_id)
         if follow_up is not None:
             # Taking the follow-up back archives it: a held archive must stop the reopen too.
             await guard(self._cache, "archive_item", item_id=follow_up, synced=False, is_note=False)
@@ -141,7 +133,7 @@ class StateWrites(WriteBase):
             remote_kwargs={},
             expected_updated_at=expected_updated_at,
         )
-        await self._withdraw_next_occurrence(item_id, follow_up)
+        await self._follow_ups.withdraw(item_id, follow_up)
         return reopened
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
