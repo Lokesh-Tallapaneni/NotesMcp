@@ -24,7 +24,10 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/today")
         box = page.locator("#capture-input")
         box.fill("Pay rent every month tomorrow")
-        with page.expect_response(lambda r: r.request.method == "PATCH"):
+        # The repeat travels in the create, so the task never exists without it.
+        with page.expect_response(
+            lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/items")
+        ):
             box.press("Enter")
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
