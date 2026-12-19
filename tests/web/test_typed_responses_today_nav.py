@@ -81,7 +81,7 @@ def test_close_the_day_names_its_fields(spec: dict[str, Any]) -> None:
     schema = response_schema(spec, "/api/ui/today/close", "get")
     assert set(fields(spec, schema)) == {"date", "done", "slipped", "tomorrow"}
     slipped = fields(spec, list_item(spec, fields(spec, schema)["slipped"]))
-    assert set(slipped) == {"id", "title", "due_at", "deadline"}
+    assert set(slipped) == {"id", "title", "due_at", "deadline", "plan"}
 
 
 def test_nav_routes_name_their_fields(spec: dict[str, Any]) -> None:

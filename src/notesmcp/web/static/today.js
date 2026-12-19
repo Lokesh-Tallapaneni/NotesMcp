@@ -146,13 +146,19 @@
     if (e.target.closest("#close-done")) { $("close-dialog").close(); return; }
     var slip = e.target.closest("#close-slip");
     if (!slip || !closeData) return;
-    var ids = closeData.slipped.filter(function (r) { return !r.deadline; }).map(function (r) { return r.id; });
+    var was = {};
+    closeData.slipped.forEach(function (r) { if (!r.deadline) was[r.id] = r.plan; });
+    var ids = Object.keys(was);
     slip.disabled = true;
     NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, "tomorrow"); }).then(function (res) {
       slip.disabled = false;
       var moved = res.ok.length;
+      // Undo puts back the plan each moved task had (today, or an earlier day, evening or not); a failed move is left alone.
       NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
-        NM.eachLimited(ids, function (id) { return NM.server.items.plan(id, null); }).then(load);
+        NM.eachLimited(res.ok, function (id) { var p = was[id]; return NM.server.items.plan(id, p ? p.day : null, p && p.evening); }).then(function (back) {
+          if (back.failed.length) NM.toast("Could not put back " + back.failed.length + (back.failed.length === 1 ? " task" : " tasks") + ": " + back.failed[0].error.message);
+          return load();
+        });
       } : null);
       $("close-dialog").close();
       return load();

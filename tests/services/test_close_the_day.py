@@ -51,6 +51,16 @@ async def test_s02_only_plan_only_tasks_are_marked_movable(agg: AggregatorServic
     assert by_title == {"Deadline": True, "Just planned": False}
 
 
+async def test_a_slipped_task_carries_the_plan_undo_puts_back(agg: AggregatorService) -> None:
+    evening = await agg.add_item(title="Tonight", is_task=True)
+    await plans.set_plan(agg, str(evening.id), "today", evening=True)
+    await agg.add_item(title="Deadline only", is_task=True, due_at=_at(agg, 0, 17))
+    out = await today.close_the_day(agg)
+    by_title = {r["title"]: r["plan"] for r in out["slipped"]}
+    today_iso = agg.local_day.today().isoformat()
+    assert by_title == {"Tonight": {"day": today_iso, "evening": True}, "Deadline only": None}
+
+
 async def test_s03_an_empty_day_is_empty_not_an_error(agg: AggregatorService) -> None:
     out = await today.close_the_day(agg)
     assert out["done"] == [] and out["slipped"] == [] and out["tomorrow"] == []

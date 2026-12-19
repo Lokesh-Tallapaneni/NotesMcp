@@ -175,7 +175,12 @@ async def close_the_day(agg: AggregatorService) -> DayClose:
     tomorrow_iso = (today + timedelta(days=1)).isoformat()
     beginning = datetime.min.replace(tzinfo=start.tzinfo)
     slipped = [
-        {**brief(r), "deadline": due_in(r, beginning, tomorrow_start)}
+        # The plan it had, so moving it to tomorrow can be undone exactly.
+        {
+            **brief(r),
+            "deadline": due_in(r, beginning, tomorrow_start),
+            "plan": plans.get(str(r["id"])),
+        }
         for r in open_rows
         if due_in(r, beginning, tomorrow_start)
         or (str(r["id"]) in plans and str(plans[str(r["id"])]["day"]) <= today_iso)
