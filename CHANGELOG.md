@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the Agents, Groups and conversation lists read each chat's members, last message, pause and group for every chat at once instead of one chat at a time, and the Groups page builds the list once instead of twice.
 - **Changed:** a long note or chat message is turned into HTML on a worker thread, so it no longer holds up other requests, and a code block over 20,000 characters is shown without syntax colours (colouring a 256 KB block took about 1.4 s).
 - **Changed:** a Todoist sync with a stored sync token downloads only the tasks that changed; the whole task list is read on the first run, after a rejected token, and every six hours.
 - **Changed:** background syncs and scheduled jobs no longer wait for each other: a slow source sync or an update download no longer holds up webhook delivery, the purges or the other sources; a source still syncing is not started again, and a sync asked for meanwhile runs after it.

@@ -74,6 +74,13 @@ class Agents:
         dead = await messaging.dead_key_prefixes(cache)
         return cls(cache, managed, dead, waiting, await cache.agents.list_agent_cards())
 
+    async def learn_owners(self, prefixes: Iterable[str]) -> None:
+        """Find out in one read which of ``prefixes`` are the owner, for :meth:`is_owner`."""
+        unknown = [p for p in dict.fromkeys(prefixes) if p not in self._owner]
+        if unknown:
+            owners = await chat_routing.owners_among(self._cache, unknown)
+            self._owner.update({p: p in owners for p in unknown})
+
     async def is_owner(self, prefix: str) -> bool:
         if prefix not in self._owner:
             self._owner[prefix] = await chat_routing.is_owner(self._cache, prefix)

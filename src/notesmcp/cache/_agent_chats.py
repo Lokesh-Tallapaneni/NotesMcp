@@ -26,6 +26,7 @@ from notesmcp.cache._agent_chat_rows import (
 )
 from notesmcp.cache._agent_messages import AgentMessagesMixin
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import chunks
 from notesmcp.core.ulid import new_ulid
 
 
@@ -161,6 +162,18 @@ class AgentChatsMixin(AgentMessagesMixin):
             (chat_id, now),
         )
 
+    async def list_chats_paused_by_you(self, chat_ids: Sequence[str]) -> set[str]:
+        """Which of ``chat_ids`` the person paused, in one read per chunk."""
+        paused: set[str] = set()
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id FROM agent_chat_paused_by_you "
+                f"WHERE chat_id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                paused.update([str(r["chat_id"]) async for r in cur])
+        return paused
+
     async def is_chat_paused_by_you(self, chat_id: str) -> bool:
         async with self._db.query(
             "SELECT 1 FROM agent_chat_paused_by_you WHERE chat_id = ?", (chat_id,)
@@ -186,6 +199,19 @@ class AgentChatsMixin(AgentMessagesMixin):
                 "ON CONFLICT DO NOTHING",
                 (chat_id, prefix),
             )
+
+    async def list_members_of_chats(self, chat_ids: Sequence[str]) -> dict[str, list[str]]:
+        """Each chat's member prefixes, sorted, for many chats at once."""
+        members: dict[str, list[str]] = {c: [] for c in chat_ids}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, prefix FROM agent_chat_members "
+                f"WHERE chat_id IN ({', '.join('?' for _ in part)}) ORDER BY prefix",
+                part,
+            ) as cur:
+                async for r in cur:
+                    members[str(r["chat_id"])].append(str(r["prefix"]))
+        return members
 
     async def list_chat_members(self, chat_id: str) -> list[StoredMember]:
         async with self._db.query(

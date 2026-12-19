@@ -17,7 +17,7 @@ from notesmcp.cache._agent_chat_rows import (
 )
 from notesmcp.cache._agent_chats import AgentChatsMixin
 from notesmcp.cache._protocols import writes
-from notesmcp.cache._types import contains_pattern, fold_function
+from notesmcp.cache._types import chunks, contains_pattern, fold_function
 
 
 class AgentChatPostsMixin(AgentChatsMixin):
@@ -196,6 +196,23 @@ class AgentChatPostsMixin(AgentChatsMixin):
         async with self._db.query(sql + " ORDER BY first DESC LIMIT ?", params) as cur:
             post_ids = [str(r["post_id"]) async for r in cur]
         return list((await self._posts_by_id(post_ids)).values())
+
+    async def get_last_posts(self, chat_ids: Sequence[str]) -> dict[str, StoredPost]:
+        """Each chat's newest post, for many chats at once (a chat with none is left out)."""
+        newest: dict[str, str] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, post_id FROM (SELECT c.chat_id, c.post_id, ROW_NUMBER() OVER "
+                "(PARTITION BY c.chat_id ORDER BY MIN(o.seq) DESC) AS newest_first "
+                "FROM agent_message_chat c JOIN agent_message_order o "
+                "ON o.message_id = c.message_id "
+                f"WHERE c.chat_id IN ({', '.join('?' for _ in part)}) "
+                "GROUP BY c.chat_id, c.post_id) AS ranked WHERE newest_first = 1",
+                part,
+            ) as cur:
+                newest.update({str(r["chat_id"]): str(r["post_id"]) async for r in cur})
+        posts = await self._posts_by_id(list(newest.values()))
+        return {chat: posts[post] for chat, post in newest.items() if post in posts}
 
     async def get_last_post_seqs(self, chat_id: str) -> dict[str, int]:
         """Each sender's newest message in the chat as its ``seq`` (held and declined left out)."""

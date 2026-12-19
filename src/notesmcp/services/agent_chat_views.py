@@ -181,38 +181,60 @@ def _preview(body: str) -> str:
     return line if len(line) <= PREVIEW_CHARS else line[: PREVIEW_CHARS - 1] + "…"
 
 
+@dataclass(frozen=True, slots=True)
+class _ChatRows:
+    """What the list rows of many chats read, loaded once for all of them."""
+
+    names: dict[str, dict[str, str]]
+    last: dict[str, StoredPost]
+    paused_by_you: set[str]
+    groups: dict[str, str]
+
+    @classmethod
+    async def load(cls, cache: UnifiedCache, chats: Sequence[StoredChat]) -> _ChatRows:
+        ids = [c.id for c in chats]
+        members = await cache.agents.list_members_of_chats(ids)
+        prefixes = sorted({p for listed in members.values() for p in listed})
+        registered = await cache.agents.list_agent_names(prefixes)
+        return cls(
+            names={c: {p: registered.get(p, p) for p in listed} for c, listed in members.items()},
+            last=await cache.agents.get_last_posts(ids),
+            paused_by_you=await cache.agents.list_chats_paused_by_you(
+                [c.id for c in chats if c.paused_at is not None]
+            ),
+            groups=await cache.agents.get_chat_groups([c.id for c in chats if c.kind == "group"]),
+        )
+
+
 async def _summary(
-    cache: UnifiedCache,
     agents: Agents,
     chat: StoredChat,
+    rows: _ChatRows,
     waiting: int,
     unread: StoredChatMessage | None = None,
     sup: Supervisor | None = None,
 ) -> ChatSummary:
-    names = await member_names(cache, chat.id)
+    names = rows.names.get(chat.id, {})
     members = [agents.member(prefix, name) for prefix, name in names.items()]
-    last = await cache.agents.list_chat_posts(chat.id, before=None, limit=1)
-    last_author = None
-    if last:
-        last_author = await author(agents, last[0], names)
+    last = rows.last.get(chat.id)
+    last_author = await author(agents, last, names) if last is not None else None
     return ChatSummary(
         id=chat.id,
         kind=chat.kind,
         title=chat_title(chat, members),
         mode=chat.mode,
         paused=chat.paused_at is not None,
-        paused_by_you=chat.paused_at is not None
-        and await cache.agents.is_chat_paused_by_you(chat.id),
+        paused_by_you=chat.id in rows.paused_by_you,
         archived=chat.archived_at is not None,
         members=members,
         last_activity_at=chat.last_activity_at,
-        preview=_preview(last[0].body) if last else None,
+        preview=_preview(last.body) if last is not None else None,
         preview_author=last_author,
         waiting=waiting,
         unread=unread is not None,
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
         asking=_asking(sup, chat.id, members),
-        group_id=await cache.agents.get_chat_group(chat.id) if chat.kind == "group" else None,
+        group_id=rows.groups.get(chat.id),
     )
 
 
@@ -272,8 +294,10 @@ async def list_archived(cache: UnifiedCache) -> list[ChatSummary]:
 async def _archived(cache: UnifiedCache, agents: Agents) -> list[ChatSummary]:
     if not await cache.agents.count_archived_chats():
         return []
-    chats = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
-    return [await _summary(cache, agents, c, 0) for c in chats if c.archived_at is not None]
+    listed = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
+    chats = [c for c in listed if c.archived_at is not None]
+    rows = await _ChatRows.load(cache, chats)
+    return [await _summary(agents, c, rows, 0) for c in chats]
 
 
 async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> ChatList:
@@ -283,6 +307,9 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
     active: dict[str, str] = {m.key_prefix: m.name for m in agents.managed.values()}
     for agent in await messaging.list_agents(cache):
         active.setdefault(agent.prefix, agent.display_name)
+    chats = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=False)
+    rows = await _ChatRows.load(cache, chats)
+    await agents.learn_owners([*active, *(post.from_prefix for post in rows.last.values())])
     active = {p: n for p, n in active.items() if not await agents.is_owner(p)}
     held_rows = await cache.agents.list_held(None)
     waiting = _held_counts(held_rows)
@@ -290,9 +317,9 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
     older: list[ChatSummary] = []
     started: set[str] = set()
     unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
-    for chat in await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=False):
+    for chat in chats:
         summary = await _summary(
-            cache, agents, chat, waiting.get(chat.id, 0), unread.get(chat.id), sup
+            agents, chat, rows, waiting.get(chat.id, 0), unread.get(chat.id), sup
         )
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
@@ -355,7 +382,8 @@ async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     if chat is None:
         return await _unstarted_summary(cache, chat_id)
     agents = await Agents.load(cache)
-    return await _summary(cache, agents, chat, len(await cache.agents.list_held(chat_id)))
+    rows = await _ChatRows.load(cache, [chat])
+    return await _summary(agents, chat, rows, len(await cache.agents.list_held(chat_id)))
 
 
 class _PostReader:
@@ -376,10 +404,12 @@ class _PostReader:
         self.paused_by_you = paused_by_you
 
     @classmethod
-    async def load(cls, cache: UnifiedCache, chat: StoredChat) -> _PostReader:
+    async def load(
+        cls, cache: UnifiedCache, chat: StoredChat, agents: Agents | None = None
+    ) -> _PostReader:
         return cls(
             chat,
-            await Agents.load(cache),
+            agents or await Agents.load(cache),
             await member_names(cache, chat.id),
             await cache.agents.get_last_post_seqs(chat.id),
             chat.paused_at is not None and await cache.agents.is_chat_paused_by_you(chat.id),
@@ -488,9 +518,9 @@ async def chat_view(
         newest = (await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(
             chat_id
         )
-    summary = await _summary(
-        cache, agents, chat, len(await cache.agents.list_held(chat_id)), newest, sup
-    )
+    held = await cache.agents.list_held(chat_id)
+    rows = await _ChatRows.load(cache, [chat])
+    summary = await _summary(agents, chat, rows, len(held), newest, sup)
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
     else:
@@ -498,14 +528,14 @@ async def chat_view(
         more = len(page) > limit
         page = page[1:] if more else page
         cursor = page[0].post_id if more and page else None
-    reader = await _PostReader.load(cache, chat)
+    reader = await _PostReader.load(cache, chat, agents)
     views = await reader.read(cache, page)
     queued = [p for p in views if _is_queued(p)]
     return ChatView(
         chat=summary,
         posts=[p for p in views if not _is_queued(p)],
         queued=queued if before is None else [],
-        held=[row.id for row in await cache.agents.list_held(chat_id)],
+        held=[row.id for row in held],
         progress=_progress(sup, summary),
         next_cursor=cursor,
     )

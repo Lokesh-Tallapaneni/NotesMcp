@@ -244,9 +244,8 @@ def _group_row(
 
 
 async def _groups(
-    cache: UnifiedCache, sup: Supervisor | None, *, archived: bool
+    cache: UnifiedCache, sup: Supervisor | None, found: chats.ChatList, *, archived: bool
 ) -> tuple[list[GroupRow], list[ChatSummary], list[ChatSummary], _Live]:
-    found = await chats.list_chats(cache, sup)
     every = [*found.recent, *found.older]
     managed = {r.key_prefix: r for r in await cache.agents.list_managed_agents()}
     members = {m.prefix: m for c in [*every, *found.archived] for m in c.members}
@@ -265,8 +264,9 @@ async def _groups(
 
 async def groups_view(cache: UnifiedCache, sup: Supervisor | None) -> GroupsView:
     """Every group, the latest activity first, then the archived ones."""
-    active, _, _, _ = await _groups(cache, sup, archived=False)
-    archived, _, _, _ = await _groups(cache, sup, archived=True)
+    found = await chats.list_chats(cache, sup)
+    active, _, _, _ = await _groups(cache, sup, found, archived=False)
+    archived, _, _, _ = await _groups(cache, sup, found, archived=True)
     return GroupsView(groups=active, archived=archived)
 
 
@@ -275,7 +275,10 @@ async def group_view(cache: UnifiedCache, sup: Supervisor | None, group_id: str)
     group = await cache.agents.get_agent_group(group_id)
     if group is None:
         raise NotFoundError(f"agent group not found: {group_id}")
-    rows, every, archived, live = await _groups(cache, sup, archived=group.archived_at is not None)
+    found = await chats.list_chats(cache, sup)
+    rows, every, archived, live = await _groups(
+        cache, sup, found, archived=group.archived_at is not None
+    )
     row = next(r for r in rows if r.id == group_id)
     convs = sorted(
         (c for c in every if c.group_id == group_id),

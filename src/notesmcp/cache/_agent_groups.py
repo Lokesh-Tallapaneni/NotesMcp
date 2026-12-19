@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from notesmcp.cache._agent_chat_rows import _CHAT_COLUMNS, StoredChat, _chat
 from notesmcp.cache._agent_chats import AgentChatsMixin
 from notesmcp.cache._protocols import writes
+from notesmcp.cache._types import chunks
 from notesmcp.core.ulid import new_ulid
 
 GROUP_PREFIX = "grp:"
@@ -79,6 +80,18 @@ class AgentGroupsMixin(AgentChatsMixin):
             async for r in cur:
                 found.setdefault(str(r["group_id"]), []).append(str(r["prefix"]))
         return {k: tuple(v) for k, v in found.items()}
+
+    async def get_chat_groups(self, chat_ids: Sequence[str]) -> dict[str, str]:
+        """The group each of ``chat_ids`` belongs to, where it belongs to one."""
+        groups: dict[str, str] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                "SELECT chat_id, group_id FROM agent_chat_groups "
+                f"WHERE chat_id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                groups.update({str(r["chat_id"]): str(r["group_id"]) async for r in cur})
+        return groups
 
     async def get_chat_group(self, chat_id: str) -> str | None:
         async with self._db.query(
