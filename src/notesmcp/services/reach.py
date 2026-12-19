@@ -10,6 +10,7 @@ import asyncio
 import os
 import socket
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
@@ -20,8 +21,6 @@ import httpx
 from notesmcp.config import Settings
 from notesmcp.config_file import update_config_toml
 from notesmcp.core.errors import ConfigError, ReleaseVerificationError, ValidationError
-from notesmcp.desktop.caddy import caddy_dir, ensure_caddy
-from notesmcp.desktop.release_info import load_release_info
 from notesmcp.services import connect_phone
 
 if TYPE_CHECKING:
@@ -157,7 +156,12 @@ def _resolve(host: str) -> None:
     socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
 
 
-async def prepare_domain(public_url: str, data_folder: Path) -> None:
+# Fetches and checks the HTTPS proxy for an own domain into the data folder; the desktop
+# package provides it, so this layer does not import it.
+HttpsInstaller = Callable[[Path], None]
+
+
+async def prepare_domain(public_url: str, data_folder: Path, install_https: HttpsInstaller) -> None:
     """Before an own domain is saved: it resolves, and Caddy is fetched and checked now.
 
     Whether the name points at this computer cannot be told from here (a router's public
@@ -172,7 +176,7 @@ async def prepare_domain(public_url: str, data_folder: Path) -> None:
             reason=f"{host} does not resolve yet; point its DNS at this computer and try again",
         ) from exc
     try:
-        await asyncio.to_thread(ensure_caddy, caddy_dir(data_folder), info=load_release_info())
+        await asyncio.to_thread(install_https, data_folder)
     except (ConfigError, ReleaseVerificationError, httpx.HTTPError, OSError) as exc:
         raise ValidationError(field="via", reason=f"HTTPS could not be set up: {exc}") from exc
 
@@ -197,11 +201,12 @@ async def save_reach(
     via: InternetVia | None = None,
     public_url: str | None = None,
     start_at_sign_in: bool | None = None,
+    install_https: HttpsInstaller,
 ) -> ReachView:
     """Save who can reach this server; home mode also makes the phone's key and QR code."""
     address = check_reach(mode, via=via, public_url=public_url)
     if via == "domain" and address is not None:
-        await prepare_domain(address, running.sqlite_path.parent)
+        await prepare_domain(address, running.sqlite_path.parent, install_https)
     phone = await _phone_setup(agg, running.web_port) if mode == "home" else None
     write_reach(mode, via=via, address=address)
     view = read_reach(running, start_at_sign_in=start_at_sign_in)

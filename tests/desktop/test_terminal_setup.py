@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.desktop import terminal_setup
+from notesmcp.desktop import caddy, terminal_setup
 from notesmcp.security.password import verify_password
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services import connect_phone
@@ -143,7 +143,7 @@ def test_an_own_domain_that_does_not_resolve_is_asked_again(
             raise OSError("Name or service not known")
 
     monkeypatch.setattr(reach, "_resolve", resolve)
-    monkeypatch.setattr(reach, "ensure_caddy", lambda dest, *, info: dest / "caddy")
+    monkeypatch.setattr(caddy, "ensure_caddy", lambda dest, *, info: dest / "caddy")
     _asked, printed = _run(
         ["3", "1", "https://typo.example.com", "3", "1", "https://notes.example.com", "3"],
         [PASSWORD, PASSWORD],

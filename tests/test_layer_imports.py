@@ -63,7 +63,8 @@ def _private_imports(root: Path) -> set[str]:
     return found
 
 
-SERVICES_DENY = ["notesmcp.web", "veloce", "starlette"]
+# The desktop package builds on services (setup, the phone QR code); never the other way.
+SERVICES_DENY = ["notesmcp.web", "notesmcp.desktop", "veloce", "starlette"]
 WEB_DENY = ["notesmcp.cache", "notesmcp.adapters"]
 # A hook is given a HookContext; it never reaches the cache, a provider or the web layer.
 HOOKS_DENY = [

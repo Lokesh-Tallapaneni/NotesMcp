@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 from veloce import APIRouter, Body, Request
 
 from notesmcp.core.errors import ConflictError, NotFoundError
+from notesmcp.desktop.caddy import install_caddy
 from notesmcp.services import reach as service
 from notesmcp.services.reach import ReachView
 from notesmcp.web import state as app_state
@@ -80,6 +81,7 @@ async def settings_reach_put(
         via=via,
         public_url=public_url,
         start_at_sign_in=_start_at_sign_in(request),
+        install_https=install_caddy,
     )
     return _answer(view)
 

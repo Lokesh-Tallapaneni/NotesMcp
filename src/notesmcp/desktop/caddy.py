@@ -23,7 +23,7 @@ from typing import IO, Final
 
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.release_manifest import verify_file, verify_manifest
-from notesmcp.desktop.release_info import ReleaseInfo
+from notesmcp.desktop.release_info import ReleaseInfo, load_release_info
 from notesmcp.desktop.updates import fetch_release_file, manifest_name
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,11 @@ CADDY_LOG: Final[str] = "caddy.log"
 _STOP_WAIT_SECS: Final[float] = 10.0
 
 Fetch = Callable[[str, str, str], bytes]
+
+
+def install_caddy(data_folder: Path) -> None:
+    """Fetch and verify Caddy for an own domain, once, under ``data_folder``."""
+    ensure_caddy(caddy_dir(data_folder), info=load_release_info())
 
 
 def caddy_dir(data_folder: Path) -> Path:
@@ -217,4 +222,5 @@ __all__ = [
     "caddy_dir",
     "caddyfile",
     "ensure_caddy",
+    "install_caddy",
 ]
