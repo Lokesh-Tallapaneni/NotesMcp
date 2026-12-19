@@ -25,16 +25,16 @@
   <input type="hidden" name="token" value="{{ token }}">
   <label class="meta" for="password">Password (at least 10 characters)</label>
   <div class="reveal-field">
-    <input class="field" id="password" type="password" name="password" autocomplete="new-password" minlength="10" autofocus required>
+    <input class="field" id="password" type="password" name="password" autocomplete="new-password" minlength="10" autofocus required{% if error %} aria-invalid="true" aria-describedby="setup-err"{% endif %}>
     <button class="btn reveal-btn" type="button" data-reveal="password" data-reveal-name="password" aria-label="Show password">Show</button>
   </div>
   <label class="meta" for="confirm">Repeat the password</label>
-  <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required>
+  <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required{% if error %} aria-invalid="true" aria-describedby="setup-err"{% endif %}>
   <fieldset class="auth-choices"><legend class="meta">Who can open NotesMCP?</legend>
-    <label class="auth-choice"><input type="radio" name="gate" value="signed-in" checked><span><b>Only people who are signed in</b> (recommended)<br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>
-    <label class="auth-choice"><input type="radio" name="gate" value="this-computer"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here; Settings still ask. You can change this later in Settings.</span></span></label>
+    <label class="auth-choice"><input type="radio" name="gate" value="signed-in"{% if gate != "this-computer" %} checked{% endif %}><span><b>Only people who are signed in</b> (recommended)<br><span class="meta">Every page asks for your password, also on this computer. Programs on this computer can still use the API and MCP without a key; other computers always need a key.</span></span></label>
+    <label class="auth-choice"><input type="radio" name="gate" value="this-computer"{% if gate == "this-computer" %} checked{% endif %}><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here; Settings still ask. You can change this later in Settings.</span></span></label>
   </fieldset>
-  {% if error %}<p class="due-over auth-error" role="alert">{{ error }}</p>{% endif %}
+  {% if error %}<p class="due-over auth-error" id="setup-err" role="alert">{{ error }}</p>{% endif %}
   <button class="btn primary" type="submit">Set password and continue</button>
 </form>
 <p class="meta auth-foot">Rather keep using the master key? Skip this: <a class="link" href="/settings/login">sign in</a> with it, and set a password later in Settings.</p>

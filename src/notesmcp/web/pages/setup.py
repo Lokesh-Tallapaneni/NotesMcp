@@ -25,11 +25,16 @@ def _token_ok(request: Request, presented: str) -> bool:
 
 
 async def _page(
-    request: Request, *, token: str, error: str | None = None, status: int = 200
+    request: Request,
+    *,
+    token: str,
+    error: str | None = None,
+    status: int = 200,
+    gate: str = "signed-in",
 ) -> Any:
     return app_state.templates(request).TemplateResponse(
         "settings/setup.html",
-        {"request": request, "token": token, "error": error},
+        {"request": request, "token": token, "error": error, "gate": gate},
         status_code=status,
     )
 
@@ -89,6 +94,8 @@ async def setup_post(request: Request) -> Any:
         return blocked
     store = app_state.settings_store(request)
     assert store is not None  # _gate returned for a missing store
+    # A refused form comes back with the gate the person chose, not the default.
+    gate = "this-computer" if form.get("gate") == "this-computer" else "signed-in"
     mk = resolve_master_key(request)
     if not mk:
         # A session cookie signed with an empty key would be worthless; refuse rather than pretend.
@@ -97,6 +104,7 @@ async def setup_post(request: Request) -> Any:
             token=token,
             error="NotesMCP has no master key to sign sessions with. Restart it and try again.",
             status=500,
+            gate=gate,
         )
     try:
         encoded = check_new_password(
@@ -112,13 +120,12 @@ async def setup_post(request: Request) -> Any:
             token=token,
             error=str(refused),
             status=400,
+            gate=gate,
         )
     await store.set_password_hash(encoded)
     # The choice made on the form: sign-in for every page (the default) or only for Settings.
     snapshot = await store.snapshot()
-    await store.save(
-        replace(snapshot, require_master_key_for_dashboard=form.get("gate") != "this-computer")
-    )
+    await store.save(replace(snapshot, require_master_key_for_dashboard=gate != "this-computer"))
     resp = RedirectResponse(url="/settings/next-steps", status_code=303)
     await start_session(request, resp, mk, remember=False)
     return resp

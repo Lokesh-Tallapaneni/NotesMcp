@@ -264,3 +264,19 @@ def test_the_next_steps_need_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     app, _svc, _token = _app(monkeypatch)
     r = TestClient(app).get("/settings/next-steps", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/settings/login")
+
+
+@pytest.mark.parametrize("gate", ["signed-in", "this-computer"])
+def test_c7_a_refused_setup_keeps_the_gate_chosen_and_ties_the_error_to_the_fields(
+    monkeypatch: pytest.MonkeyPatch, gate: str
+) -> None:
+    app, _svc, token = _app(monkeypatch)
+    page = TestClient(app).post(
+        "/setup",
+        data={"token": token, "password": GOOD, "confirm": "different-pass-9", "gate": gate},
+    )
+    assert page.status_code == 400
+    assert f'value="{gate}" checked' in page.text
+    assert page.text.count(" checked") == 1
+    assert 'id="setup-err"' in page.text
+    assert page.text.count('aria-invalid="true" aria-describedby="setup-err"') == 2
