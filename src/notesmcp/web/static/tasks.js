@@ -684,11 +684,13 @@
       searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
     }
   });
-  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them. */
+  /* The key hints stay until a row key has been used once; from the next visit a button stands in for them.
+     A narrow window is often a tablet or a touch screen, so it gets the button from the start. */
   var KEYS_USED = "nm-task-keys-used";
   function keysUsed() { try { return localStorage.getItem(KEYS_USED) === "1"; } catch (_) { return false; } }
   function rememberKeysUsed() { try { localStorage.setItem(KEYS_USED, "1"); } catch (_) { /* nothing to keep it in */ } }
-  if (keysUsed()) {
+  var roomForHints = !window.matchMedia || window.matchMedia("(min-width: 840px)").matches;
+  if (keysUsed() || !roomForHints) {
     document.getElementById("task-keys").hidden = true;
     document.querySelector("[data-open-keymap]").hidden = false;
   }
