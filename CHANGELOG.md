@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** ds.css drops 15 unused one-off classes from its hashed inline-style layer; the five layouts that hooked onto a hash (Insights and Tags columns, the Tasks peek header, the map's longest-wait line, search snippets, the New item footer) have named classes, and a test keeps the layer from growing or being hooked onto again.
 - **Changed:** the Android app now follows item changes from the live stream: a list on screen (Today, Tasks, Inbox, Notes, an item) reads again about 1.5 s after an item changes on the web or another device, instead of waiting for its timer (up to five minutes for Tasks); a burst of edits gives one read. A stream the server turns away (key revoked, or no stream on that server) stops retrying until the key is accepted again, and a server that accepts and drops at once is no longer retried at the shortest wait.
 - **Fixed:** on Android, rows just loaded with Load more (Tasks, Notes, Archive, Inbox) no longer vanish when a scheduled refresh that started earlier finishes later: each list refreshes one at a time, and refreshes asked for together share one request.
 - **Fixed:** an Android change made offline (complete, reopen, snooze, due) no longer overwrites what another device changed since: it carries the version it was made on, and if the item changed elsewhere the queue says so and offers Apply anyway or Discard. The phone's own earlier queued change never counts as a change made elsewhere.

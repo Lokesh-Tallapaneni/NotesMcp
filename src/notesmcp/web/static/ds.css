@@ -56,12 +56,6 @@
   max-width: 640px !important;
   margin: 0 0 16px !important;
 }
-.s-0e184ba {
-  display: flex !important;
-  gap: 10px !important;
-  align-items: center !important;
-  flex-wrap: wrap !important;
-}
 .s-0e8de29 {
   background: var(--accent) !important;
 }
@@ -86,10 +80,6 @@
 }
 .s-1444c6e {
   font: var(--type-h2) !important;
-}
-.s-193f0c0 {
-  overflow-x: auto !important;
-  min-height: 150px !important;
 }
 .s-1a6be0e {
   display: flex !important;
@@ -135,18 +125,10 @@
   min-height: 220px !important;
   display: flow-root !important;
 }
-.s-258d5b2 {
-  min-height: 130px !important;
-}
 .s-25b151f {
   color: var(--signal) !important;
   font: var(--type-h2) !important;
   margin-bottom: 10px !important;
-}
-.s-25b5288 {
-  display: flex !important;
-  gap: 6px !important;
-  align-items: center !important;
 }
 .s-261ea5c {
   min-width: 130px !important;
@@ -177,11 +159,6 @@
   display: grid !important;
   gap: 2px !important;
 }
-.s-309cf47 {
-  display: flex !important;
-  gap: 8px !important;
-  justify-content: flex-end !important;
-}
 .s-30e741d {
   width: auto !important;
 }
@@ -196,10 +173,6 @@
 }
 .s-3589bfc {
   padding: 14px 0 !important;
-}
-.s-359b9c8 {
-  padding-top: 12px !important;
-  min-height: 180px !important;
 }
 .s-36cec89 {
   list-style: none !important;
@@ -233,18 +206,12 @@
   vertical-align: middle !important;
   margin-right: 8px !important;
 }
-.s-3b6a3a6 {
-  cursor: pointer !important;
-}
 .s-3cb92d2 {
   margin: 24px 0 16px !important;
   font: var(--type-heading) !important;
 }
 .s-3d7a598 {
   width: min(320px,100%) !important;
-}
-.s-412dcce {
-  padding: 12px 4px !important;
 }
 .s-4157fbe {
   padding: 10px 0 !important;
@@ -271,9 +238,6 @@
   gap: 16px !important;
   flex-wrap: wrap !important;
   padding: 12px 4px !important;
-}
-.s-49fcd85 {
-  margin-top: 24px !important;
 }
 .s-4bdfdaa {
   font: var(--type-figure) !important;
@@ -308,9 +272,6 @@
 }
 .s-557d84c {
   margin: 4px 0 !important;
-}
-.s-57a3141 {
-  font: var(--type-small) !important;
 }
 .s-58703f1 {
   display: flex !important;
@@ -531,12 +492,6 @@
 .s-96ad609 {
   margin-top: 4px !important;
 }
-.s-96dce40 {
-  display: flex !important;
-  gap: 16px !important;
-  flex-wrap: wrap !important;
-  margin: 0 0 14px !important;
-}
 .s-97445a8 {
   flex: 1 !important;
 }
@@ -579,10 +534,6 @@
   align-items: center !important;
   margin-bottom: 10px !important;
 }
-.s-a3d12b9 {
-  display: flex !important;
-  justify-content: space-between !important;
-}
 .s-a548ea7 {
   white-space: pre-wrap !important;
 }
@@ -592,11 +543,6 @@
 }
 .s-a632715 {
   overflow: auto !important;
-}
-.s-a7d4afc {
-  display: flex !important;
-  gap: 8px !important;
-  margin-top: 8px !important;
 }
 .s-aa550ac {
   width: 55% !important;
@@ -647,9 +593,6 @@
   gap: 8px !important;
   padding: 12px 14px 16px !important;
 }
-.s-b60a1ff {
-  width: 26% !important;
-}
 .s-b6b1bab {
   display: flex !important;
   gap: 8px !important;
@@ -658,12 +601,6 @@
 }
 .s-b74debe {
   background: var(--ink-3) !important;
-}
-.s-b7dc019 {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fit,minmax(150px,1fr)) !important;
-  overflow: hidden !important;
-  margin: 0 0 24px !important;
 }
 .s-b82508e {
   display: flex !important;
@@ -701,11 +638,6 @@
 }
 .s-c1fafc2 {
   margin: 6px 0 !important;
-}
-.s-c25fd40 {
-  gap: 20px !important;
-  padding: 0 !important;
-  align-items: start !important;
 }
 .s-c2e49e3 {
   width: 22% !important;
@@ -756,13 +688,6 @@
 .s-c8ccf97 {
   margin: 6px 0 12px !important;
 }
-.s-c8db4b4 {
-  border: 0 !important;
-  padding: 0 !important;
-  display: flex !important;
-  gap: 16px !important;
-  margin: 0 !important;
-}
 .s-c94d43e {
   margin: 8px 0 0 !important;
 }
@@ -791,13 +716,6 @@
 }
 .s-d12bcf8 {
   margin: -8px 0 12px !important;
-}
-.s-d2de418 {
-  white-space: normal !important;
-  margin-top: 2px !important;
-}
-.s-d461c96 {
-  position: relative !important;
 }
 .s-d6f2af6 {
   margin-top: 14px !important;
@@ -1024,9 +942,6 @@
 .s-64bfbdc {
   gap: 6px !important;
   text-decoration: none !important;
-}
-.s-9858dc4 {
-  width: min(220px,100%) !important;
 }
 .s-996b25c {
   display: flex !important;
@@ -2414,12 +2329,15 @@ kbd {
   margin: 0;
   line-height: 22px;
 }
-#new-item .s-309cf47 {
+.ni-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
   flex-wrap: wrap;
 }
 /* On a phone the three buttons fill their rows, so Create, when it wraps, is a full-width row of its own. */
 @media (max-width: 599.98px) {
-  #new-item .s-309cf47 > .btn {
+  .ni-actions > .btn {
     flex: 1 1 auto;
     justify-content: center;
   }
@@ -2767,13 +2685,17 @@ a.title {
 .cols > * {
   min-width: 0;
 }
+.tags-cols {
+  gap: 20px;
+  padding: 0;
+}
 /* Page grids with their own columns: after .cols so they win, and only while wide; below 1200 px
    .cols stacks them, as on every page. Insights' two charts are equal halves; Tags has Tidy up at 280 px. */
 @media (min-width: 1200px) {
-  .s-25fc3b8 {
+  .insights-cols {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
-  .s-c25fd40 {
+  .tags-cols {
     grid-template-columns: minmax(0, 1fr) 280px;
   }
 }
@@ -6635,7 +6557,11 @@ body[data-page="tasks"] .sheet-opts {
     animation: sheet-in var(--t-base) var(--ease-sheet);
   }
 }
-body[data-page="tasks"] .peek-sheet .s-a3d12b9 {
+.peek-head {
+  display: flex;
+  justify-content: space-between;
+}
+body[data-page="tasks"] .peek-sheet .peek-head {
   align-items: center;
 }
 @media (min-width:1200px) {
@@ -7863,4 +7789,16 @@ body[data-page="settings"] .settings-layout .tab-group-h {
     background: var(--selected);
     box-shadow: inset 2px 0 0 var(--accent);
   }
+}
+/* Map: the longest wait's steps, wrapping on a narrow screen. */
+.wait-chain {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+/* Search: the matching text under a result whose title does not contain it. */
+.meta.search-snippet {
+  white-space: normal;
+  margin-top: 2px;
 }

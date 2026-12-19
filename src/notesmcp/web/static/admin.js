@@ -230,7 +230,7 @@
     all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '" aria-label="Delete #' + NM.esc(t.name) + '">Delete</button></div>'); });
     // Tidy up is drawn only when it has a suggestion; otherwise the table takes the width.
     var main = '<div class="panel u-scroll-x">' + table + tagPager.footer() + "</div>";
-    host.innerHTML = tidy.length ? '<div class="cols s-c25fd40">' + main + '<aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + tidy.join("") + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>' : main;
+    host.innerHTML = tidy.length ? '<div class="cols tags-cols">' + main + '<aside class="panel u-pad-16"><h2 class="h2 u-mb-8">Tidy up</h2>' + tidy.join("") + '<p class="meta u-mt-12">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>' : main;
   }
 
   /* ---------------- activity ---------------- */

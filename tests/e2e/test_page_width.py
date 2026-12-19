@@ -21,7 +21,7 @@ LONG = (
 WIDE = "() => document.documentElement.scrollWidth - window.innerWidth"
 # How far the widest "Longest wait" chip runs past its panel.
 CHAIN = """() => {
-  const chips = [...document.querySelectorAll(".s-0e184ba > a")];
+  const chips = [...document.querySelectorAll(".wait-chain > a")];
   if (!chips.length) return -1;
   const edge = chips[0].closest(".panel").getBoundingClientRect().right;
   return Math.max(...chips.map((c) => Math.round(c.getBoundingClientRect().right - edge)));

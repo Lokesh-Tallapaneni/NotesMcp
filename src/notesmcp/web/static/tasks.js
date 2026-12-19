@@ -398,7 +398,7 @@
     document.getElementById(narrow ? "peek" : "peek-sheet-body").innerHTML = "";
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; if (narrow) closePeekSheet(); return; }
     host.innerHTML =
-      '<div class="s-a3d12b9">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
+      '<div class="peek-head">' + (narrow ? "" : '<span class="muted">Peek</span>') + '<a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a>' +
       (narrow ? '<button type="button" class="btn quiet" data-close-peek>Close</button>' : "") + "</div>" +
       '<h2 class="h2 s-bd99cae">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: NM.overdueLabel(t.days_overdue), waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +

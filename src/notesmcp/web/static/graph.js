@@ -276,7 +276,7 @@
         var chip = '<a class="btn s-64bfbdc" href="/item/' + encodeURIComponent(n.id) + '">' + icon(n) + NM.title(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
         return chip + (idx < chain.length - 1 ? '<span class="meta prose">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
-      banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="s-0e184ba">' + pieces.join("") + "</div></div>";
+      banner = '<div class="panel s-9d7afc8"><div class="s-25b151f">Longest wait · ' + chain.length + ' steps</div><div class="wait-chain">' + pieces.join("") + "</div></div>";
     }
     // A board of hundreds of cards is tens of thousands of pixels tall; draw the ones that matter most.
     var drawn = related;

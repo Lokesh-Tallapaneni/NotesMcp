@@ -32,7 +32,7 @@ def _columns(seeded: Seeded) -> dict[str, Any]:
         for width in (1280, 1000):
             page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
             page.goto(f"{seeded.base_url}/today")
-            for name, cls in (("insights", "s-25fc3b8"), ("tags", "s-c25fd40")):
+            for name, cls in (("insights", "insights-cols"), ("tags", "tags-cols")):
                 out[f"{name}@{width}"] = page.evaluate(PROBE, cls)
             page.close()
         browser.close()

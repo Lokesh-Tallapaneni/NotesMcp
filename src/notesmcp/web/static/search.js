@@ -23,7 +23,7 @@
   function bodySnippet(i) {
     var plain = String(i.snippet || "").replace(/[\[\]]/g, "").replace(/…/g, "").replace(/\s+/g, " ").trim();
     // A snippet that is only the start of the title repeats the line above it.
-    return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta s-d2de418">' + snippet(i.snippet) + "</div>" : "";
+    return plain && NM.plainTitle(i.title).indexOf(plain) === -1 ? '<div class="meta search-snippet">' + snippet(i.snippet) + "</div>" : "";
   }
   /* Sources named under the search: all of them when there are two or more, else only one that is behind. */
   function freshness(list) {
