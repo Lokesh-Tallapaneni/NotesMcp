@@ -48,7 +48,7 @@ UNFENCED_READS = {
     "_project_people.list_all_local_people": _EXPORT,
     "_project_updates.list_all_project_updates": _EXPORT,
     "_project_updates.list_project_stars": _EXPORT,
-    "_purge._remove_item": _SYNC,
+    "_purge._remove_items": _SYNC,
     "_purge.list_archived_local_ids": _SYNC,
     "_purge.mark_archiving": _WRITE_STEP,
     "_record_history.list_all_type_versions": _EXPORT,

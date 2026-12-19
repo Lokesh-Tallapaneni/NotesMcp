@@ -103,3 +103,33 @@ async def test_every_table_keyed_by_item_id_is_purged(cache: UnifiedCache) -> No
                     if str(row[1]) == "item_id":
                         keyed.add((table, "item_id"))
     assert keyed - _KEPT_OR_CASCADED <= set(_DEPENDENT_TABLES)
+
+
+async def test_removing_a_source_past_one_chunk_takes_every_item_and_its_rows(
+    cache: UnifiedCache,
+) -> None:
+    count = 1201  # three chunks of ids
+    tag_id = await cache.upsert_tag(id="T", name="t")
+    for n in range(count):
+        await cache.upsert_item(id=f"g{n}", source="github", external_id=f"r#{n}", title=f"{n}")
+    await cache.upsert_item(id="kid", source="local", external_id=None, title="kid")
+    await cache.add_item_tag(item_id="g1200", tag_id=tag_id)
+    async with cache.connect() as conn:
+        await conn.execute("UPDATE items SET parent_item_id = 'g700' WHERE id = 'kid'")
+        await conn.execute(
+            "INSERT INTO attachments (id, item_id, file_name, mime_type, size_bytes, stored_name,"
+            " added_by, created_at) VALUES ('a1', 'g1100', 'f.txt', 'text/plain', 1, 'blob1',"
+            " 'me', 'now')"
+        )
+    gone, files = await cache.remove_source_items("github")
+    assert len(gone) == count
+    assert files == ["blob1"]
+    async with cache.connect() as conn:
+        for sql in (
+            "SELECT COUNT(*) FROM items WHERE source = 'github'",
+            "SELECT COUNT(*) FROM item_tags",
+            "SELECT COUNT(*) FROM attachments",
+            "SELECT COUNT(*) FROM items WHERE parent_item_id IS NOT NULL",
+        ):
+            async with conn.execute(sql) as cur:
+                assert (await cur.fetchone())[0] == 0, sql
