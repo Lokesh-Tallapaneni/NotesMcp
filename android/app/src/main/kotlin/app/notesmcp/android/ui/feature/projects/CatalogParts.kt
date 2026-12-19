@@ -20,7 +20,6 @@ import app.notesmcp.android.domain.model.AgentMainAction
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppIcon
@@ -57,18 +56,17 @@ fun NameDialog(
         serverError != null && refusedFor == text -> serverError
         else -> null
     }
-    AppDialog(title, onDismiss) {
+    AppDialog(title, onDismiss, actions = {
+        AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.action_save),
+            { onSave(text) },
+            style = ButtonStyle.PRIMARY,
+            enabled = text.isNotBlank() && text != initial && error == null
+        )
+    }) {
         AppTextField(text, { text = it }, label = label, error = error)
         extra()
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.action_save),
-                { onSave(text) },
-                style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank() && text != initial && error == null
-            )
-        }
     }
 }
 

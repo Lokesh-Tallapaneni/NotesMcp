@@ -19,7 +19,6 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.ConversationLimits
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -93,7 +92,21 @@ private fun AgentLimitsDialog(
     val atOnceValue = atOnce.toIntOrNull()?.takeIf { it in AT_ONCE }
     val idleValue = idle.toIntOrNull()?.takeIf { it in IDLE }
     val numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
-    AppDialog(stringResource(R.string.settings_agents_title), close) {
+    AppDialog(stringResource(R.string.settings_agents_title), close, actions = {
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(stringResource(R.string.action_save), {
+            if (atOnceValue != null && idleValue != null) {
+                scope.launch {
+                    busy = true
+                    when (val result = save(ConversationLimits(idleValue, atOnceValue))) {
+                        is AppResult.Success -> onSaved(result.value)
+                        is AppResult.Failure -> error = result.error
+                    }
+                    busy = false
+                }
+            }
+        }, style = ButtonStyle.PRIMARY, enabled = !busy && atOnceValue != null && idleValue != null, loading = busy)
+    }) {
         AppTextField(
             atOnce,
             { atOnce = it.filter(Char::isDigit).take(DIGITS) },
@@ -111,21 +124,6 @@ private fun AgentLimitsDialog(
         )
         if (idleValue != null) MutedText(stringResource(R.string.settings_agents_idle_note))
         error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(stringResource(R.string.action_save), {
-                if (atOnceValue != null && idleValue != null) {
-                    scope.launch {
-                        busy = true
-                        when (val result = save(ConversationLimits(idleValue, atOnceValue))) {
-                            is AppResult.Success -> onSaved(result.value)
-                            is AppResult.Failure -> error = result.error
-                        }
-                        busy = false
-                    }
-                }
-            }, style = ButtonStyle.PRIMARY, enabled = !busy && atOnceValue != null && idleValue != null, loading = busy)
-        }
     }
 }
 

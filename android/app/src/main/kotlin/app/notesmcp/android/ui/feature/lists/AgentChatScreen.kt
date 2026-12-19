@@ -58,7 +58,6 @@ import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -661,21 +660,20 @@ private data class TextEdit(val title: String, val initial: String, val confirm:
 @Composable
 private fun TextDialog(edit: TextEdit, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by rememberSaveable(edit) { mutableStateOf(edit.initial) }
-    AppDialog(edit.title, onDismiss) {
-        AppTextField(text, { text = it }, singleLine = false)
+    AppDialog(edit.title, onDismiss, actions = {
         val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                edit.confirm,
-                {
-                    onDone(text.trim())
-                    close()
-                },
-                style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank()
-            )
-        }
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            edit.confirm,
+            {
+                onDone(text.trim())
+                close()
+            },
+            style = ButtonStyle.PRIMARY,
+            enabled = text.isNotBlank()
+        )
+    }) {
+        AppTextField(text, { text = it }, singleLine = false)
     }
 }
 

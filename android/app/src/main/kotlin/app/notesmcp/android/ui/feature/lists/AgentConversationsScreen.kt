@@ -37,7 +37,6 @@ import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppRadio
@@ -348,7 +347,27 @@ internal fun NewConversationDialog(
     var error by remember { mutableStateOf<AppError?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AppDialog(title, onDismiss) {
+    AppDialog(title, onDismiss, actions = {
+        val close = LocalCloseDialog.current ?: onDismiss
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.agents_conversation_go),
+            onClick = {
+                if (!saving) {
+                    saving = true
+                    scope.launch {
+                        when (val result = start(name.trim().ifEmpty { null }, how)) {
+                            is AppResult.Success -> onStarted(result.value)
+                            is AppResult.Failure -> error = result.error
+                        }
+                        saving = false
+                    }
+                }
+            },
+            style = ButtonStyle.PRIMARY,
+            loading = saving
+        )
+    }) {
         AppTextField(
             name,
             { name = it.take(MAX_TITLE) },
@@ -372,27 +391,6 @@ internal fun NewConversationDialog(
         ) { how = ConversationStart.REMEMBER }
         cannot?.let { RowDetail(it) }
         error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
-        val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.agents_conversation_go),
-                onClick = {
-                    if (!saving) {
-                        saving = true
-                        scope.launch {
-                            when (val result = start(name.trim().ifEmpty { null }, how)) {
-                                is AppResult.Success -> onStarted(result.value)
-                                is AppResult.Failure -> error = result.error
-                            }
-                            saving = false
-                        }
-                    }
-                },
-                style = ButtonStyle.PRIMARY,
-                loading = saving
-            )
-        }
     }
 }
 

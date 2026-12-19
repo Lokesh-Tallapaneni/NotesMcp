@@ -250,12 +250,16 @@ private fun ToastCard(toast: ToastMessage, onClosed: () -> Unit) {
     }
 }
 
-/** Confirmation or form dialog on a scrim: 20 dp padding, radius 10. */
+/**
+ * Confirmation or form dialog on a scrim: 20 dp padding, radius 10. On a short or zoomed screen [content] scrolls
+ * while [actions] (Cancel and the main action) stay in view below it, above the keyboard.
+ */
 @Composable
 fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var shown by remember { mutableStateOf(false) }
@@ -284,14 +288,21 @@ fun AppDialog(
         ) {
             CompositionLocalProvider(LocalCloseDialog provides close) {
                 Panel(
-                    modifier = modifier.widthIn(max = DIALOG_MAX_WIDTH).padding(Spacing.lg),
+                    modifier = modifier
+                        .windowInsetsPadding(WindowInsets.ime)
+                        .widthIn(max = DIALOG_MAX_WIDTH)
+                        .padding(Spacing.lg),
                     padding = androidx.compose.foundation.layout.PaddingValues(20.dp)
                 ) {
                     AppText(title, style = AppTheme.type.dialogTitle)
                     Column(
-                        Modifier.padding(top = Spacing.md),
+                        Modifier
+                            .weight(1f, fill = false)
+                            .padding(top = Spacing.md)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(Spacing.md)
                     ) { InsetApplied { content() } }
+                    if (actions != null) ActionRow(Modifier.padding(top = Spacing.md), content = actions)
                 }
             }
         }
@@ -314,12 +325,11 @@ fun ConfirmDialog(
     cancelLabel: String = "Cancel",
     danger: Boolean = false
 ) {
-    AppDialog(title, onDismiss) {
+    AppDialog(title, onDismiss, actions = {
+        AppButton(cancelLabel, LocalCloseDialog.current ?: onDismiss, style = ButtonStyle.QUIET)
+        AppButton(confirmLabel, onConfirm, style = if (danger) ButtonStyle.DANGER else ButtonStyle.PRIMARY)
+    }) {
         AppText(message, color = AppTheme.colors.ink2)
-        ActionRow {
-            AppButton(cancelLabel, LocalCloseDialog.current ?: onDismiss, style = ButtonStyle.QUIET)
-            AppButton(confirmLabel, onConfirm, style = if (danger) ButtonStyle.DANGER else ButtonStyle.PRIMARY)
-        }
     }
 }
 

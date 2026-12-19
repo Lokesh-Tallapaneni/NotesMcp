@@ -46,7 +46,6 @@ import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SheetTitle
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -475,7 +474,18 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val tooLong = text.trim().length > MAX_ASSIGNEE
-    AppDialog(stringResource(R.string.settings_your_name), close) {
+    AppDialog(stringResource(R.string.settings_your_name), close, actions = {
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(stringResource(R.string.action_save), {
+            scope.launch {
+                busy = true
+                val result = save(text)
+                busy = false
+                error = result.errorOrNull()
+                if (error == null) close()
+            }
+        }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
+    }) {
         MutedText(stringResource(R.string.settings_your_name_hint))
         AppTextField(
             text,
@@ -486,18 +496,6 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
                 else -> error?.message()
             }
         )
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(stringResource(R.string.action_save), {
-                scope.launch {
-                    busy = true
-                    val result = save(text)
-                    busy = false
-                    error = result.errorOrNull()
-                    if (error == null) close()
-                }
-            }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
-        }
     }
 }
 

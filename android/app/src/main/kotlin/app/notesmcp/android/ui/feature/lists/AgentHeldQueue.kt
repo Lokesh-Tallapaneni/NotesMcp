@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.HeldMessage
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -150,25 +149,24 @@ internal fun DeclineDialog(
     onDecline: (String) -> Unit
 ) {
     var reason by rememberSaveable { mutableStateOf("") }
-    AppDialog(stringResource(R.string.agents_decline_title, author, to), onDismiss) {
+    AppDialog(stringResource(R.string.agents_decline_title, author, to), onDismiss, actions = {
+        val close = LocalCloseDialog.current ?: onDismiss
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.agents_chat_dont_send),
+            {
+                onDecline(reason.trim())
+                onDismiss()
+            },
+            style = ButtonStyle.PRIMARY,
+            enabled = enabled
+        )
+    }) {
         AppTextField(
             reason,
             { reason = it.take(REASON_MAX) },
             label = stringResource(R.string.agents_decline_reason, author),
             singleLine = false
         )
-        val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.agents_chat_dont_send),
-                {
-                    onDecline(reason.trim())
-                    onDismiss()
-                },
-                style = ButtonStyle.PRIMARY,
-                enabled = enabled
-            )
-        }
     }
 }

@@ -26,7 +26,6 @@ import app.notesmcp.android.domain.model.NewAgentForm
 import app.notesmcp.android.domain.model.RuntimeChoice
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -99,45 +98,44 @@ internal fun NewAgentDialog(input: NewAgentInput, onCreated: (String) -> Unit, o
             is AppResult.Failure -> error = read.error
         }
     }
-    AppDialog(stringResource(R.string.agents_new_agent_title), onDismiss) {
+    AppDialog(stringResource(R.string.agents_new_agent_title), onDismiss, actions = {
+        val nameNeeded = stringResource(R.string.agents_new_agent_name_needed)
+        val folderNeeded = stringResource(R.string.agents_new_agent_folder_needed)
+        val close = LocalCloseDialog.current ?: onDismiss
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.agents_new_agent_go),
+            onClick = {
+                val runtime = fields.runtime
+                problem = when {
+                    fields.name.isBlank() -> nameNeeded
+                    fields.workdir.isBlank() -> folderNeeded
+                    else -> null
+                }
+                if (!saving && problem == null && runtime != null) {
+                    saving = true
+                    scope.launch {
+                        when (val made = input.create(fields.toAgent(runtime))) {
+                            is AppResult.Success -> onCreated(made.value)
+                            is AppResult.Failure -> error = made.error
+                        }
+                        saving = false
+                    }
+                }
+            },
+            enabled = form?.runtimes?.any { it.available } == true,
+            style = ButtonStyle.PRIMARY,
+            loading = saving
+        )
+    }) {
         val loaded = form
         if (loaded == null) {
             if (error == null) LoadingRows(rows = 2)
         } else {
             AgentFields(loaded, fields)
         }
-        val nameNeeded = stringResource(R.string.agents_new_agent_name_needed)
-        val folderNeeded = stringResource(R.string.agents_new_agent_folder_needed)
         (problem ?: error?.message())?.let {
             AppText(it, color = AppTheme.colors.signal, style = AppTheme.type.secondary)
-        }
-        val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.agents_new_agent_go),
-                onClick = {
-                    val runtime = fields.runtime
-                    problem = when {
-                        fields.name.isBlank() -> nameNeeded
-                        fields.workdir.isBlank() -> folderNeeded
-                        else -> null
-                    }
-                    if (!saving && problem == null && runtime != null) {
-                        saving = true
-                        scope.launch {
-                            when (val made = input.create(fields.toAgent(runtime))) {
-                                is AppResult.Success -> onCreated(made.value)
-                                is AppResult.Failure -> error = made.error
-                            }
-                            saving = false
-                        }
-                    }
-                },
-                enabled = form?.runtimes?.any { it.available } == true,
-                style = ButtonStyle.PRIMARY,
-                loading = saving
-            )
         }
     }
 }

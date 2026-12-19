@@ -46,7 +46,6 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppCheckbox
 import app.notesmcp.android.ui.designsystem.components.AppDialog
@@ -357,7 +356,29 @@ internal fun NewChatDialog(
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pickOne = stringResource(R.string.agents_new_chat_pick)
-    AppDialog(stringResource(R.string.agents_chat_new), onDismiss) {
+    AppDialog(stringResource(R.string.agents_chat_new), onDismiss, actions = {
+        val close = LocalCloseDialog.current ?: onDismiss
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.agents_new_chat_create),
+            onClick = {
+                problem = pickOne.takeIf { picked.isEmpty() }
+                if (problem == null && name.isNotBlank() && !saving) {
+                    saving = true
+                    scope.launch {
+                        when (val result = create(name.trim(), picked.toList(), mode)) {
+                            is AppResult.Success -> onCreated(result.value)
+                            is AppResult.Failure -> error = result.error
+                        }
+                        saving = false
+                    }
+                }
+            },
+            style = ButtonStyle.PRIMARY,
+            enabled = name.isNotBlank(),
+            loading = saving
+        )
+    }) {
         RowDetail(stringResource(R.string.agents_new_chat_note))
         AppTextField(
             name,
@@ -378,29 +399,6 @@ internal fun NewChatDialog(
         AppText(stringResource(R.string.agents_mode_title), style = AppTheme.type.captionLabel)
         ModeChoice(mode) { mode = it }
         error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
-        val close = LocalCloseDialog.current ?: onDismiss
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
-            AppButton(
-                stringResource(R.string.agents_new_chat_create),
-                onClick = {
-                    problem = pickOne.takeIf { picked.isEmpty() }
-                    if (problem == null && name.isNotBlank() && !saving) {
-                        saving = true
-                        scope.launch {
-                            when (val result = create(name.trim(), picked.toList(), mode)) {
-                                is AppResult.Success -> onCreated(result.value)
-                                is AppResult.Failure -> error = result.error
-                            }
-                            saving = false
-                        }
-                    }
-                },
-                style = ButtonStyle.PRIMARY,
-                enabled = name.isNotBlank(),
-                loading = saving
-            )
-        }
     }
 }
 

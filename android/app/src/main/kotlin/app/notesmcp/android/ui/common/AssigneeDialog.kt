@@ -16,7 +16,6 @@ import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.format.Mentions
 import app.notesmcp.android.domain.model.Person
 import app.notesmcp.android.domain.model.ProjectPeople
-import app.notesmcp.android.ui.designsystem.components.ActionRow
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -77,7 +76,9 @@ fun AssigneeDialog(
     val state = rememberProjectPeople(projectId)
     val people = state.people
     var text by rememberSaveable { mutableStateOf("") }
-    AppDialog(title, onDismiss) {
+    AppDialog(title, onDismiss, actions = {
+        AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
+    }) {
         when {
             people == null && state.failed ->
                 AppText(stringResource(R.string.assignee_people_failed), color = AppTheme.colors.ink3)
@@ -109,9 +110,6 @@ fun AssigneeDialog(
                     MenuItem(stringResource(R.string.assignee_add, name), R.drawable.ic_plus, { onSave(name) })
                 }
             }
-        }
-        ActionRow {
-            AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
         }
     }
 }
