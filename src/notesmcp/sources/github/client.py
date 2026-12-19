@@ -71,6 +71,14 @@ class GitHubClient(HttpClientBase):
         except (ValueError, OverflowError, OSError):
             return None
 
+    def _is_rate_limit_refusal(self, resp: httpx.Response) -> bool:
+        # A secondary rate limit is a 403 with Retry-After (or with no requests left).
+        if resp.status_code == 403 and (
+            "Retry-After" in resp.headers or resp.headers.get("X-RateLimit-Remaining") == "0"
+        ):
+            return True
+        return super()._is_rate_limit_refusal(resp)
+
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
         if resp.status_code in (401, 403):
             body = safe_json_dict(resp)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -64,7 +65,8 @@ async def test_a_rate_limited_settle_is_partial_and_the_next_run_finishes_it(
         completion_in_delta=False,
     )
     reads = _TaskReads()
-    src: TodoistSource = _source(cache)
+    now = [datetime(2026, 6, 4, 9, 0, tzinfo=UTC)]
+    src: TodoistSource = _source(cache, clock=lambda: now[0])
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(side_effect=fake)
         mock.get(url__regex=re.compile(r".*/api/v1/tasks/[^/]+$")).mock(side_effect=reads)
@@ -77,6 +79,11 @@ async def test_a_rate_limited_settle_is_partial_and_the_next_run_finishes_it(
         assert await _open_ids(cache) == set(_IDS) - {reads.reads[0]}
         assert await cache.get_sync_checkpoint("todoist:sync_token") is None
 
+        # The 429 paused Todoist for its Retry-After (an hour); a run before then asks nothing.
+        asked = len(reads.reads)
+        assert (await src.sync(since=None, identity="user-uuid-1")).outcome == "failed"
+        assert len(reads.reads) == asked
+        now[0] += timedelta(hours=1)
         finished = await src.sync(since=None, identity="user-uuid-1")
     assert finished.outcome == "ok"
     assert reads.reads.count(reads.reads[0]) == 1, "a settled task is not read again"

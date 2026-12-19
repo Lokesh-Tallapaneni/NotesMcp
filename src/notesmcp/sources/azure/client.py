@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 import httpx
 
 from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
 
 logger = logging.getLogger(__name__)
@@ -39,10 +40,12 @@ class AzureClient(HttpClientBase):
         project: str,
         token: str,
         request_timeout: float = 30.0,
+        clock: Clock = utc_now,
     ) -> None:
         super().__init__(
             base_url=f"https://dev.azure.com/{org}/{project}/_apis",
             timeout=httpx.Timeout(10.0, read=request_timeout),
+            clock=clock,
         )
         self._org = org
         self._project = project

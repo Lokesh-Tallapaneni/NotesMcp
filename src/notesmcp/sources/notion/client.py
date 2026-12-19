@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 import httpx
 
 from notesmcp.adapters.http_base import HttpClientBase
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.providers.kit import follow_cursor
 
@@ -22,10 +23,18 @@ class NotionClient(HttpClientBase):
     _BACKEND: ClassVar[str] = "notion"
     _DISPLAY_NAME: ClassVar[str] = "Notion"
 
-    def __init__(self, *, token: str, database_id: str, request_timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        token: str,
+        database_id: str,
+        request_timeout: float = 30.0,
+        clock: Clock = utc_now,
+    ) -> None:
         super().__init__(
             base_url=_BASE_URL,
             timeout=httpx.Timeout(10.0, read=request_timeout),
+            clock=clock,
         )
         self._token = token
         self._database_id = database_id
@@ -57,13 +66,6 @@ class NotionClient(HttpClientBase):
             backend=self._BACKEND,
             message=f"unexpected probe status: {resp.status_code}",
         )
-
-    def _record_rate_limit(self, resp: httpx.Response) -> None:
-        # Notion sends Retry-After on 429; no remaining-count header.
-        retry = resp.headers.get("Retry-After")
-        if retry is not None:
-            self._ratelimit_resets_at = retry
-            self._ratelimit_reset_wallclock = self._reset_wallclock(retry)
 
     # Public verb helpers -------------------------------------------------
 

@@ -172,6 +172,7 @@ class AzureSource(BaseSource):
             project=self._project,
             token=ctx.cred("token"),
             request_timeout=ctx.settings.request_timeout,
+            clock=ctx.clock,
         )
         self._opened = False
         # uniqueName -> identity GUID, from the last team listing; a mention link needs the GUID.

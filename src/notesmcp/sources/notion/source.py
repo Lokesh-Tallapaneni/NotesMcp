@@ -147,6 +147,7 @@ class NotionSource(BaseSource):
             token=self._token,
             database_id=self._database_id,
             request_timeout=ctx.settings.request_timeout,
+            clock=ctx.clock,
         )
         self._opened = False
         # Dates without a time are days in the server's zone, as every provider reads them.

@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 from notesmcp.sources.todoist.source import TodoistSource
 from tests.databases import make_cache
@@ -29,11 +30,11 @@ async def cache(tmp_path):  # type: ignore[no-untyped-def]
     await c.close()
 
 
-def _source(cache: UnifiedCache) -> TodoistSource:
+def _source(cache: UnifiedCache, *, clock: Clock = utc_now) -> TodoistSource:
     settings = Settings()
     settings.todoist_token = SecretStr("secret_test")
     settings.todoist_user_id = "user-uuid-1"
-    return TodoistSource(source_context(cache, "todoist", settings))
+    return TodoistSource(source_context(cache, "todoist", settings, clock=clock))
 
 
 def _delta(items: list[dict[str, object]], token: str) -> Response:

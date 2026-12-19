@@ -135,7 +135,7 @@ def test_a_retry_after_reset_is_anchored_when_the_answer_arrives() -> None:
     now = [datetime(2026, 12, 6, 12, 0, tzinfo=UTC)]
     client = NotionClient(token="t", database_id="d")
     client._clock = lambda: now[0]
-    client._record_rate_limit(httpx.Response(429, headers={"Retry-After": "30"}))
+    client._pause_until_retry_after(httpx.Response(429, headers={"Retry-After": "30"}))
     reset = datetime(2026, 12, 6, 12, 0, 30, tzinfo=UTC)
     assert client.ratelimit_reset_wallclock == reset
     # Reading the status later must not push the reset further out.

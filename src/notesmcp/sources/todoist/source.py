@@ -102,7 +102,7 @@ class TodoistSource(BaseSource):
         self._user_id = ctx.cred("user_id")
         self._zone = ctx.zone
         self._client = TodoistClient(
-            token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout
+            token=ctx.cred("token"), request_timeout=ctx.settings.request_timeout, clock=ctx.clock
         )
         self._people: dict[str, str] | None = None
         self._last_sync_at: datetime | None = None

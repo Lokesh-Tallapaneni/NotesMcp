@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** after a provider refuses for its rate limit (a 429, or GitHub's secondary-limit 403), NotesMCP waits until its `Retry-After` (a minute without one) before calling it again, instead of calling it again on the next sync page, search or write. Notion, which sends no remaining-count header, is now paused too.
 - **Fixed:** a source's "last synced" now means the same for every source: a run that read everything it could. A GitHub sync where every repository failed no longer counts as synced, and a Todoist run cut short by its budget no longer waits a whole interval before carrying on.
 - **Removed:** the settings `NOTESMCP_GITHUB_OWNER`, `NOTESMCP_GITHUB_REPO` and `NOTESMCP_<SOURCE>_CACHE_PATH`, which nothing read; `NOTESMCP_GITHUB_OWNERS` picks the repositories. A `config.toml` that still names one starts with a warning.
 - **Fixed:** files attached to Azure DevOps work items and Notion file properties now show on the item page; the sync never stored them, so the list was always empty. An item fills in the next time it changes upstream. A file uploaded to Notion links to its page, since Notion's own file links expire within the hour.
