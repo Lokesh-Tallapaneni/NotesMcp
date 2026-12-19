@@ -1,4 +1,5 @@
-"""A fresh database on each backend, migrated to head, has the same tables, keys and triggers."""
+"""A fresh database on each backend, migrated to head, has the same tables, keys, indexes,
+defaults, CHECKs and triggers."""
 
 from __future__ import annotations
 
@@ -72,6 +73,54 @@ _PG_FKS = (
     "WHERE c.conrelid = ?::regclass AND c.contype = 'f'"
 )
 _PG_ACTIONS = {"c": "CASCADE", "a": "NO ACTION", "n": "SET NULL", "r": "RESTRICT"}
+_LITE_TABLE_SQL = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?"
+_PG_CHECKS = (
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+    "WHERE conrelid = ?::regclass AND contype = 'c'"
+)
+
+
+def _check_bodies(create_table: str) -> list[str]:
+    """The text of every CHECK (...) in a CREATE TABLE statement, nested parentheses and all."""
+    bodies = []
+    for found in re.finditer(r"\bCHECK\s*\(", create_table, re.IGNORECASE):
+        depth, start = 1, found.end()
+        for at in range(start, len(create_table)):
+            depth += {"(": 1, ")": -1}.get(create_table[at], 0)
+            if depth == 0:
+                bodies.append(create_table[start:at])
+                break
+    return bodies
+
+
+def _check_key(body: str, columns: set[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """A CHECK either backend can print: the table's columns it names and its literals.
+
+    The two print the same rule differently (``IN ('a', 'b')`` and ``= ANY (ARRAY['a'::text,
+    'b'::text])``); a value or a column on one side only is what drifts.
+    """
+    bare = re.sub(r"'[^']*'", "", body)
+    named = set(re.findall(r"[A-Za-z_]\w*", bare)) & columns
+    values = set(re.findall(r"'([^']*)'", body)) | set(re.findall(r"\b\d+\b", bare))
+    return tuple(sorted(named)), tuple(sorted(values))
+
+
+# Postgres stores a 0/1 flag as INTEGER with CHECK (x IN (0, 1)); SQLite has no such CHECK.
+_FLAG = ("0", "1")
+
+
+def _check_differences(table: str, lite: set[Any], pg: set[Any]) -> list[str]:
+    """Each column's CHECK values must agree; a CHECK on SQLite only, or on Postgres only that is
+    not a 0/1 flag, is reported."""
+    found = []
+    lite_by, pg_by = dict(lite), dict(pg)
+    for cols in sorted(set(lite_by) | set(pg_by)):
+        left, right = lite_by.get(cols), pg_by.get(cols)
+        if left is None and right == _FLAG and len(cols) == 1:
+            continue
+        if left != right:
+            found.append(f"{table} check on {cols}: SQLite {left} but Postgres {right}")
+    return found
 
 
 async def _lite_unique_key(cache: UnifiedCache, index: str) -> tuple[str, ...]:
@@ -146,7 +195,10 @@ async def _sqlite_catalog(cache: UnifiedCache) -> Catalog:
             for r in await _rows(cache, _LITE_INDEXES, (table,))
             if r[0] not in unique_names
         }
+        (create,) = (await _rows(cache, _LITE_TABLE_SQL, (table,)))[0]
+        names = {str(r["name"]) for r in cols}
         tables[table] = {
+            "check": {_check_key(b, names) for b in _check_bodies(str(create))},
             "columns": {
                 r["name"]: (r["type"].upper(), bool(r["notnull"]) or r["name"] in pk) for r in cols
             },
@@ -170,7 +222,13 @@ async def _postgres_catalog(cache: UnifiedCache) -> Catalog:
             (definition,) = (await _rows(cache, "SELECT pg_get_indexdef(?)", (index_id,)))[0]
             uniques.add(_index_keys(str(definition)))
         columns = await _rows(cache, _PG_COLUMNS, (table,))
+        names = {str(r[0]) for r in columns}
         tables[table] = {
+            "check": {
+                _check_key(body, names)
+                for (definition,) in [tuple(r) for r in await _rows(cache, _PG_CHECKS, (table,))]
+                for body in _check_bodies(str(definition))
+            },
             "columns": {r[0]: (r[1], r[2] == "NO") for r in columns},
             "index": {
                 str(r[0]): _index_keys(str(r[1]))
@@ -201,6 +259,7 @@ def _differences(sqlite: Catalog, postgres: Catalog) -> list[str]:
                 found.append(f"{table}.{col}: SQLite {lite_type} but Postgres {pg_type}")
             if lite_null != pg_null:
                 found.append(f"{table}.{col}: NOT NULL on one backend only")
+        found += _check_differences(table, lite["check"], pg["check"])
         for part in ("pk", "unique", "fk"):
             if lite[part] != pg[part]:
                 found.append(f"{table} {part}: SQLite {lite[part]} but Postgres {pg[part]}")
@@ -271,10 +330,30 @@ def test_an_index_or_default_on_one_backend_only_is_reported() -> None:
                 "fk": set(),
                 "index": {"idx_t_a": index},
                 "default": {"a": default},
+                "check": set(),
             }
         }
 
     assert _differences(table("TEXT", ("a",), "'x'"), table("text", ("a", "b"), "'y'")) == [
         "t index idx_t_a: SQLite ('a',) but Postgres ('a', 'b')",
         "t default a: SQLite 'x' but Postgres 'y'",
+    ]
+
+
+def test_a_check_on_one_backend_only_or_with_other_values_is_reported() -> None:
+    mode = "mode TEXT CHECK (mode IN ('a', 'b'))"
+    lite = {_check_key(b, {"mode", "flag"}) for b in _check_bodies(f"CREATE TABLE t ({mode})")}
+    pg = {
+        _check_key(b, {"mode", "flag"})
+        for b in _check_bodies(
+            "CHECK ((mode = ANY (ARRAY['a'::text, 'c'::text])))",
+        )
+    }
+    assert _check_differences("t", lite, pg) == [
+        "t check on ('mode',): SQLite ('a', 'b') but Postgres ('a', 'c')"
+    ]
+    flag = {_check_key(b, {"flag"}) for b in _check_bodies("CHECK ((flag = ANY (ARRAY[0, 1])))")}
+    assert _check_differences("t", set(), flag) == []
+    assert _check_differences("t", flag, set()) == [
+        "t check on ('flag',): SQLite ('0', '1') but Postgres None"
     ]
