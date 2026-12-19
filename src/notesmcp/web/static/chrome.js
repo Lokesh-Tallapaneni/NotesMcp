@@ -197,7 +197,7 @@
         toggle(false);
       });
       document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") toggle(false);
+        if (e.key === "Escape" && side.classList.contains("open")) { e.preventDefault(); toggle(false); }
       });
     }
     document.addEventListener("click", function (e) {

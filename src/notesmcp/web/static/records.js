@@ -1103,7 +1103,7 @@
     // X picks the row you are on; Esc lets go of every picked row.
     var row = e.target.closest && e.target.closest("tr[data-id]");
     if ((e.key === "x" || e.key === "X") && row) { e.preventDefault(); togglePick(row.getAttribute("data-id"), e.shiftKey); }
-    else if (e.key === "Escape" && pickedCount()) { clearPick(); repaintPicks(); }
+    else if (e.key === "Escape" && pickedCount()) { e.preventDefault(); clearPick(); repaintPicks(); }
   });
 
   // J and K walk the table's rows (Enter opens the record, X ticks it), with the shared cursor bar.

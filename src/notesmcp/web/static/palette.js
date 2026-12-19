@@ -223,7 +223,7 @@
     document.addEventListener("keydown", function (e) {
       var a = linkOf(document.activeElement);
       if (e.key === " " && a) { e.preventDefault(); show(a); }
-      else if (e.key === "Escape" && card) hide();
+      else if (e.key === "Escape" && card) { e.preventDefault(); hide(); }
     });
     document.addEventListener("focusout", function () { if (!over) hide(); });
   }

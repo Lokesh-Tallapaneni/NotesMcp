@@ -700,9 +700,9 @@
   }
   document.addEventListener("keydown", function (e) {
     if (state.data && isRowKey(e) && !keysUsed()) rememberKeysUsed();
-    if (e.key === "Escape") { var opener = closePops(); if (opener) { opener.focus(); return; } }
+    if (e.key === "Escape") { var opener = closePops(); if (opener) { e.preventDefault(); opener.focus(); return; } }
     // Escape lets go of a selection once nothing else (a menu, a dialog, a field) is taking it.
-    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { state.sel.clear(); renderList(); renderBulk(); return; }
+    if (e.key === "Escape" && state.sel.size && !NM.isTyping(e) && !document.querySelector("dialog[open]")) { e.preventDefault(); state.sel.clear(); renderList(); renderBulk(); return; }
     var t = e.target;
     if (NM.isTyping(e)) return;
     // On the board the arrow keys walk the cards; the list's row keys would act on rows out of sight.

@@ -1020,8 +1020,9 @@
       if (!kids[i].nmLeaving && kids[i].nmUndo) { e.preventDefault(); kids[i].nmUndo.click(); return; }
     }
   });
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || !toastStack || document.querySelector("dialog[open]")) return;
+  // On window, so it runs after every page handler: an Esc that closed something (and said so) leaves the toast's Undo.
+  window.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented || !toastStack || document.querySelector("dialog[open]")) return;
     var kids = toastStack.children;
     for (var i = kids.length - 1; i >= 0; i--) {
       if (!kids[i].nmLeaving && kids[i].nmRemove) { kids[i].nmRemove(); return; }

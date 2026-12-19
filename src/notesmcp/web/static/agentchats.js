@@ -1124,7 +1124,7 @@
       // The @ list handles Enter, Tab and Escape first while it is open.
       if (!box || e.defaultPrevented) return;
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(box.form); }
-      else if (e.key === "Escape" && replyTo) { replyTo = null; paintReply(); }
+      else if (e.key === "Escape" && replyTo) { e.preventDefault(); replyTo = null; paintReply(); }
     });
     // An answer's stored steps load the first time its "n steps" line opens.
     root.addEventListener("toggle", function (e) {
