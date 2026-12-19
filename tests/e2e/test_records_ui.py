@@ -1164,3 +1164,40 @@ async def test_editing_or_archiving_a_record_keeps_the_comment_being_typed(world
         "after_archive": "Half a thought",
         "after_edit": "Half a thought",
     }
+
+
+def _archive_type(world: World) -> dict[str, Any]:
+    def go(page: Any) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        # Company is pointed at by Contact and Job: the dialog names them and nothing changes.
+        page.goto(f"{world.base_url}/records/{world.project}/Company/schema")
+        page.get_by_role("button", name="Archive type…").click()
+        page.locator("#archive-type-go").click()
+        expect(page.locator("#record-form-error")).to_contain_text("point")
+        out["refused"] = page.locator("#record-form-error").inner_text()
+        page.locator("#record-cancel").click()
+        page.goto(f"{world.base_url}/records/{world.project}/Job/schema")
+        page.get_by_role("button", name="Archive type…").click()
+        out["question"] = page.locator("#record-dialog-title").inner_text()
+        out["danger"] = page.locator("#archive-type-go.danger").count()
+        page.locator("#archive-type-go").click()
+        toast = page.locator(".toast.show", has_text="Archived type: Job")
+        expect(toast).to_be_visible()
+        expect(page.locator("#schema-restore")).to_be_visible()
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#schema-form")).to_be_visible()
+        out["restored"] = page.locator(".toast.show", has_text="Restored type: Job").count()
+        return out
+
+    return _browse(world, go)
+
+
+async def test_a_record_type_is_archived_from_its_schema_page_and_restored(
+    world: World,
+) -> None:
+    out = await asyncio.to_thread(_archive_type, world)
+    assert "Contact" in out["refused"] and "Job" in out["refused"], out
+    assert out["question"] == "Archive Job with 1 record?", out
+    assert out["danger"] == 1 and out["restored"] == 1, out
+    # Undo restored it: an archived type would not be found.
+    await record_types.require_type(world.svc, world.project, "Job")

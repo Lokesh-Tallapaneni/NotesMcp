@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** a record type can be archived from its schema page on the web ("Archive type…", naming its record count), with Undo and Restore.
 - **Fixed:** Activity's Everyone/People/Agents tabs and action filter search the whole change log on the server, not only the 50 changes loaded; `GET /changes` (`list_activity`) takes `who` and `op` (`op=refused` for refused writes).
 - **Fixed:** first-run setup keeps your "Who can open NotesMCP?" choice when the password is refused, and screen readers tie the error to the password fields.
 - **Fixed:** on the web, Delete on a record looks destructive, and after deleting one the table it returns to says "Deleted: …".
