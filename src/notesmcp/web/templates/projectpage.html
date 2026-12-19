@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
-{% from "_macros.html" import page_head with context %}
+{% from "_macros.html" import page_head, more_button with context %}
 {% block content %}
 {% set crumbs %}<nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>{% endset %}
 {% call page_head("Project", title_id="title", before=crumbs) %}
   {#- Adding and finishing tasks is the everyday job; on a phone the + button does it. #}
-  <div class="hstack wrap" id="project-actions"><a class="btn phone-hide" href="/tree?project={{ project_id | urlencode }}">Open tree</a><a class="btn phone-hide" href="/map?project={{ project_id | urlencode }}">Open map</a><button type="button" class="btn primary phone-hide" id="add-task-btn" aria-controls="add-task-input">Add task</button></div>
+  <div class="hstack wrap" id="project-actions"><a class="btn phone-hide" href="/tree?project={{ project_id | urlencode }}">Open tree</a><a class="btn phone-hide" href="/map?project={{ project_id | urlencode }}">Open map</a><button type="button" class="btn primary phone-hide" id="add-task-btn" aria-controls="add-task-input">Add task</button>{{ more_button("Project actions") }}<button type="button" hidden data-proj-rename></button><button type="button" hidden data-proj-move></button><button type="button" hidden data-proj-archive></button></div>
 {% endcall %}
 <div id="error" class="due-over" role="alert" hidden></div>
 <div class="tabs ink" role="tablist" id="project-tabs" aria-label="Show"><button type="button" role="tab" class="tab" id="tab-tasks" data-ptab="tasks" aria-controls="project-body" aria-selected="true">Tasks</button><button type="button" role="tab" class="tab" id="tab-overview" data-ptab="overview" aria-controls="project-overview" aria-selected="false">Overview</button></div>
@@ -20,6 +20,15 @@
     <div id="updates"></div>
   </section>
 </div>
+{#- Rename, Move and Archive from the ⋯ menu share one dialog, filled by project.js. #}
+<dialog id="manage-dialog" class="panel dialog-box" aria-labelledby="pm-h" style="--dialog-w:440px">
+  <form id="manage-form" method="dialog">
+    <h2 class="h2 u-dialog-title" id="pm-h"></h2>
+    <div id="pm-body"></div>
+    <p id="pm-err" class="due-over" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="btn" id="pm-cancel">Cancel</button><button type="submit" class="btn primary" id="pm-go"></button></div>
+  </form>
+</dialog>
 <dialog id="update-dialog" class="panel dialog-box" aria-labelledby="ud-h" style="--dialog-w:520px">
   <form id="update-form" method="dialog">
     <h2 class="h2 u-dialog-title" id="ud-h">Post an update</h2>

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** a project's own web page can rename, move and archive it from a ⋯ menu, as the Android app already could.
 - **Fixed:** on the web, undoing a just-added item takes it off the list you are looking at at once and says it went to Archive.
 - **Changed:** one word per action on the web and Android: "Complete" in every menu, Review's choices are Keep or Revert ("Undo" now only undoes your own last action), and a toast for several items no longer calls notes "tasks".
 - **Fixed:** on the web, rows below a completed, snoozed or archived row slide up instead of jumping, and a focused row keeps its focus when the row above it leaves; opening a disclosure fades its content in.
