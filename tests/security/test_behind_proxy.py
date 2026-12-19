@@ -212,6 +212,21 @@ def test_a_proxy_on_this_machine_is_not_treated_as_loopback(
     assert _bad_login(client, None) == 429
 
 
+def test_the_phone_sign_in_backoff_is_the_usual_rate_limited_answer(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient
+) -> None:
+    # It answered its own "too_many_attempts" code, missing from the error table.
+    monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", PROXY)
+    assert _bad_login(client, "203.0.113.7") == 401
+    r = client.post(
+        "/settings/login/phone",
+        json={"password": "wrong", "code": "000000"},
+        headers={"X-Forwarded-For": "203.0.113.7"},
+    )
+    assert (r.status_code, r.json()["code"]) == (429, "rate_limited")
+    assert r.json()["details"]["retry_after"] == int(r.headers["Retry-After"]) > 0
+
+
 def test_a_direct_loopback_caller_is_never_backed_off(client: TestClient) -> None:
     for _ in range(3):
         assert _bad_login(client, None) == 401

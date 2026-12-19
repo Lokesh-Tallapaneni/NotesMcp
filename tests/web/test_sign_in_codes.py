@@ -206,9 +206,13 @@ def test_a_phone_cannot_sign_in_with_a_password_alone(monkeypatch: pytest.Monkey
         {"password": "x", "code": "1", "admin": "yes"},
     ],
 )
-def test_a_malformed_phone_sign_in_is_a_400(monkeypatch: pytest.MonkeyPatch, body: Any) -> None:
+def test_a_malformed_phone_sign_in_is_a_validation_error(
+    monkeypatch: pytest.MonkeyPatch, body: Any
+) -> None:
     client, _ = _anonymous(monkeypatch)
-    assert client.post(PHONE, json=body).status_code == 400
+    r = client.post(PHONE, json=body)
+    assert (r.status_code, r.json()["code"]) == (422, "validation")
+    assert r.json()["details"]["field"] in {"password", "code", "admin"}
 
 
 @pytest.mark.parametrize("how", ["sign out everywhere", "change the password"])

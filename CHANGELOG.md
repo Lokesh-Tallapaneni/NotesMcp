@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** phone sign-in (`POST /settings/login/phone`) answers its back-off as `429 rate_limited` with `details.retry_after` (was `too_many_attempts`) and a malformed body as `422 validation` naming the field (was `400 invalid_body`). `sign_in_failed`, `sign_in_codes_needed`, `unauthorized` and `internal` are now in the documented error table.
 - **Fixed:** `PATCH /agent-chats/{id}` is all or nothing: a refused field (a bad mode, say) no longer leaves a rename or archive from the same request stored behind a 422.
 - **Changed:** syncing every source answers `results` keyed by each source it syncs; a sync still running in the background is `{"github": {"outcome": "running"}, ...}`, no longer a made-up `"all"` key.
 - **Changed:** the steps after the first password are at `/settings/next-steps` (was `/settings/setup`, easy to confuse with `/setup`). The old `/settings/security*` addresses still redirect to their Settings tabs.

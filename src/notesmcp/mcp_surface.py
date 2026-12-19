@@ -119,6 +119,10 @@ ERROR_CODES: Final[dict[str, int]] = {
     "session_required": 401,
     "csrf_failed": 403,
     "forbidden": 403,
+    "unauthorized": 401,
+    "sign_in_failed": 401,
+    "sign_in_codes_needed": 409,
+    "internal": 500,
 }
 
 

@@ -516,6 +516,10 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `csrf_failed` | 403 | a Settings write from the signed-in page without its CSRF token |
 | `forbidden` | 403 | the caller's address or origin is not on the allowed list; the message names the reason |
 | `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
+| `unauthorized` | 401 | the framework refused the request before it reached a route |
+| `sign_in_failed` | 401 | phone sign-in with a wrong password or sign-in code (one answer for either) |
+| `sign_in_codes_needed` | 409 | phone sign-in asked before a sign-in password and sign-in codes are both set up |
+| `internal` | 500 | an unexpected server failure; `details.request_id` finds it in the log |
 | `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
 | `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |
 | `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |

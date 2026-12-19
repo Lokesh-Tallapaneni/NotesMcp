@@ -213,6 +213,13 @@ async def _check_code(
     return resp
 
 
+def _invalid(field: str, reason: str) -> Response:
+    """A malformed phone sign-in, in the same ``validation`` shape every route answers."""
+    return error_response(
+        "validation", f"{field}: {reason}", 422, details={"field": field, "reason": reason}
+    )
+
+
 @router.post("/settings/login/phone")
 async def phone_sign_in(request: Request) -> Response:
     """The app's Sign in with password: the password and a sign-in code give the phone a key.
@@ -226,18 +233,25 @@ async def phone_sign_in(request: Request) -> Response:
         body = await request.json()
     except ValueError:
         body = None
-    if not isinstance(body, dict) or not all(
-        isinstance(body.get(k), str) for k in ("password", "code")
-    ):
-        return error_response("invalid_body", "Send password and code as text.", 400)
+    if not isinstance(body, dict):
+        return _invalid("request", "send password and code as text")
+    for field in ("password", "code"):
+        if not isinstance(body.get(field), str):
+            return _invalid(field, "is text")
     admin = body.get("admin", False)
     if not isinstance(admin, bool):
-        return error_response("invalid_body", "admin is true or false.", 400)
+        return _invalid("admin", "is true or false")
     ip = await login_client_ip(request)
     throttled = not login_is_loopback(request)
     if throttled and (remaining := login_retry_after(ip, _time.monotonic())) > 0:
-        refusal = error_response("too_many_attempts", "Too many attempts. Try again shortly.", 429)
-        refusal.headers["Retry-After"] = str(int(remaining) + 1)
+        wait = int(remaining) + 1
+        refusal = error_response(
+            "rate_limited",
+            "Too many attempts. Try again shortly.",
+            429,
+            details={"retry_after": wait},
+        )
+        refusal.headers["Retry-After"] = str(wait)
         return refusal
     store = app_state.settings_store(request)
     password_hash = await store.password_hash() if store is not None else None

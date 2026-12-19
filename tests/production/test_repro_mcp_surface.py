@@ -131,3 +131,14 @@ def test_p7_error_codes_in_the_table_are_the_ones_the_server_emits(client: TestC
     )
     assert emitted <= set(ERROR_CODES), emitted - set(ERROR_CODES)
     assert all(re.fullmatch(r"[a-z_]+", code) for code in emitted)
+
+
+def test_p7_every_code_a_gate_answers_with_is_in_the_table() -> None:
+    # The gates and sign-in pages build their answers by hand, outside the domain errors.
+    src = Path(__file__).resolve().parents[2] / "src" / "notesmcp"
+    literal = re.compile(r"error_response\(\s*\"([a-z_]+)\"")
+    codes = {
+        code for path in src.rglob("*.py") for code in literal.findall(path.read_text("utf-8"))
+    }
+    assert {"csrf_failed", "session_required"} <= codes
+    assert codes - set(ERROR_CODES) == set()
