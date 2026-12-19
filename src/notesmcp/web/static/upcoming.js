@@ -130,7 +130,8 @@
   }
 
   function agenda() {
-    if (!state.tasks.length) return '<div class="panel"><div class="empty">Nothing scheduled in the next 60 days.</div></div>';
+    // The same words as Android's Upcoming, with the one next step.
+    if (!state.tasks.length) return '<div class="panel"><div class="empty"><b class="empty-title">Nothing scheduled</b><p class="meta">Tasks with a due date show here, day by day.</p><button type="button" class="btn" data-new-item="task">Add a task</button></div></div>';
     var groups = {}, order = [];
     state.tasks.forEach(function (i) { var k = NM.day(dueKey(i) + "T12:00:00"); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
     return '<section class="panel u-clip cal-agenda">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";

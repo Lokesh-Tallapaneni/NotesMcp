@@ -45,7 +45,7 @@ class SearchDidYouMeanTest {
     @Test
     fun anEmptySearchOffersTheCloseSpellingAndATapSearchesIt() {
         show("osprey", 2)
-        rule.onNodeWithText("Nothing found.").assertExists()
+        rule.onNodeWithText("No matches").assertExists()
         rule.onNodeWithText("Did you mean osprey? 2 results.").performClick()
         assertEquals("osprey", asked)
     }

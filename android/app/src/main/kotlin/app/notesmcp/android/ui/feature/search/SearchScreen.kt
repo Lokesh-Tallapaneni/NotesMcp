@@ -43,6 +43,7 @@ import app.notesmcp.android.ui.common.openingFrom
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.TabItem
@@ -257,7 +258,7 @@ private fun LazyListScope.itemRows(
     item(key = "results-title") {
         SectionHeader(stringResource(R.string.search_results), count = shown.size.toString())
     }
-    if (shown.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+    if (shown.isEmpty()) item(key = "none") { EmptyState(stringResource(R.string.search_none)) }
     didYouMeanRow(results, onSuggest)
     if (results.items.isEmpty() && results.hiddenMatches > 0) {
         item(key = "hidden") { MutedText(hiddenMatchesLine(results.hiddenMatches)) }

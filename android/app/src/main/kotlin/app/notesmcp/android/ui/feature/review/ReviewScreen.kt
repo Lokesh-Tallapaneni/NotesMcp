@@ -21,7 +21,6 @@ import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.ui.common.ChangeRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LocalServerZone
-import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.RepeatedChangeRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -29,6 +28,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SwipeChoice
@@ -82,7 +82,9 @@ internal fun LazyListScope.reviewSections(
     onJump: (AlsoWaiting.Place) -> Unit = {}
 ) {
     if (content.changes.isEmpty()) {
-        item(key = "empty") { MutedText(stringResource(R.string.review_empty)) }
+        item(key = "empty") {
+            EmptyState(stringResource(R.string.review_empty), body = stringResource(R.string.review_empty_body))
+        }
     }
     changeSection(content, onOpen, review, onReview, zone)
     alsoWaiting(elsewhere, onJump)

@@ -497,7 +497,8 @@
     <string name="change_unpinned">Unpinned</string>
     <string name="change_refused">This change was refused.</string>
     <string name="inbox_title">Inbox</string>
-    <string name="review_empty">Nothing to review. When an agent changes something, it shows up here.</string>
+    <string name="review_empty">Nothing to review</string>
+    <string name="review_empty_body">When an agent changes something, it shows up here.</string>
     <string name="review_also_waiting">Also waiting for you</string>
     <plurals name="review_also_agents">
         <item quantity="one">%d agent message or question in Agents</item>
@@ -821,7 +822,8 @@
     <string name="tree_done_below">%1$d of %2$d done</string>
     <string name="tree_empty">No tasks yet.</string>
     <string name="upcoming_title">Upcoming</string>
-    <string name="upcoming_empty">Nothing is due soon.</string>
+    <string name="upcoming_empty">Nothing scheduled</string>
+    <string name="upcoming_empty_body">Tasks with a due date show here, day by day.</string>
     <string name="upcoming_later">Later</string>
 
     <!-- Search and Jump -->
@@ -830,7 +832,7 @@
     <string name="search_recent">Recent searches</string>
     <string name="search_jump">Jump to</string>
     <string name="search_results">Results</string>
-    <string name="search_none">Nothing found.</string>
+    <string name="search_none">No matches</string>
     <plurals name="search_hidden_matches">
         <item quantity="one">%1$s match is hidden: it is archived, in an archived project, or snoozed.</item>
         <item quantity="other">%1$s matches are hidden: they are archived, in an archived project, or snoozed.</item>

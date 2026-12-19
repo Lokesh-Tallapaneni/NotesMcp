@@ -32,7 +32,7 @@ class SearchHiddenMatchesTest {
     @Test
     fun anEmptySearchSaysHowManyMatchesAreHiddenAndWhy() {
         show(3)
-        rule.onNodeWithText("Nothing found.").assertExists()
+        rule.onNodeWithText("No matches").assertExists()
         rule.onNodeWithText("3 matches are hidden: they are archived, in an archived project, or snoozed.")
             .assertExists()
     }
