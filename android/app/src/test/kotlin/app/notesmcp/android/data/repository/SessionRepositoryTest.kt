@@ -330,6 +330,22 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `the same address answered by a reinstalled server wipes the old copies`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored(baseUrl(), "srv-1")
+        connect()
+        assertEquals(1, wipes)
+    }
+
+    @Test
+    fun `the same address with no ids to compare keeps the data`() = runTest {
+        serverWithId(null)
+        store.session = stored(baseUrl(), null)
+        connect()
+        assertEquals(0, wipes)
+    }
+
+    @Test
     fun `a matching id is not trusted when the old session never had one`() = runTest {
         serverWithId("srv-1")
         store.session = stored("https://old.example.com", null)

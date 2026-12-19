@@ -150,7 +150,8 @@ class DefaultSessionRepository(
 
     /**
      * Another address for the same server (same instance id) keeps the saved copies and the queue. A different or
-     * unknown server wipes them, but asks first when that would lose unsent actions.
+     * unknown server wipes them, but asks first when that would lose unsent actions; so does the same address now
+     * answered by a different server (reinstalled, with a new instance id), whose ids the old copies would not find.
      */
     private suspend fun adopt(
         account: Account,
@@ -159,7 +160,7 @@ class DefaultSessionRepository(
         discardUnsent: Boolean
     ): ConnectOutcome {
         val previous = mutableAccount.value
-        if (previous != null && previous.serverUrl != account.serverUrl && !previous.isSameServerAs(account)) {
+        if (previous != null && previous.isOtherServerThan(account)) {
             val unsent = unsentActions()
             if (unsent > 0 && !discardUnsent) return ConnectOutcome.ConfirmDiscard(unsent)
             wiper.wipe()

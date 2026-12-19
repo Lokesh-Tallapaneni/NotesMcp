@@ -14,6 +14,7 @@ private const val KEY_ZONE = "server_timezone"
 private const val KEY_INSECURE = "allow_insecure"
 private const val KEY_IDEMPOTENCY = "idempotency_days"
 private const val KEY_INSTANCE = "instance_id"
+private const val KEY_ZONE_SOURCE = "server_timezone_source"
 private const val NO_DAYS = -1
 
 /**
@@ -49,6 +50,7 @@ class AndroidSecureStore(private val context: Context) : SecureStore {
             .putBoolean(KEY_INSECURE, session.allowInsecure)
             .putInt(KEY_IDEMPOTENCY, session.idempotencyDays ?: NO_DAYS)
             .putString(KEY_INSTANCE, session.instanceId)
+            .putString(KEY_ZONE_SOURCE, session.timezoneSource)
             .apply()
         cached = session
         loaded = true
@@ -73,7 +75,8 @@ class AndroidSecureStore(private val context: Context) : SecureStore {
             serverTimezone = prefs.getString(KEY_ZONE, null),
             allowInsecure = prefs.getBoolean(KEY_INSECURE, false),
             idempotencyDays = prefs.getInt(KEY_IDEMPOTENCY, NO_DAYS).takeIf { it != NO_DAYS },
-            instanceId = prefs.getString(KEY_INSTANCE, null)
+            instanceId = prefs.getString(KEY_INSTANCE, null),
+            timezoneSource = prefs.getString(KEY_ZONE_SOURCE, null)
         )
     }
 }

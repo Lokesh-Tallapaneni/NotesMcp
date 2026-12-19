@@ -23,6 +23,10 @@ private const val KEY_RECENT_SEARCHES = "recent_searches"
 private const val KEY_RECENT_PROJECTS = "recent_projects"
 private const val RECENT_SEPARATOR = "\n"
 private const val KEY_NOTIFIED = "reminders_notified"
+
+// Newest last, so trimming drops the ones notified longest ago (a string set has no order).
+private const val KEY_NOTIFIED_ORDER = "reminders_notified_order"
+private const val NOTIFIED_SEPARATOR = "\n"
 private const val MAX_NOTIFIED = 200
 
 /** This phone's copy of the palette chosen for every device, so the app opens in it offline. */
@@ -200,16 +204,20 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
         recentProject.value = ids
     }
 
-    override fun notified(): Set<String> = prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()
+    override fun notified(): Set<String> = notifiedInOrder().toSet()
 
     override fun markNotified(keys: Collection<String>) {
-        // Keep the newest keys only; a set that grows forever would be a slow leak.
-        val merged = (notified() + keys).toList().takeLast(MAX_NOTIFIED).toSet()
-        prefs.edit().putStringSet(KEY_NOTIFIED, merged).apply()
+        val kept = keepNewestNotified(notifiedInOrder(), keys)
+        prefs.edit().putString(KEY_NOTIFIED_ORDER, kept.joinToString(NOTIFIED_SEPARATOR)).remove(KEY_NOTIFIED).apply()
     }
 
+    /** Oldest first; a phone that kept the older unordered set reads it once, in no particular order. */
+    private fun notifiedInOrder(): List<String> =
+        prefs.getString(KEY_NOTIFIED_ORDER, null)?.split(NOTIFIED_SEPARATOR)?.filter { it.isNotEmpty() }
+            ?: prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toList()
+
     override fun forgetNotified() {
-        prefs.edit().remove(KEY_NOTIFIED).apply()
+        prefs.edit().remove(KEY_NOTIFIED).remove(KEY_NOTIFIED_ORDER).apply()
     }
 }
 
@@ -222,3 +230,10 @@ fun AppSettings.appLocked(): Flow<Boolean> = appLocked(lockEnabled, lockRequired
 
 /** [appLocked] for these settings, now. */
 val AppSettings.isAppLocked: Boolean get() = lockEnabled.value || lockRequired.value
+
+/**
+ * The notified keys after [added]: newest last, a key notified again moving to the end, and only the [max] most
+ * recently notified kept, so the cap drops the ones notified longest ago rather than arbitrary ones.
+ */
+internal fun keepNewestNotified(old: List<String>, added: Collection<String>, max: Int = MAX_NOTIFIED): List<String> =
+    (old.filterNot { it in added } + added.distinct()).takeLast(max)
