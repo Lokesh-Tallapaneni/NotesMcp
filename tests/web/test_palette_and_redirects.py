@@ -98,3 +98,19 @@ def test_api_errors_share_one_envelope(client: TestClient) -> None:  # noqa: F81
         assert r.status_code >= 400
         body = r.json()
         assert {"code", "message", "details"} <= set(body), body
+
+
+def test_every_page_the_palette_and_phone_bar_name_is_served(client: TestClient) -> None:  # noqa: F811
+    # One list in core.paths feeds both, so a renamed page cannot leave a dead link behind.
+    from notesmcp.core.paths import PAGES
+    from notesmcp.services.appearance import PHONE_TABS
+
+    for page in PAGES:
+        r = client.get(page.href, follow_redirects=False)
+        assert r.status_code in (200, 303), (page.href, r.status_code)
+    assert set(PHONE_TABS) <= {p.key for p in PAGES}
+
+
+def test_the_records_page_is_found_by_typing_its_name(client: TestClient) -> None:  # noqa: F811
+    items = client.get("/api/ui/palette", params={"q": "recor"}).json()["items"]
+    assert {"kind": "scope", "label": "Records", "sub": "", "href": "/records"} in items

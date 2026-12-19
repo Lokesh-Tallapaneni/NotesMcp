@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** the command palette offers the Records page and lists pages in the Menu's order; the palette and the phone tabs read one page list.
 - **Changed:** syncing, reading and setting up a source that does not exist answer one message naming the real sources; setting up a real source that is not enabled answers `source_not_configured` (409) instead of `unknown_source`.
 - **Fixed:** on the Console palette, pages and the sign-in screen preload Inter Tight, Fraunces and IBM Plex Mono, so titles and figures no longer re-flow when those fonts arrive.
 - **Changed:** chat, title and note boxes grow with their text through CSS `field-sizing` where the browser has it (script elsewhere), and the phone chat height is measured at most once a frame while the screen resizes.

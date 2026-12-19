@@ -23,7 +23,7 @@ from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.mentions import Mention, replace_mentions
-from notesmcp.core.paths import attachment_file_url, media_proxy_url
+from notesmcp.core.paths import attachment_file_url, item_page_url, media_proxy_url
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
@@ -193,7 +193,8 @@ def _link_item_numbers(tokens: list[Token], numbers: Mapping[int, str]) -> None:
         item_id = numbers.get(int(match.group(1)))
         if item_id is None:
             return None
-        return f'<a class="item-ref-link" href="/item/{escape(item_id)}">#{match.group(1)}</a>'
+        href = escape(item_page_url(item_id))
+        return f'<a class="item-ref-link" href="{href}">#{match.group(1)}</a>'
 
     _link_matches(tokens, ITEM_NUMBER, link)
 
@@ -264,7 +265,7 @@ def _wikilink_html(title: str, ids: Sequence[str], *, create_missing: bool = Tru
     if not ids and not create_missing:
         return escape(f"[[{title}]]")
     if len(ids) == 1:
-        return f'<a class="wikilink" href="/item/{escape(ids[0])}">{label}</a>'
+        return f'<a class="wikilink" href="{escape(item_page_url(ids[0]))}">{label}</a>'
     if ids:
         return (
             f'<a class="wikilink ambiguous" href="/console?q={quote(title)}" '

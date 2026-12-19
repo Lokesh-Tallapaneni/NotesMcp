@@ -1,9 +1,10 @@
-"""The JSON API's prefix and the API URLs services hand out, defined once for every layer."""
+"""The JSON API's prefix, the API URLs and the web pages services hand out, defined once."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Final
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 API_PREFIX: Final[str] = "/api/v1"
 # Page read models: only the web pages and the Android app read them; they are not MCP tools.
@@ -38,6 +39,57 @@ def attachment_file_url(attachment_id: str) -> str:
 def media_proxy_url(source: str) -> str:
     """The guarded proxy address for a picture on another site."""
     return f"{API_PREFIX}/media?url=" + quote(source, safe="")
+
+
+def item_page_url(item_id: str) -> str:
+    """The web page of one item."""
+    return f"/item/{quote(item_id, safe='')}"
+
+
+def project_page_url(project_id: str) -> str:
+    """The web page of one project."""
+    return f"/projects/{quote(project_id, safe='')}"
+
+
+def search_page_url(query: str) -> str:
+    """The search page showing ``query``."""
+    return "/search?" + urlencode({"q": query})
+
+
+@dataclass(frozen=True, slots=True)
+class WebPage:
+    """A page the command palette offers; ``phone_tab`` pages may sit on the phone bar."""
+
+    key: str
+    label: str
+    phone_tab: bool = True
+
+    @property
+    def href(self) -> str:
+        return f"/{self.key}"
+
+
+# In the Menu's order, which the phone bar and the palette keep.
+PAGES: Final[tuple[WebPage, ...]] = (
+    WebPage("today", "Today"),
+    WebPage("inbox", "Inbox"),
+    WebPage("review", "Review"),
+    WebPage("tasks", "Tasks"),
+    WebPage("notes", "Notes"),
+    WebPage("upcoming", "Upcoming"),
+    WebPage("projects", "Projects"),
+    WebPage("records", "Records"),
+    WebPage("tree", "Tree"),
+    WebPage("map", "Map"),
+    WebPage("insights", "Insights"),
+    WebPage("tags", "Tags"),
+    WebPage("activity", "Activity"),
+    WebPage("agents", "Agents"),
+    WebPage("sources", "Sources"),
+    WebPage("archive", "Archive"),
+    WebPage("welcome", "Get started", phone_tab=False),
+    WebPage("settings", "Settings", phone_tab=False),
+)
 
 
 __all__ = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -136,6 +137,18 @@ def test_services_never_read_the_wall_clock_themselves() -> None:
                 and n.value.id in {"datetime", "date", "time"}
             ):
                 offenders.append(f"{f.name}:{n.lineno}")
+    assert offenders == []
+
+
+def test_services_take_page_urls_from_core_paths() -> None:
+    """A page path written out by hand in a service drifts when the page is renamed."""
+    pattern = re.compile(r"""["']/(item|projects|search)[/?]""")
+    offenders = [
+        f"{f.name}:{n}"
+        for f in (SRC / "services").glob("*.py")
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if pattern.search(line)
+    ]
     assert offenders == []
 
 
