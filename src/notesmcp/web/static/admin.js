@@ -48,6 +48,7 @@
     return when + ' <span class="next-due">' + NM.title(next.title) + "</span>";
   }
   function paintProjects(r) {
+    if (r !== state.projData) state.projAt = Date.now();
     state.projData = r;
     var counts = r[1].by_project, open = r[2], all = r[0].items;
     var starred = {};
@@ -104,6 +105,27 @@
         var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? nextDue(next) : '<span class="muted">—</span>') + '';
         return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td>' + cells + '</td><td class="s-4ede699">' + actions + "</td></tr>";
       }).join("") + "</tbody></table>";
+  }
+
+  /* Opening Rename, Move or the Archive question, cancelling, grouping and Active or Archived change only what is
+     drawn: redraw the last answer instead of asking the server again, and put focus where the person works next. */
+  function redrawProjects(focus) {
+    if (!state.projData) { load(); return; }
+    paintProjects(state.projData);
+    var el = focus && document.querySelector(focus);
+    if (el) { el.focus(); if (el.select) el.select(); }
+  }
+  // Back on the row: its ⋯ button where the row actions are folded away (phone), else Rename.
+  function rowButton(id) {
+    var rename = host.querySelector('[data-edit="' + CSS.escape(id) + '"]'), more = rename && rename.closest("tr").querySelector("[data-row-more]");
+    var target = more && more.offsetParent ? more : rename;
+    if (target) target.focus();
+  }
+  function leaveRow() {
+    var id = state.editing || state.moving || (state.confirm || "").replace(/^archive:/, "");
+    state.editing = null; state.moving = null; state.confirm = null;
+    redrawProjects();
+    if (id) rowButton(id);
   }
 
   /* Move: any project that is not this one or inside it can be the new parent. */
@@ -361,7 +383,7 @@
     }
     if ((a = t.closest("[data-tag-more]"))) { NM.rowMenu(a, "Actions for #" + a.getAttribute("data-tag-more"), [["tagedit", "Rename"], ["tagmerge", "Merge into…"], ["tagdel", "Delete"]]); return; }
     if ((a = t.closest("[data-tagmerge]"))) { pickMergeTarget(a.getAttribute("data-tagmerge")); return; }
-    if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
+    if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); redrawProjects(); return; }
     if ((a = t.closest("[data-star]"))) {
       a.disabled = true;
       setStar(a.getAttribute("data-star"), a.getAttribute("data-star-name"), a.getAttribute("aria-pressed") !== "true", true, a);
@@ -370,7 +392,9 @@
     if ((a = t.closest("[data-show]"))) {
       state.showArchived = a.getAttribute("data-show") === "archived";
       history.replaceState(history.state, "", window.location.pathname + (state.showArchived ? "?show=archived" : ""));
-      load();
+      redrawProjects('[data-show="' + (state.showArchived ? "archived" : "active") + '"]');
+      // A list older than 30 seconds is read again behind the one just drawn, as on Tasks.
+      if (Date.now() - (state.projAt || 0) > 30000) load();
       return;
     }
     if ((a = t.closest("[data-src-more]"))) { NM.rowMenu(a, "Source actions", [["edit-signin", "Edit sign-in"], ["disconnect-ask", "Disconnect…"]]); return; }
@@ -379,10 +403,11 @@
       return;
     }
     if ((a = t.closest("[data-row-more]"))) { NM.rowMenu(a, "Project actions", [["edit", "Rename"], ["move", "Move"], ["archive-ask", "Archive…"]]); return; }
-    if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); state.moving = null; state.confirm = null; load(); return; }
-    if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; load(); return; }
-    if ((a = t.closest("[data-archive-ask]"))) { state.confirm = "archive:" + a.getAttribute("data-archive-ask"); state.editing = null; state.moving = null; load(); return; }
-    if (t.closest("[data-cancel-edit]")) { state.editing = null; state.moving = null; state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); state.moving = null; state.confirm = null; redrawProjects("form[data-rename] input"); return; }
+    if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; redrawProjects("form[data-move-form] select"); return; }
+    // The question focuses Keep, the choice that changes nothing.
+    if ((a = t.closest("[data-archive-ask]"))) { state.confirm = "archive:" + a.getAttribute("data-archive-ask"); state.editing = null; state.moving = null; redrawProjects("[data-archive] + [data-cancel-edit]"); return; }
+    if (t.closest("[data-cancel-edit]")) { leaveRow(); return; }
     if ((a = t.closest("[data-restore-project]"))) {
       var rid = a.getAttribute("data-restore-project"), rname = projectName(a);
       a.disabled = true;

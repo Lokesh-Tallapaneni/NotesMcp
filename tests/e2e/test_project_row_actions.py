@@ -42,3 +42,44 @@ async def test_project_row_actions_show_on_hover_and_focus(seeded: Seeded) -> No
     await seeded.svc.create_project("Hover project")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _actions(seeded))
     assert out == {"resting": "0", "hovered": "1", "focused": "1"}
+
+
+def _inline(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/projects")
+        row = page.locator("#list tr", has_text="Inline project")
+        row.wait_for()
+        asks: list[str] = []
+        page.on("request", lambda r: asks.append(r.url) if "/api/" in r.url else None)
+        row.locator("[data-edit]").click()
+        name = page.get_by_role("textbox", name="Project name", exact=True)
+        name.wait_for()
+        focused = page.evaluate("() => document.activeElement.getAttribute('aria-label')")
+        page.get_by_role("button", name="Cancel").click()
+        back = page.evaluate("() => document.activeElement.textContent")
+        page.locator("#list tr", has_text="Inline project").locator("[data-archive-ask]").click()
+        keep = page.evaluate("() => document.activeElement.textContent")
+        page.keyboard.press("Enter")
+        page.locator('[data-show="archived"]').click()
+        tab = page.evaluate("() => document.activeElement.dataset.show")
+        page.wait_for_timeout(300)
+        browser.close()
+        return {"asks": asks, "focused": focused, "back": back, "keep": keep, "tab": tab}
+
+
+async def test_opening_and_cancelling_a_row_action_asks_the_server_nothing(
+    seeded: Seeded,
+) -> None:
+    await seeded.svc.create_project("Inline project")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _inline(seeded))
+    # Rename puts the cursor in the name; Cancel goes back to the row; the Archive question
+    # focuses Keep, the choice that changes nothing. None of it, nor Archived, refetches.
+    assert out["asks"] == [], out
+    assert (out["focused"], out["back"], out["keep"], out["tab"]) == (
+        "Project name",
+        "Rename",
+        "Keep",
+        "archived",
+    ), out
