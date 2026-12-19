@@ -65,6 +65,20 @@ async def test_s02b_notes_every_list_hides_are_not_offered_as_mentions(
     assert [m["id"] for m in view["mentioned_in"]] == [str(shown.id)]
 
 
+async def test_s02c_only_a_body_naming_the_title_is_a_mention_on_either_backend(
+    agg: AggregatorService,
+) -> None:
+    # The phrase index looks in more than the body on Postgres; the answer must not.
+    target = await agg.add_item(title="Quarterly vendor review", is_task=False)
+    body = await agg.add_item(title="Body", body="see the quarterly vendor review", is_task=False)
+    await agg.add_item(title="Quarterly vendor review notes", body="nothing", is_task=False)
+    await agg.add_item(
+        title="Tagged", body="other words", is_task=False, tags=["quarterly vendor review"]
+    )
+    view = await item_view(agg, str(target.id))
+    assert [m["id"] for m in view["mentioned_in"]] == [str(body.id)]
+
+
 async def test_s03_percent_and_underscore_in_a_title_are_literal(agg: AggregatorService) -> None:
     target = await agg.add_item(title="100%_done list", is_task=False)
     await agg.add_item(title="Other", body="a 100%_done list here", is_task=False)

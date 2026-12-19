@@ -77,7 +77,12 @@ class SearchIndex(Protocol):
         ...
 
     def phrase(self, words: list[str]) -> SearchMatch:
-        """Items whose text holds ``words`` next to each other, in order."""
+        """Candidates whose text holds ``words`` next to each other, in order.
+
+        A narrowing step, not an answer: SQLite looks in the body only, Postgres in the whole
+        search document (title, tags and project too), so the caller checks the text itself.
+        Ranking differs as well (bm25 against ts_rank); never depend on the order across backends.
+        """
         ...
 
     async def rebuild(self) -> None:
