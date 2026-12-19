@@ -17,6 +17,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.data.remote.readPages
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskTab
 import kotlinx.serialization.Serializable
@@ -164,26 +165,25 @@ class SyncEngine(
         }
     }
 
-    /** The first page, then further pages while the budget allows; one answer carrying the last page's paging. */
-    private suspend fun openPages(): AppResult<TaskListDto> {
-        val first = when (val result = api.tasks(includeDone = false)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> result.value
-        }
-        val rows = first.tasks.toMutableList()
-        var next = first.nextCursor
-        var read = 1
-        // Pages, not rows: a server that clips the page size must not make a refresh read everything.
-        while (next != null && read < openPages) {
-            read++
-            val page = when (val result = api.tasks(includeDone = false, cursor = next, limit = MORE_TASKS)) {
-                is AppResult.Failure -> return result
-                is AppResult.Success -> result.value
+    /**
+     * The first page, then one more per "Load more" this session; one answer carrying the last page's paging. Pages,
+     * not rows: a server that clips the page size must not make a refresh read everything.
+     */
+    private suspend fun openPages(): AppResult<TaskListDto> = readPages(
+        openPages,
+        { cursor ->
+            if (cursor == null) {
+                api.tasks(includeDone = false)
+            } else {
+                api.tasks(includeDone = false, cursor = cursor, limit = MORE_TASKS)
             }
-            rows += page.tasks
-            next = page.nextCursor.takeIf { page.tasks.isNotEmpty() }
-        }
-        return AppResult.Success(first.copy(tasks = rows.distinctBy { it.id }, nextCursor = next))
+        },
+        TaskListDto::nextCursor
+    ) { all, page ->
+        all.copy(
+            tasks = (all.tasks + page.tasks).distinctBy { it.id },
+            nextCursor = page.nextCursor.takeIf { page.tasks.isNotEmpty() }
+        )
     }
 
     private fun rows(dtos: List<TaskRowDto>, now: Long): AppResult<List<SyncedItem>> {

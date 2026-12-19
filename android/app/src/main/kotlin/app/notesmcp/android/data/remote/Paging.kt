@@ -11,23 +11,33 @@ internal fun pageQuery(limit: Int, cursor: String?): Map<String, String> = build
     cursor?.let { put("cursor", it) }
 }
 
-/** Reads page after page while the answer names a next cursor, joining each into the pages before it. */
+/**
+ * Reads up to [maxPages] pages, following each answer's cursor, and joins them. [join] keeps the newer page's cursor,
+ * so a read the cap stopped still says there is more and the caller can show it or read on.
+ */
+internal suspend fun <D> readPages(
+    maxPages: Int,
+    fetch: suspend (cursor: String?) -> AppResult<D>,
+    nextCursor: (D) -> String?,
+    join: (D, D) -> D
+): AppResult<D> {
+    var joined = when (val first = fetch(null)) {
+        is AppResult.Failure -> return first
+        is AppResult.Success -> first.value
+    }
+    repeat(maxPages - 1) {
+        val cursor = nextCursor(joined) ?: return AppResult.Success(joined)
+        when (val page = fetch(cursor)) {
+            is AppResult.Failure -> return page
+            is AppResult.Success -> joined = join(joined, page.value)
+        }
+    }
+    return AppResult.Success(joined)
+}
+
+/** Every page of a whole list, up to [MAX_LIST_PAGES]; a longer one comes back with its cursor still set. */
 internal suspend fun <D> readAllPages(
     fetch: suspend (String?) -> AppResult<D>,
     nextCursor: (D) -> String?,
     join: (D, D) -> D
-): AppResult<D> {
-    var merged: D? = null
-    var cursor: String? = null
-    repeat(MAX_LIST_PAGES) {
-        when (val page = fetch(cursor)) {
-            is AppResult.Failure -> return page
-            is AppResult.Success -> {
-                val all = merged?.let { join(it, page.value) } ?: page.value
-                merged = all
-                cursor = nextCursor(page.value) ?: return AppResult.Success(all)
-            }
-        }
-    }
-    return AppResult.Success(checkNotNull(merged))
-}
+): AppResult<D> = readPages(MAX_LIST_PAGES, fetch, nextCursor, join)

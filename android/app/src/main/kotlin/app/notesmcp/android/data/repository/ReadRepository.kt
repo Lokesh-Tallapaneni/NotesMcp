@@ -43,6 +43,7 @@ import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
+import app.notesmcp.android.data.remote.readPages
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
@@ -108,7 +109,6 @@ class ReadRepository(
     fun item(id: String): Resource<ItemDetail> =
         oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
 
-    /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
     /** The Tasks views saved on the server, so the phone shows the same ones as the web. */
     fun savedViews(): Resource<List<SavedView>> =
         resource("saved-views", SavedViewsDto.serializer(), { api.savedViews() }, SavedViewsDto::toViews)
@@ -263,7 +263,7 @@ class ReadRepository(
         { api.stats().flatMap { stats -> api.projects().map { InsightsRawDto(stats, it) } } }
     ) { insights(it.stats, it.projects) }
 
-    /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    /** Inbox pages read this session: the first, plus one per "Load more". */
     private var inboxPages = 1
     private val inboxFlight = SingleFlight<AppResult<Unit>>()
 
@@ -308,50 +308,29 @@ data class DatedTasksRaw(val overdue: TaskListDto, val coming: TaskListDto)
 @Serializable
 data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
 
-/**
- * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
- * more to read marks the result truncated.
- */
 /** Up to [maxPages] task pages joined, keeping the first page's total and the last page's cursor. */
 internal suspend fun collectTaskPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<TaskListDto>
-): AppResult<TaskListDto> {
-    var joined = when (val first = fetch(null)) {
-        is AppResult.Failure -> return first
-        is AppResult.Success -> first.value
-    }
-    repeat(maxPages - 1) {
-        val cursor = joined.nextCursor ?: return AppResult.Success(joined)
-        when (val result = fetch(cursor)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> joined = joined.copy(
-                tasks = (joined.tasks + result.value.tasks).distinctBy { it.id },
-                nextCursor = result.value.nextCursor
-            )
-        }
-    }
-    return AppResult.Success(joined)
+): AppResult<TaskListDto> = readPages(maxPages, fetch, TaskListDto::nextCursor) { all, page ->
+    all.copy(tasks = (all.tasks + page.tasks).distinctBy { it.id }, nextCursor = page.nextCursor)
 }
 
+/** Up to [maxPages] item pages joined, keeping the items [keep] accepts; a cut read keeps its cursor. */
 internal suspend fun collectPages(
     maxPages: Int,
     fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,
     keep: (ItemDto) -> Boolean = { true }
-): AppResult<ItemPageDto> {
-    var cursor: String? = null
-    var total: Int? = null
-    val items = mutableListOf<ItemDto>()
-    repeat(maxPages) {
-        when (val result = fetch(cursor)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> {
-                items += result.value.items.filter(keep)
-                total = total ?: result.value.total
-                cursor = result.value.nextCursor
-            }
-        }
-        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total))
-    }
-    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total, nextCursor = cursor))
+): AppResult<ItemPageDto> = readPages(
+    maxPages,
+    { cursor -> fetch(cursor).map { page -> page.copy(items = page.items.filter(keep).distinctBy { it.id }) } },
+    ItemPageDto::nextCursor
+) { all, page ->
+    all.copy(
+        items = (all.items + page.items).distinctBy {
+            it.id
+        },
+        total = all.total ?: page.total,
+        nextCursor = page.nextCursor
+    )
 }

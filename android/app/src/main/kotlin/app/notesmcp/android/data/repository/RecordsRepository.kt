@@ -17,6 +17,7 @@ import app.notesmcp.android.data.remote.dto.RecordRowsDto
 import app.notesmcp.android.data.remote.dto.RecordTypeDefinitionDto
 import app.notesmcp.android.data.remote.dto.RecordsOverviewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
+import app.notesmcp.android.data.remote.readPages
 import app.notesmcp.android.domain.model.RecordDetail
 import app.notesmcp.android.domain.model.RecordMatches
 import app.notesmcp.android.domain.model.RecordRows
@@ -105,26 +106,23 @@ class RecordsRepository(
             is AppResult.Failure -> return sent
             is AppResult.Success -> sent.value
         }
-        var merged: RecordRowsDto? = null
-        repeat(pageCount) {
-            val cursor = merged?.let { it.nextCursor ?: return AppResult.Success(it) }
-            val sort = query.sort
-            val page = api.rows(
-                projectId,
-                typeName,
-                sort?.field,
-                sort?.descending == true,
-                filters,
-                cursor,
-                query.text,
-                withViolations = true
-            )
-            when (page) {
-                is AppResult.Failure -> return page
-                is AppResult.Success -> merged = merged?.plus(page.value) ?: page.value
-            }
-        }
-        return AppResult.Success(checkNotNull(merged))
+        val sort = query.sort
+        return readPages(
+            pageCount,
+            { cursor ->
+                api.rows(
+                    projectId,
+                    typeName,
+                    sort?.field,
+                    sort?.descending == true,
+                    filters,
+                    cursor,
+                    query.text,
+                    withViolations = true
+                )
+            },
+            RecordRowsDto::nextCursor
+        ) { all, page -> all.plus(page) }
     }
 
     private fun RecordRowsDto.plus(next: RecordRowsDto) =
