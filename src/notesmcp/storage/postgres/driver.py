@@ -8,6 +8,7 @@ for the host to have ended it (a scale-to-zero host) is checked and replaced, no
 
 from __future__ import annotations
 
+import itertools
 import logging
 import time
 from collections.abc import AsyncIterator, Iterable
@@ -74,6 +75,11 @@ def _statement(sql: str, params: Params) -> tuple[str, Any]:
     if not params:
         return sql, None
     return to_pyformat(sql), params
+
+
+# Rows a streamed read fetches per round trip.
+_STREAM_PAGE_ROWS = 500
+_stream_ids = itertools.count()
 
 
 class _PgCursor:
@@ -310,9 +316,31 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     async def _iterate(
         self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
     ) -> AsyncIterator[Row]:
-        async with self._query(conn, sql, params) as cur:
-            async for row in cur:
+        # A server-side cursor, so a large table arrives a page at a time; it lives only
+        # inside a transaction, so an idle connection gets one for the read.
+        if conn.info.transaction_status is TransactionStatus.IDLE:
+            async with conn.transaction():
+                async for row in self._server_rows(conn, sql, params):
+                    yield row
+        else:
+            async for row in self._server_rows(conn, sql, params):
                 yield row
+
+    async def _server_rows(
+        self, conn: psycopg.AsyncConnection[Any], sql: str, params: Params
+    ) -> AsyncIterator[Row]:
+        query, args = _statement(sql, params)
+        cur = conn.cursor(name=f"notesmcp_stream_{next(_stream_ids)}")
+        cur.itersize = _STREAM_PAGE_ROWS
+        try:
+            try:
+                await cur.execute(query, args)
+            except psycopg.Error as e:
+                raise translate(e, backend=self.label) from e
+            async for row in _PgCursor(cur, self.label):
+                yield row
+        finally:
+            await cur.close()
 
     def _split_script(self, sql: str) -> list[str]:
         # Postgres runs a whole script in one simple-protocol call.

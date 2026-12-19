@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** on Postgres, a read waiting for a free connection sleeps until one comes back instead of checking every 5 ms, and streamed reads (`db copy`) arrive 500 rows at a time through a server-side cursor.
 - **Added:** a `refresh_planner_stats` job (every 6 hours) gives SQLite's query planner statistics, and closing the database runs `PRAGMA optimize`; Postgres keeps its own through autovacuum.
 - **Changed (Android):** sending queued actions reads the lists again once per run, not once per action (30 offline captures were about 150 list reads on reconnect).
 - **Added:** `tab=done` on `GET /api/ui/tasks/view` lists finished tasks only. **Changed (Android):** a Tasks refresh reads finished tasks with it instead of reading every task, open ones included, a second time.

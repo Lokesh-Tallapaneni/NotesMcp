@@ -296,7 +296,7 @@ async def _copy_table(source: Database, target: Database, table: _Table) -> int:
             f"SELECT {columns} FROM {table.name} ORDER BY {', '.join(table.key)}"
         ):
             values = shape(_values(row, len(table.columns)))
-            if late:
+            if late and any(values[i] is not None for i in late):
                 pointers.append(values)
                 values = tuple(None if i in late else v for i, v in enumerate(values))
             batch.append(values)
