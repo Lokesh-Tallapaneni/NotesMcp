@@ -1352,6 +1352,26 @@
     <string name="sources_items_label">Items</string>
     <string name="sources_error">Last error</string>
     <string name="sources_show_items">Show its items</string>
+    <string name="sources_disconnect">Disconnect…</string>
+    <string name="sources_disconnect_title">Disconnect %1$s?</string>
+    <string name="sources_disconnect_message">NotesMCP stops syncing %1$s and forgets its sign-in. Nothing changes in %1$s.</string>
+    <plurals name="sources_disconnect_keeps">
+        <item quantity="one">NotesMCP stops syncing %2$s and forgets its sign-in. The %1$d item already here stays, and nothing changes in %2$s.</item>
+        <item quantity="other">NotesMCP stops syncing %2$s and forgets its sign-in. The %1$d items already here stay, and nothing changes in %2$s.</item>
+    </plurals>
+    <plurals name="sources_disconnect_purge">
+        <item quantity="one">Also delete this %1$d item from NotesMCP</item>
+        <item quantity="other">Also delete these %1$d items from NotesMCP</item>
+    </plurals>
+    <string name="sources_disconnect_purge_note">Deleted items cannot be brought back here; connect again to pull them in again.</string>
+    <string name="sources_disconnect_go">Disconnect</string>
+    <plurals name="sources_disconnect_go_purge">
+        <item quantity="one">Disconnect and delete %1$d item</item>
+        <item quantity="other">Disconnect and delete %1$d items</item>
+    </plurals>
+    <string name="notice_disconnected">Disconnected: %1$s</string>
+    <string name="notice_disconnected_purged">Disconnected: %1$s · its items deleted</string>
+    <string name="notice_still_connected">%1$s is still connected by a setting in the server\'s environment; remove it there to disconnect.</string>
     <string name="archive_empty_title">Empty the archive</string>
     <string name="archive_empty_nothing_local">Nothing to delete: archived items synced from a source are kept; remove those at the source.</string>
     <string name="archive_actions">Archive actions</string>

@@ -134,6 +134,16 @@ data class SyncRequestDto(val source: String? = null)
 @Serializable
 data class SyncResultDto(val outcome: String, val error: String? = null)
 
+/** What a disconnect did; a sign-in set in the server's environment keeps the source connected ([envOverrides]). */
+@Serializable
+data class DisconnectSourceDto(
+    @SerialName("items_purged") val itemsPurged: Int,
+    @SerialName("env_overrides") val envOverrides: List<EnvOverrideDto>
+)
+
+@Serializable
+data class EnvOverrideDto(@SerialName("env_var") val envVar: String)
+
 /** The sync answer: one result per source that was synced, by source name. */
 @Serializable
 data class SyncResultsDto(val results: Map<String, SyncResultDto> = emptyMap())

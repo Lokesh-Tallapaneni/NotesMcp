@@ -49,8 +49,7 @@ class DefaultCatalogEditor(
 
     private fun needsAdmin(action: CatalogAction) =
         action is CatalogAction.SetRule ||
-            action is CatalogAction.SyncSource ||
-            action == CatalogAction.SyncAll ||
+            action.touchesSource() ||
             action is CatalogAction.DeleteForever ||
             action == CatalogAction.EmptyArchive ||
             action is CatalogAction.RunAgent ||
@@ -59,6 +58,9 @@ class DefaultCatalogEditor(
             action is CatalogAction.RestoreGroup ||
             action is CatalogAction.SendHeld ||
             action is CatalogAction.DeclineHeld
+
+    private fun CatalogAction.touchesSource() =
+        this is CatalogAction.SyncSource || this is CatalogAction.DisconnectSource || this == CatalogAction.SyncAll
 
     private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
 
@@ -84,6 +86,9 @@ class DefaultCatalogEditor(
 
     private suspend fun send(action: CatalogAction): AppResult<CatalogDone> = when (action) {
         is CatalogAction.SyncSource -> api.syncSource(action.name).flatMap(::syncOutcome)
+        is CatalogAction.DisconnectSource -> api.disconnectSource(action.name, action.purge).map {
+            if (it.envOverrides.isEmpty()) CatalogDone.DONE else CatalogDone.STILL_CONNECTED
+        }
         is CatalogAction.UnarchiveProject -> projects.unarchive(action.projectId).map {
             if (it.movedToRoot) CatalogDone.MOVED_TO_ROOT else CatalogDone.DONE
         }
@@ -109,6 +114,7 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteView -> api.savedViewEdits.delete(action.id)
         is CatalogAction.SetRule -> api.agents.setRule(action.rule, action.enabled)
         is CatalogAction.SyncSource -> error("a source sync is read by syncOutcome")
+        is CatalogAction.DisconnectSource -> error("a disconnect is read by send")
         CatalogAction.SyncAll -> api.syncAllSources()
         is CatalogAction.DeleteForever -> api.archive.deleteForGood(action.ids)
         CatalogAction.EmptyArchive -> api.archive.empty()

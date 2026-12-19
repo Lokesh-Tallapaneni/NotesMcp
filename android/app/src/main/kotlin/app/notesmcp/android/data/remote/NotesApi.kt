@@ -15,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
+import app.notesmcp.android.data.remote.dto.DisconnectSourceDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.GraphPageDto
@@ -341,6 +342,12 @@ class NotesApi(private val client: ApiClient) {
         }
 
     suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
+
+    suspend fun disconnectSource(name: String, purge: Boolean): AppResult<DisconnectSourceDto> = client.delete(
+        Endpoints.settingsSource(name),
+        if (purge) listOf("purge_items" to "true") else emptyList(),
+        DisconnectSourceDto.serializer()
+    )
 
     private suspend fun sync(request: SyncRequestDto): AppResult<SyncResultsDto> = client.post(
         Endpoints.SYNC_SOURCES,

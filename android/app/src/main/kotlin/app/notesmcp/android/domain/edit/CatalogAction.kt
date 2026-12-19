@@ -64,6 +64,9 @@ sealed interface CatalogAction {
     /** Admin only: sync one connected source now. */
     data class SyncSource(val name: String) : CatalogAction
 
+    /** Admin only: forget a source's sign-in; [purge] also deletes its items here. [title] is for the toast. */
+    data class DisconnectSource(val name: String, val title: String, val purge: Boolean) : CatalogAction
+
     /** Admin only: sync every connected source now. */
     data object SyncAll : CatalogAction
 
@@ -88,7 +91,7 @@ sealed interface CatalogAction {
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT, STILL_CONNECTED }
 
 /** The action that takes this one back, offered as Undo on its toast; null when there is none. */
 fun CatalogAction.undo(): CatalogAction? = when (this) {

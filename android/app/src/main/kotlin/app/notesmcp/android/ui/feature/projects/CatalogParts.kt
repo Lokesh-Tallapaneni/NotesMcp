@@ -83,6 +83,8 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
         notice is CatalogNotice.Done && notice.stillRunning -> stringResource(R.string.notice_sync_running)
+        notice is CatalogNotice.Done && notice.stillConnected ->
+            stringResource(R.string.notice_still_connected, (done as? CatalogAction.DisconnectSource)?.title.orEmpty())
         notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
             ?: stringResource(notice.action.doneLabel())
         // A name clash names the clashing project, in the server's words.
@@ -125,6 +127,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.RenameView -> R.string.notice_renamed_view_named to listOf(name.trim())
     is CatalogAction.SetRule -> (if (enabled) R.string.notice_rule_on else R.string.notice_rule_off) to listOf(label)
     is CatalogAction.RunAgent -> action.doneNamed() to listOf(name)
+    is CatalogAction.DisconnectSource ->
+        (if (purge) R.string.notice_disconnected_purged else R.string.notice_disconnected) to listOf(title)
     is CatalogAction.ArchiveChat -> R.string.notice_archived_named to listOf(title)
     is CatalogAction.RestoreChat -> R.string.notice_restored_named to listOf(title)
     is CatalogAction.RestoreGroup -> R.string.notice_restored_named to listOf(name)
@@ -170,6 +174,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SetRule -> R.string.notice_done_saved
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
+    is CatalogAction.DisconnectSource -> R.string.notice_done_saved
     is CatalogAction.RunAgent -> action.doneNamed()
     is CatalogAction.ArchiveChat -> R.string.notice_done_archive
     is CatalogAction.RestoreChat, is CatalogAction.RestoreGroup, is CatalogAction.SendHeld,

@@ -78,6 +78,8 @@ internal object Endpoints {
 
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
 
+    fun settingsSource(name: String) = "$API/settings/sources/$name"
+
     fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
 
     fun agentRule(rule: String) = "$AGENT_RULES/$rule"

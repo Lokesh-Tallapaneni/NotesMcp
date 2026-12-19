@@ -54,7 +54,11 @@ internal class CatalogRefresh(
                 add { readRepository.archive().refresh() }
                 add { countsRepository.refresh() }
             }
-            is CatalogAction.SyncSource, CatalogAction.SyncAll -> add { readRepository.sources().refresh() }
+            is CatalogAction.SyncSource, CatalogAction.SyncAll, is CatalogAction.DisconnectSource -> {
+                add { readRepository.sources().refresh() }
+                // Deleting a source's items changes the counts every list shows; a refresh is cheap either way.
+                add { countsRepository.refresh() }
+            }
             else -> add { readRepository.tags().refresh() }
         }
         add { taskRepository.refresh() }

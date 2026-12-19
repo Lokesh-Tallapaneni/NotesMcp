@@ -318,6 +318,42 @@ class CatalogEditorTest {
         assertTrue(editor.perform(CatalogAction.SyncSource("github")).errorOrNull() is AppError.BadResponse)
     }
 
+    @Test
+    fun `disconnect forgets the sign-in and deletes the items only when asked`() = runTest {
+        reply(200, disconnectAnswer(purged = 0))
+        reply(200, disconnectAnswer(purged = 12))
+        val keep = CatalogAction.DisconnectSource("github", "GitHub", purge = false)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep.copy(purge = true)))
+        assertEquals("DELETE /api/v1/settings/sources/github", server.takeRequest().let { "${it.method} ${it.path}" })
+        assertEquals(
+            "DELETE /api/v1/settings/sources/github?purge_items=true",
+            server.takeRequest().let { "${it.method} ${it.path}" }
+        )
+    }
+
+    @Test
+    fun `a sign-in set in the server's environment keeps the source connected and says so`() = runTest {
+        reply(200, disconnectAnswer(purged = 0, env = """[{"env_var":"NOTESMCP_GITHUB_TOKEN","field":"token"}]"""))
+        val action = CatalogAction.DisconnectSource("github", "GitHub", purge = false)
+        assertEquals(AppResult.Success(CatalogDone.STILL_CONNECTED), editor.perform(action))
+    }
+
+    @Test
+    fun `a key without admin cannot disconnect a source`() = runTest {
+        admin = false
+        val action = CatalogAction.DisconnectSource("github", "GitHub", purge = true)
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED),
+            editor.perform(action).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    private fun disconnectAnswer(purged: Int, env: String = "[]") =
+        """{"ok":true,"removed_fields":["token"],"items_purged":$purged,"items_kept":0,""" +
+            """"configured":false,"env_overrides":$env}"""
+
     private fun syncAnswer(name: String, outcome: String) =
         """{"results":{"$name":{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"$outcome","error":null}}}"""
 
