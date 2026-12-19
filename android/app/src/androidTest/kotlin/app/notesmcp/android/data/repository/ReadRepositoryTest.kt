@@ -241,7 +241,7 @@ class ReadRepositoryTest {
 
     @Test
     fun onlineSearchUsesTheServerAndJump() = runBlocking {
-        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
+        routes["/api/v1/queries/search"] = ok(fixture("search"))
         routes["/api/ui/palette"] = ok(fixture("palette"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(!found.fromSavedData)
@@ -252,7 +252,7 @@ class ReadRepositoryTest {
 
     @Test
     fun searchStillWorksWhenOnlyJumpFails() = runBlocking {
-        routes["/api/v1/queries/find-items"] = ok(fixture("search"))
+        routes["/api/v1/queries/search"] = ok(fixture("search"))
         val found = (search.search("ledger") as AppResult.Success).value
         assertTrue(found.jump.isEmpty())
         assertTrue(found.items.isNotEmpty())
@@ -260,7 +260,7 @@ class ReadRepositoryTest {
 
     @Test
     fun aServerErrorOnSearchIsReported() = runBlocking {
-        routes["/api/v1/queries/find-items"] = MockResponse().setResponseCode(500).setBody("x")
+        routes["/api/v1/queries/search"] = MockResponse().setResponseCode(500).setBody("x")
         assertTrue((search.search("x") as AppResult.Failure).error is AppError.ServerTrouble)
     }
 
@@ -326,7 +326,9 @@ class ReadRepositoryTest {
         assertNotNull(dao.observe("item:230").first())
     }
 
-    private val node = """{"id":"a","title":"A","status":"open"},{"id":"b","title":"B","status":"waiting"}"""
+    private val node =
+        """{"id":"a","title":"A","status":"open","source":"local"},""" +
+            """{"id":"b","title":"B","status":"waiting","source":"local"}"""
 
     @Test
     fun aLargeMapListsProjectClusters() = runBlocking {
@@ -353,9 +355,12 @@ class ReadRepositoryTest {
     @Test
     fun theSavedTreeReadsEveryPageOfTheGraph() = runBlocking {
         exact["/api/ui/graph?limit=2000"] =
-            ok("""{"items":[{"id":"a","title":"A","status":"open"}],"blocks":[],"next_cursor":"g2"}""")
+            ok("""{"items":[{"id":"a","title":"A","status":"open","source":"local"}],"blocks":[],"next_cursor":"g2"}""")
         exact["/api/ui/graph?limit=2000&cursor=g2"] =
-            ok("""{"items":[{"id":"b","title":"B","status":"open"}],"blocks":[["a","b"]],"next_cursor":null}""")
+            ok(
+                """{"items":[{"id":"b","title":"B","status":"open","source":"local"}],""" +
+                    """"blocks":[["a","b"]],"next_cursor":null}"""
+            )
         assertTrue(reads.graph().refresh() is AppResult.Success)
         val graph = reads.graph().observe().first()?.value!!
         assertEquals(listOf("a", "b"), graph.nodes.map { it.id })

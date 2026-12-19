@@ -219,8 +219,9 @@ class ShellTest {
     @Test
     fun tappingARailDestinationReportsIt() {
         shell(WindowSize.MEDIUM)
-        rule.onNodeWithText("Settings").performScrollTo().performClick()
-        assertEquals(listOf(Destination.SETTINGS), selected)
+        // The rail is the phone's bar: the chosen tabs and Menu.
+        rule.onNodeWithText("Inbox").performClick()
+        assertEquals(listOf(Destination.INBOX), selected)
     }
 
     @Test

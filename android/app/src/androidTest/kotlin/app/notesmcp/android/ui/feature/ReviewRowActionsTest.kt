@@ -97,7 +97,7 @@ class ReviewRowActionsTest {
     fun talkBackCanUndoWithoutTheGesture() {
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         val undo = SemanticsMatcher("can be undone") { node ->
-            node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Undo" }
+            node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Revert" }
         }
         rule.onNode(undo).assertExists()
     }
@@ -109,14 +109,14 @@ class ReviewRowActionsTest {
         rule.onNodeWithText("Keep 308 changes").assertExists()
         rule.onNodeWithText("planner agent · 2 changes").assertDoesNotExist()
         rule.onNodeWithText("Keep 2").assertDoesNotExist()
-        rule.onNodeWithText("Undo 2").assertDoesNotExist()
+        rule.onNodeWithText("Revert 2").assertDoesNotExist()
     }
 
     @Test
     fun aViewOnlyKeyIsNotOfferedKeepOrTheSwipe() {
         show(ReviewActionsUiState(canWrite = false))
         rule.onNodeWithText("Keep", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("Undo").assertDoesNotExist()
+        rule.onNodeWithText("Revert").assertDoesNotExist()
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
         assertEquals(emptyList<ReviewActionsEvent>(), sent)
     }

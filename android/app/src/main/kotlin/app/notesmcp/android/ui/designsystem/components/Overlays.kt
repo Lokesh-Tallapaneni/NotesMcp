@@ -1,5 +1,8 @@
 package app.notesmcp.android.ui.designsystem.components
 
+import android.os.Build
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
@@ -422,14 +425,32 @@ fun BottomSheet(
             decorFitsSystemWindows = false
         )
     ) {
-        // The sheet draws its own scrim, which fades with it; the window's dim would double it.
-        (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(window) {
+            // The sheet draws its own scrim, which fades with it; the window's dim would double it.
+            window?.setDimAmount(0f)
+            window?.let(::coverTheWholeScreen)
+        }
         SheetFrame(visible, onDismiss, modifier, paneTitle, content)
     }
     LaunchedEffect(visible) {
         if (!visible) {
             delay(Motion.BASE.toLong())
             present = false
+        }
+    }
+}
+
+/**
+ * From Android 11 a dialog's window stays clear of the system bars and the camera cutout while its content is laid
+ * out for the whole display, so the sheet's last rows (the Menu's Settings) fell below the screen. The sheet pads for
+ * the bars itself, so its window covers them, as the activity's does.
+ */
+private fun coverTheWholeScreen(window: Window) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        window.attributes = window.attributes.apply {
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
     }
 }
