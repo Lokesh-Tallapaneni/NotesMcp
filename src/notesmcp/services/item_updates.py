@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, Final
+from typing import Final, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import LocalDay
@@ -36,7 +36,13 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def expected_kwargs(value: str | None) -> dict[str, Any]:
+class ExpectedKwargs(TypedDict, total=False):
+    """The keyword a guarded write takes, absent when the caller sent no version."""
+
+    expected_updated_at: datetime
+
+
+def expected_kwargs(value: str | None) -> ExpectedKwargs:
     """The ``expected_updated_at`` keyword for a guarded write; none when nothing was sent."""
     expected = parse_expected(value)
     return {} if expected is None else {"expected_updated_at": expected}
