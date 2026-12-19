@@ -167,6 +167,12 @@ class SearchMixin(CacheHost):
         """Keep the index compact as it grows (FTS5 merges segments; GIN needs nothing)."""
         await self._db.search.optimize()
 
+    @writes
+    async def optimize_planner_stats(self) -> None:
+        """Let the query planner learn the data's shape (SQLite statistics; Postgres's autovacuum
+        already keeps its own)."""
+        await self._db.refresh_planner_stats()
+
     async def search_item_rows(
         self,
         text: str,

@@ -23,6 +23,9 @@ from notesmcp.storage.sqlite.search import SqliteSearch
 
 logger = logging.getLogger(__name__)
 
+# Rows sampled per index by ANALYZE; SQLite suggests 100 to 1000.
+_ANALYSIS_LIMIT = 400
+
 # Reader connections for a file database; more concurrent reads wait for a free one.
 READER_CONNECTIONS = 4
 # Beside the database file: held by the one process that runs the timed syncs and the jobs.
@@ -146,7 +149,18 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
         self._background = FileLock.acquire(self.background_lock_path)
         return self._background is not None
 
+    async def refresh_planner_stats(self) -> None:
+        """``PRAGMA optimize`` over every table, sampling at most ``_ANALYSIS_LIMIT`` rows per
+        index, so a large database is analyzed in milliseconds."""
+        await self.run_script(f"PRAGMA analysis_limit={_ANALYSIS_LIMIT}; PRAGMA optimize=0x10002")
+
     async def close(self) -> None:
+        # SQLite's advice: optimize before closing, for the tables this process queried.
+        if self._writer is not None and not self.in_memory:
+            try:
+                await self._writer.execute("PRAGMA optimize")
+            except sqlite3.Error:
+                logger.warning("PRAGMA optimize on close failed", exc_info=True)
         await super().close()
         if self._background is not None:
             self._background.release()

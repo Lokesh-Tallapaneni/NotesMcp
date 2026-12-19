@@ -159,6 +159,10 @@ class Database(Protocol):
         """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
         ...
 
+    async def refresh_planner_stats(self) -> None:
+        """Let the query planner learn the data's shape, run inside a write block."""
+        ...
+
     def claim_background_work(self) -> bool:
         """Whether this process runs the timed syncs and scheduled jobs for this database.
 

@@ -168,6 +168,9 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
     def search(self) -> PostgresSearch:
         return PostgresSearch(self)
 
+    async def refresh_planner_stats(self) -> None:
+        """Nothing: autovacuum already analyzes each table as it changes."""
+
     def claim_background_work(self) -> bool:
         """Always: ``open`` already holds the lock that keeps every other server off this one."""
         return True

@@ -35,6 +35,10 @@ async def _none(at: datetime) -> None:
     return None
 
 
+async def _none_now() -> None:
+    return None
+
+
 def _context(spec: JobSpec, now: datetime) -> JobContext:
     return JobContext(
         name=spec.name,
@@ -47,6 +51,7 @@ def _context(spec: JobSpec, now: datetime) -> JobContext:
             prune_record_failures=_none,
             prune_webhook_attempts=_none,
             prune_agent_messages=_nothing,
+            refresh_planner_stats=_none_now,
         ),
         deliver_webhooks=_nothing,
         check_updates=_none,
@@ -72,6 +77,7 @@ def test_the_built_in_maintenance_jobs_are_found() -> None:
         "prune_record_failures",
         "deliver_webhooks",
         "prune_agent_messages",
+        "refresh_planner_stats",
     }
     assert all(spec.default_enabled for spec in jobs.values())
 
