@@ -82,7 +82,7 @@ internal fun LazyListScope.reviewSections(
     onJump: (AlsoWaiting.Place) -> Unit = {}
 ) {
     if (content.changes.isEmpty()) {
-        item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
+        item(key = "empty") { MutedText(stringResource(R.string.review_empty)) }
     }
     changeSection(content, onOpen, review, onReview, zone)
     alsoWaiting(elsewhere, onJump)
@@ -134,7 +134,7 @@ private fun LazyListScope.changeSection(
             Guarded(available, explain) {
                 // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
-                    pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
+                    pluralStringResource(R.plurals.review_accept_all, waiting, waiting),
                     { onReview(ReviewActionsEvent.AcceptAll(changes.maxOf { it.id })) },
                     // Room from the tab strip, which it sits right under on the Changes tab.
                     Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
@@ -174,10 +174,10 @@ private fun LazyListScope.changeLines(
             is ChangeLine.Repeated -> RepeatedChangeRow(line, onOpen, LocalTabSlide.current)
             is ChangeLine.Single -> {
                 val change = line.first
-                val undoWord = stringResource(R.string.inbox_revert)
+                val undoWord = stringResource(R.string.review_revert)
                 val swipe = if (reviewable(change)) SwipeChoice(undoWord, undo(change)) else null
                 // Undo shows on the row as on the web; the swipe stays a shortcut.
-                val undoNamed = stringResource(R.string.inbox_revert_item, Markdown.plainTitle(change.itemTitle))
+                val undoNamed = stringResource(R.string.review_revert_item, Markdown.plainTitle(change.itemTitle))
                 SwipeRow(start = null, end = swipe, modifier = LocalTabSlide.current) {
                     ChangeRow(
                         change,
@@ -204,10 +204,10 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
     val text = when (notice) {
         null -> ""
         is ReviewNotice.Accepted ->
-            reviewed(R.string.inbox_notice_accepted, R.string.inbox_notice_kept_item, notice.title)
+            reviewed(R.string.review_notice_accepted, R.string.review_notice_kept_item, notice.title)
         is ReviewNotice.Reverted ->
-            reviewed(R.string.inbox_notice_reverted, R.string.inbox_notice_undone_item, notice.title)
-        is ReviewNotice.AllAccepted -> stringResource(R.string.inbox_notice_all_accepted)
+            reviewed(R.string.review_notice_reverted, R.string.review_notice_undone_item, notice.title)
+        is ReviewNotice.AllAccepted -> stringResource(R.string.review_notice_all_accepted)
         is ReviewNotice.Failed -> notice.error.message()
         is ReviewNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)

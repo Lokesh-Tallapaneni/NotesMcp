@@ -58,7 +58,7 @@
     <string name="tasks_totals_at_least">%1$d+ open · %2$d done</string>
     <string name="tasks_searching_all">Searching all tasks</string>
     <string name="tasks_truncated">The server sent only part of your tasks, so not every task is listed here. The done total still counts all of them.</string>
-    <plurals name="inbox_accept_all">
+    <plurals name="review_accept_all">
         <item quantity="one">Keep %d change</item>
         <item quantity="other">Keep %d changes</item>
     </plurals>
@@ -496,7 +496,7 @@
     <string name="change_unpinned">Unpinned</string>
     <string name="change_refused">This change was refused.</string>
     <string name="inbox_title">Inbox</string>
-    <string name="inbox_empty">Nothing to review. When an agent changes something, it shows up here.</string>
+    <string name="review_empty">Nothing to review. When an agent changes something, it shows up here.</string>
     <string name="review_also_waiting">Also waiting for you</string>
     <plurals name="review_also_agents">
         <item quantity="one">%d agent message or question in Agents</item>
@@ -994,14 +994,13 @@
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
-    <string name="inbox_accept">Keep</string>
-    <string name="inbox_revert">Undo</string>
-    <string name="inbox_revert_item">Undo: %1$s</string>
-    <string name="inbox_notice_accepted">Kept.</string>
-    <string name="inbox_notice_reverted">Undone.</string>
-    <string name="inbox_notice_kept_item">Kept: %1$s</string>
-    <string name="inbox_notice_undone_item">Undone: %1$s</string>
-    <string name="inbox_notice_all_accepted">All changes kept.</string>
+    <string name="review_revert">Undo</string>
+    <string name="review_revert_item">Undo: %1$s</string>
+    <string name="review_notice_accepted">Kept.</string>
+    <string name="review_notice_reverted">Undone.</string>
+    <string name="review_notice_kept_item">Kept: %1$s</string>
+    <string name="review_notice_undone_item">Undone: %1$s</string>
+    <string name="review_notice_all_accepted">All changes kept.</string>
     <plurals name="batch_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
