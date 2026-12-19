@@ -554,18 +554,13 @@ class ViewsCollaborator(CallerCache):
             source=source,
         )
 
-    async def recent_activity(
-        self,
-        limit: int = 10,
-        *,
-        source: str | None = None,
-        before: tuple[datetime, str] | None = None,
-    ) -> list[ActivityEvent]:
-        """Each item's latest event, newest first (ties by id); with ``before``, only events
-        older than that ``(occurred_at, item_id)`` keyset, so a write meanwhile shifts nothing.
+    async def recent_activity(self, limit: int = 10) -> list[ActivityEvent]:
+        """Each item's latest event, newest first (ties by id), for Today's Recent block.
 
-        An event is never later than its item's ``updated_at``, so items are read newest-updated
-        first until no unread item can beat the oldest event kept.
+        Read from the items, not the change log: the log is pruned, so a quiet workspace would
+        show nothing. An event is never later than its item's ``updated_at``, so items are read
+        newest-updated first until no unread item can beat the oldest event kept; the change
+        log only adds who made each change.
         """
         batch, offset = max(limit * 3, 30), 0
         events: list[ActivityEvent] = []
@@ -579,14 +574,12 @@ class ViewsCollaborator(CallerCache):
                     include_archived=True,
                     include_snoozed=True,
                 ),
-                source=source,
             )
             for it in rows:
                 kind, when = classify_activity(it)
-                if before is None or (when, str(it.id)) < before:
-                    events.append(
-                        ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
-                    )
+                events.append(
+                    ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when)
+                )
             events.sort(key=lambda e: (e.occurred_at, str(e.item_id)), reverse=True)
             if len(rows) < batch:
                 break
