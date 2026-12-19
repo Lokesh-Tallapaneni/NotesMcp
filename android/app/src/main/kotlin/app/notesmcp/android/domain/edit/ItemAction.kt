@@ -120,20 +120,6 @@ fun ItemAction.queueable(): Boolean = when (this) {
     else -> false
 }
 
-/** Whether the item's comment thread can look different after this action. */
-fun ItemAction.touchesComments(): Boolean = when (this) {
-    is ItemAction.Comment, is ItemAction.EditComment, is ItemAction.DeleteComment, is ItemAction.RestoreComment -> true
-    else -> false
-}
-
-/** Whether the Notes list can look different after this action. */
-fun ItemAction.touchesNotes(): Boolean = when (this) {
-    ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
-    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
-    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
-    else -> false
-}
-
 /** The server accepts attachments up to 5 MiB. */
 const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 

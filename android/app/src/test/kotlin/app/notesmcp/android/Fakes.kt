@@ -136,8 +136,20 @@ class Scenario {
     val keyRejected = MutableStateFlow(false)
     val itemChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val liveConnected = MutableStateFlow(false)
+
+    /** The scheduler's clock in ms; a test that needs time sets it to the test scheduler's. */
+    var clock: () -> Long = { 0L }
     val scheduler =
-        SyncScheduler(connectivity, today, tasks, counts, keyRejected as StateFlow<Boolean>, itemChanges, liveConnected)
+        SyncScheduler(
+            connectivity,
+            today,
+            tasks,
+            counts,
+            keyRejected as StateFlow<Boolean>,
+            itemChanges,
+            liveConnected,
+            now = { clock() }
+        )
 }
 
 val OFFLINE: AppResult<Unit> = AppResult.Failure(AppError.Offline)

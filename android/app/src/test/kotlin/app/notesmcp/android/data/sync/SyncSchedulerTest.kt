@@ -131,6 +131,42 @@ class SyncSchedulerTest {
         assertEquals(3, scenario.tasks.refreshCount)
     }
 
+    @Test
+    fun `a write reads what is on screen before it returns, and nothing that left the screen`() = runTest {
+        val shown = backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { } }
+        runCurrent()
+        assertEquals(1, scenario.tasks.refreshCount)
+        scenario.scheduler.afterLocalWrite()
+        assertEquals(2, scenario.tasks.refreshCount)
+        shown.cancel()
+        runCurrent()
+        scenario.scheduler.afterLocalWrite()
+        assertEquals(2, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `a list shown after a write reads at once even when its saved answer is recent`() = runTest {
+        scenario.clock = { testScheduler.currentTime }
+        advanceTimeBy(100_000)
+        scenario.scheduler.afterLocalWrite()
+        advanceTimeBy(5_000)
+        // Saved 10 s ago, before the write five seconds ago: read again.
+        backgroundScope.launch { scenario.scheduler.keepFresh(300_000L, { scenario.tasks.refresh() }, { 10_000L }) { } }
+        runCurrent()
+        assertEquals(1, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `a recent answer saved after the last write is not read again at once`() = runTest {
+        scenario.clock = { testScheduler.currentTime }
+        advanceTimeBy(100_000)
+        scenario.scheduler.afterLocalWrite()
+        advanceTimeBy(20_000)
+        backgroundScope.launch { scenario.scheduler.keepFresh(300_000L, { scenario.tasks.refresh() }, { 10_000L }) { } }
+        runCurrent()
+        assertEquals(0, scenario.tasks.refreshCount)
+    }
+
     /** Tasks kept fresh as a screen does: the loop knows how old the last read is. */
     private fun TestScope.keepTasksFresh() {
         var readAt: Long? = null

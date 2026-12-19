@@ -233,7 +233,7 @@ class AppContainer(context: Context) {
 
     val outbox: OutboxModule by lazy {
         OutboxModule(appContext, notesApi, database, clock, serverTime, sessionRepository) {
-            editing.refresh.afterSend()
+            editing.refresh.afterWrite()
         }
     }
 

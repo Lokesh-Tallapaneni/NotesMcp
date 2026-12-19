@@ -7,6 +7,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -29,6 +30,8 @@ private const val TASKS_INTERVAL_MS = 300_000L
 /** After an item change the read waits this long, so a burst of edits elsewhere ends in one read. */
 private const val ITEM_CHANGE_SETTLE_MS = 1_500L
 
+private const val NANOS_PER_MS = 1_000_000L
+
 /** While the live stream is up its events start every read, so the timer is only a safety net. */
 private const val LIVE_SAFETY_INTERVAL_MS = 900_000L
 
@@ -49,8 +52,28 @@ class SyncScheduler(
     private val counts: CountsRepository,
     private val keyRejected: StateFlow<Boolean>,
     private val itemChanges: Flow<Unit> = emptyFlow(),
-    private val liveConnected: StateFlow<Boolean> = MutableStateFlow(false)
+    private val liveConnected: StateFlow<Boolean> = MutableStateFlow(false),
+    private val now: () -> Long = { System.nanoTime() / NANOS_PER_MS }
 ) {
+    /** The reads of the screens being kept fresh now, one entry per running loop. */
+    private val onScreen: MutableSet<suspend () -> AppResult<Unit>> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    private var lastWriteAt: Long? = null
+
+    /**
+     * This phone changed something on the server: reads what is on screen again and returns when that is done, so the
+     * screen never shows the old state after the write. Lists not on screen are read when next shown, even if their
+     * saved answer is younger than [FRESH_ENOUGH_MS].
+     */
+    suspend fun afterLocalWrite() {
+        lastWriteAt = now()
+        coroutineScope { onScreen.toList().forEach { read -> launch { read() } } }
+    }
+
+    /** Whether this phone wrote something after an answer [ageMs] old was saved. */
+    private fun writtenSince(ageMs: Long): Boolean = lastWriteAt?.let { now() - it < ageMs } ?: false
+
     /**
      * Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult].
      * [ageMs] is how old the saved answer is (null when there is none).
@@ -85,15 +108,23 @@ class SyncScheduler(
                     return@collectLatest
                 }
                 val every = if (live) maxOf(intervalMs, LIVE_SAFETY_INTERVAL_MS) else intervalMs
-                coroutineScope {
-                    val changed = Channel<Unit>(Channel.CONFLATED)
-                    launch { itemChanges.collect { changed.trySend(Unit) } }
-                    val age = ageMs()
-                    if (age != null && age in 0 until FRESH_ENOUGH_MS) waitForNext(every - age, changed)
-                    while (true) {
-                        onResult(refresh())
-                        waitForNext(every, changed)
+                val entry: suspend () -> AppResult<Unit> = { refresh() }
+                onScreen += entry
+                try {
+                    coroutineScope {
+                        val changed = Channel<Unit>(Channel.CONFLATED)
+                        launch { itemChanges.collect { changed.trySend(Unit) } }
+                        val age = ageMs()
+                        if (age != null && age in 0 until FRESH_ENOUGH_MS && !writtenSince(age)) {
+                            waitForNext(every - age, changed)
+                        }
+                        while (true) {
+                            onResult(refresh())
+                            waitForNext(every, changed)
+                        }
                     }
+                } finally {
+                    onScreen -= entry
                 }
             }
     }

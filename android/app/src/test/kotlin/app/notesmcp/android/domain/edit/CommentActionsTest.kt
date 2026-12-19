@@ -15,13 +15,13 @@ class CommentActionsTest {
     }
 
     @Test
-    fun `every comment change reads the thread again and none waits in the outbox`() {
+    fun `no comment change waits in the outbox`() {
         val changes = listOf(
             ItemAction.Comment("hi"),
             ItemAction.EditComment("c1", "a", "b"),
             ItemAction.DeleteComment("c1"),
             ItemAction.RestoreComment("c1")
         )
-        assertTrue(changes.all { it.touchesComments() && !it.queueable() && !it.needsLocalItem() })
+        assertTrue(changes.all { !it.queueable() && !it.needsLocalItem() })
     }
 }
