@@ -274,7 +274,7 @@ async def define_type(
         limit = limits.MAX_RECORD_TYPES_PER_PROJECT
         if len(await agg.cache.list_record_types(project_id)) >= limit:
             raise ConflictError(f"a project holds at most {limit} record types")
-        return await agg.cache.create_record_type(
+        created = await agg.cache.create_record_type(
             project_id=project_id,
             name=type_def.name.strip(),
             purpose=type_def.purpose,
@@ -284,6 +284,8 @@ async def define_type(
             mode=type_def.mode,
             author=author,
         )
+    agg.announce_record_change(project_id)
+    return created
 
 
 async def _require_row(agg: AggregatorService, type_id: str) -> dict[str, Any]:
@@ -346,6 +348,7 @@ async def edit_type(
         version = int(updated["version"])
         await agg.cache.replace_type_violations(type_id, version, broken)
         await agg.cache.stamp_validated_version(type_id, version)
+    agg.announce_record_change(str(row["project_id"]))
     return updated
 
 
@@ -420,6 +423,7 @@ async def archive_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
             details={"referrers": pointing},
         )
     await agg.cache.set_record_type_archived(type_id, True)
+    agg.announce_record_change(str(target["project_id"]))
     return await _stored_row(agg, type_id)
 
 
@@ -446,6 +450,7 @@ async def restore_type(agg: AggregatorService, type_id: str) -> RecordTypeRow:
         if len(active) >= limit:
             raise ConflictError(f"a project holds at most {limit} record types")
         await agg.cache.set_record_type_archived(type_id, False)
+    agg.announce_record_change(str(target["project_id"]))
     return await _stored_row(agg, type_id)
 
 

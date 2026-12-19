@@ -22,6 +22,7 @@ from notesmcp.aggregator.caller_cache import caller_cache
 from notesmcp.aggregator.events import (
     AGENT_EVENT_TYPES,
     MAX_SSE_SUBSCRIBERS,
+    RECORD_EVENT,
     EventBus,
     fenced_event,
 )
@@ -336,6 +337,13 @@ class AggregatorService:
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
+    def announce_record_change(self, project_id: str, record_id: str | None = None) -> None:
+        """Tell open record pages that a record (or, without ``record_id``, a type) changed."""
+        event: dict[str, Any] = {"type": RECORD_EVENT, "project_id": project_id}
+        if record_id is not None:
+            event["record_id"] = record_id
+        self._events.publish_nowait(event)
+
     async def event_for(
         self, event: dict[str, Any], fence: Fence | None, *, agent_events: bool
     ) -> dict[str, Any] | None:
@@ -348,6 +356,8 @@ class AggregatorService:
             return None
         if fence is None:
             return event
+        if event.get("type") == RECORD_EVENT:
+            return event if fence.can_read(str(event.get("project_id"))) else None
         return await fenced_event(self._cache.get_fenced_copy(fence), event)
 
     def event_seq(self) -> int:

@@ -83,7 +83,7 @@
   /* Events that are not item changes (a managed agent's state, a chat change, a turn's progress, the agents' CPU and
      memory): a page asks for a type with
      NM.onLive(type, fn) and gets each event's data. The stream relays them to the other tabs like item changes. */
-  var LIVE_TYPES = ["agent_session", "agent_chat", "agent_progress", "agent_usage"], liveHandlers = {};
+  var LIVE_TYPES = ["agent_session", "agent_chat", "agent_progress", "agent_usage", "record_changed"], liveHandlers = {};
   NM.onLive = function (type, fn) { (liveHandlers[type] = liveHandlers[type] || []).push(fn); };
   function heard(type, info) { (liveHandlers[type] || []).forEach(function (fn) { fn(info); }); }
   /* One live connection serves every tab. A browser allows only 6 open connections per server on HTTP/1.1, so a

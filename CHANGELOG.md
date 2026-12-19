@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** open records pages follow what agents write. A record or record type write sends a `record_changed` live event (`project_id`, plus `record_id` for one record; a fenced key hears only its projects), and the types overview, a table or board and a record page read again when one arrives, and every minute for writes made in another process. They wait while you are typing, have a dialog open, have a comment draft or have rows picked; the schema editor is never redrawn under you.
 - **Changed:** one date picker everywhere. Snooze's "Pick a date…" and Upcoming's `D` key now open the same picker as the Item page (typed words such as "next thu" work in all of them). A month step keeps focus on its button and keeps the typed text, the arrow keys walk the days (a week up or down, across months), and each day reads in full ("Friday 19 December 2026").
 - **Changed:** on Tasks, J, K, Space and a row click move the cursor by marking two rows instead of filtering, sorting and redrawing the whole list, so holding J stays smooth on a long list.
 - **Fixed:** Review's Keep all is one request (`POST /changes/accept-all`) that keeps every waiting change, loaded or not, and its label counts them all. The web used to keep only the loaded rows, one request each. `accept-all` takes `up_to_id`, which the web and the phone send as the newest change shown, so a change an agent makes after the list loaded is never kept unseen.

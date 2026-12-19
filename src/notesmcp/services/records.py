@@ -305,7 +305,7 @@ async def write_record(
     await require_project(agg, project_id, "write")
     try:
         try:
-            return await _write_once(
+            result = await _write_once(
                 agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
             )
         except StaleWriteError:
@@ -313,10 +313,10 @@ async def write_record(
         except ConflictError:
             if not upsert or record_id is not None:
                 raise
-        # Another call took the key between our lookup and insert: join the record it made.
-        return await _write_once(
-            agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
-        )
+            # Another call took the key between our lookup and insert: join the record it made.
+            result = await _write_once(
+                agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
+            )
     except RecordValidationError as exc:
         await record_history.log_failure(
             agg,
@@ -329,6 +329,8 @@ async def write_record(
             author=author,
         )
         raise
+    agg.announce_record_change(project_id, str(result.record["id"]))
+    return result
 
 
 async def _require_any_record(agg: AggregatorService, record_id: str) -> dict[str, Any]:
@@ -365,6 +367,7 @@ async def archive_record(
         if bool(record["archived"]) != archived:
             await agg.cache.set_record_archived(record_id, archived)
             await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
+    agg.announce_record_change(str(record["project_id"]), record_id)
     return await _require_any_record(agg, record_id)
 
 
@@ -376,13 +379,14 @@ async def referrer_refusal(agg: AggregatorService, record_id: str) -> ConflictEr
 
 async def delete_record(agg: AggregatorService, record_id: str) -> None:
     """Delete a record nothing points at; otherwise name the records that do."""
-    await _require_any_record(agg, record_id)
+    record = await _require_any_record(agg, record_id)
     await guard_record(agg, "delete_record", f"record:{record_id}")
     async with agg.cache.transaction():
         refusal = await referrer_refusal(agg, record_id)
         if refusal is not None:
             raise refusal
         await agg.cache.delete_record(record_id)
+    agg.announce_record_change(str(record["project_id"]), record_id)
 
 
 async def _used_by(

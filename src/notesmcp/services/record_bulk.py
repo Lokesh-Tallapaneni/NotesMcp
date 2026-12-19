@@ -218,6 +218,8 @@ async def bulk_records(
         for i in missing
     )
     applied = sum(1 for r in results if r.ok)
+    if applied:
+        agg.announce_record_change(project_id)
     return BulkResult(
         matched=len(results),
         applied=applied,

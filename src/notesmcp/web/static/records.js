@@ -1109,4 +1109,25 @@
 
   var starts = { types: showTypes, table: showTable, record: showRecord, schema: showSchema };
   (starts[view] || showTypes)();
+
+  /* Agents write records too: an open page reads again when one changes, and on a timer for writes made in another
+     process. Never while the person is in the middle of something: a dialog, a field, a comment draft or picked rows.
+     The schema editor is a form, so it is left alone. */
+  function idle() {
+    var a = document.activeElement;
+    // NM.isTyping also counts an open dialog.
+    if (NM.isTyping({ target: a }) || pickedCount()) return false;
+    return !Array.prototype.some.call(body.querySelectorAll("textarea"), function (t) { return t.value.trim(); });
+  }
+  var rereads = {
+    types: function () { showTypes(); },
+    // Past the first page a reload would drop the rows read since and the place in the list.
+    table: function (info) { if (info.project_id === projectId && tab.def && tab.rows.length <= 25) loadRows(true); },
+    record: function (info) { if (rec.page && (info.record_id ? info.record_id === recordId : info.project_id === rec.page.project.id)) showRecord(); }
+  };
+  var reread = rereads[view];
+  if (reread) {
+    NM.onLive("record_changed", function (info) { if (info && idle()) reread(info); });
+    NM.live(function () { if (idle()) reread({ project_id: projectId || (rec.page && rec.page.project.id) }); }, 60000, true);
+  }
 })();

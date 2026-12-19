@@ -36,6 +36,8 @@ SUBSCRIBER_RETRY_AFTER_SECS = 30
 # Sentinel pushed to every subscriber on shutdown; the SSE route ends the stream when it sees it.
 SHUTDOWN_EVENT = "__shutdown__"
 
+# A record or record type of a project changed: ``project_id``, plus ``record_id`` for one record.
+RECORD_EVENT = "record_changed"
 # Events that carry what agents say and do; only a caller who may read agent chats gets them.
 AGENT_EVENT_TYPES = frozenset({"agent_chat", "agent_message", "agent_progress", "agent_session"})
 
