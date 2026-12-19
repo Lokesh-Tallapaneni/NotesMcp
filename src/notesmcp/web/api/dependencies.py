@@ -8,7 +8,7 @@ from veloce import APIRouter, Body
 
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import as_item_id
-from notesmcp.services.item_updates import with_expected
+from notesmcp.services.item_updates import expected_kwargs
 from notesmcp.web.api._responses import answer_created
 from notesmcp.web.deps import Agg, needs_scope
 from notesmcp.web.schemas import DependencyResponse
@@ -34,8 +34,8 @@ async def create_dependency(
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> DependencyResponse:
     """Add one dependency edge; 201 with the edge."""
-    target, expected = with_expected(svc, expected_updated_at)
-    await target.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id), **expected)
+    expected = expected_kwargs(expected_updated_at)
+    await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id), **expected)
     answer_created()
     return DependencyResponse(blocker_id=blocker_id, blocked_id=blocked_id)
 
@@ -59,10 +59,8 @@ async def delete_dependency(
     expected_updated_at: str | None = None,
 ) -> None:
     """Remove one dependency edge."""
-    target, expected = with_expected(svc, expected_updated_at)
-    if not await target.remove_dependency(
-        as_item_id(blocker_id), as_item_id(blocked_id), **expected
-    ):
+    expected = expected_kwargs(expected_updated_at)
+    if not await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id), **expected):
         raise NotFoundError(f"no dependency of {blocked_id} on {blocker_id}")
 
 

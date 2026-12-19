@@ -118,7 +118,8 @@ def _instances() -> dict[str, Callable[[], BaseException]]:
 
 
 def _service_instances() -> dict[str, Callable[[], BaseException]]:
-    from notesmcp.services import settings, sources, webhooks
+    from notesmcp.services import inbound_webhooks as webhooks
+    from notesmcp.services import settings, sources
     from notesmcp.services.guards import UnknownSourceError
 
     return {
@@ -141,15 +142,17 @@ def _service_instances() -> dict[str, Callable[[], BaseException]]:
         "notesmcp.services.sources.AttachmentSourceUnconfigured": lambda: (
             sources.AttachmentSourceUnconfigured("notion source not configured")
         ),
-        "notesmcp.services.webhooks.WebhookRefused": lambda: webhooks.WebhookRefused("bad sig"),
-        "notesmcp.services.webhooks.WebhookTooLarge": lambda: webhooks.WebhookTooLarge(
+        "notesmcp.services.inbound_webhooks.WebhookRefused": lambda: webhooks.WebhookRefused(
+            "bad sig"
+        ),
+        "notesmcp.services.inbound_webhooks.WebhookTooLarge": lambda: webhooks.WebhookTooLarge(
             "body exceeds 5 bytes", {"limit": 5}
         ),
-        "notesmcp.services.webhooks.WebhookSourceUnconfigured": lambda: (
+        "notesmcp.services.inbound_webhooks.WebhookSourceUnconfigured": lambda: (
             webhooks.WebhookSourceUnconfigured("source 'github' unconfigured")
         ),
-        "notesmcp.services.webhooks.WebhookSecretRequired": lambda: webhooks.WebhookSecretRequired(
-            "set it", {"source": "github"}
+        "notesmcp.services.inbound_webhooks.WebhookSecretRequired": lambda: (
+            webhooks.WebhookSecretRequired("set it", {"source": "github"})
         ),
     }
 

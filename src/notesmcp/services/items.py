@@ -3,30 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.change_log import actor_kind
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import as_item_id
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, validate_assignee
 from notesmcp.core.recurrence import parse_rule
 from notesmcp.core.relationships import ItemRelationships
 from notesmcp.core.views import ItemView
+from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
 )
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.markdown import item_numbers_in, render_markdown_off_loop
 from notesmcp.services.recurrence import remote_repeat
+from notesmcp.sources._remote_attachments import remote_attachments
 
 
 async def item_exists(svc: AggregatorService, item_id: str) -> bool:
     """Whether ``item_id`` names an item the item page can show (archived ones included)."""
-    from notesmcp.core.errors import NotFoundError
-    from notesmcp.core.ids import as_item_id
-
     try:
         await svc.get_item(as_item_id(item_id))
     except NotFoundError:
@@ -133,12 +135,6 @@ async def item_view(svc: AggregatorService, item_id: str) -> ItemPage:
 
     ``item`` and ``relationships`` are domain objects; the route shapes them for the wire.
     """
-    import json
-
-    from notesmcp.core.wikilinks import extract_wikilink_titles
-    from notesmcp.services.markdown import item_numbers_in, render_markdown_off_loop
-    from notesmcp.sources._remote_attachments import remote_attachments
-
     detail = await item_detail(svc, item_id)
     view = detail.view
     item = view.item
@@ -203,8 +199,6 @@ async def my_name(agg: AggregatorService) -> dict[str, str]:
 
 async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
     """Store the owner's name (trimmed, at most 100 characters; empty clears it)."""
-    from notesmcp.core.models import validate_assignee
-
     clean = validate_assignee(name, "name") or ""
     await agg.cache.set_my_name(clean)
     return {"name": clean}

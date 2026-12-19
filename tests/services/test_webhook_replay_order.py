@@ -13,7 +13,7 @@ import pytest
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.clock import utc_now
-from notesmcp.services import webhooks
+from notesmcp.services import inbound_webhooks as webhooks
 from tests.databases import make_cache
 
 HEADERS = {"x-github-delivery": "guid-1"}

@@ -8,7 +8,8 @@ import pytest
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ConflictError, ValidationError
-from notesmcp.services import item_queries, item_updates, settings, webhooks
+from notesmcp.services import inbound_webhooks as webhooks
+from notesmcp.services import item_queries, item_updates, settings
 from notesmcp.services.guards import UnknownSourceError
 from tests.web.conftest import _build_aggregator
 

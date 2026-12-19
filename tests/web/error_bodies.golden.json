@@ -372,6 +372,42 @@
       "details": {}
     }
   },
+  "notesmcp.services.inbound_webhooks.WebhookRefused": {
+    "status": 400,
+    "body": {
+      "code": "webhook_rejected",
+      "message": "bad sig",
+      "details": {}
+    }
+  },
+  "notesmcp.services.inbound_webhooks.WebhookSecretRequired": {
+    "status": 503,
+    "body": {
+      "code": "webhook_secret_required",
+      "message": "set it",
+      "details": {
+        "source": "github"
+      }
+    }
+  },
+  "notesmcp.services.inbound_webhooks.WebhookSourceUnconfigured": {
+    "status": 503,
+    "body": {
+      "code": "source_unconfigured",
+      "message": "source 'github' unconfigured",
+      "details": {}
+    }
+  },
+  "notesmcp.services.inbound_webhooks.WebhookTooLarge": {
+    "status": 413,
+    "body": {
+      "code": "webhook_too_large",
+      "message": "body exceeds 5 bytes",
+      "details": {
+        "limit": 5
+      }
+    }
+  },
   "notesmcp.services.settings.PasswordRefused": {
     "status": 422,
     "body": {
@@ -424,42 +460,6 @@
       "code": "invalid_attachment_id",
       "message": "expected a UUID",
       "details": {}
-    }
-  },
-  "notesmcp.services.webhooks.WebhookRefused": {
-    "status": 400,
-    "body": {
-      "code": "webhook_rejected",
-      "message": "bad sig",
-      "details": {}
-    }
-  },
-  "notesmcp.services.webhooks.WebhookSecretRequired": {
-    "status": 503,
-    "body": {
-      "code": "webhook_secret_required",
-      "message": "set it",
-      "details": {
-        "source": "github"
-      }
-    }
-  },
-  "notesmcp.services.webhooks.WebhookSourceUnconfigured": {
-    "status": 503,
-    "body": {
-      "code": "source_unconfigured",
-      "message": "source 'github' unconfigured",
-      "details": {}
-    }
-  },
-  "notesmcp.services.webhooks.WebhookTooLarge": {
-    "status": 413,
-    "body": {
-      "code": "webhook_too_large",
-      "message": "body exceeds 5 bytes",
-      "details": {
-        "limit": 5
-      }
     }
   },
   "notesmcp.sources.todoist.client.SyncTokenRejected": {

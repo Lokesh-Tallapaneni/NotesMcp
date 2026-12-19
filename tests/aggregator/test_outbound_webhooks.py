@@ -297,6 +297,23 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
     assert await delivering == 1
 
 
+
+async def test_two_creates_at_once_cannot_pass_the_limit_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Before, both counted the webhooks before either was added, and both were kept.
+    monkeypatch.setattr(webhooks, "MAX_WEBHOOKS", 1)
+    svc = await _service()
+    made = await asyncio.gather(
+        *(
+            webhooks.create_webhook(svc, url=URL, events=["item.created"], project_id=None)
+            for _ in range(2)
+        ),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(m, ValidationError) for m in made) == 1
+    assert len(await svc.cache.list_webhooks()) == 1
+
 async def test_a_new_secret_signs_the_next_delivery() -> None:
     svc = await _service()
     hook, old = await webhooks.create_webhook(

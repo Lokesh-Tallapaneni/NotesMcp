@@ -19,7 +19,7 @@ SERVICE_EXCEPTIONS = frozenset(
         "notesmcp.services.settings.RotationRefused",
         "notesmcp.services.sources.InvalidAttachmentId",
         "notesmcp.services.sources.AttachmentFetchFailed",
-        "notesmcp.services.webhooks.WebhookRefused",
+        "notesmcp.services.inbound_webhooks.WebhookRefused",
     }
 )
 # Outside the hierarchy on purpose: a private rule-check signal.

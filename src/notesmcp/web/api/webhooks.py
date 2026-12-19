@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from veloce import APIRouter, JSONResponse, Request, Response
 
-from notesmcp.services import webhooks as service
+from notesmcp.services import inbound_webhooks as service
 from notesmcp.web.background import spawn_background
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse, WebhookAckResponse

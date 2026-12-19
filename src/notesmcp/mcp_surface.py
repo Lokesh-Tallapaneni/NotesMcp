@@ -89,7 +89,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
 def _domain_error_codes() -> dict[str, int]:
     """Code and status of every domain error class; a shared code shares its status."""
     # Imported for their error classes, so the walk below sees them.
-    from notesmcp.services import guards, settings, sources, webhooks  # noqa: F401
+    from notesmcp.services import guards, inbound_webhooks, settings, sources  # noqa: F401
 
     codes: dict[str, int] = {}
     stack: list[type[NotesMCPError]] = list(NotesMCPError.__subclasses__())

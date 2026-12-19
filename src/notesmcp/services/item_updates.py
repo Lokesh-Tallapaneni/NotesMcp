@@ -36,14 +36,10 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def with_expected(
-    svc: AggregatorService, value: str | None
-) -> tuple[AggregatorService, dict[str, Any]]:
-    """The service to call and the ``expected_updated_at`` keyword for a guarded write."""
+def expected_kwargs(value: str | None) -> dict[str, Any]:
+    """The ``expected_updated_at`` keyword for a guarded write; none when nothing was sent."""
     expected = parse_expected(value)
-    if expected is None:
-        return svc, {}
-    return svc, {"expected_updated_at": expected}
+    return {} if expected is None else {"expected_updated_at": expected}
 
 
 def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
@@ -67,8 +63,7 @@ async def _set_archived(
     svc: AggregatorService, item_id: ItemId, archived: bool, expected_updated_at: str | None
 ) -> None:
     if archived:
-        target, checked = with_expected(svc, expected_updated_at)
-        await target.archive_item(item_id, **checked)
+        await svc.archive_item(item_id, **expected_kwargs(expected_updated_at))
         return
     await svc.restore_item(item_id, expected_updated_at=parse_expected(expected_updated_at))
 
@@ -321,11 +316,11 @@ async def update_item_fields(
         expected, expected_updated_at = None, None  # that write carried the check
 
     async def apply_done(check: str | None) -> None:
-        target, checked = with_expected(svc, check)
+        checked = expected_kwargs(check)
         if done:
-            await steps.run("done", partial(target.mark_done, iid, force=force, **checked))
+            await steps.run("done", partial(svc.mark_done, iid, force=force, **checked))
         else:
-            await steps.run("done", partial(target.mark_undone, iid, **checked))
+            await steps.run("done", partial(svc.mark_undone, iid, **checked))
 
     # A note turned into a task in this edit is a task before it is marked done or reopened.
     done_first = done is not None and is_task is not True

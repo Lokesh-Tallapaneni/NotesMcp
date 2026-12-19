@@ -13,7 +13,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.clock import utc_now
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import Capability, Display, ProviderSpec, SyncPolicy, WebhookSpec, lookup
-from notesmcp.services import webhooks
+from notesmcp.services import inbound_webhooks as webhooks
 from tests.databases import make_cache
 
 _FAKE = ProviderSpec(
