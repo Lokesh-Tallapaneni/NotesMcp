@@ -31,8 +31,10 @@ import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.LocalToastClearance
+import app.notesmcp.android.ui.designsystem.components.LocalToastTurn
 import app.notesmcp.android.ui.designsystem.components.SourceLabel
 import app.notesmcp.android.ui.designsystem.components.ToastClearance
+import app.notesmcp.android.ui.designsystem.components.ToastTurn
 import app.notesmcp.android.ui.feature.attachment.decodeImage
 import kotlinx.coroutines.withContext
 
@@ -65,6 +67,7 @@ internal fun ShellLocals(
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
         LocalToastClearance provides remember { ToastClearance() },
+        LocalToastTurn provides remember { ToastTurn() },
         LocalOpenSearch provides openSearch,
         LocalSearchFor provides onSearchFor,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),

@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,6 +104,17 @@ class ToastClearance {
 
 /** Set once at the root; null where nothing shares it (a list then keeps only its add-button clearance). */
 val LocalToastClearance = compositionLocalOf<ToastClearance?> { null }
+
+/**
+ * Which toast host on screen may show: the one with the newest message. A screen with two hosts (a chat's own toast
+ * and its catalog's; batch and board on a record type) shows one toast at a time, as one host does.
+ */
+class ToastTurn {
+    var holder: Any? by mutableStateOf(null)
+}
+
+/** Set once at the root; null where hosts do not share the screen. */
+val LocalToastTurn = staticCompositionLocalOf<ToastTurn?> { null }
 
 /** The bottom padding a list keeps: room for the + button or the status chip where they show, plus any toast. */
 @Composable
@@ -157,12 +169,26 @@ class ToastQueue(private val max: Int = ToastTiming.MAX_SHOWN) {
 fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modifier = Modifier) {
     val queue = remember { ToastQueue() }
     var version by remember { mutableIntStateOf(0) }
+    val turn = LocalToastTurn.current
+    val me = remember { Any() }
     LaunchedEffect(message?.id) {
         message?.let {
             queue.add(it)
             version++
+            turn?.holder = me
         }
     }
+    // Another host showed a newer message: this one's toast is replaced, as a host replaces its own.
+    LaunchedEffect(turn?.holder) {
+        if (turn != null && turn.holder !== me && queue.items.isNotEmpty()) {
+            queue.items.toList().forEach {
+                queue.remove(it.id)
+                onDismiss(it.id)
+            }
+            version++
+        }
+    }
+    DisposableEffect(turn) { onDispose { if (turn?.holder === me) turn.holder = null } }
     @Suppress("UNUSED_EXPRESSION")
     version
     // Above the + button when it is there, so the button never covers the message or its Undo; above the keyboard too.
