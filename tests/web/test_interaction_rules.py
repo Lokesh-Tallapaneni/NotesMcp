@@ -234,9 +234,32 @@ def test_the_hover_tint_stands_out_from_the_surfaces(selector: str) -> None:
     assert _contrast(tokens["--hover"], tokens["--bg"]) >= 1.3
 
 
+_PALETTES = (
+    ':root,\n:root[data-theme="light"]',
+    ':root[data-theme="dark"]',
+    ':root[data-palette="paper"]:not([data-theme="dark"])',
+    ':root[data-palette="paper"][data-theme="dark"]',
+    ':root[data-palette="console"]:not([data-theme="dark"])',
+    ':root[data-palette="console"][data-theme="dark"]',
+)
+
+
+@pytest.mark.parametrize("selector", _PALETTES)
+def test_a_calendar_chip_hover_edge_stands_out_in_every_palette(selector: str) -> None:
+    tokens = {**_tokens(_PALETTES[0]), **_tokens(selector)}
+    hover = _block(CSS, '  body[data-page="upcoming"] .cal-chip:hover {')
+    assert "var(--line-ctl)" in hover
+    for fill in ("--selected", "--wait-soft"):
+        assert _contrast(tokens["--line-ctl"], tokens[fill]) >= 1.3, (selector, fill)
+
+
 def test_every_modal_dims_the_page_with_one_scrim_token() -> None:
     assert "background: var(--scrim)" in _block(CSS, "dialog::backdrop {")
     assert "--scrim:" in CSS
+    # No dialog dims differently: a ::backdrop rule may animate, never set its own colour.
+    for match in re.finditer(r"[^{}]*::backdrop[^{}]*\{([^}]*)\}", CSS):
+        if "background" in match.group(1):
+            assert "var(--scrim)" in match.group(1), match.group(0).strip()
 
 
 def test_the_selection_bar_overlays_the_page_instead_of_pushing_the_list() -> None:
