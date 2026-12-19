@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** shared dialogs (agents, chats, key revoke and limits, uninstall, webhooks, new conversation) are named by the heading they show, so a screen reader says "Delete Planner?" instead of a fixed "Agent".
 - **Changed:** a project's view (`/api/ui/projects/{id}/view`) also answers the project's `path` (its parents, outermost first) and its active sub-projects as `children`, so the project page no longer reads every project on each refresh. Its open tasks are drawn a hundred at a time with Show more.
 - **Changed:** the Agents page asks less: a chat change re-reads the chat list and only the agents list, groups list or page on screen (a hidden list is read when shown), and the page's minute refresh no longer re-reads the chats, which the live stream keeps current.
 - **Fixed:** Esc that closes a popover, the phone menu, a reply, a hover card or a selection no longer also dismisses the newest toast and its Undo; Esc dismisses a toast only when nothing else took it.

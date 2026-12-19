@@ -96,7 +96,7 @@ def _flow(server: Server, url: str) -> dict[str, object]:
         out["no_events"] = dialog.locator("#webhook-form-err").inner_text()
         dialog.get_by_label("Task completed").check()
         dialog.get_by_role("button", name="Add webhook").click()
-        out["secret"] = page.get_by_label("Signing secret").input_value()
+        out["secret"] = page.get_by_label("Signing secret", exact=True).input_value()
         card = page.locator("[data-wh]")
         out["card"] = card.inner_text()
         card.get_by_role("button", name="Send test").click()
@@ -170,7 +170,7 @@ def _deliveries(
         dialog = page.locator("#webhook-dialog")
         dialog.locator("[name=url]").fill(url)
         dialog.get_by_role("button", name="Add webhook").click()
-        secret = page.get_by_label("Signing secret").input_value()
+        secret = page.get_by_label("Signing secret", exact=True).input_value()
         page.evaluate(write, 1)
         _wait_for(got, 2)
         out["events"] = _events(got)
@@ -239,7 +239,7 @@ def _menu(server: Server, url: str) -> dict[str, object]:
         dialog = page.locator("#webhook-dialog")
         dialog.locator("[name=url]").fill(url)
         dialog.get_by_role("button", name="Add webhook").click()
-        first = page.get_by_label("Signing secret").input_value()
+        first = page.get_by_label("Signing secret", exact=True).input_value()
         card = page.locator("[data-wh]")
         out["buttons"] = card.locator(".wh-actions button:visible").all_inner_texts()
         card.get_by_role("button", name="Actions for 127.0.0.1").click()
@@ -247,13 +247,13 @@ def _menu(server: Server, url: str) -> dict[str, object]:
         page.get_by_role("menuitem", name="New secret…").click()
         out["question"] = dialog.locator("h2").inner_text()
         dialog.get_by_role("button", name="Cancel").click()
-        out["kept"] = page.get_by_label("Signing secret").input_value() == first
+        out["kept"] = page.get_by_label("Signing secret", exact=True).input_value() == first
         card.get_by_role("button", name="Actions for 127.0.0.1").click()
         page.get_by_role("menuitem", name="New secret…").click()
         dialog.get_by_role("button", name="Make a new secret").click()
         page.locator(".toast-stack", has_text="New secret for: 127.0.0.1").wait_for()
-        sync_api.expect(page.get_by_label("Signing secret")).not_to_have_value(first)
-        out["changed"] = page.get_by_label("Signing secret").input_value() != first
+        sync_api.expect(page.get_by_label("Signing secret", exact=True)).not_to_have_value(first)
+        out["changed"] = page.get_by_label("Signing secret", exact=True).input_value() != first
         browser.close()
     return out
 
@@ -282,7 +282,7 @@ def _slow_rotation(server: Server, url: str) -> dict[str, object]:
         dialog = page.locator("#webhook-dialog")
         dialog.locator("[name=url]").fill(url)
         dialog.get_by_role("button", name="Add webhook").click()
-        page.get_by_label("Signing secret").wait_for()
+        page.get_by_label("Signing secret", exact=True).wait_for()
         held: list[Any] = []
         page.route("**/secret**", lambda route: held.append(route))
         _pick(page, "New secret…")

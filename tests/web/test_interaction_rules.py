@@ -350,3 +350,25 @@ def test_lists_panes_and_the_calendar_are_not_live_regions() -> None:
     assert live == []
     shell = (templates / "shell.html").read_text(encoding="utf-8")
     assert '<div id="sr-status" class="sr-only" role="status"' in shell
+
+
+FILLS_DIALOG = re.compile(r"\b(?:\w*[dD]ialog|dlg|d)\.innerHTML\s*=|show\(dlg,")
+
+
+def test_a_dialog_filled_by_a_script_is_named_by_its_heading() -> None:
+    """A screen reader reads "Delete Planner?", not the fixed word "Agent", for a shared dialog."""
+    empty = re.compile(r"<dialog\b([^>]*)></dialog>")
+    fixed = [
+        f"{t.name}: {attrs.strip()}"
+        for t in TEMPLATES
+        for attrs in empty.findall(t.read_text(encoding="utf-8"))
+        if "aria-labelledby" not in attrs
+    ]
+    assert fixed == []
+    unnamed = [
+        f"{p.name}:{n}"
+        for p in sorted((WEB / "static").glob("*.js"))
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+        if '<h2 class="h2 u-text-18">' in line and FILLS_DIALOG.search(line)
+    ]
+    assert unnamed == [], "give a dialog heading the id its dialog's aria-labelledby names"

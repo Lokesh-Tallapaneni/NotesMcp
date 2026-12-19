@@ -677,7 +677,7 @@
       var seen = {};
       var agents = allChats().filter(function (c) { return c.kind === "direct" && c.members[0].state !== "removed"; }).map(function (c) { return c.members[0]; })
         .filter(function (m) { if (seen[m.prefix]) return false; seen[m.prefix] = true; return true; });
-      newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-text-18">New group</h2>' +
+      newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-text-18" id="agent-chat-dialog-h">New group</h2>' +
         '<p class="meta">Several agents in one conversation. Tag one with @ to ask only that one; the others still read along. A group can have many conversations.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Launch plan"></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">Agents</legend>' + (agents.length ? agents.map(function (m) {
@@ -700,7 +700,7 @@
         }).join("") + "</select>"
         : '<input class="field" name="body" aria-label="' + NM.esc(field.label) + '" maxlength="' + field.max + '" autocomplete="off" value="' + NM.esc(text) + '">';
       if (field && field.note) box += '<p class="meta">' + NM.esc(field.note) + "</p>";
-      newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc(title) + "</h2>" + box +
+      newDialog.innerHTML = '<form id="ac-edit-form" class="as-form"><h2 class="h2 u-text-18" id="agent-chat-dialog-h">' + NM.esc(title) + "</h2>" + box +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
         '<div class="s-b82508e"><button type="button" class="btn quiet" data-ac-cancel>Cancel</button><button type="submit" class="btn primary">' + NM.esc(label) + "</button></div></form>";
       newDialog.nmDone = done;
@@ -733,7 +733,7 @@
     }
     function askSendWaiting(c, switchTo) {
       var n = c.waiting;
-      newDialog.innerHTML = '<h2 class="h2 u-text-18">' + NM.esc(switchQuestion(n)) + "</h2>" +
+      newDialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-chat-dialog-h">' + NM.esc(switchQuestion(n)) + "</h2>" +
         '<p class="meta u-my-8-12">From now on, messages between the agents in ' + NM.esc(c.title) + " go straight through.</p>" +
         '<div class="s-b82508e"><button type="button" class="btn" data-ac-auto="keep">Keep them waiting</button>' +
         '<button type="button" class="btn primary" data-ac-auto="send">Send them</button></div>';
@@ -819,7 +819,7 @@
     function afterHeld() { loadList(); if (view) loadView(); }
     /* Don't send asks why, as an approval tool does: the reason reaches the agent, so it does not try the same again. */
     function declineDialog(id, author, to) {
-      newDialog.innerHTML = '<form id="ac-decline-form" class="as-form"><h2 class="h2 u-text-18">' + NM.esc("Don't send " + author + "'s message to " + to + "?") + "</h2>" +
+      newDialog.innerHTML = '<form id="ac-decline-form" class="as-form"><h2 class="h2 u-text-18" id="agent-chat-dialog-h">' + NM.esc("Don't send " + author + "'s message to " + to + "?") + "</h2>" +
         '<label class="meta" for="ac-decline-reason">Tell ' + NM.esc(author) + " why (optional)</label>" +
         '<textarea class="field" id="ac-decline-reason" name="reason" rows="3" maxlength="500" aria-label="Reason"></textarea>' +
         '<p class="due-over" id="ac-edit-err" role="alert"></p>' +
@@ -930,7 +930,7 @@
     }
     /* Full access is the one mode that lets it run anything; it is asked once, naming the agent. */
     function confirmFullAccess(agent, anchor) {
-      newDialog.innerHTML = '<h2 class="h2 u-text-18">Give ' + NM.esc(agent.name) + " full access?</h2>" +
+      newDialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-chat-dialog-h">Give ' + NM.esc(agent.name) + " full access?</h2>" +
         '<p class="meta u-my-8-12">' + NM.esc(NM.agentSessions.modeNote("full", agent)) + "</p>" +
         '<div class="s-b82508e"><button type="button" class="btn" data-ac-cancel>Keep ' + NM.esc(NM.agentSessions.modeLabel(agent.permission_mode)) + "</button>" +
         '<button type="button" class="btn primary" data-ac-full>Give full access</button></div>';

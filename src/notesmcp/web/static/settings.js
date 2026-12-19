@@ -188,7 +188,7 @@
   /* ---------------- keys ---------------- */
   function confirmRevoke(label, prefix) {
     var dlg = $("revoke-dialog");
-    dlg.innerHTML = '<h2 class="h2 u-text-18">Revoke ' + NM.esc(label) + "'s key?</h2>" +
+    dlg.innerHTML = '<h2 class="h2 u-text-18" id="revoke-dialog-h">Revoke ' + NM.esc(label) + "'s key?</h2>" +
       '<p class="meta u-my-8-12">Its next call fails straight away. Anything still using <span class="mono">' + NM.esc(prefix) + '</span> stops until it gets a new key. This cannot be undone.</p>' +
       '<label class="s-fae00db"><span>Type <b>' + NM.esc(label) + '</b> to confirm</span><input class="field" id="revoke-type" autocomplete="off"></label>' +
       '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" data-label="' + NM.esc(label) + '" disabled>Revoke key</button></div>';
@@ -199,7 +199,7 @@
   // Ending every signed-in browser also ends this one, so it asks first (the same dialog as Revoke).
   function confirmSignOutAll() {
     var dlg = $("revoke-dialog");
-    dlg.innerHTML = '<h2 class="h2 u-text-18">Sign out every browser, this one included?</h2>' +
+    dlg.innerHTML = '<h2 class="h2 u-text-18" id="revoke-dialog-h">Sign out every browser, this one included?</h2>' +
       '<p class="meta u-my-8-12">Each one, and every phone that signed in with the password, has to sign in again. Other API keys, such as a phone paired with the QR code, keep working.</p>' +
       '<div class="s-b82508e"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-sign-out-go>Sign out every browser</button></div>';
     dlg.showModal();
@@ -256,7 +256,7 @@
     var key = keyData.items.filter(function (k) { return k.prefix === prefix; })[0];
     if (!key) return;
     var dlg = $("limits-dialog");
-    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key, false) +
+    dlg.innerHTML = '<form id="limits-form" data-prefix="' + NM.esc(prefix) + '"><h2 class="h2 u-text-18" id="limits-dialog-h">What ' + NM.esc(key.label) + " can reach</h2>" + limitsFields(keyData, key, false) +
       '<p class="meta">The key keeps its token; its next call uses these limits.</p><div class="s-b82508e"><button type="button" class="btn quiet" data-limits-cancel>Cancel</button><button type="submit" class="btn primary">Save limits</button></div></form>';
     dlg.showModal();
   }

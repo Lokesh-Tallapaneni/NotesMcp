@@ -76,7 +76,7 @@
     function confirmDelete(id) {
       var v = byId(id);
       if (!v) return;
-      dialog.innerHTML = '<h2 class="h2 u-text-18">Delete ' + NM.esc(v.name) + "?</h2>" +
+      dialog.innerHTML = '<h2 class="h2 u-text-18" id="agent-session-dialog-h">Delete ' + NM.esc(v.name) + "?</h2>" +
         '<p class="meta u-my-8-12">It stops, its key is revoked and its turns are deleted. Messages already sent to it stay unread. This cannot be undone.</p>' +
         '<p class="due-over" id="as-delete-err" role="alert"></p>' +
         '<div class="s-b82508e"><button type="button" class="btn quiet" data-as-cancel>Cancel</button><button type="button" class="btn danger" data-as-delete-go="' + NM.esc(v.id) + '">Delete agent</button></div>';
@@ -88,7 +88,7 @@
       }).join("");
       var missing = data.runtimes.filter(function (r) { return !r.available; }).map(function (r) { return NM.esc(r.reason); }).join("; ");
       var first = data.runtimes.filter(function (r) { return r.available; })[0];
-      dialog.innerHTML = '<form id="agent-session-form" class="as-form"><h2 class="h2 u-text-18">New agent</h2>' +
+      dialog.innerHTML = '<form id="agent-session-form" class="as-form"><h2 class="h2 u-text-18" id="agent-session-dialog-h">New agent</h2>' +
         '<p class="meta">NotesMCP starts it now and with the server, and it answers every message sent to it.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Planner"><span class="meta">You and other agents send messages to this name.</span></label>' +
         '<label class="s-fae00db"><span>Role (optional)</span><input class="field" name="role" maxlength="120" autocomplete="off" placeholder="Writes and runs tests"><span class="meta">Sent with every message, so it knows its job in a group.</span></label>' +
