@@ -365,11 +365,15 @@ class AggregatorService:
         """The ``seq`` of the newest live event; a new stream has seen everything up to it."""
         return self._events.seq
 
+    def event_id(self, seq: int) -> str:
+        """The SSE id of the live event numbered ``seq``."""
+        return self._events.event_id(seq)
+
     @asynccontextmanager
     async def subscribe_events(
-        self, *, last_seq: int | None = None
+        self, *, last_event_id: str | None = None
     ) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
-        async with self._events.subscribe(last_seq=last_seq) as q:
+        async with self._events.subscribe(last_event_id=last_event_id) as q:
             yield q
 
     # --- webhook dispatch ----------------------------------------------

@@ -63,7 +63,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
             headers={"Retry-After": str(SUBSCRIBER_RETRY_AFTER_SECS)},
         )
 
-    last_seq = _last_event_id(request)
+    last_event_id = request.headers.get("last-event-id", "").strip() or None
     actor = current_actor()
     fence = actor.fence if actor is not None else None
     agent_events = sees_agent_chats()
@@ -73,7 +73,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
         # that left: the stream must ask. Without this every page load left a subscriber behind
         # until the cap refused new ones.
         loop = asyncio.get_running_loop()
-        async with agg.subscribe_events(last_seq=last_seq) as queue:
+        async with agg.subscribe_events(last_event_id=last_event_id) as queue:
             # Replayed events are numbered up to here; a page that has just refetched skips them.
             yield f"event: connected\ndata: {json.dumps({'seq': agg.event_seq()})}\n\n".encode()
             last_write = loop.time()
@@ -97,7 +97,7 @@ async def api_events(request: Request, agg: Agg) -> Response:
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
                     # The id lets a reconnecting EventSource ask for what it missed (Last-Event-ID).
-                    frame_id = f"id: {event['seq']}\n" if "seq" in event else ""
+                    frame_id = f"id: {agg.event_id(event['seq'])}\n" if "seq" in event else ""
                     yield f"{frame_id}event: {event_type}\ndata: {payload}\n\n".encode()
 
     return StreamingResponse(
@@ -105,12 +105,6 @@ async def api_events(request: Request, agg: Agg) -> Response:
         content_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
-
-
-def _last_event_id(request: Request) -> int | None:
-    """The ``seq`` a reconnecting client last saw; a header that is not a count is ignored."""
-    raw = request.headers.get("last-event-id", "").strip()
-    return int(raw) if raw.isdigit() else None
 
 
 __all__ = ["SSE_HEARTBEAT_SECS", "router"]

@@ -46,7 +46,7 @@ async def test_a_reconnect_gets_the_events_it_missed() -> None:
     bus = EventBus()
     for n in range(3):
         bus.publish_nowait({"type": "item_changed", "item_id": f"i{n}"})
-    async with bus.subscribe(last_seq=1) as queue:
+    async with bus.subscribe(last_event_id=bus.event_id(1)) as queue:
         replayed = [queue.get_nowait() for _ in range(queue.qsize())]
     assert [(e["item_id"], e["seq"]) for e in replayed] == [("i1", 2), ("i2", 3)]
 
@@ -57,14 +57,28 @@ async def test_a_reconnect_past_the_kept_events_is_told_to_refetch() -> None:
     bus = EventBus()
     for n in range(REPLAY_BUFFER_SIZE + 10):
         bus.publish_nowait({"type": "item_changed", "item_id": f"i{n}"})
-    async with bus.subscribe(last_seq=2) as queue:
+    async with bus.subscribe(last_event_id=bus.event_id(2)) as queue:
         (only,) = [queue.get_nowait() for _ in range(queue.qsize())]
     assert only["op"] == "resync" and only["count"] == REPLAY_BUFFER_SIZE + 8
 
 
-@pytest.mark.parametrize("last_seq", [0, 5])
-async def test_a_reconnect_with_nothing_missed_or_after_a_restart(last_seq: int) -> None:
+async def test_a_reconnect_with_nothing_missed_gets_nothing() -> None:
     bus = EventBus()
-    async with bus.subscribe(last_seq=last_seq) as queue:
+    async with bus.subscribe(last_event_id=bus.event_id(0)) as queue:
+        assert queue.qsize() == 0
+
+
+@pytest.mark.parametrize("last_event_id", ["0badb00t-20", "20", "garbage", "{boot}-999"])
+async def test_an_id_from_before_a_restart_is_told_to_refetch(last_event_id: str) -> None:
+    # The client saw 20 events of the last process; this one has already sent 30 of its own, so
+    # a bare count would replay 21-30 as if nothing else had been missed.
+    bus = EventBus()
+    for n in range(30):
+        bus.publish_nowait({"type": "item_changed", "item_id": f"i{n}"})
+    async with bus.subscribe(last_event_id=last_event_id.format(boot=bus.boot)) as queue:
         held = [queue.get_nowait() for _ in range(queue.qsize())]
-    assert held == ([] if last_seq == 0 else [{**held[0], "op": "resync"}])
+    assert [e["op"] for e in held] == ["resync"]
+
+
+def test_two_processes_number_their_events_apart() -> None:
+    assert EventBus().event_id(7) != EventBus().event_id(7)

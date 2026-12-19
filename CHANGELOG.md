@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** after a server restart, an open page or the phone reconnecting to the live stream could keep showing old lists until the next refresh; it now always reloads.
 - **Fixed:** two webhooks created at the same moment can no longer pass the limit of 20 together.
 - **Fixed:** a project page with more than 2,000 items: the burn-up chart is counted in SQL and agrees with the counts beside it, and done tasks no longer push notes out of the list.
 - **Changed:** the command palette offers the Records page and lists pages in the Menu's order; the palette and the phone tabs read one page list.
