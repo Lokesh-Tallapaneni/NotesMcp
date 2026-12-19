@@ -107,3 +107,15 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 - To run more than one server against the same data, there is no supported setup yet: use one server and connect every client to it.
 
 Pinned by `tests/storage/test_sqlite_busy.py`, `tests/web/test_database_busy_shape.py` and `tests/agents/test_messaging.py`.
+
+## 6. Provider plugins are trusted code
+
+`NOTESMCP_PLUGINS=1` loads every installed package that registers a provider in the
+`notesmcp.providers` entry-point group. A plugin runs inside the server process, with the same
+access as the built-in sources: it can read the database and the decrypted credentials of every
+source. Install only plugins you would run as this server's own code. Leave the setting off
+(the default) when you do not need one.
+
+A plugin is checked when the server starts: a name or short code that clashes with a built-in
+provider, a module that fails to import, or a capability declared without its methods (for
+example `set_due` for "set due dates") stops startup and names the plugin.

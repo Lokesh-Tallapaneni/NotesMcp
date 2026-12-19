@@ -3,6 +3,8 @@
 Only the spec module is imported, so discovery loads no provider code or HTTP client; a provider
 folder's ``__init__.py`` must stay empty for that to hold. Installed packages can add providers
 through the ``notesmcp.providers`` entry-point group, read only when ``NOTESMCP_PLUGINS`` is on.
+A plugin is trusted code: it runs in this process with access to the database and every
+source's credentials (deploy/operations-safety.md).
 """
 
 from __future__ import annotations

@@ -235,6 +235,20 @@ def test_a_matching_class_is_returned() -> None:
     assert lookup.check_source_class(_fake(), _Named) is _Named
 
 
+def test_a_class_without_a_declared_capabilitys_methods_is_refused() -> None:
+    spec = _fake(capabilities=frozenset({Capability.SET_DUE, Capability.LABELS}))
+    with pytest.raises(ConfigError, match="add_remote_label, remove_remote_label, set_due"):
+        lookup.check_source_class(spec, _Named)
+
+
+def test_a_class_with_every_declared_capabilitys_methods_is_returned() -> None:
+    class Due(_Named):
+        async def set_due(self) -> None: ...
+
+    spec = _fake(capabilities=frozenset({Capability.SET_DUE}))
+    assert lookup.check_source_class(spec, Due) is Due
+
+
 def test_todoist_does_not_offer_a_status_it_cannot_write() -> None:
     # Its set_remote_status always refuses, so offering it would draw a drop target that fails.
     assert Capability.SET_STATUS not in lookup.capabilities("todoist")
