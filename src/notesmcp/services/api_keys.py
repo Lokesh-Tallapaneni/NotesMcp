@@ -17,10 +17,17 @@ from notesmcp.security.scope import KINDS, current_actor, require_person
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.services._shared import project_path
 
+# Settings lists a revoked key this long, then leaves it out unless asked.
+REVOKED_KEYS_SHOWN_DAYS = 30
 
-async def list_keys(agg: AggregatorService) -> list[ak.APIKey]:
-    """Every API key, newest first."""
-    return await ak.list_keys(agg.cache)
+
+async def list_keys(agg: AggregatorService, *, include_revoked: bool = False) -> list[ak.APIKey]:
+    """API keys newest first; keys revoked over ``REVOKED_KEYS_SHOWN_DAYS`` ago only with
+    ``include_revoked``, so keys revoked long ago stop piling up on the page."""
+    if include_revoked:
+        return await ak.list_keys(agg.cache)
+    since = agg.clock() - timedelta(days=REVOKED_KEYS_SHOWN_DAYS)
+    return await ak.list_keys(agg.cache, revoked_since=since.astimezone(UTC).isoformat())
 
 
 class KeyLimitsView(TypedDict):

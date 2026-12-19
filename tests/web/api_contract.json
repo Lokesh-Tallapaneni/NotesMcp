@@ -1162,6 +1162,7 @@
   "GET /api/v1/settings/api-keys": {
    "params": [
     "query:cursor",
+    "query:include_revoked",
     "query:limit"
    ],
    "body": [],

@@ -122,11 +122,17 @@ class ApiKeysMixin(CacheHost):
             "UPDATE api_keys SET last_used_at = ? WHERE prefix = ?", (at, prefix)
         )
 
-    async def list_api_keys(self) -> list[dict[str, Any]]:
-        """Every key without its secret hash: active first, newest first."""
+    async def list_api_keys(self, *, revoked_since: str | None = None) -> list[dict[str, Any]]:
+        """Keys without their secret hash, active first, newest first: every key, or with
+        ``revoked_since`` the unrevoked ones and those revoked at or after it."""
+        where = ""
+        params: tuple[str, ...] = ()
+        if revoked_since is not None:
+            where, params = "WHERE k.revoked_at IS NULL OR k.revoked_at >= ? ", (revoked_since,)
         async with self._db.query(
-            f"SELECT {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} "
-            "ORDER BY k.revoked_at IS NULL DESC, k.created_at DESC"
+            f"SELECT {_PUBLIC_COLUMNS} FROM {_KEYS_WITH_LIMITS} {where}"
+            "ORDER BY k.revoked_at IS NULL DESC, k.created_at DESC",
+            params,
         ) as cur:
             return [dict(r) async for r in cur]
 

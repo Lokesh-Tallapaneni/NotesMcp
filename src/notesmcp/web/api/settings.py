@@ -515,11 +515,14 @@ async def settings_phone_tabs_put(
 
 @router.get("/api-keys")
 async def settings_keys_list(
-    svc: Agg, limit: int = 100, cursor: str | None = None
+    svc: Agg, limit: int = 100, cursor: str | None = None, include_revoked: bool = False
 ) -> ApiKeysResponse:
-    """Every key minted on this server, revoked and expired ones included."""
-    keys = await key_service.list_keys(svc)
-    page = paged_window(keys, cursor, clip_limit(limit), query_fingerprint("api_keys"))
+    """Keys minted on this server, expired ones included; a key revoked over 30 days ago only
+    with ``include_revoked=true``."""
+    keys = await key_service.list_keys(svc, include_revoked=include_revoked)
+    page = paged_window(
+        keys, cursor, clip_limit(limit), query_fingerprint("api_keys", include_revoked)
+    )
     limits = await key_service.describe_limits(svc, page.window)
     return ApiKeysResponse.paged(
         page,

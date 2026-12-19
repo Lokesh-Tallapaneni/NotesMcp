@@ -302,9 +302,9 @@ async def _finish_handover(cache: UnifiedCache, prefix: str, now: str) -> None:
         logger.info("api_key_replaced", extra={"prefix": prefix, "replaced": old})
 
 
-async def list_keys(cache: UnifiedCache) -> list[APIKey]:
-    """Return every minted key (active + revoked) for the UI list view."""
-    rows = await cache.list_api_keys()
+async def list_keys(cache: UnifiedCache, *, revoked_since: str | None = None) -> list[APIKey]:
+    """Every minted key (active + revoked), or with ``revoked_since`` none revoked before it."""
+    rows = await cache.list_api_keys(revoked_since=revoked_since)
     fences = await cache.list_api_key_projects([str(r["prefix"]) for r in rows])
     return [_key_from_row(r, fences.get(str(r["prefix"]), ())) for r in rows]
 
