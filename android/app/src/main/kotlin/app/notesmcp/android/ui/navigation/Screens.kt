@@ -91,6 +91,7 @@ import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.PaletteChoice
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.TaskSelecting
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
@@ -109,14 +110,23 @@ private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     return saved?.value.orEmpty()
 }
 
-/** What a read-only task list needs to select rows: the account's batch runner, the server clock, projects for Move. */
+/**
+ * One list's batch runner. Each list has its own, so a toast, its Undo and a busy batch stay with the list that
+ * started them and never show again, or block swipes, on another list.
+ */
+@Composable
+private fun batchModel(container: AppContainer, scope: String, list: String): BatchActionsViewModel =
+    viewModel(sessionViewModels(), key = "batch:$scope:$list", factory = container.batchActionsFactory())
+
+/** What a read-only task list needs to select rows: the list's batch runner, the server clock, projects for Move. */
 @Composable
 private fun rememberTaskSelecting(
     container: AppContainer,
     scope: String,
+    list: String,
     projects: List<ProjectSummary> = rememberProjects(container)
 ): TaskSelecting = TaskSelecting(
-    batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
+    batch = batchModel(container, scope, list),
     clock = { container.serverClock() },
     projects = projects
 )
@@ -304,7 +314,7 @@ internal fun DetailScreen(
                 viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
-                selecting = rememberTaskSelecting(container, scope, projects)
+                selecting = rememberTaskSelecting(container, scope, "project:${route.id}", projects)
             )
         }
     }
@@ -333,7 +343,7 @@ internal fun TopLevelScreen(
             val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
             TodayRoute(
                 viewModel = vm,
-                batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
+                batch = batchModel(container, scope, "today"),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
@@ -349,7 +359,7 @@ internal fun TopLevelScreen(
                 viewModel = vm,
                 views = resourceModel("saved-views", scope, container, reads.savedViews()),
                 catalog = catalogModel(container, scope, CatalogScreens.VIEWS),
-                batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
+                batch = batchModel(container, scope, "tasks"),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 initialFilter = pendingText,
@@ -414,7 +424,7 @@ internal fun TopLevelScreen(
             resourceModel("inbox-tasks", scope, container, reads.inboxTasks()),
             openItem,
             onLoadMore = { reads.loadMoreInbox() },
-            selecting = rememberTaskSelecting(container, scope)
+            selecting = rememberTaskSelecting(container, scope, "inbox")
         )
         Destination.REVIEW -> {
             val counts by remember(container) { container.sync.counts.observe() }.collectAsStateWithLifecycle(null)
@@ -444,7 +454,7 @@ internal fun TopLevelScreen(
                     }
             ),
             openItem,
-            selecting = rememberTaskSelecting(container, scope)
+            selecting = rememberTaskSelecting(container, scope, "upcoming")
         )
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
@@ -502,7 +512,7 @@ internal fun TopLevelScreen(
         Destination.ARCHIVE -> ArchiveRoute(
             resourceModel("archive", scope, container, reads.archive()),
             catalog = catalogModel(container, scope, CatalogScreens.ARCHIVE),
-            batch = viewModel(sessionViewModels(), key = "batch:$scope", factory = container.batchActionsFactory()),
+            batch = batchModel(container, scope, "archive"),
             onOpen = openItem,
             onLoadMore = { reads.loadMoreArchive() },
             countEmptied = { reads.archivedLocalCount() }

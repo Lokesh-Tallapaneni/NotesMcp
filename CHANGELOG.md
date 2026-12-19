@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android a toast such as "Completed: Pay rent" stays on the list where it happened and no longer shows again on the next list you open, and a running batch on one list no longer blocks swipes on another.
 - **Fixed:** a swipe's Snooze or Due "tomorrow" on Android counts from the app's clock, like the Snooze and Due sheets, instead of reading the device clock on its own.
 - **Fixed:** swiping a row on Android ticks once as it crosses the point where letting go will act, and the revealed action deepens in colour, so Complete and Snooze are never run by surprise. The drag itself only moves the row instead of rebuilding it on every frame.
 - **Changed:** a task row on Android looks the same on Tasks, Today, Inbox, Upcoming and project pages: every task list now draws the one-node row Tasks used, with one meta line (due first) and a two-line title at large font sizes.
