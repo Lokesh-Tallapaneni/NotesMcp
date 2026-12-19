@@ -2277,6 +2277,7 @@ async def test_running_conversations_publish_their_cpu_and_memory(
         seen.append(event)
 
     env.agg.publish_event = publish  # type: ignore[method-assign]
+    env.agg.event_subscriber_count = lambda: 1  # type: ignore[method-assign]
     monkeypatch.setattr(supervisor_module, "USAGE_EVERY_S", 0.05)
     agent = await env.add_agent("Planner", Script(pid=os.getpid()))
     sup = env.make_supervisor()
@@ -2286,3 +2287,31 @@ async def test_running_conversations_publish_their_cpu_and_memory(
     assert chat_id == "direct:nmcp_planner"
     assert reading.memory_bytes > 0
     assert any(e.get("type") == "agent_usage" for e in seen)
+
+
+async def test_with_nobody_listening_no_process_tree_is_read(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Before, every running conversation's tree was walked every 2 s for no one.
+    seen: list[dict[str, Any]] = []
+
+    async def publish(event: dict[str, Any]) -> None:
+        seen.append(event)
+
+    env.agg.publish_event = publish  # type: ignore[method-assign]
+    env.agg.event_subscriber_count = lambda: 0  # type: ignore[method-assign]
+    monkeypatch.setattr(supervisor_module, "USAGE_EVERY_S", 0.02)
+    await env.add_agent("Planner", Script(pid=os.getpid()))
+    sup = env.make_supervisor()
+    reads: list[int] = []
+    real = sup._sampler.read_all
+
+    def counted(roots: Any) -> Any:
+        reads.append(len(roots))
+        return real(roots)
+
+    monkeypatch.setattr(sup._sampler, "read_all", counted)
+    await sup.start()
+    await until(lambda: any(list(w.running()) for w, _ in sup._workers.values()))
+    await asyncio.sleep(0.2)
+    assert reads == [] and not any(e.get("type") == "agent_usage" for e in seen)

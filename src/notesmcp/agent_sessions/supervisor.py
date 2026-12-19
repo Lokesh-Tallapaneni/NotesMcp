@@ -190,7 +190,9 @@ class Supervisor:
 
     async def _sample_usage(self) -> None:
         """Read every running conversation's process tree each ``USAGE_EVERY_S`` and publish the
-        readings while any runs (and once more when the last one stops)."""
+        readings when they change, while anyone listens to the live stream (a page that opens
+        reads them from ``usage`` and starts listening)."""
+        published: list[dict[str, object]] | None = None
         while True:
             await asyncio.sleep(USAGE_EVERY_S)
             roots: dict[str, int] = {}
@@ -200,6 +202,11 @@ class Supervisor:
                 for chat_id, runtime in worker.running():
                     if runtime.pid is not None:
                         roots[f"{agent_id}\n{chat_id}"] = runtime.pid
+            if self._agg.event_subscriber_count() == 0:
+                # Nobody shows them: read no process tree, only forget the stopped ones.
+                self._usage = _still_running(self._usage, roots)
+                published = None
+                continue
             try:
                 found = await asyncio.to_thread(self._sampler.read_all, roots)
             except Exception:
@@ -210,9 +217,11 @@ class Supervisor:
             for key, reading in found.items():
                 agent_id, chat_id = key.split("\n", 1)
                 usage.setdefault(agent_id, {})[chat_id] = reading
-            if usage or self._usage:
-                self._usage = usage
-                await self._host.publish({"type": "agent_usage", "agents": usage_payload(usage)})
+            self._usage = usage
+            payload = usage_payload(usage)
+            if payload != published and (usage or published):
+                published = payload
+                await self._host.publish({"type": "agent_usage", "agents": payload})
 
     async def _halt_all(self) -> None:
         for agent_id in list(self._workers):
@@ -478,6 +487,18 @@ class Supervisor:
             with contextlib.suppress(asyncio.CancelledError, ClaimLostError):
                 await task
             await worker.shutdown()
+
+
+def _still_running(
+    usage: dict[str, dict[str, Reading]], roots: Mapping[str, int]
+) -> dict[str, dict[str, Reading]]:
+    """``usage`` without the conversations that are no longer running."""
+    kept: dict[str, dict[str, Reading]] = {}
+    for agent_id, chats in usage.items():
+        running = {c: r for c, r in chats.items() if f"{agent_id}\n{c}" in roots}
+        if running:
+            kept[agent_id] = running
+    return kept
 
 
 __all__ = ["CLAIM_KEY", "Supervisor"]
