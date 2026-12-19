@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ReviewContent
-import app.notesmcp.android.domain.model.ReviewTab
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.review.AlsoWaiting
 import app.notesmcp.android.ui.feature.review.ReviewActionsEvent
 import app.notesmcp.android.ui.feature.review.ReviewActionsUiState
 import app.notesmcp.android.ui.feature.review.reviewSections
@@ -34,6 +34,7 @@ class ReviewRowActionsTest {
     val rule = createComposeRule()
 
     private val sent = mutableListOf<ReviewActionsEvent>()
+    private val jumped = mutableListOf<AlsoWaiting.Place>()
 
     private fun change(id: Long, title: String, at: String) = ChangeEntry(
         id, "i$id", title, "local", "add_item", "planner agent", at, emptyList(),
@@ -43,29 +44,43 @@ class ReviewRowActionsTest {
     private fun show(
         review: ReviewActionsUiState,
         changes: List<ChangeEntry> = listOf(change(7, "Pay rent", "2026-11-30T09:00:00Z")),
-        tab: ReviewTab = ReviewTab.CHANGES
+        elsewhere: AlsoWaiting = AlsoWaiting()
     ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             Box(Modifier.width(360.dp)) {
-                val content = ReviewContent(changes, emptyList(), emptyList(), changesWaiting = 308)
+                val content = ReviewContent(changes, changesWaiting = 308)
                 LazyColumn {
-                    reviewSections(content, tab, onOpen = {}, review = review, onReview = { sent += it })
+                    reviewSections(
+                        content,
+                        onOpen = {},
+                        review = review,
+                        onReview = { sent += it },
+                        elsewhere = elsewhere,
+                        onJump = { jumped += it }
+                    )
                 }
             }
         }
     }
 
     @Test
-    fun theChangesTabDoesNotRepeatItsNameAsAHeading() {
+    fun reviewHoldsOnlyChangesWithNoTabsOrHeadings() {
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Changes").assertDoesNotExist()
         rule.onNodeWithText("Keep 308 changes").assertExists()
+        rule.onNodeWithText("Also waiting for you").assertDoesNotExist()
     }
 
     @Test
-    fun allKeepsAHeadingPerKind() {
-        show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"), tab = ReviewTab.ALL)
-        rule.onNodeWithText("Changes").assertExists()
+    fun whatWaitsElsewhereIsListedBelowAndOpensItsScreen() {
+        show(
+            ReviewActionsUiState(canWrite = true, ownLabel = "phone"),
+            elsewhere = AlsoWaiting(agents = 2, sources = 1)
+        )
+        rule.onNodeWithText("Also waiting for you").assertExists()
+        rule.onNodeWithText("1 source needs attention in Sources").assertExists()
+        rule.onNodeWithText("2 agent messages or questions in Agents").performClick()
+        assertEquals(listOf(AlsoWaiting.Place.AGENTS), jumped)
     }
 
     @Test

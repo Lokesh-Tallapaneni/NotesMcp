@@ -7,7 +7,6 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.TaskStatus
-import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
 import app.notesmcp.android.domain.task.GraphViews
@@ -25,14 +24,6 @@ class ReadLogicTest {
         NoteSummary(id, title, preview, updatedAt, "local", false, false, false)
 
     // ---- Notes
-    @Test
-    fun `a task that is due and also woken from snooze is listed once in the inbox`() {
-        val both = task("a")
-        val due = dueEntries(listOf(both, task("b")), listOf(both.copy(title = "woken"), task("c")))
-        assertEquals(listOf("a", "b", "c"), due.map { it.id })
-        assertEquals("a", due.first().title)
-    }
-
     @Test
     fun `checkbox lines become task blocks that remember their body line`() {
         val body = listOf(

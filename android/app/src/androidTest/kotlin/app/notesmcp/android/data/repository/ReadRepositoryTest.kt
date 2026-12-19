@@ -21,9 +21,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.model.MapCluster
 import app.notesmcp.android.domain.model.MapOverview
-import app.notesmcp.android.domain.model.TodayContent
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,20 +230,13 @@ class ReadRepositoryTest {
     }
 
     @Test
-    fun inboxCombinesChangesSourcesAndTodaysDueTasks() = runBlocking {
+    fun reviewHoldsTheChangesWaitingOnTheServer() = runBlocking {
         routes["/api/v1/changes"] = ok(fixture("inbox_changes"))
-        routes["/api/v1/sources"] = ok(fixture("sources"))
-        val todayContent = TodayContent(LocalDate.of(2026, 11, 13), emptyList(), emptyList(), emptyList(), emptyList())
-        val today = object : Resource<TodayContent> {
-            override fun observe() = MutableStateFlow<Cached<TodayContent>?>(Cached(todayContent, clock.now()))
-
-            override suspend fun refresh(): AppResult<Unit> = AppResult.Success(Unit)
-        }
-        val inbox = reads.reviewContent(today)
-        assertTrue(inbox.refresh() is AppResult.Success)
-        val content = inbox.observe().first()!!.value
+        val review = reads.reviewContent()
+        assertTrue(review.refresh() is AppResult.Success)
+        val content = review.observe().first()!!.value
         assertTrue(content.changes.isNotEmpty())
-        assertTrue("a healthy local source is not listed", content.sources.isEmpty())
+        assertTrue(content.changesWaiting >= content.changes.size)
     }
 
     @Test

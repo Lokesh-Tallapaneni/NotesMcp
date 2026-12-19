@@ -45,7 +45,6 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RecordNotice
-import app.notesmcp.android.domain.model.ReviewTab
 import app.notesmcp.android.domain.quickadd.AddedItem
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
@@ -82,6 +81,7 @@ import app.notesmcp.android.ui.feature.records.RecordFormRoute
 import app.notesmcp.android.ui.feature.records.RecordRoute
 import app.notesmcp.android.ui.feature.records.RecordTypeRoute
 import app.notesmcp.android.ui.feature.records.RecordsRoute
+import app.notesmcp.android.ui.feature.review.AlsoWaiting
 import app.notesmcp.android.ui.feature.review.ReviewRoute
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
@@ -416,13 +416,16 @@ internal fun TopLevelScreen(
             onLoadMore = { reads.loadMoreInbox() },
             selecting = rememberTaskSelecting(container, scope)
         )
-        Destination.REVIEW -> ReviewRoute(
-            resourceModel("review", scope, container, reads.reviewContent(container.sync.today.asResource())),
-            actions = viewModel(key = "inbox-actions:$scope", factory = container.reviewActionsFactory()),
-            openItem,
-            initialTab = ReviewTab.CHANGES,
-            onOpenSources = { onJump(JumpTarget.Screen("/sources")) }
-        )
+        Destination.REVIEW -> {
+            val counts by remember(container) { container.sync.counts.observe() }.collectAsStateWithLifecycle(null)
+            ReviewRoute(
+                resourceModel("review", scope, container, reads.reviewContent()),
+                actions = viewModel(key = "inbox-actions:$scope", factory = container.reviewActionsFactory()),
+                openItem,
+                elsewhere = AlsoWaiting(agents = counts?.agents ?: 0, sources = counts?.sourcesAttention ?: 0),
+                onJump = { place -> onJump(JumpTarget.Screen("/" + place.name.lowercase())) }
+            )
+        }
         Destination.UPCOMING -> UpcomingRoute(
             resourceModel(
                 "upcoming",

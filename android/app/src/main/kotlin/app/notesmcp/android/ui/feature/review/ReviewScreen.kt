@@ -4,11 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -22,9 +18,6 @@ import app.notesmcp.android.domain.format.ChangeLine
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ReviewContent
-import app.notesmcp.android.domain.model.ReviewTab
-import app.notesmcp.android.domain.model.SourceSummary
-import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.common.ChangeRow
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LocalServerZone
@@ -34,22 +27,17 @@ import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.message
-import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SwipeChoice
 import app.notesmcp.android.ui.designsystem.components.SwipeRow
-import app.notesmcp.android.ui.designsystem.components.TabItem
-import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.LocalTabSlide
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import app.notesmcp.android.ui.designsystem.tokens.rememberTabSlide
-import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -60,71 +48,71 @@ fun ReviewRoute(
     actions: ReviewActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    initialTab: ReviewTab = ReviewTab.ALL,
     title: Int = R.string.nav_review,
-    onOpenSources: () -> Unit = {}
+    elsewhere: AlsoWaiting = AlsoWaiting(),
+    onJump: (AlsoWaiting.Place) -> Unit = {}
 ) {
-    var tab by rememberSaveable { mutableStateOf(initialTab.name) }
     val review by actions.state.collectAsStateWithLifecycle()
-    val slide = rememberTabSlide(ReviewTab.valueOf(tab).ordinal)
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
-    CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
-        Box(modifier) {
-            ResourceRoute(viewModel, stringResource(title)) { content ->
-                val selected = ReviewTab.valueOf(tab)
-                reviewTabs(content, selected) { tab = it.name }
-                reviewSections(content, selected, onOpen, review, actions::onEvent, zone, onOpenSources)
-            }
-            ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(title)) { content ->
+            reviewSections(content, onOpen, review, actions::onEvent, zone, elsewhere, onJump)
         }
+        ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-private fun LazyListScope.reviewTabs(content: ReviewContent, selected: ReviewTab, onTab: (ReviewTab) -> Unit) {
-    item(key = "tabs", contentType = "tabs") {
-        val all = content.total
-        TabStrip(
-            tabs = listOf(
-                TabItem(ReviewTab.ALL.name, stringResource(R.string.inbox_tab_all), all),
-                TabItem(ReviewTab.CHANGES.name, stringResource(R.string.inbox_tab_changes), content.changes.size),
-                TabItem(ReviewTab.SOURCES.name, stringResource(R.string.inbox_tab_sources), content.sources.size),
-                TabItem(ReviewTab.DUE.name, stringResource(R.string.inbox_tab_due), content.due.size)
-            ),
-            selectedKey = selected.name,
-            onSelect = { onTab(ReviewTab.valueOf(it)) },
-            modifier = Modifier.padding(horizontal = Spacing.lg)
-        )
-    }
+/**
+ * What else waits for the person, on its own screen and outside Review's count, as on the web: agents'
+ * messages and tool calls to answer, and sources that need setting up again.
+ */
+data class AlsoWaiting(val agents: Int = 0, val sources: Int = 0) {
+    enum class Place { AGENTS, SOURCES }
+
+    val any: Boolean get() = agents > 0 || sources > 0
 }
 
 internal fun LazyListScope.reviewSections(
     content: ReviewContent,
-    tab: ReviewTab,
     onOpen: (String) -> Unit,
     review: ReviewActionsUiState,
     onReview: (ReviewActionsEvent) -> Unit,
     zone: ZoneId = ZoneOffset.UTC,
-    onOpenSources: () -> Unit = {}
+    elsewhere: AlsoWaiting = AlsoWaiting(),
+    onJump: (AlsoWaiting.Place) -> Unit = {}
 ) {
-    val changes = if (tab == ReviewTab.ALL || tab == ReviewTab.CHANGES) content.changes else emptyList()
-    val sources = if (tab == ReviewTab.ALL || tab == ReviewTab.SOURCES) content.sources else emptyList()
-    val due = if (tab == ReviewTab.ALL || tab == ReviewTab.DUE) content.due else emptyList()
-    if (changes.isEmpty() && sources.isEmpty() && due.isEmpty()) {
+    if (content.changes.isEmpty()) {
         item(key = "empty") { MutedText(stringResource(R.string.inbox_empty)) }
     }
-    // A kind's own tab already names and counts it; only All needs a heading per kind.
-    val headed = tab == ReviewTab.ALL
-    changesHeading(changes.size, headed)
-    changeSection(content.copy(changes = changes), onOpen, review, onReview, zone)
-    sourceSection(sources, headed, onOpenSources)
-    dueSection(due, onOpen, headed)
+    changeSection(content, onOpen, review, onReview, zone)
+    alsoWaiting(elsewhere, onJump)
 }
 
-private fun LazyListScope.changesHeading(count: Int, headed: Boolean) {
-    if (!headed || count == 0) return
-    item(key = "changes-title") {
-        SectionHeader(stringResource(R.string.inbox_tab_changes), count = count.toString())
+// Below the list, never above it, so a count changing never moves the rows.
+private fun LazyListScope.alsoWaiting(elsewhere: AlsoWaiting, onJump: (AlsoWaiting.Place) -> Unit) {
+    if (!elsewhere.any) return
+    item(key = "also-title") { SectionHeader(stringResource(R.string.review_also_waiting)) }
+    if (elsewhere.agents > 0) {
+        item(key = "also:agents", contentType = "also") {
+            val line = pluralStringResource(R.plurals.review_also_agents, elsewhere.agents, elsewhere.agents)
+            AlsoRow(line, R.drawable.ic_agents) { onJump(AlsoWaiting.Place.AGENTS) }
+        }
     }
+    if (elsewhere.sources > 0) {
+        item(key = "also:sources", contentType = "also") {
+            val line = pluralStringResource(R.plurals.review_also_sources, elsewhere.sources, elsewhere.sources)
+            AlsoRow(line, R.drawable.ic_sources) { onJump(AlsoWaiting.Place.SOURCES) }
+        }
+    }
+}
+
+@Composable
+private fun AlsoRow(line: String, icon: Int, onClick: () -> Unit) {
+    ListRow(
+        RowContent(line, ItemStatus.OPEN, iconRes = icon, statusSaid = false),
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = Spacing.md)
+    )
 }
 
 /** The changes of [inbox] the tab shows, with Keep all for every change still waiting. */
@@ -235,43 +223,6 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
         onDismiss = { id -> onEvent(ReviewActionsEvent.DismissNotice(id)) },
         modifier = modifier
     )
-}
-
-/** A source that needs attention opens Sources, where it is set up again; it is not an item, so it says no status. */
-private fun LazyListScope.sourceSection(sources: List<SourceSummary>, headed: Boolean, onOpenSources: () -> Unit) {
-    if (sources.isEmpty()) return
-    if (headed) {
-        item(key = "sources-title") {
-            SectionHeader(stringResource(R.string.inbox_tab_sources), count = sources.size.toString())
-        }
-    }
-    items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
-        val source = sources[index]
-        val problem = source.error ?: stringResource(R.string.sources_needs_setup)
-        ListRow(
-            RowContent(
-                source.title,
-                ItemStatus.OVERDUE,
-                listOf(problem),
-                speakable = "${source.title}, $problem",
-                iconRes = R.drawable.ic_sources,
-                statusSaid = false
-            ),
-            onClick = onOpenSources,
-            modifier = LocalTabSlide.current.padding(horizontal = Spacing.md)
-        )
-    }
-}
-
-private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) -> Unit, headed: Boolean) {
-    if (due.isEmpty()) return
-    if (headed) {
-        item(key = "due-title") { SectionHeader(stringResource(R.string.inbox_tab_due), count = due.size.toString()) }
-    }
-    items(due.size, key = { "due:${due[it].id}" }, contentType = { "task" }) { index ->
-        val task = due[index]
-        ListRow(task.toRowContent(), { onOpen(task.id) }, rowMotion().padding(horizontal = Spacing.md))
-    }
 }
 
 /** "Kept: Pay rent" when the change names its item, else the bare word. */

@@ -61,8 +61,6 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.ReviewContent
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
-import app.notesmcp.android.domain.model.TodayContent
-import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.DatedTasks
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.coroutines.CoroutineDispatcher
@@ -293,15 +291,9 @@ class ReadRepository(
     }
 
     /** Review: agent changes, sources needing attention, and due or woken tasks. */
-    fun reviewContent(today: Resource<TodayContent>): Resource<ReviewContent> =
-        combineResources(pendingChanges(), sources(), today) { pending, sources, todayContent ->
-            ReviewContent(
-                changes = pending.changes,
-                sources = sources.filter { it.needsAttention },
-                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze),
-                changesWaiting = maxOf(pending.count, pending.changes.size)
-            )
-        }
+    fun reviewContent(): Resource<ReviewContent> = pendingChanges().mapValue { pending ->
+        ReviewContent(changes = pending.changes, changesWaiting = maxOf(pending.count, pending.changes.size))
+    }
 }
 
 /** Upcoming's two task pages saved together. */

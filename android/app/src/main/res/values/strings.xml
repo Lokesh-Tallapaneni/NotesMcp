@@ -495,11 +495,16 @@
     <string name="change_unpinned">Unpinned</string>
     <string name="change_refused">This change was refused.</string>
     <string name="inbox_title">Inbox</string>
-    <string name="inbox_tab_all">All</string>
-    <string name="inbox_tab_changes">Changes</string>
-    <string name="inbox_tab_sources">Sources</string>
-    <string name="inbox_tab_due">Due</string>
-    <string name="inbox_empty">Nothing waiting for you.</string>
+    <string name="inbox_empty">Nothing to review. When an agent changes something, it shows up here.</string>
+    <string name="review_also_waiting">Also waiting for you</string>
+    <plurals name="review_also_agents">
+        <item quantity="one">%d agent message or question in Agents</item>
+        <item quantity="other">%d agent messages or questions in Agents</item>
+    </plurals>
+    <plurals name="review_also_sources">
+        <item quantity="one">%d source needs attention in Sources</item>
+        <item quantity="other">%d sources need attention in Sources</item>
+    </plurals>
     <!-- The Inbox: tasks with no project and no date, worded as on the web. -->
     <plurals name="inbox_need_place">
         <item quantity="one">%1$d task needs a place · no project, no date</item>

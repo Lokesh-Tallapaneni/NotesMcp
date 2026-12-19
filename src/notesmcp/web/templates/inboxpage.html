@@ -10,5 +10,6 @@
   <div id="list" data-kind="{{ nav }}"><div class="empty">Loading…</div></div>
 </section>
 <div id="list-foot"></div>
+{% if nav == 'review' %}<section id="also-waiting" class="u-mt-12" hidden aria-labelledby="also-title"><h2 class="h2 u-mb-8" id="also-title">Also waiting for you</h2><ul class="s-592d196" id="also-list"></ul></section>{% endif %}
 {% endblock %}
 {% block scripts %}<script src="/static/inbox.js?v={{ asset_v }}"></script>{% endblock %}

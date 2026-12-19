@@ -54,12 +54,27 @@
     $("inbox-keys").hidden = !rows.length;
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
+    paintAlsoWaiting();
     var all = $("mark-all-read");
     if (all) {
       // The count is every change waiting (the server's total), not only the loaded pages, as on the phone.
       all.hidden = !pendingChanges.length;
       all.textContent = "Keep " + waiting + (waiting === 1 ? " change" : " changes");
     }
+  }
+
+  /* What else waits for you, on its own page and outside Review's count: the same lines as the phone, below the
+     list so a count changing never moves the rows. Reads the counts the sidebar already asked for. */
+  function paintAlsoWaiting() {
+    var box = $("also-waiting");
+    if (!box) return;
+    NM.navCounts().then(function (d) {
+      var lines = [];
+      if (d.agents) lines.push('<li><a class="link" href="/agents">' + d.agents + (d.agents === 1 ? " agent message or question" : " agent messages or questions") + " in Agents</a></li>");
+      if (d.sources_attention) lines.push('<li><a class="link" href="/sources">' + d.sources_attention + (d.sources_attention === 1 ? " source needs" : " sources need") + " attention in Sources</a></li>");
+      $("also-list").innerHTML = lines.join("");
+      box.hidden = !lines.length;
+    }, function () { box.hidden = true; });
   }
 
   /* Undo of an Undo: the changes are applied again and wait in Review once more. A change whose

@@ -362,22 +362,12 @@ data class InboxTasks(val tasks: List<TaskSummary>, val total: Int, val more: Bo
 }
 
 /** What Review merges: agent changes to review, sources needing attention, and due or woken tasks. */
+/** Review holds the agents' changes waiting for Keep or Undo, as on the web; its badge counts only these. */
 data class ReviewContent(
     val changes: List<ChangeEntry>,
-    val sources: List<SourceSummary>,
-    val due: List<TaskSummary>,
     /** Every change still waiting on the server, which Keep all keeps; the list holds only the first page. */
     val changesWaiting: Int = changes.size
-) {
-    /** Every row of the list: the "All" tab and the Inbox badge both show this one number. */
-    val total: Int get() = changes.size + sources.size + due.size
-}
-
-enum class ReviewTab { ALL, CHANGES, SOURCES, DUE }
-
-/** Tasks due now plus tasks woken from snooze, each task once: one that is both is listed a single time. */
-fun dueEntries(actNow: List<TaskSummary>, backFromSnooze: List<TaskSummary>): List<TaskSummary> =
-    (actNow + backFromSnooze).distinctBy { it.id }
+)
 
 /** Open work for one project, as the Today table shows it. Progress is done over open plus done. */
 /** One project's open work on Today; [projectId] is null for the "No project" row, which opens nothing. */
