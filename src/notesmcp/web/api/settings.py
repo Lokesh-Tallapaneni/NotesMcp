@@ -562,7 +562,7 @@ async def settings_keys_mint(
     An agent key may be limited to ``projects`` (each read or write; empty means every project)
     and to ``action_groups`` (Read is always included; null means every action its scope allows).
     """
-    expires_at = key_service.expiry_after(expires_days)
+    expires_at = key_service.expiry_after(expires_days, now=svc.clock())
     minted = await key_service.mint(
         svc,
         label=label,

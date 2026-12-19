@@ -124,6 +124,21 @@ def test_services_do_not_import_the_web_layer() -> None:
     assert offenders == []
 
 
+def test_services_never_read_the_wall_clock_themselves() -> None:
+    """Now comes from ``agg.clock`` (or ``core.clock.utc_now`` where only the cache is at hand)."""
+    offenders = []
+    for f in (SRC / "services").glob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if (
+                isinstance(n, ast.Attribute)
+                and n.attr in {"now", "utcnow", "today", "time"}
+                and isinstance(n.value, ast.Name)
+                and n.value.id in {"datetime", "date", "time"}
+            ):
+                offenders.append(f"{f.name}:{n.lineno}")
+    assert offenders == []
+
+
 def test_no_service_reaches_into_another_services_private_names() -> None:
     offenders = []
     for f in (SRC / "services").glob("*.py"):

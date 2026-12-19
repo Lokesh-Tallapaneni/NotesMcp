@@ -293,10 +293,10 @@ async def trial_check(
     return await trial_health_check(source, values, cache=agg.cache, settings=agg.settings)
 
 
-def expiry_after(days: int | None) -> datetime | None:
+def expiry_after(days: int | None, *, now: datetime) -> datetime | None:
     """When a key minted now with a lifetime of ``days`` expires (None: never)."""
     if days is None:
         return None
     if days < 1:
         raise ValidationError(field="expires_days", reason="must be at least 1")
-    return datetime.now(UTC) + timedelta(days=days)
+    return now + timedelta(days=days)

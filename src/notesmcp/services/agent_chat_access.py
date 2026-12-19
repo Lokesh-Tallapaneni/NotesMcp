@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agents import chat_routing, messaging
+from notesmcp.core.clock import utc_now
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor, has_scope, is_agent
 from notesmcp.services.agent_sessions import STATE_TEXT, waiting_text
@@ -67,8 +68,10 @@ class Agents:
     async def load(cls, cache: UnifiedCache) -> Agents:
         managed = await cache.agents.list_managed_agents()
         waiting = {}
+        now = utc_now()
         for row in managed:
-            text = await waiting_text(cache, row.key_prefix) if row.state == "idle" else None
+            idle = row.state == "idle"
+            text = await waiting_text(cache, row.key_prefix, now=now) if idle else None
             if text is not None:
                 waiting[row.key_prefix] = text
         dead = await messaging.dead_key_prefixes(cache)

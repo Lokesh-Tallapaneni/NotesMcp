@@ -11,6 +11,7 @@ import pytest
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.clock import utc_now
 from notesmcp.services import agent_chat_views, agent_chats
 from notesmcp.services.agent_sessions import waiting_text
 from tests.databases import make_cache
@@ -57,7 +58,7 @@ async def test_an_unanswered_question_is_what_the_asker_waits_for(
     cache: UnifiedCache, wake: WakeRegistry, group: str
 ) -> None:
     await _ask(cache, wake, group, "code")
-    assert await waiting_text(cache, "plan") == "Waiting for Coder"
+    assert await waiting_text(cache, "plan", now=utc_now()) == "Waiting for Coder"
 
 
 async def test_questions_to_two_agents_name_both(
@@ -65,7 +66,7 @@ async def test_questions_to_two_agents_name_both(
 ) -> None:
     await _ask(cache, wake, group, "code")
     await _ask(cache, wake, group, "test")
-    assert await waiting_text(cache, "plan") == "Waiting for Coder and Tester"
+    assert await waiting_text(cache, "plan", now=utc_now()) == "Waiting for Coder and Tester"
 
 
 async def test_an_answer_ends_the_wait(cache: UnifiedCache, wake: WakeRegistry, group: str) -> None:
@@ -73,7 +74,7 @@ async def test_an_answer_ends_the_wait(cache: UnifiedCache, wake: WakeRegistry, 
     await messaging.send_post(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="app.py", chat_id=group
     )
-    assert await waiting_text(cache, "plan") is None
+    assert await waiting_text(cache, "plan", now=utc_now()) is None
 
 
 @pytest.mark.parametrize(
@@ -93,7 +94,7 @@ async def test_only_an_answer_the_asker_gets_ends_the_wait(
         await agent_chats.decline(cache, answer.messages[0].id)
     elif outcome == "approved":
         await agent_chats.approve(cache, wake, [answer.messages[0].id])
-    assert await waiting_text(cache, "plan") == waiting
+    assert await waiting_text(cache, "plan", now=utc_now()) == waiting
 
 
 async def test_a_declined_answer_leaves_the_question_open_for_the_next_one(
@@ -124,7 +125,7 @@ async def test_a_reply_is_not_a_question(
         cache, wake, from_prefix="code", to_prefixes=["plan"], body="done", chat_id=group
     )
     await _ask(cache, wake, group, "code", reply_to=sent.messages[0].id)
-    assert await waiting_text(cache, "plan") is None
+    assert await waiting_text(cache, "plan", now=utc_now()) is None
 
 
 async def test_an_old_question_is_no_longer_waited_on(
@@ -143,7 +144,7 @@ async def test_held_messages_wait_for_the_persons_approval(
             cache, wake, from_prefix="plan", to_prefixes=[to], body="hi"
         )
         assert sent.held == "approval"
-    assert await waiting_text(cache, "plan") == "Waiting for approval of 2 messages"
+    assert await waiting_text(cache, "plan", now=utc_now()) == "Waiting for approval of 2 messages"
 
 
 async def test_an_idle_managed_member_shows_what_it_waits_for(

@@ -7,11 +7,11 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
+from notesmcp.core.clock import utc_now
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.services.agent_sessions import STATE_TEXT, resume_chat
 
@@ -154,7 +154,7 @@ async def _chat_to_post_in(cache: UnifiedCache, chat_id: str) -> StoredChat:
         return chat
     prefix = await unstarted_direct_agent(cache, chat_id)
     if prefix is not None:
-        return await cache.agents.ensure_direct_chat(prefix, now=datetime.now(UTC).isoformat())
+        return await cache.agents.ensure_direct_chat(prefix, now=utc_now().isoformat())
     raise NotFoundError(f"conversation not found: {chat_id}")
 
 
@@ -210,7 +210,7 @@ async def create_group(
     if mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
     cleaned = check_name(name)
-    now = datetime.now(UTC).isoformat()
+    now = utc_now().isoformat()
     async with cache.transaction():
         group = await cache.agents.create_agent_group(
             cleaned, await check_members(cache, members), mode=mode, now=now
@@ -264,7 +264,7 @@ async def change_chat(
         if name is not None:
             fields["name"] = check_name(name)
         if archived is not None:
-            fields["archived_at"] = datetime.now(UTC).isoformat() if archived else None
+            fields["archived_at"] = utc_now().isoformat() if archived else None
         if fields:
             await cache.agents.update_chat(chat_id, **fields)
         if members is not None and group_id is not None:
@@ -416,7 +416,7 @@ async def pause(
             reason="a conversation with one agent has nothing to pause; stop the agent",
         )
     async with cache.transaction():
-        await cache.agents.set_chat_paused_by_you(chat_id, now=datetime.now(UTC).isoformat())
+        await cache.agents.set_chat_paused_by_you(chat_id, now=utc_now().isoformat())
         await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
 
 

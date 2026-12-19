@@ -729,12 +729,6 @@ def create_app(
 
     app.state.templates.env.filters["safe_url"] = safe_url
     app.state.templates.env.globals["asset_v"] = ASSET_VERSION
-    from notesmcp.services.dates import format_human_date
-
-    display_tz = app.state.settings.display_timezone
-    app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
-        format_human_date(value, tz_name=display_tz, with_time=with_time)
-    )
     # In-process wake registry for receive_messages waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry

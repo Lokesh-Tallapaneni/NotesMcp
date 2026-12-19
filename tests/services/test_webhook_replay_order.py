@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.clock import utc_now
 from notesmcp.services import webhooks
 from tests.databases import make_cache
 
@@ -29,7 +30,10 @@ def _agg(accepted: bool) -> Any:
         }
 
     return SimpleNamespace(
-        is_configured=lambda source: True, handle_webhook_for=handle, cache=_CACHE
+        is_configured=lambda source: True,
+        handle_webhook_for=handle,
+        cache=_CACHE,
+        clock=utc_now,
     )
 
 

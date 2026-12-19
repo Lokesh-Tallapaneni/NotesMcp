@@ -11,7 +11,7 @@ import logging
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -203,15 +203,13 @@ async def _view(
     )
 
 
-async def waiting_text(
-    cache: UnifiedCache, prefix: str, *, now: datetime | None = None
-) -> str | None:
+async def waiting_text(cache: UnifiedCache, prefix: str, *, now: datetime) -> str | None:
     """What an idle agent waits for: the person's approval of its messages, else the agents it
     asked something in the last ANSWER_WINDOW that have not written back; None for nothing."""
     held = await cache.agents.count_held_from(prefix)
     if held:
         return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
-    since = (now or datetime.now(UTC)) - ANSWER_WINDOW
+    since = now - ANSWER_WINDOW
     asked = await cache.agents.list_open_question_recipients(prefix, since=since.isoformat())
     owners = await chat_routing.owners_among(cache, asked)
     agents = [p for p in asked if p not in owners]
@@ -225,7 +223,9 @@ async def waiting_text(
 
 
 async def _state_text(agg: AggregatorService, row: StoredManagedAgent) -> str:
-    waiting = await waiting_text(agg.cache, row.key_prefix) if row.state == "idle" else None
+    if row.state != "idle":
+        return STATE_TEXT.get(row.state, row.state)
+    waiting = await waiting_text(agg.cache, row.key_prefix, now=agg.clock())
     return waiting or STATE_TEXT.get(row.state, row.state)
 
 
@@ -443,7 +443,7 @@ async def update_agent(
             settings.pop("model", None)
             settings["handoff"] = {
                 "from": runtime_registry.label(row.runtime),
-                "at": datetime.now(UTC).isoformat(),
+                "at": agg.clock().isoformat(),
             }
         if model is not None:
             settings.pop("model", None)

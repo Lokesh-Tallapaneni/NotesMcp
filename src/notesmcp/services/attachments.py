@@ -11,7 +11,6 @@ import asyncio
 import base64
 import binascii
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, TypedDict
 
@@ -140,7 +139,7 @@ async def store(
             size_bytes=len(data),
             stored_name=attachment_id,
             added_by=added_by,
-            created_at=datetime.now(UTC).isoformat(),
+            created_at=agg.clock().isoformat(),
         )
     except Exception:
         # No row points at the file, so nothing would ever remove it.

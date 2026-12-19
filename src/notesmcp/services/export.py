@@ -6,7 +6,6 @@ import asyncio
 import dataclasses
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -180,7 +179,7 @@ async def export_chunks(agg: AggregatorService) -> AsyncGenerator[bytes]:
         small = await _small_sections(cache)
         items = _section("items", cache, small)
         opening = await anext(items) + await anext(items)
-        stamp = datetime.now(UTC).isoformat()
+        stamp = agg.clock().isoformat()
         head = (
             b'{"exported_at": '
             + await _encode(stamp)

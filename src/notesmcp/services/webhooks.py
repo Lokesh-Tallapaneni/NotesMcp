@@ -7,7 +7,7 @@ import hashlib
 import weakref
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any, ClassVar, Final
 
 from notesmcp.aggregator import AggregatorService
@@ -77,7 +77,7 @@ class WebhookOutcome:
 
 async def remember_delivery(agg: AggregatorService, source: str, delivery_id: str) -> None:
     """Record an accepted delivery id."""
-    now = datetime.now(UTC)
+    now = agg.clock()
     await agg.cache.record_webhook_delivery(
         source=source, delivery_id=delivery_id, now=now, expire_before=now - DELIVERY_TTL
     )
@@ -86,7 +86,7 @@ async def remember_delivery(agg: AggregatorService, source: str, delivery_id: st
 async def delivery_seen(agg: AggregatorService, source: str, delivery_id: str) -> bool:
     """Whether this delivery id was accepted within the replay window; records nothing."""
     return await agg.cache.has_webhook_delivery(
-        source=source, delivery_id=delivery_id, not_before=datetime.now(UTC) - DELIVERY_TTL
+        source=source, delivery_id=delivery_id, not_before=agg.clock() - DELIVERY_TTL
     )
 
 
