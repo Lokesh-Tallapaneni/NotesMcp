@@ -16,6 +16,7 @@ import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.combineResources
 import app.notesmcp.android.data.repository.combineWith
+import app.notesmcp.android.data.repository.refreshIfOlderThan
 import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.agentChatFactory
@@ -96,23 +97,31 @@ import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
 import app.notesmcp.android.ui.feature.today.TodayViewModel
 import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
+import java.time.Duration
 
 @Composable
 private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     val resource = remember(container) { container.readRepository.projects() }
     val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
-    // Pickers and breadcrumbs read this list wherever they open, so it is read once per session, like sources.
-    LaunchedEffect(resource) { resource.refresh() }
+    // Pickers and breadcrumbs read this list on most screens; a project write refreshes it at once, and otherwise one
+    // read every few minutes keeps a project made elsewhere coming in without a request per screen.
+    LaunchedEffect(resource) { resource.refreshIfOlderThan(PROJECTS_MAX_AGE, container.clock) }
     return saved?.value.orEmpty()
 }
 
 /** What a read-only task list needs to select rows: the account's batch runner, the server clock, projects for Move. */
 @Composable
-private fun rememberTaskSelecting(container: AppContainer, scope: String): TaskSelecting = TaskSelecting(
+private fun rememberTaskSelecting(
+    container: AppContainer,
+    scope: String,
+    projects: List<ProjectSummary> = rememberProjects(container)
+): TaskSelecting = TaskSelecting(
     batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
     clock = { container.serverClock() },
-    projects = rememberProjects(container)
+    projects = projects
 )
+
+private val PROJECTS_MAX_AGE: Duration = Duration.ofMinutes(5)
 
 @Composable
 internal fun DetailScreen(
@@ -287,14 +296,17 @@ internal fun DetailScreen(
                 onBack()
             }
         )
-        is DetailRoute.Project -> ProjectRoute(
-            catalog = catalogModel(container, scope, "catalog"),
-            projects = rememberProjects(container),
-            viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
-            onBack = onBack,
-            onOpenItem = { onOpen(DetailRoute.Item(it)) },
-            selecting = rememberTaskSelecting(container, scope)
-        )
+        is DetailRoute.Project -> {
+            val projects = rememberProjects(container)
+            ProjectRoute(
+                catalog = catalogModel(container, scope, "catalog"),
+                projects = projects,
+                viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
+                onBack = onBack,
+                onOpenItem = { onOpen(DetailRoute.Item(it)) },
+                selecting = rememberTaskSelecting(container, scope, projects)
+            )
+        }
     }
 }
 

@@ -1,10 +1,13 @@
 package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.domain.outbox.withQueued
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** The same saved answer shown differently, for example Upcoming built from the saved tasks. */
@@ -52,6 +55,16 @@ fun <A, B, C> Resource<A>.combineWith(other: Flow<B>, join: (A, B) -> C): Resour
     }
 
     override suspend fun refresh(): AppResult<Unit> = this@combineWith.refresh()
+}
+
+/**
+ * Refreshes only when the saved answer is missing or older than [maxAge], for a list many screens read (projects)
+ * that would otherwise be fetched again on every screen that opens.
+ */
+suspend fun <D> Resource<D>.refreshIfOlderThan(maxAge: Duration, clock: AppClock): AppResult<Unit> {
+    val saved = observe().first()
+    val fresh = saved != null && Duration.between(saved.fetchedAt, clock.now()) < maxAge
+    return if (fresh) AppResult.Success(Unit) else refresh()
 }
 
 private fun oldest(vararg times: Instant): Instant = times.min()
