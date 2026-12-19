@@ -270,11 +270,32 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `insights name projects by path so two sub-projects called API stay apart`() {
+        fun project(id: String, name: String, parent: String? = null) =
+            ProjectDto(
+                id,
+                name,
+                parentId = parent,
+                createdAt = "2026-11-01T00:00:00Z",
+                updatedAt = "2026-11-01T00:00:00Z"
+            )
+        val list = ProjectListDto(
+            listOf(project("d", "Data"), project("w", "Web"), project("a1", "API", "d"), project("a2", "API", "w"))
+        )
+        val counts = SourceStatsDto(total = 2, openAll = 1, openTasks = 1, done = 1)
+        val stats = StatsDto(total = 4, bySource = emptyMap(), byProject = mapOf("a1" to counts, "a2" to counts))
+        val rows = insights(stats, list).byProject.associateBy { it.projectId }
+        assertEquals("Data / API", rows.getValue("a1").projectName)
+        assertEquals("Web / API", rows.getValue("a2").projectName)
+        assertTrue(rows.values.all { it.known })
+    }
+
+    @Test
     fun `insights keep a project that is missing from the list under a short id`() {
         val stats = parse("queries_stats", StatsDto.serializer())
         val result = insights(stats, ProjectListDto(emptyList()))
         assertEquals(stats.byProject.size, result.byProject.size)
-        assertTrue(result.byProject.all { it.projectName.length == 6 })
+        assertTrue(result.byProject.all { it.projectName.length == 6 && !it.known })
     }
 
     @Test

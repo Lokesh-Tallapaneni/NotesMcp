@@ -62,6 +62,7 @@ import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.domain.model.TreeLevel
 import app.notesmcp.android.domain.model.TreeNode
 import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SavedViews
 import kotlinx.serialization.SerializationException
@@ -328,9 +329,12 @@ fun GraphDto.toGraph() = Graph(
     blocks = blocks.mapNotNull { pair -> if (pair.size == DIFF_PAIR) pair[0] to pair[1] else null }
 )
 
-/** Stats joined with project names. Projects missing from the list keep a short id so no data is hidden. */
+/**
+ * Stats joined with project paths, so sibling names that repeat stay apart. Projects missing from the list keep a
+ * short id so no data is hidden.
+ */
 fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
-    val names = projects.projects.associate { it.id to it.name }
+    val summaries = projects.toSummaries()
     val days = (stats.createdPerDay.keys + stats.donePerDay.keys).toSortedSet().map {
         DayCount(it, stats.createdPerDay[it] ?: 0, stats.donePerDay[it] ?: 0)
     }
@@ -340,7 +344,16 @@ fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
         open = sources.sumOf { it.openAll },
         done = sources.sumOf { it.done },
         byProject = stats.byProject.map { (id, counts) ->
-            ProjectStat(names[id] ?: id.takeLast(SHORT_ID), counts.openAll, counts.done, counts.total)
+            val path = ProjectTree.pathOf(id, summaries)
+            ProjectStat(
+                id,
+                path ?: id.takeLast(SHORT_ID),
+                counts.openAll,
+                counts.done,
+                counts.total,
+                known =
+                path != null
+            )
         }.sortedByDescending { it.total },
         days = days
     )

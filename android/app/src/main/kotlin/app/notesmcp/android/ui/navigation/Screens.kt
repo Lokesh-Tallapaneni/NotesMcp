@@ -473,7 +473,10 @@ internal fun TopLevelScreen(
             openItem,
             onOpenCluster = { onOpen(DetailRoute.MapCluster(it.projectId, it.path)) }
         )
-        Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
+        Destination.INSIGHTS -> InsightsRoute(
+            resourceModel("insights", scope, container, reads.insights()),
+            onOpenProject = { onOpen(DetailRoute.Project(it)) }
+        )
         Destination.RECORDS -> RecordsRoute(
             resourceModel("records-overview", scope, container, container.records.overview()),
             onOpenType = { projectId, typeName -> onOpen(DetailRoute.RecordType(projectId, typeName)) }

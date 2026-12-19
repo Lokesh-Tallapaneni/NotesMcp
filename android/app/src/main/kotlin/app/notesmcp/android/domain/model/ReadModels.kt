@@ -299,7 +299,15 @@ sealed interface MapOverview {
     data class Clusters(val total: Int, val clusters: List<MapCluster>) : MapOverview
 }
 
-data class ProjectStat(val projectName: String, val open: Int, val done: Int, val total: Int)
+/** [projectName] is the project's path ("Data / API"); [known] is false for a project missing from the list. */
+data class ProjectStat(
+    val projectId: String,
+    val projectName: String,
+    val open: Int,
+    val done: Int,
+    val total: Int,
+    val known: Boolean = true
+)
 
 data class DayCount(val day: String, val created: Int, val done: Int)
 

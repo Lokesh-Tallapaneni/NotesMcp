@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.model.DayCount
@@ -14,6 +16,7 @@ import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ProjectStat
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.insights.insightsRows
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,10 +28,20 @@ class InsightsRowsTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private fun show(insights: Insights) = rule.setContent {
+    private fun show(insights: Insights, onOpenProject: (String) -> Unit = {}) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
-            Box(Modifier.width(360.dp)) { LazyColumn { insightsRows(insights) } }
+            Box(Modifier.width(360.dp)) { LazyColumn { insightsRows(insights, onOpenProject) } }
         }
+    }
+
+    @Test
+    fun aProjectRowOpensItsProjectAndATileIsOneStop() {
+        var opened: String? = null
+        val api = ProjectStat("a1", "Data / API", open = 1, done = 1, total = 2)
+        show(Insights(total = 2, open = 1, done = 1, byProject = listOf(api), days = emptyList())) { opened = it }
+        rule.onNodeWithText("Data / API").performClick()
+        assertEquals("a1", opened)
+        rule.onNode(hasText("Total") and hasText("2")).assertExists()
     }
 
     @Test
@@ -41,7 +54,8 @@ class InsightsRowsTest {
 
     @Test
     fun aWorkspaceWithWorkShowsItsSectionsWithinThePhoneWidth() {
-        val project = ProjectStat("API reliability for the third quarter of the year", open = 3, done = 9, total = 12)
+        val project =
+            ProjectStat("p1", "API reliability for the third quarter of the year", open = 3, done = 9, total = 12)
         show(
             Insights(
                 total = 12,
