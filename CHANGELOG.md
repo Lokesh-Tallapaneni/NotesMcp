@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android, touching and holding an agent chat message works while an answer is still streaming; the press was restarted on every streamed word and never opened the message's choices.
 - **Fixed:** Android shows one toast at a time on every screen: where a screen had two (an agent chat and its archive, Archive's restore and batch, a record type's batch and board), the newer one replaces the other instead of being drawn over it and hiding its Undo.
 - **Fixed:** on Android, "Load more" on Archive, Notes, Inbox and a record table says why when the next page could not be read ("Couldn't load more. You're offline...") and tries again on the next tap; a record board column says so in a toast, and a card moved out of a column while its next page loaded no longer comes back into it.
 - **Fixed:** on Android, a control tapped while an earlier change is still running says "Still working on the last change. Try again when it is done." instead of "This key can only view", and a second action tapped meanwhile is no longer dropped silently.

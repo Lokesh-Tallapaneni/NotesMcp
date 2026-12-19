@@ -4,6 +4,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -26,6 +28,7 @@ fun Guarded(available: Boolean, onTapUnavailable: () -> Unit, content: @Composab
         explainLabel = stringResource(R.string.a11y_explain_unavailable),
         onTap = onTapUnavailable
     )
+    val tapUnavailable by rememberUpdatedState(onTapUnavailable)
     Box {
         // The dimmed control itself carries the reason and the action, so a screen reader meets one named target.
         CompositionLocalProvider(LocalUnavailableGuard provides unavailable) { content() }
@@ -34,7 +37,7 @@ fun Guarded(available: Boolean, onTapUnavailable: () -> Unit, content: @Composab
         Box(
             Modifier
                 .matchParentSize()
-                .pointerInput(onTapUnavailable) { detectTapGestures { onTapUnavailable() } }
+                .pointerInput(Unit) { detectTapGestures { tapUnavailable() } }
         )
     }
 }

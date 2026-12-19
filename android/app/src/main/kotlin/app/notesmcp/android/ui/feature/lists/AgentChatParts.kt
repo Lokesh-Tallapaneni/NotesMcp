@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -750,10 +751,12 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
 @Composable
 private fun Modifier.longPressFor(onLongPress: () -> Unit): Modifier {
     val haptics = LocalHapticFeedback.current
-    return pointerInput(onLongPress) {
+    val current by rememberUpdatedState(onLongPress)
+    // Keyed on nothing that changes while a message streams, so a press in progress is not restarted.
+    return pointerInput(Unit) {
         detectTapGestures(onLongPress = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onLongPress()
+            current()
         })
     }
 }
