@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Android bottom sheets are modal: drawn in their own window, so TalkBack no longer walks into the screen behind, announced as a pane, with a scrim that reads "Close sheet"; the grabber can be dragged down to close, and a tall sheet stops below the status bar.
 - **Changed:** on Android tablets the rail shows the same tabs as the phone bar plus Menu (which opens the Menu sheet), and the sidebar groups its pages under Workspace and System with your projects under Projects, as the phone's Menu and the web sidebar do.
 - **Changed:** Android shows a list and the page it opened side by side from 720 dp of content (was 840), so a 10-inch tablet in portrait splits, with the list never narrower than a phone; Today now opens an item beside its list too.
 - **Added:** the agent chat list's `asking` carries the ask's `id`. On Android an agent's tool-call notification has Deny and Allow (Android 12 and later with a screen lock; the tap unlocks the phone first), and while an agent is answering the app checks for asks and answers every minute instead of every 15.

@@ -1,7 +1,7 @@
 package app.notesmcp.android.ui.designsystem.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +12,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +26,13 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -51,21 +57,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -347,15 +358,19 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
     )
 }
 
-/** Bottom sheet with a scrim, grabber and top radius 16; tapping the scrim closes it. */
+/**
+ * Bottom sheet with a scrim, grabber and top radius 16. It is drawn in its own window, so TalkBack stays inside it
+ * (it is announced as [paneTitle]) and Back closes it; tapping the scrim or dragging the grabber down closes it too.
+ * It stops below the status bar, and its content scrolls.
+ */
 @Composable
 fun BottomSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    paneTitle: String = stringResource(R.string.a11y_sheet),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = AppTheme.colors
     val tracker = LocalSheetTracker.current
     DisposableEffect(visible) {
         if (visible) tracker?.let { it.open++ }
@@ -364,7 +379,40 @@ fun BottomSheet(
     var present by remember { mutableStateOf(visible) }
     if (visible) present = true
     if (!present) return
-    BackHandler(enabled = visible, onBack = onDismiss)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = visible,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        // The sheet draws its own scrim, which fades with it; the window's dim would double it.
+        (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+        SheetFrame(visible, onDismiss, modifier, paneTitle, content)
+    }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            delay(Motion.BASE.toLong())
+            present = false
+        }
+    }
+}
+
+@Composable
+private fun SheetFrame(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    paneTitle: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = AppTheme.colors
+    val reduced = AppTheme.reduceMotion
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dismissAt = with(LocalDensity.current) { SHEET_DISMISS_DRAG.toPx() }
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn(Motion.feedback()), exit = fadeOut(Motion.feedback())) {
             Box(
@@ -372,46 +420,71 @@ fun BottomSheet(
                     .fillMaxSize()
                     .background(colors.scrim)
                     .clickable(
-                        interactionSource = remember {
-                            MutableInteractionSource()
-                        },
+                        interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        onClickLabel = stringResource(R.string.a11y_close_sheet),
                         onClick = onDismiss
                     )
             )
         }
         AnimatedVisibility(
             visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it },
-            exit = slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it }
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = Spacing.xl),
+            enter = slideInVertically(Motion.movement(reduced = reduced)) { it },
+            exit = slideOutVertically(Motion.movement(reduced = reduced)) { it }
         ) {
             Column(
                 modifier
+                    .offset { IntOffset(0, drag.value.roundToInt()) }
                     .fillMaxWidth()
                     .clip(Radii.sheetTop)
                     .background(colors.surface)
                     .border(Sizes.hairline, colors.line, Radii.sheetTop)
+                    .semantics { this.paneTitle = paneTitle }
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                    .verticalScroll(rememberScrollState())
-                    .padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
+                // The grabber row takes the drag (the content below keeps its own scrolling): past a threshold the
+                // sheet closes, short of it the sheet springs back.
                 Box(
                     Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = Sizes.sheetGrab, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(colors.lineStrong)
-                )
-                InsetApplied { content() }
-            }
-        }
-        LaunchedEffect(visible) {
-            if (!visible) {
-                delay(Motion.BASE.toLong())
-                present = false
+                        .fillMaxWidth()
+                        .height(Sizes.touchTarget)
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { dy ->
+                                scope.launch { drag.snapTo((drag.value + dy).coerceAtLeast(0f)) }
+                            },
+                            onDragStopped = {
+                                if (drag.value >
+                                    dismissAt
+                                ) {
+                                    onDismiss()
+                                } else {
+                                    drag.animateTo(0f, Motion.movement(reduced = reduced))
+                                }
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = Sizes.sheetGrab, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(colors.lineStrong)
+                    )
+                }
+                Column(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) { InsetApplied { content() } }
             }
         }
     }
 }
+
+private val SHEET_DISMISS_DRAG = 96.dp

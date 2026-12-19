@@ -232,6 +232,8 @@
     <string name="nav_group_workspace">Workspace</string>
     <string name="nav_group_system">System</string>
     <string name="a11y_back">Back</string>
+    <string name="a11y_sheet">Bottom sheet</string>
+    <string name="a11y_close_sheet">Close sheet</string>
 
     <!-- Notes -->
     <string name="notes_title">Notes</string>
