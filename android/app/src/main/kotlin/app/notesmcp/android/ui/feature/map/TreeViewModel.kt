@@ -23,9 +23,11 @@ const val LOOSE = "<loose>"
 
 /** One line of the paged tree: an item, a "N more" row for a level, or the "No parent" row. */
 sealed interface TreeLine {
-    data class Node(val node: TreeNode, val depth: Int, val expanded: Boolean) : TreeLine
+    /** [path] runs from the top ("a/a1"): an item under two parents has one line under each, each with its own key. */
+    data class Node(val node: TreeNode, val depth: Int, val expanded: Boolean, val path: String = node.id) : TreeLine
 
-    data class More(val parent: String?, val depth: Int, val left: Int) : TreeLine
+    /** [path] is the open line it pages ("" for the top level), so two "more" rows never share a key. */
+    data class More(val parent: String?, val depth: Int, val left: Int, val path: String = "") : TreeLine
 
     data class Loose(val count: Int, val expanded: Boolean) : TreeLine
 }
@@ -79,7 +81,12 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
         viewModelScope.launch {
             try {
                 val keys = listOf(ROOT) + expanded.value.filter { it in levels.value }
-                coroutineScope { keys.map { async { load(it, previous = null, keepOnFailure = true) } }.awaitAll() }
+                // Each level is read back to as many items as it showed, so a refresh never undoes the paging.
+                val shown = keys.associateWith { levels.value[it]?.nodes?.size ?: 0 }
+                coroutineScope {
+                    keys.map { async { load(it, previous = null, keepOnFailure = true, atLeast = shown.getValue(it)) } }
+                        .awaitAll()
+                }
             } finally {
                 refreshingNow.value = false
                 publish()
@@ -107,11 +114,10 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
         viewModelScope.launch { load(key, level) }
     }
 
-    private suspend fun load(key: String, previous: TreeLevel?, keepOnFailure: Boolean = false) {
+    private suspend fun load(key: String, previous: TreeLevel?, keepOnFailure: Boolean = false, atLeast: Int = 0) {
         loading.update { it + key }
         publish()
-        val parent = key.takeUnless { it == ROOT || it == LOOSE }
-        val result = repository.level(parent, loose = key == LOOSE, previous = previous)
+        val result = read(key, previous, atLeast)
         loading.update { it - key }
         when (result) {
             is AppResult.Success -> {
@@ -135,6 +141,16 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
 
     private var lastError: AppError? = null
 
+    /** The next page of [key]'s level, or the level again from its start up to [atLeast] items. */
+    private suspend fun read(key: String, previous: TreeLevel?, atLeast: Int): AppResult<TreeLevel> {
+        val parent = key.takeUnless { it == ROOT || it == LOOSE }
+        return if (previous == null && atLeast > 0) {
+            repository.levelAgain(parent, loose = key == LOOSE, atLeast = atLeast)
+        } else {
+            repository.level(parent, loose = key == LOOSE, previous = previous)
+        }
+    }
+
     /** An older server has no `/tree` (route missing); offline the saved whole tree still reads. */
     private fun fallsBack(error: AppError) = error == AppError.RouteMissing || error == AppError.Offline
 
@@ -142,25 +158,26 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
         if (mode.value == TreeUiState.Fallback || mode.value is TreeUiState.Failed) return
         val root = levels.value[ROOT] ?: return
         val lines = mutableListOf<TreeLine>()
-        addLevel(lines, ROOT, root, depth = 0)
+        addLevel(lines, ROOT, root, depth = 0, path = "")
         root.looseTotal?.takeIf { it > 0 }?.let { count ->
             val open = LOOSE in expanded.value
             lines += TreeLine.Loose(count, open)
-            levels.value[LOOSE]?.takeIf { open }?.let { addLevel(lines, LOOSE, it, depth = 1) }
+            levels.value[LOOSE]?.takeIf { open }?.let { addLevel(lines, LOOSE, it, depth = 1, path = LOOSE) }
         }
         mode.value = TreeUiState.Paged(lines, loading.value, lastError)
     }
 
-    private fun addLevel(lines: MutableList<TreeLine>, key: String, level: TreeLevel, depth: Int) {
+    private fun addLevel(lines: MutableList<TreeLine>, key: String, level: TreeLevel, depth: Int, path: String) {
         level.nodes.forEach { node ->
             val open = node.id in expanded.value
-            lines += TreeLine.Node(node, depth, open)
+            val nodePath = if (path.isEmpty()) node.id else "$path/${node.id}"
+            lines += TreeLine.Node(node, depth, open, nodePath)
             val children = levels.value[node.id]
-            if (open && children != null) addLevel(lines, node.id, children, depth + 1)
+            if (open && children != null) addLevel(lines, node.id, children, depth + 1, nodePath)
         }
         if (level.nextCursor != null) {
-            lines +=
-                TreeLine.More(key.takeUnless { it == ROOT }, depth, (level.total - level.nodes.size).coerceAtLeast(0))
+            val left = (level.total - level.nodes.size).coerceAtLeast(0)
+            lines += TreeLine.More(key.takeUnless { it == ROOT }, depth, left, path)
         }
     }
 

@@ -112,7 +112,7 @@ private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = nu
 }
 
 private fun LazyListScope.treeLines(state: TreeUiState.Paged, viewModel: TreeViewModel, onOpen: (String) -> Unit) {
-    items(state.lines.size, key = { lineKey(state.lines[it], it) }, contentType = { state.lines[it]::class }) { index ->
+    items(state.lines.size, key = { lineKey(state.lines[it]) }, contentType = { state.lines[it]::class }) { index ->
         when (val line = state.lines[index]) {
             is TreeLine.Node -> NodeLine(line, line.node.id in state.loading, { viewModel.toggle(line.node.id) }) {
                 onOpen(line.node.id)
@@ -141,10 +141,10 @@ private fun LazyListScope.treeLines(state: TreeUiState.Paged, viewModel: TreeVie
 /** A "N more" row of the top level reads the next page of the root. */
 private const val ROOT_KEY = "<root>"
 
-private fun lineKey(line: TreeLine, index: Int): String = when (line) {
-    // An item can sit under two parents in a graph; the position keeps its key unique.
-    is TreeLine.Node -> "node:${line.node.id}:$index"
-    is TreeLine.More -> "more:${line.parent}"
+// By path, not position: opening a line keeps every key below it, so rows keep their state and the scroll its place.
+private fun lineKey(line: TreeLine): String = when (line) {
+    is TreeLine.Node -> "node:${line.path}"
+    is TreeLine.More -> "more:${line.path}"
     is TreeLine.Loose -> "loose"
 }
 

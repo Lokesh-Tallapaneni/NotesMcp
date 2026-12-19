@@ -182,4 +182,28 @@ class TreeViewModelTest {
         awaitRefreshed(vm)
         assertEquals(listOf("a", "b"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
     }
+
+    @Test
+    fun aNestedLineIsKeyedByItsPathFromTheTop() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 2, next = null)
+        answers["/api/ui/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        vm.toggle("a")
+        val paths = awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.path }
+        assertEquals(listOf("a", "a/a1", "b"), paths)
+    }
+
+    @Test
+    fun aRefreshKeepsThePagesAlreadyRead() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a", "b"), total = 3, next = "c2")
+        answers["/api/ui/tree?cursor=c2&limit=200"] = page(listOf("c"), total = 3, next = null)
+        val vm = viewModel()
+        awaitPaged(vm)
+        vm.more("<root>")
+        assertEquals(listOf("a", "b", "c"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+        vm.refresh()
+        repeat(200) { if (!vm.refreshing.value) return@repeat else Thread.sleep(10) }
+        assertEquals(listOf("a", "b", "c"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+    }
 }
