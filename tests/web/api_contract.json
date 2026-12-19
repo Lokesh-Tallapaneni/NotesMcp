@@ -2267,7 +2267,9 @@
   },
   "POST /api/v1/changes/accept-all": {
    "params": [],
-   "body": [],
+   "body": [
+    "up_to_id"
+   ],
    "response": [
     "accepted"
    ]

@@ -194,12 +194,18 @@ async def list_changes(
     }
 
 
-async def accept_all(agg: AggregatorService) -> int:
-    """Accept every unreviewed change; returns how many. Agent keys are refused."""
+async def accept_all(agg: AggregatorService, *, up_to_id: int | None = None) -> int:
+    """Accept every unreviewed change, or with ``up_to_id`` every one up to the newest the person
+    saw (so a change that arrived since is not kept unseen); returns how many. Agent keys are
+    refused."""
     ensure_may_bulk_review()
+    if up_to_id is not None and up_to_id < 1:
+        raise ValidationError(field="up_to_id", reason="must be a change id (1 or more)")
     accepted = 0
     # In batches, so one call clears the whole queue the badge counts without one huge write.
-    while (batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)) > 0:
+    while (
+        batch := await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS, up_to_id=up_to_id)
+    ) > 0:
         accepted += batch
         if batch < MAX_REVIEW_ROWS:
             break

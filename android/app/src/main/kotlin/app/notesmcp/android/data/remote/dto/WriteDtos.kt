@@ -77,6 +77,10 @@ data class ItemPatchDto(
     }
 }
 
+/** Keep all: every waiting change up to [upToId], the newest one shown; a later one stays for review. */
+@Serializable
+data class AcceptAllRequestDto(@SerialName("up_to_id") val upToId: Long)
+
 @Serializable
 data class CommentRequestDto(
     @SerialName("item_id") val itemId: String,

@@ -47,7 +47,8 @@ sealed interface ReviewActionsEvent {
 
     data class Revert(val changeId: Long, val title: String = "") : ReviewActionsEvent
 
-    data object AcceptAll : ReviewActionsEvent
+    /** Keep all, up to [upToId]: the newest change the list showed, so one that arrives later is not kept unseen. */
+    data class AcceptAll(val upToId: Long) : ReviewActionsEvent
 
     /** The Undo in an "Undone" toast: the changes are applied again and wait in Review. */
     data class Restore(val changeIds: List<Long>) : ReviewActionsEvent
@@ -84,7 +85,7 @@ class ReviewActionsViewModel(
                 reviewer.revert(event.changeId)
             }
             is ReviewActionsEvent.Restore -> restore(event.changeIds)
-            ReviewActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
+            is ReviewActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll(event.upToId) }
             ReviewActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is ReviewActionsEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }

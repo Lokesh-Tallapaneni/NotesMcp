@@ -119,6 +119,8 @@
       accept: function (changeId) { return post("/changes/" + enc(changeId) + "/accept", {}); },
       revert: function (changeId) { return post("/changes/" + enc(changeId) + "/revert", {}); },
       restore: function (changeId) { return post("/changes/" + enc(changeId) + "/restore", {}); },
+      // Every waiting change up to the newest one shown, loaded or not; one that arrives later stays for review.
+      acceptAll: function (upToId) { return post("/changes/accept-all", { up_to_id: upToId }); },
       activity: function (limit, cursor) { return withQuery("/changes", { days: 30, limit: limit, cursor: cursor }); }
     },
     items: {

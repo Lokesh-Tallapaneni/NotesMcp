@@ -15,7 +15,8 @@ interface ChangeReviewer {
     /** Puts an undone change back on the item (the Undo in the "Undone" toast); it waits in Review again. */
     suspend fun restore(changeId: Long): AppResult<Unit>
 
-    suspend fun acceptAll(): AppResult<Unit>
+    /** Keeps every waiting change up to [upToId], the newest one the list showed; a later one stays for review. */
+    suspend fun acceptAll(upToId: Long): AppResult<Unit>
 }
 
 class DefaultChangeReviewer(
@@ -26,17 +27,18 @@ class DefaultChangeReviewer(
 ) : ChangeReviewer {
     override suspend fun accept(
         changeId: Long
-    ): AppResult<Unit> = guarded(reverted = false) { api.acceptChange(changeId) }
+    ): AppResult<Unit> = guarded(reverted = false) { api.changeReview.accept(changeId) }
 
     override suspend fun revert(changeId: Long): AppResult<Unit> = guarded(reverted = true) {
-        api.revertChange(changeId)
+        api.changeReview.revert(changeId)
     }
 
     override suspend fun restore(changeId: Long): AppResult<Unit> = guarded(reverted = true) {
-        api.restoreChange(changeId)
+        api.changeReview.restore(changeId)
     }
 
-    override suspend fun acceptAll(): AppResult<Unit> = guarded(reverted = false) { api.acceptAllChanges() }
+    override suspend fun acceptAll(upToId: Long): AppResult<Unit> =
+        guarded(reverted = false) { api.changeReview.acceptAll(upToId) }
 
     private suspend fun guarded(reverted: Boolean, call: suspend () -> AppResult<Unit>): AppResult<Unit> {
         val refusal = when {

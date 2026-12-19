@@ -3,7 +3,9 @@ review (accept, revert, restore)."""
 
 from __future__ import annotations
 
-from veloce import APIRouter
+from typing import Annotated
+
+from veloce import APIRouter, Body
 
 from notesmcp.services import inbox as service
 from notesmcp.web.deps import Agg, needs_scope
@@ -57,9 +59,14 @@ async def restore_change(agg: Agg, change_id: int) -> ReviewedChangeResponse:
 
 
 @router.post("/accept-all", dependencies=[needs_scope("write")])
-async def accept_all(agg: Agg) -> AcceptedResponse:
-    """Accept every pending change at once (people only; agent keys are refused)."""
-    return AcceptedResponse(accepted=await service.accept_all(agg))
+async def accept_all(
+    agg: Agg, up_to_id: Annotated[int | None, Body(None, embed=True)] = None
+) -> AcceptedResponse:
+    """Accept every pending change at once (people only; agent keys are refused).
+
+    up_to_id: the newest change the person saw; changes made after it stay for review.
+    """
+    return AcceptedResponse(accepted=await service.accept_all(agg, up_to_id=up_to_id))
 
 
 __all__ = ["router"]

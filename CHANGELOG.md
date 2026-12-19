@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** Review's Keep all is one request (`POST /changes/accept-all`) that keeps every waiting change, loaded or not, and its label counts them all. The web used to keep only the loaded rows, one request each. `accept-all` takes `up_to_id`, which the web and the phone send as the newest change shown, so a change an agent makes after the list loaded is never kept unseen.
 - **Fixed:** Undo of Close the day's "Move planned tasks to tomorrow" puts each moved task back on the plan it had (today or an earlier day, evening or not) and reports a task it could not put back. It used to clear the plan, so the tasks left Today, and it also touched tasks whose move had failed. `GET /api/ui/today/close` answers each slipped task's `plan`.
 - **Fixed:** in an agent chat, messages loaded with Earlier messages (or by opening an old search hit) and opened step lists stay put while agents keep posting. A live refresh used to drop back to the newest 50 and close every step list.
 - **Fixed:** the Connect wizard no longer empties its sign-in form when the page refreshes itself (a timer tick, a server change, or coming back to the tab after fetching a token elsewhere).

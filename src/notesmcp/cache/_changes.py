@@ -208,14 +208,16 @@ class ChangesMixin(CacheHost):
         await self.defer_until_commit(lambda: _notify(listener, event))
 
     @writes
-    async def accept_unreviewed_changes(self, *, limit: int) -> int:
-        """Accept the newest ``limit`` unreviewed agent changes at once; returns how many."""
+    async def accept_unreviewed_changes(self, *, limit: int, up_to_id: int | None = None) -> int:
+        """Accept the newest ``limit`` unreviewed agent changes at once, none newer than
+        ``up_to_id`` when given; returns how many."""
         db = self._db
+        upto, upto_params = (" AND id <= ?", [up_to_id]) if up_to_id is not None else ("", [])
         changed = await db.execute(
             "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND by_agent = 1 AND {_NOT_TAG} ORDER BY id DESC LIMIT ?)",
-            (datetime.now(UTC).isoformat(), limit),
+            f"AND by_agent = 1 AND {_NOT_TAG}{upto} ORDER BY id DESC LIMIT ?)",
+            (datetime.now(UTC).isoformat(), *upto_params, limit),
         )
         return changed
 

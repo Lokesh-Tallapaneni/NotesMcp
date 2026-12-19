@@ -30,7 +30,7 @@ class ReviewActionsViewModelTest {
 
         override suspend fun restore(changeId: Long): AppResult<Unit> = result.also { calls += "restore $changeId" }
 
-        override suspend fun acceptAll(): AppResult<Unit> = result.also { calls += "all" }
+        override suspend fun acceptAll(upToId: Long): AppResult<Unit> = result.also { calls += "all up to $upToId" }
     }
 
     private val reviewer = FakeReviewer()
@@ -77,9 +77,9 @@ class ReviewActionsViewModelTest {
         assertTrue(model.state.value.notice is ReviewNotice.Accepted)
         model.onEvent(ReviewActionsEvent.Revert(2))
         assertTrue(model.state.value.notice is ReviewNotice.Reverted)
-        model.onEvent(ReviewActionsEvent.AcceptAll)
+        model.onEvent(ReviewActionsEvent.AcceptAll(9))
         assertTrue(model.state.value.notice is ReviewNotice.AllAccepted)
-        assertEquals(listOf("accept 1", "revert 2", "all"), reviewer.calls)
+        assertEquals(listOf("accept 1", "revert 2", "all up to 9"), reviewer.calls)
     }
 
     @Test
@@ -92,7 +92,7 @@ class ReviewActionsViewModelTest {
         online.value = true
         canWrite.value = false
         runCurrent()
-        model.onEvent(ReviewActionsEvent.AcceptAll)
+        model.onEvent(ReviewActionsEvent.AcceptAll(9))
         assertEquals(false, (model.state.value.notice as ReviewNotice.Unavailable).offline)
         assertTrue(reviewer.calls.isEmpty())
     }

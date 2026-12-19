@@ -56,8 +56,9 @@
     pendingChanges = r.changes.map(function (x) { return x.id; });
     var all = $("mark-all-read");
     if (all) {
+      // The count is every change waiting (the server's total), not only the loaded pages, as on the phone.
       all.hidden = !pendingChanges.length;
-      all.textContent = "Keep " + pendingChanges.length + (pendingChanges.length === 1 ? " change" : " changes");
+      all.textContent = "Keep " + waiting + (waiting === 1 ? " change" : " changes");
     }
   }
 
@@ -148,9 +149,10 @@
 
   document.addEventListener("click", function (e) {
     if (e.target.id === "mark-all-read") {
-      var ids = pendingChanges.slice(), markBtn = e.target;
+      var markBtn = e.target;
       markBtn.disabled = true;
-      NM.eachLimited(ids, function (id) { return NM.server.changes.accept(id); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      // One request; the list is newest first, so its first change is the newest one the person saw.
+      NM.server.changes.acceptAll(pendingChanges[0]).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.accepted + (res.accepted === 1 ? " change" : " changes")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var grp = e.target.closest("[data-keep-group],[data-undo-group]");

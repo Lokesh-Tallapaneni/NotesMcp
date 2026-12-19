@@ -143,7 +143,7 @@ private fun LazyListScope.changeSection(
                 // The one Keep, and the primary button: the count says what one tap keeps, as the web's does.
                 AppButton(
                     pluralStringResource(R.plurals.inbox_accept_all, waiting, waiting),
-                    { onReview(ReviewActionsEvent.AcceptAll) },
+                    { onReview(ReviewActionsEvent.AcceptAll(changes.maxOf { it.id })) },
                     // Room from the tab strip, which it sits right under on the Changes tab.
                     Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
                     style = ButtonStyle.PRIMARY,

@@ -84,10 +84,12 @@ class ChangeReviewerTest {
     }
 
     @Test
-    fun `accept all posts once`() = runTest {
+    fun `accept all posts once, up to the newest change shown`() = runTest {
         reply(200)
-        assertEquals(AppResult.Success(Unit), reviewer.acceptAll())
-        assertEquals("/api/v1/changes/accept-all", server.takeRequest().path)
+        assertEquals(AppResult.Success(Unit), reviewer.acceptAll(42))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/changes/accept-all", request.path)
+        assertEquals("""{"up_to_id":42}""", request.body.readUtf8())
     }
 
     @Test
@@ -109,7 +111,7 @@ class ChangeReviewerTest {
         canWrite = false
         assertEquals(
             AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
-            reviewer.acceptAll().errorOrNull()
+            reviewer.acceptAll(1).errorOrNull()
         )
         canWrite = true
         online = false

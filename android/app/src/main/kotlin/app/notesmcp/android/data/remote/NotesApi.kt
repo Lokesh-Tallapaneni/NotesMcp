@@ -324,13 +324,8 @@ class NotesApi(private val client: ApiClient) {
         CommentRequestDto(itemId, body, idempotencyKey)
     )
 
-    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeAccept(changeId))
-
-    suspend fun revertChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeRevert(changeId))
-
-    suspend fun restoreChange(changeId: Long): AppResult<Unit> = action(Endpoints.changeRestore(changeId))
-
-    suspend fun acceptAllChanges(): AppResult<Unit> = action(Endpoints.CHANGES_ACCEPT_ALL)
+    /** Keep, Undo, put back and Keep all on the changes waiting in Review. */
+    val changeReview: ChangesApi = ChangesApi(client)
 
     suspend fun savedViews(): AppResult<SavedViewsDto> =
         client.get(Endpoints.SAVED_VIEWS, mapOf("scope" to TASKS_SCOPE), SavedViewsDto.serializer())
@@ -368,9 +363,6 @@ class NotesApi(private val client: ApiClient) {
         ApiClient.defaultJson.encodeToString(SyncRequestDto.serializer(), request),
         strategy = SyncResultsDto.serializer()
     )
-
-    private suspend fun action(path: String): AppResult<Unit> =
-        client.post(path, strategy = JsonElement.serializer()).map { }
 
     private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
         client.post(
