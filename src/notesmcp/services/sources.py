@@ -19,7 +19,6 @@ from notesmcp.providers.contract import HealthCheck
 from notesmcp.registry import Capability, SourceKind, lookup
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.attachments import sniff_image_type
-from notesmcp.services.guards import UnknownSourceError
 
 logger = logging.getLogger(__name__)
 
@@ -60,13 +59,6 @@ class HealthReport:
     database: str
     sources: dict[str, str]
     not_configured: list[str]
-
-
-def require_known_source(agg: AggregatorService, name: str) -> None:
-    """An unknown name is ``unknown_source`` (404); a provider that is not set up is a 409."""
-    if not lookup.is_registered(name):
-        raise UnknownSourceError(f"no source called {name!r}")
-    agg.require_source(name)
 
 
 async def instance_id(agg: AggregatorService) -> str:

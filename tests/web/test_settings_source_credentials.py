@@ -269,3 +269,14 @@ def test_an_unknown_field_is_refused_and_nothing_is_stored(client: TestClient) -
     assert r.status_code == 422, r.text
     assert "nope" in r.json()["message"]
     assert _stored(client) == {}
+
+
+def test_every_route_words_an_unknown_source_the_same_way(client: TestClient) -> None:
+    # Sync, read and credentials share one guard, so the message lists the real sources.
+    answers = [
+        client.post("/api/v1/sources/sync", json={"source": "nope"}, headers=_XRW),
+        client.delete("/api/v1/settings/sources/nope", headers=_XRW),
+    ]
+    for r in answers:
+        assert r.status_code == 404 and r.json()["code"] == "unknown_source", r.text[:200]
+        assert "sources are" in r.text, r.text[:200]

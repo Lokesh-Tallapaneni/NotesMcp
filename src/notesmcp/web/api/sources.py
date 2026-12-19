@@ -21,6 +21,7 @@ from veloce import APIRouter, Body, Request, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
+from notesmcp.services.guards import require_source
 from notesmcp.web.background import spawn_background
 from notesmcp.web.deps import Agg, Flag, needs_scope, read_flag
 from notesmcp.web.schemas import (
@@ -110,7 +111,7 @@ async def _sync_one(
     request: Request, agg: AggregatorService, name: str, wait: bool
 ) -> SyncResultResponse:
     """Sync one source; its result if quick (and ``wait``), else outcome ``running``."""
-    service.require_known_source(agg, name)
+    require_source(agg, name, enabled=True)
     task = spawn_background(request.app, agg.sync_source(name))
     result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS) if wait else None
     return _RUNNING if result is None else serialize_sync_result(result)
@@ -169,7 +170,7 @@ async def get_source(agg: Agg, name: str, live: bool = False) -> SourceStatusRes
     """One source's status from the cache, and with ``live`` a ping of its provider."""
     if live:
         require_scope("admin")  # a live ping calls the provider, the same bar as sync
-    service.require_known_source(agg, name)
+    require_source(agg, name, enabled=True)
     status = serialize_source_status(await agg.source_status(name))
     if not live:
         return status
