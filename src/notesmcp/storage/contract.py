@@ -44,6 +44,15 @@ class Cursor(Protocol):
 SearchClause = tuple[bool, list[list[str]]]
 
 
+def is_whole_word_only(word: str) -> bool:
+    """A word of one ASCII letter or digit, matched as a whole word, never as a prefix.
+
+    As a prefix it would expand over every indexed word starting with it (about half a second per
+    keystroke on 600 items); one CJK character stays a prefix, since it starts real words.
+    """
+    return len(word) == 1 and word.isascii() and word.isalnum()
+
+
 @dataclass(frozen=True, slots=True)
 class SearchMatch:
     """What a ranked search over ``items`` (unaliased) adds to its query on this backend.
@@ -169,4 +178,5 @@ __all__ = [
     "SearchClause",
     "SearchIndex",
     "SearchMatch",
+    "is_whole_word_only",
 ]

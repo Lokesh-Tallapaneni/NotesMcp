@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** a one-letter search word is matched as that word (and in titles), not as the start of every word in every body, so the first keystroke in the palette, Tasks or Search answers in milliseconds instead of up to a second.
 - **Added:** on an admin phone, Settings lists the devices and tools connected to the server and can revoke one, so a lost laptop can be cut off from the phone.
 - **Added:** the Android Today widget has a + that opens quick add.
 - **Added:** "Create task “…”" from what was typed: the last row of the command palette, and the empty answer of Search on the web and Android, through quick add (dates, #tags and projects in the words apply).

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from notesmcp.storage.contract import Database, SearchClause, SearchMatch
+from notesmcp.storage.contract import Database, SearchClause, SearchMatch, is_whole_word_only
 
 # The same projection the items_search triggers keep; used to index rows again from scratch.
 _REINDEX_SQL = """
@@ -30,10 +30,14 @@ def _group(parts: list[str], joiner: str) -> str:
     return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
 
 
+def _term(word: str) -> str:
+    return f'"{word}"' if is_whole_word_only(word) else f'"{word}"*'
+
+
 def fts_query(clauses: list[SearchClause]) -> str:
     """``"pay"* AND "rent"*``: quoted prefix terms, so user text never becomes FTS syntax."""
     rendered = [
-        (left_out, _group([_group([f'"{w}"*' for w in alt], "AND") for alt in alts], "OR"))
+        (left_out, _group([_group([_term(w) for w in alt], "AND") for alt in alts], "OR"))
         for left_out, alts in clauses
     ]
     kept = [part for left_out, part in rendered if not left_out]

@@ -70,6 +70,7 @@ QUERIES = [
     "running",
     "the",
     "broken",
+    "a",
 ]
 
 
@@ -130,6 +131,8 @@ async def test_both_backends_find_the_same_items(postgres_container: Any, tmp_pa
     assert found["sqlite"]["household"] >= {"rent", "pay", "household"}
     assert found["sqlite"]["café"] == {"cafe"}
     assert found["sqlite"]["broken"] == {"broken"}
+    # One letter is the word itself (and titles holding it), never every word that starts with it.
+    assert "mark" in found["sqlite"]["a"] and "bills" not in found["sqlite"]["a"]
 
 
 async def test_an_exact_title_ranks_first_and_hits_are_highlighted(

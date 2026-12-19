@@ -6,7 +6,7 @@ finds "runs" and a word English drops as too common ("the") is still found, as o
 
 from __future__ import annotations
 
-from notesmcp.storage.contract import Database, SearchClause, SearchMatch
+from notesmcp.storage.contract import Database, SearchClause, SearchMatch, is_whole_word_only
 
 # The query becomes the tsquery ``m.q`` once for the whole statement.
 _JOIN = "JOIN items_search ON items_search.item_id = items.id CROSS JOIN (SELECT {query} AS q) AS m"
@@ -29,6 +29,15 @@ def _group(parts: list[str], joiner: str) -> str:
     return parts[0] if len(parts) == 1 else "(" + f" {joiner} ".join(parts) + ")"
 
 
+def _term(word: str) -> str:
+    # The typed form only: english drops a lone letter as a stop word.
+    return (
+        "to_tsquery('simple', CAST(? AS text))"
+        if is_whole_word_only(word)
+        else "notesmcp_search_term(?)"
+    )
+
+
 def ts_query(clauses: list[SearchClause]) -> tuple[str, list[str]]:
     """The tsquery expression for ``clauses`` and its parameters, one per word.
 
@@ -36,9 +45,8 @@ def ts_query(clauses: list[SearchClause]) -> tuple[str, list[str]]:
     english stemmer drops as too common is still required, as on SQLite; words are joined with
     ``&&``, alternatives with ``||`` and a left-out clause with ``&& !!``.
     """
-    term = "notesmcp_search_term(?)"
     rendered = [
-        (left_out, _group([_group([term] * len(alt), "&&") for alt in alts], "||"))
+        (left_out, _group([_group([_term(w) for w in alt], "&&") for alt in alts], "||"))
         for left_out, alts in clauses
     ]
     kept = [part for left_out, part in rendered if not left_out]
