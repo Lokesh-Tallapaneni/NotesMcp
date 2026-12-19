@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Android's Agents tab is shorter: connected keys, review rules and the week's figures moved to a Keys and rules page in its header.
 - **Changed:** on Android the item page's actions stay in reach while you scroll a long note, and the Plan and Repeat sheets mark what is set.
 - **Changed:** Android Insights names projects by path (two sub-projects called API no longer look the same), opens a project on tap, and reads each total as one TalkBack stop.
 - **Changed:** Android Search keeps the results in place (dimmed, with a spinner in the box) while a refined search loads, instead of blanking to placeholders, and keeps what you typed if Android stops the app.

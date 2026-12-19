@@ -59,6 +59,7 @@ import app.notesmcp.android.ui.feature.lists.ActivityRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatRoute
 import app.notesmcp.android.ui.feature.lists.AgentChatsInput
 import app.notesmcp.android.ui.feature.lists.AgentConversationsRoute
+import app.notesmcp.android.ui.feature.lists.AgentKeysRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
 import app.notesmcp.android.ui.feature.lists.ChatSearchInput
@@ -183,6 +184,11 @@ internal fun DetailScreen(
                 ) { title, start -> agents.startAgentConversation(route.id, title, start) }
             }
         }
+        DetailRoute.AgentAdmin -> AgentKeysRoute(
+            resourceModel("agents", scope, container, reads.agents(), AGENTS_INTERVAL_MS),
+            catalog = catalogModel(container, scope, CatalogScreens.AGENTS),
+            onBack = onBack
+        )
         DetailRoute.Queue -> QueueRoute(
             viewModel = viewModel(sessionViewModels(), key = "queue:$scope", factory = container.queueFactory()),
             onBack = onBack
@@ -506,7 +512,8 @@ internal fun TopLevelScreen(
                     onOpen(DetailRoute.AgentChat(chat, post))
                 },
                 newAgent = NewAgentInput(container.agentSessions::newAgentForm, container.agentSessions::createAgent)
-            )
+            ),
+            onOpenKeys = { onOpen(DetailRoute.AgentAdmin) }
         )
         Destination.SOURCES -> SourcesRoute(
             resourceModel("sources", scope, container, reads.sources()),

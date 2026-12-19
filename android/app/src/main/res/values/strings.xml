@@ -520,6 +520,7 @@
     <string name="agents_changes_week">Changes this week</string>
     <string name="agents_keys">Connected keys</string>
     <string name="agents_rules">Review rules</string>
+    <string name="agents_keys_and_rules">Keys and rules</string>
     <string name="agents_rule_on">On</string>
     <string name="agents_rule_off">Off</string>
     <string name="agents_changes">%1$d today, %2$d this week</string>

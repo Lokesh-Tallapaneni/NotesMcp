@@ -37,6 +37,7 @@ import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.UsageReadings
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
@@ -86,6 +87,7 @@ fun AgentsRoute(
     viewModel: ResourceViewModel<AgentsOverview>,
     catalog: CatalogActionsViewModel,
     chats: AgentChatsInput,
+    onOpenKeys: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
@@ -131,7 +133,13 @@ fun AgentsRoute(
     )
     Box(modifier) {
         CompositionLocalProvider(LocalTabSlide provides slide.modifier) {
-            ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
+            ResourceRoute(
+                viewModel,
+                stringResource(R.string.agents_title),
+                headerEnd = {
+                    HeaderIconButton(R.drawable.ic_settings, stringResource(R.string.agents_keys_and_rules), onOpenKeys)
+                }
+            ) { _ ->
                 val directory = DirectoryContent(
                     tab = tab,
                     agents = agentsState,
@@ -152,7 +160,6 @@ fun AgentsRoute(
                     )
                 )
                 chatList(chatState, ChatFolds(showOlder, showArchived), actions, directory, search)
-                agentContent(overview, catalogState, catalog::onEvent)
             }
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))

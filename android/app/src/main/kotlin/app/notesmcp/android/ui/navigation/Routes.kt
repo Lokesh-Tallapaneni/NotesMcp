@@ -71,6 +71,9 @@ sealed interface DetailRoute {
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
+    /** The agents' connected keys, review rules and this week's summary, off the daily Agents tab. */
+    data object AgentAdmin : DetailRoute
+
     /** One project's part of a large Map; null is the items without a project. */
     data class MapCluster(val projectId: String?, val title: String) : DetailRoute
 
@@ -82,6 +85,7 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
+        AgentAdmin -> "agentadmin"
         is AgentChat -> postId?.let { listOf("agentchatpost", it, id).joinToString(FIELD) } ?: "agentchat:$id"
         is Conversations -> (if (group) "groupconversations:" else "agentconversations:") + id
         is Record -> "record:$id"
@@ -97,6 +101,7 @@ sealed interface DetailRoute {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
+            text == "agentadmin" -> AgentAdmin
             text.startsWith("agentchat:") -> AgentChat(text.removePrefix("agentchat:"))
             text.startsWith("agentchatpost$FIELD") -> text.split(FIELD, limit = 3).let { AgentChat(it[2], it[1]) }
             text.startsWith("agentconversations:") -> Conversations(text.removePrefix("agentconversations:"), false)
