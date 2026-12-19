@@ -7601,3 +7601,266 @@ body[data-agents-tab="manage"] #agent-chats {
 .agents-tabs {
   margin-bottom: 12px;
 }
+
+/* --- Upcoming (upcomingpage.html): its rules apply only where body[data-page="upcoming"] -------- */
+body[data-page="upcoming"] .cal-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+body[data-page="upcoming"] .cal-layout.solo {
+  grid-template-columns: minmax(0,1fr);
+}
+body[data-page="upcoming"] .cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7,minmax(0,1fr));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card,12px);
+  overflow: hidden;
+}
+body[data-page="upcoming"] .cal-head {
+  padding: 8px 10px;
+  font: var(--type-caption-strong);
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+}
+body[data-page="upcoming"] .cal-cell {
+  min-height: 104px;
+  padding: 6px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+body[data-page="upcoming"] .cal-cell:nth-child(7n) {
+  border-right: 0;
+}
+body[data-page="upcoming"] .cal-cell.out {
+  color: var(--ink-3);
+}
+body[data-page="upcoming"] .cal-num {
+  font: var(--type-caption);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+}
+body[data-page="upcoming"] .cal-num.today {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--fw-medium);
+}
+body[data-page="upcoming"] .cal-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font: var(--type-caption);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--selected);
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+}
+body[data-page="upcoming"] .cal-chip>span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+body[data-page="upcoming"] .cal-chip .st {
+  margin-top: 2px;
+}
+body[data-page="upcoming"] .cal-chip .st {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+body[data-page="upcoming"] .cal-chip.wait {
+  background: var(--wait-soft);
+}
+body[data-page="upcoming"] .cal-chip.over {
+  background: color-mix(in srgb,var(--signal) 14%,var(--surface));
+}
+@media (hover: hover) {
+  body[data-page="upcoming"] .cal-chip:hover {
+    background: var(--line-strong);
+  }
+}
+body[data-page="upcoming"] .cal-chip.locked {
+  opacity: .75;
+}
+body[data-page="upcoming"] .cal-more {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0 6px;
+  font: var(--type-caption);
+  color: var(--ink-2);
+}
+body[data-page="upcoming"] .cal-chip[draggable=true] {
+  cursor: grab;
+}
+body[data-page="upcoming"] .cal-cell.over {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  background: var(--selected);
+}
+body[data-page="upcoming"] .cal-side .title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+/* Below this the grid and the 300px panel cannot share the row without cutting chips to a letter or two. */
+@media (max-width: 1199.98px) {
+  body[data-page="upcoming"] .cal-layout {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+/* No dragging on a phone, and the overdue banner keeps to its count: the list comes first. */
+@media (max-width: 599.98px) {
+  body[data-page="upcoming"] .drag-hint,
+  body[data-page="upcoming"] .od-chips {
+    display: none;
+  }
+}
+@media (max-width: 599.98px) {
+  body[data-page="upcoming"] .cal-cell {
+    min-height: 64px;
+    padding: 3px;
+  }
+  body[data-page="upcoming"] .cal-chip {
+    font: var(--type-caption);
+    padding: 0 3px;
+  }
+}
+
+/* --- Insights (insights.html): its rules apply only where body[data-page="insights"] -------- */
+/* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
+body[data-page="insights"] .insights-pivot {
+  min-height: 360px;
+}
+body[data-page="insights"] .insights-flow {
+  padding-top: 12px;
+  min-height: 250px;
+}
+body[data-page="insights"] .insights-who {
+  min-height: 150px;
+}
+/* Four figures in a row; two by two on a phone. */
+body[data-page="insights"] .week-grid {
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  padding-top: 0;
+}
+@media (max-width: 599.98px) {
+  body[data-page="insights"] .week-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* --- Settings (settingspage.html): its rules apply only where body[data-page="settings"] -------- */
+body[data-page="settings"] .settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 16px;
+}
+body[data-page="settings"] .wh-card {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+body[data-page="settings"] .wh-head {
+  justify-content: space-between;
+}
+body[data-page="settings"] .wh-url {
+  overflow-wrap: anywhere;
+}
+body[data-page="settings"] .wh-top {
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+body[data-page="settings"] .wh-events {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+  margin: 12px 0;
+}
+body[data-page="settings"] .wh-excerpt {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body[data-page="settings"] .wh-note:empty {
+  display: none;
+}
+/* A group is only a heading over its tabs: in the phone strip the tabs run on as one row and the headings hide. */
+body[data-page="settings"] .settings-layout .tab-group {
+  display: contents;
+}
+body[data-page="settings"] .settings-layout .tab-group-h {
+  display: none;
+}
+@media (min-width: 840px) {
+  body[data-page="settings"] .settings-layout .tab-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  body[data-page="settings"] .settings-layout .tab-group + .tab-group {
+    margin-top: 12px;
+  }
+  body[data-page="settings"] .settings-layout .tab-group-h {
+    display: block;
+    padding: 0 12px 4px;
+    font: var(--type-caption-strong);
+    color: var(--ink-3);
+  }
+  body[data-page="settings"] .settings-layout {
+    grid-template-columns: 220px minmax(0,1fr);
+    gap: 40px;
+    align-items: start;
+  }
+  body[data-page="settings"] .settings-layout .tabs {
+    flex-direction: column;
+    border-bottom: 0;
+    gap: 2px;
+    position: sticky;
+    top: 16px;
+  }
+  body[data-page="settings"] .settings-layout .tab {
+    justify-content: flex-start;
+    text-align: left;
+    border-radius: var(--r-ctl);
+    border-bottom: 0;
+    padding: 8px 12px;
+    width: 100%;
+  }
+  body[data-page="settings"] .settings-layout .tab::after {
+    display: none;
+  }
+  @media (hover: hover) {
+    body[data-page="settings"] .settings-layout .tab:not([aria-selected="true"]):hover {
+      background: var(--hover);
+    }
+  }
+  body[data-page="settings"] .settings-layout .tab {
+    transition: background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease);
+  }
+  body[data-page="settings"] .settings-layout .tab[aria-selected="true"] {
+    background: var(--selected);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+}

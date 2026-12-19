@@ -1,14 +1,6 @@
 {% extends "shell.html" %}
+{% block page %}insights{% endblock %}
 {% from "_macros.html" import page_head with context %}
-{% block head %}<style>
-/* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
-.insights-pivot{min-height:360px}
-.insights-flow{padding-top:12px;min-height:250px}
-.insights-who{min-height:150px}
-/* Four figures in a row; two by two on a phone. */
-.week-grid{grid-template-columns:repeat(4,minmax(0,1fr));padding-top:0}
-@media (max-width:599.98px){.week-grid{grid-template-columns:1fr 1fr}}
-</style>{% endblock %}
 {% block content %}
 {{ page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") }}
 {#- The week's figures moved here from Today; a dash holds each place until its answer arrives. #}

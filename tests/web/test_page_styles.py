@@ -8,8 +8,22 @@ from pathlib import Path
 import pytest
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
-MOVED = ("tasks.html", "itempage.html", "notespage.html")
-PAGE_OF = {"tasks.html": "tasks", "itempage.html": "item", "notespage.html": "notes"}
+PAGE_OF = {
+    "tasks.html": "tasks",
+    "itempage.html": "item",
+    "notespage.html": "notes",
+    "upcomingpage.html": "upcoming",
+    "insights.html": "insights",
+    "settingspage.html": "settings",
+}
+MOVED = tuple(PAGE_OF)
+
+
+def test_no_template_carries_a_style_block() -> None:
+    styled = [
+        p.name for p in (WEB / "templates").rglob("*.html") if "<style" in p.read_text("utf-8")
+    ]
+    assert styled == [], "put page rules in ds.css under body[data-page=...]"
 
 
 @pytest.mark.parametrize("name", MOVED)

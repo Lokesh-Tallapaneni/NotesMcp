@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Upcoming, Insights and Settings no longer send their own style block with every page view; their rules are in the cached ds.css under body[data-page=...], and no template carries a style block any more.
 - **Changed:** page templates: Inbox and Review, Search, Welcome and Connect, and Agents each have their own template in place of one template with branches; the Archive's template and script carry only the Archive, and the Save view dialog of Tasks and Records is one macro.
 - **Fixed:** opening note and comment editors no longer leaves a page-wide listener behind each time; the [[ and @ pickers share one.
 - **Fixed:** Upcoming's calendar no longer claims to be an ARIA grid it cannot be moved through. Each day is a group named like "Fri 19 Dec, 3 tasks", and in a month "+N more" is a button that shows the day's other tasks in place (focus lands on the first of them) and folds them again with Show less.

@@ -1,32 +1,6 @@
 {% extends "shell.html" %}
+{% block page %}upcoming{% endblock %}
 {% from "_macros.html" import page_head with context %}
-{% block head %}<style>
-.cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}.cal-layout.solo{grid-template-columns:minmax(0,1fr)}
-.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card,12px);overflow:hidden}
-.cal-head{padding:8px 10px;font:var(--type-caption-strong);color:var(--ink-2);border-bottom:1px solid var(--line)}
-.cal-cell{min-height:104px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-width:0}
-.cal-cell:nth-child(7n){border-right:0}
-.cal-cell.out{color:var(--ink-3)}
-.cal-num{font:var(--type-caption);width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
-.cal-num.today{background:var(--accent);color:var(--on-accent);font-weight:var(--fw-medium)}
-.cal-chip{display:flex;align-items:flex-start;gap:4px;font:var(--type-caption);padding:2px 6px;border-radius:4px;background:var(--selected);color:var(--ink);text-decoration:none;overflow:hidden}
-.cal-chip>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;min-width:0}
-.cal-chip .st{margin-top:2px}
-.cal-chip .st{width:12px;height:12px;flex:none}
-.cal-chip.wait{background:var(--wait-soft)}
-.cal-chip.over{background:color-mix(in srgb,var(--signal) 14%,var(--surface))}
-@media (hover:hover){.cal-chip:hover{background:var(--line-strong)}}
-.cal-chip.locked{opacity:.75}
-.cal-more{align-self:flex-start;min-height:24px;padding:0 6px;font:var(--type-caption);color:var(--ink-2)}
-.cal-chip[draggable=true]{cursor:grab}
-.cal-cell.over{outline:2px solid var(--ink);outline-offset:-2px;background:var(--selected)}
-.cal-side .title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere}
-/* Below this the grid and the 300px panel cannot share the row without cutting chips to a letter or two. */
-@media (max-width:1199.98px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
-/* No dragging on a phone, and the overdue banner keeps to its count: the list comes first. */
-@media (max-width:599.98px){.drag-hint,.od-chips{display:none}}
-@media (max-width:599.98px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font:var(--type-caption);padding:0 3px}}
-</style>{% endblock %}
 {% block content %}
 {% call page_head("Upcoming") %}
   <div class="s-06307df">

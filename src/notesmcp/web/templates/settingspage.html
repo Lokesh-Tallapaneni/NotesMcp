@@ -1,31 +1,7 @@
 {% extends "shell.html" %}
+{% block page %}settings{% endblock %}
 {% from "_macros.html" import page_head with context %}
 {% block content %}
-<style>
-.settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
-.wh-card{display:grid;gap:6px;margin-bottom:12px}
-.wh-head{justify-content:space-between}
-.wh-url{overflow-wrap:anywhere}
-.wh-top{align-items:flex-start;margin-bottom:12px}
-.wh-events{display:grid;gap:4px;border:0;padding:0;margin:12px 0}
-.wh-excerpt{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wh-note:empty{display:none}
-/* A group is only a heading over its tabs: in the phone strip the tabs run on as one row and the headings hide. */
-.settings-layout .tab-group{display:contents}
-.settings-layout .tab-group-h{display:none}
-@media (min-width:840px){
-  .settings-layout .tab-group{display:flex;flex-direction:column;gap:2px}
-  .settings-layout .tab-group + .tab-group{margin-top:12px}
-  .settings-layout .tab-group-h{display:block;padding:0 12px 4px;font:var(--type-caption-strong);color:var(--ink-3)}
-  .settings-layout{grid-template-columns:220px minmax(0,1fr);gap:40px;align-items:start}
-  .settings-layout .tabs{flex-direction:column;border-bottom:0;gap:2px;position:sticky;top:16px}
-  .settings-layout .tab{justify-content:flex-start;text-align:left;border-radius:var(--r-ctl);border-bottom:0;padding:8px 12px;width:100%}
-  .settings-layout .tab::after{display:none}
-  @media (hover:hover){.settings-layout .tab:not([aria-selected="true"]):hover{background:var(--hover)}}
-  .settings-layout .tab{transition:background-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
-  .settings-layout .tab[aria-selected="true"]{background:var(--selected);box-shadow:inset 2px 0 0 var(--accent)}
-}
-</style>
 {{ page_head("Settings", sub="Theme and palette apply at once; the other sections have their own Save.", sub_id=none) }}
 <div class="settings-layout">
 <div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
