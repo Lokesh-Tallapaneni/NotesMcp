@@ -12,7 +12,7 @@ from veloce import TestClient
 
 from notesmcp.services import connect_phone as cp
 
-API = "/api/v1/settings/connect-phone"
+API = "/api/v1/api-keys/phone"
 KEY_RE = re.compile(r"nmcp_[A-Za-z0-9._-]{1,200}")  # what the Android app accepts (DeepLink.kt)
 ADDRESS_RE = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
 
@@ -71,7 +71,7 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     query = parse_qs(urlsplit(body["link"]).query)
     token = query["key"][0]
     assert KEY_RE.fullmatch(token) and token.startswith("nmcp_" + body["key_prefix"])
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    (key,) = authed_client.get("/api/v1/api-keys").json()["items"]
     assert (key["kind"], key["scope"], key["label"]) == ("person", "write", cp.PHONE_LABEL)
     fresh = TestClient(authed_client.app)
     assert (
@@ -112,7 +112,7 @@ def test_n3_only_addresses_the_server_listens_on_are_offered(
 
 
 def _phone_keys(client: TestClient) -> list[dict[str, object]]:
-    keys = client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys").json()["items"]
     return [k for k in keys if k["label"] == cp.PHONE_LABEL and not k["revoked_at"]]
 
 

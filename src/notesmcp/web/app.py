@@ -126,12 +126,14 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/setup": FixedWindow(limit=10, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
-    f"{API_PREFIX}/settings/api-keys": FixedWindow(limit=30, window=60),
-    f"{API_PREFIX}/settings/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/api-keys": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/api-keys/{{prefix}}": FixedWindow(limit=30, window=60),
     f"{API_PREFIX}/settings/master-key": FixedWindow(limit=10, window=60),
     f"{API_PREFIX}/settings/sign-in-password": FixedWindow(limit=10, window=60),
-    f"{API_PREFIX}/settings/connect-ai": FixedWindow(limit=20, window=60),
-    f"{API_PREFIX}/settings/connect-phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/api-keys/ai": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/api-keys/phone": FixedWindow(limit=20, window=60),
+    f"{API_PREFIX}/sources/{{name}}/credentials": FixedWindow(limit=30, window=60),
+    f"{API_PREFIX}/settings/sign-in-codes": FixedWindow(limit=10, window=60),
     f"{API_PREFIX}/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.

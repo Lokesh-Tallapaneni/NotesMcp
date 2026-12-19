@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
+from notesmcp.security.settings_auth import SettingsAuthMiddleware
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -50,8 +51,8 @@ def test_limit_zero_is_refused_everywhere(client: TestClient) -> None:
     for url, required in _limited_routes(client):
         r = client.get(url, params={**required, "limit": "0"}, headers=H)
         # The limit is checked before any lookup, so a made-up id still gets the 422; only the
-        # sign-in gate in front of Settings answers first.
-        if r.status_code == 401 and url.startswith("/api/v1/settings/"):
+        # sign-in gate in front of Settings (and the keys it manages) answers first.
+        if r.status_code == 401 and SettingsAuthMiddleware.guards(url):
             continue
         if r.status_code != 422 or r.json()["code"] != "validation":
             accepted.append((url, r.status_code))

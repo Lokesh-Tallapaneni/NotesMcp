@@ -10,15 +10,15 @@ import kotlinx.serialization.json.JsonElement
 class KeyApi(private val client: ApiClient) {
     /** Ends this phone's own key on the server, so signing out stops it there too. */
     suspend fun endOwnKey(): AppResult<Unit> =
-        client.delete(Endpoints.SETTINGS_OWN_KEY, strategy = JsonElement.serializer()).map { }
+        client.delete(Endpoints.OWN_KEY, strategy = JsonElement.serializer()).map { }
 
     /** Every key minted on the server, revoked and expired ones included; an admin key only. */
     suspend fun keys(): AppResult<ApiKeysDto> =
-        client.get(Endpoints.SETTINGS_KEYS, mapOf("limit" to KEY_PAGE.toString()), ApiKeysDto.serializer())
+        client.get(Endpoints.API_KEYS, mapOf("limit" to KEY_PAGE.toString()), ApiKeysDto.serializer())
 
     /** Stops [prefix] working at once; a person's key needs a person's key to revoke it. */
     suspend fun revoke(prefix: String): AppResult<Unit> =
-        client.delete(Endpoints.settingsKey(prefix), strategy = JsonElement.serializer()).map { }
+        client.delete(Endpoints.apiKey(prefix), strategy = JsonElement.serializer()).map { }
 
     private companion object {
         const val KEY_PAGE = 200

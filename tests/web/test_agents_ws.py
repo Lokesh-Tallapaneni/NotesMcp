@@ -179,7 +179,7 @@ def test_ws_closes_once_its_key_is_revoked(monkeypatch: pytest.MonkeyPatch) -> N
 
     with client.websocket_connect(f"/api/v1/messages/ws?token={claude_token}") as ws:
         revoked = client.delete(
-            f"/api/v1/settings/api-keys/{claude_prefix}",
+            f"/api/v1/api-keys/{claude_prefix}",
             headers={"Authorization": f"Bearer {admin.token}"},
         )
         assert revoked.status_code == 204, revoked.text[:200]

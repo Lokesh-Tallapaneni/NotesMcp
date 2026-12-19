@@ -36,7 +36,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 
 
 def test_the_api_route_does_not_echo_the_providers_exception(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.status_code == 422
     assert "LEAKED" not in r.text and "abc123" not in r.text
     assert "RuntimeError" in r.text

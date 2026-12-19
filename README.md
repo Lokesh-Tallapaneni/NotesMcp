@@ -281,7 +281,7 @@ admin agent key cannot mint a person key, make a phone key, disconnect a source 
 browsers (`403 person_key_required`); it may mint agent keys.
 
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
-Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
+Settings, or `kind` in `POST /api/v1/api-keys`; default `agent`):
 
 - **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
   and the agent rules (hold edits to synced items, hold deletes and archives) apply to it. Holding
@@ -298,7 +298,7 @@ key; it takes `up_to_id`, the newest change the person saw, so a change made aft
 
 An agent key can also be limited to some projects and actions (the Limit section when you create
 it in Settings, or Edit limits later; `projects` and `action_groups` in
-`POST /api/v1/settings/api-keys`, replaced with `PATCH /api/v1/settings/api-keys/{prefix}/fence`).
+`POST /api/v1/api-keys`, replaced with `PATCH /api/v1/api-keys/{prefix}/fence`).
 Each project is Read or Read and change and covers its sub-projects, including ones made later.
 Anything outside them, and every server-wide route (sources, settings, export), is reported to
 the key as not found; a tool outside its action groups is missing from its MCP tool list and

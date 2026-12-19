@@ -54,10 +54,10 @@ def _with_codes(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Any, str, 
     client, svc = _anonymous(monkeypatch)
     assert _password_step(client).status_code == 303
     _attach_csrf(client, _TEST_PASSPHRASE)
-    setup = client.post(f"{API}/setup", json={})
+    setup = client.post(API, json={})
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
-    confirmed = client.post(f"{API}/confirm", json={"code": _code(secret)})
+    confirmed = client.put(API, json={"code": _code(secret)})
     assert confirmed.status_code == 200, confirmed.text
     return client, svc, secret, confirmed.json()["recovery_codes"]
 
@@ -67,17 +67,17 @@ def test_codes_start_only_once_a_code_from_the_app_matches(monkeypatch: pytest.M
     assert _password_step(client).status_code == 303
     _attach_csrf(client, _TEST_PASSPHRASE)
     assert client.get(API).json() == {"on": False, "recovery_left": 0}
-    started = client.post(f"{API}/setup", json={})
+    started = client.post(API, json={})
     assert started.status_code == 200, started.text
     setup = started.json()
     assert setup["uri"].startswith("otpauth://totp/") and setup["qr_svg"].startswith("<svg")
-    assert client.post(f"{API}/confirm", json={"code": "000000"}).status_code == 422
+    assert client.put(API, json={"code": "000000"}).status_code == 422
     assert client.get(API).json()["on"] is False
-    codes = client.post(f"{API}/confirm", json={"code": _code(setup["secret"])}).json()
+    codes = client.put(API, json={"code": _code(setup["secret"])}).json()
     assert len(codes["recovery_codes"]) == 10 == len(set(codes["recovery_codes"]))
     assert client.get(API).json() == {"on": True, "recovery_left": 10}
     # A second app needs codes turned off first.
-    assert client.post(f"{API}/setup", json={}).status_code == 409
+    assert client.post(API, json={}).status_code == 409
 
 
 def test_with_codes_on_the_password_alone_does_not_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,9 +136,9 @@ def test_the_code_step_of_an_unknown_sign_in_starts_again(monkeypatch: pytest.Mo
 
 def test_turning_codes_off_needs_a_code(monkeypatch: pytest.MonkeyPatch) -> None:
     client, _, secret, _ = _with_codes(monkeypatch)
-    assert client.post(f"{API}/off", json={"code": "000000"}).status_code == 422
+    assert client.request("DELETE", API, json={"code": "000000"}).status_code == 422
     assert client.get(API).json()["on"] is True
-    assert client.post(f"{API}/off", json={"code": _code(secret, 1)}).json()["on"] is False
+    assert client.request("DELETE", API, json={"code": _code(secret, 1)}).json()["on"] is False
     assert client.get(API).json() == {"on": False, "recovery_left": 0}
 
 

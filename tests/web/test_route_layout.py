@@ -84,7 +84,7 @@ API_ROOTS = {
     "agent-chats", "agent-groups", "agent-rules", "agents", "api-keys", "archive", "attachments",
     "changes", "comments", "dependencies", "events", "export", "health", "items",
     "links", "media", "messages", "projects", "queries", "record-history",
-    "record-types", "records", "saved-views", "settings", "sources", "tags",
+    "record-types", "records", "saved-views", "settings", "sources", "tags", "webhooks",
 }  # fmt: skip
 UI_ROOTS = {
     "agent-chats", "agent-groups", "agents", "dates", "graph", "items", "map", "nav", "palette",

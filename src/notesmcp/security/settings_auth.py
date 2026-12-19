@@ -109,11 +109,20 @@ def _admin_key_refusal() -> Response | None:
 
 
 class SettingsAuthMiddleware(Middleware):
-    """Session + CSRF gate for every ``/settings/*`` and ``/api/v1/settings/*`` route.
+    """Session + CSRF gate for every ``/settings/*`` and ``/api/v1/settings/*`` route, and for the
+    admin resources that live at their own domain's path: API keys, outbound webhooks and a
+    source's stored credentials.
 
     Everything there except login/logout needs a valid session (or an admin key), and every
     state-changing method also needs a matching CSRF token. Other paths exit at once.
     """
+
+    _GUARDED_PREFIXES: ClassVar[tuple[str, ...]] = (
+        "/settings",
+        f"{API_PREFIX}/settings",
+        f"{API_PREFIX}/api-keys",
+        f"{API_PREFIX}/webhooks/outbound",
+    )
 
     # The owner's name, palette and phone bar are preferences, not admin settings, and any key may
     # end itself: any key with the right scope may use them, like every other API route. A browser
@@ -123,7 +132,7 @@ class SettingsAuthMiddleware(Middleware):
             f"{API_PREFIX}/settings/me",
             f"{API_PREFIX}/settings/appearance",
             f"{API_PREFIX}/settings/phone-tabs",
-            f"{API_PREFIX}/settings/api-keys/current",
+            f"{API_PREFIX}/api-keys/current",
         }
     )
     _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
@@ -131,9 +140,21 @@ class SettingsAuthMiddleware(Middleware):
     )
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
+    # Who is connected is part of the Agents page, read with an admin key like any agents route.
+    _UNGUARDED_PATHS: ClassVar[frozenset[str]] = frozenset({f"{API_PREFIX}/api-keys/connected"})
+
+    @classmethod
+    def guards(cls, path: str) -> bool:
+        """Whether ``path`` is behind this gate (``/sources/{name}/credentials`` included)."""
+        if path in cls._UNGUARDED_PATHS:
+            return False
+        if path.startswith(cls._GUARDED_PREFIXES):
+            return True
+        return path.startswith(f"{API_PREFIX}/sources/") and path.endswith("/credentials")
+
     async def process_request(self, request: Request) -> Response | None:
         path = request.url.path
-        if not path.startswith(("/settings", f"{API_PREFIX}/settings")):
+        if not self.guards(path):
             return None
         if path in self._PREFERENCE_PATHS:
             return await self._csrf_for_cookie(request)

@@ -12,7 +12,7 @@ from notesmcp.security import api_keys as ak
 from tests.web.conftest import client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
-OWN = "/api/v1/settings/api-keys/current"
+OWN = "/api/v1/api-keys/current"
 
 
 def _alive(client: TestClient) -> set[str]:

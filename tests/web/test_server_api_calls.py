@@ -311,9 +311,7 @@ def test_removals_use_delete_and_the_password_a_put() -> None:
     assert one("NM.server.archive.remove(['a', 'b'])") == _req(
         "/archive/purge", None, {"ids": ["a", "b"]}
     )
-    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req(
-        "/settings/api-keys/nmk_x", "DELETE"
-    )
+    assert one("NM.server.settings.revokeApiKey('nmk_x')") == _req("/api-keys/nmk_x", "DELETE")
     assert one("NM.server.settings.revokeSessions()") == _req("/settings/sessions", "DELETE")
     assert one("NM.server.settings.setSignInPassword({ password: 'p' })") == _req(
         "/settings/sign-in-password", "PUT", {"password": "p"}

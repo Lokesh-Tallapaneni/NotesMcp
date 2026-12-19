@@ -150,7 +150,7 @@ def _settings_tab_switch(server: Any) -> dict[str, Any]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
         page.wait_for_timeout(800)
-        page.route("**/api/v1/settings/api-keys?*", handler)
+        page.route("**/api/v1/api-keys?*", handler)
         page.goto(server.base_url + "/settings?tab=keys")
         page.wait_for_timeout(600)
         page.locator("#tab-data").click()

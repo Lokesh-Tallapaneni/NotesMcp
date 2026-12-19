@@ -1,7 +1,8 @@
-"""JSON API behind the v3 Settings page.
+"""JSON API behind the Settings page: preferences, access, sign-in and the database.
 
-Same session + CSRF gate as the old ``/settings/*`` routes (``SettingsAuthMiddleware`` also covers
-``/api/v1/settings/*``), same underlying stores and checks; only the transport is JSON.
+Keys (``api_keys``), outbound webhooks and source credentials live at their own domain's path;
+``SettingsAuthMiddleware`` gates them and ``/api/v1/settings/*`` alike (session or admin key, and a
+CSRF token for a browser's writes).
 """
 
 from __future__ import annotations
@@ -9,25 +10,18 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import ConfigError, PreconditionFailedError, ValidationError
-from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.security.actions import GROUP_LABELS, all_action_names
+from notesmcp.core.errors import ConfigError, PreconditionFailedError
 from notesmcp.security.middleware import resolve_master_key
 from notesmcp.security.settings_store import AppSettings
-from notesmcp.services import api_keys as key_service
 from notesmcp.services import appearance as appearance_service
-from notesmcp.services import connect, connect_phone, two_step
+from notesmcp.services import connect_phone, two_step
 from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
-from notesmcp.services.api_keys import ExistingKey, LabelledKey
-from notesmcp.services.guards import require_source
-from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.services.settings import (
     build_security_settings,
     check_new_password,
@@ -35,32 +29,17 @@ from notesmcp.services.settings import (
     rotate_master_key,
 )
 from notesmcp.web import state as app_state
-from notesmcp.web.api._responses import answer_created, if_match, send_etag
+from notesmcp.web.api._responses import if_match, send_etag
 from notesmcp.web.deps import Agg, Flag, needs_person, needs_scope, read_flag
 from notesmcp.web.schemas import (
-    ApiKeyRowResponse,
-    ApiKeysResponse,
     AppearanceResponse,
-    ConnectAiResponse,
-    ConnectClientResponse,
-    ConnectClientsResponse,
-    ConnectPhoneResponse,
     DatabaseInfoResponse,
-    DisconnectSourceResponse,
-    EnvOverrideResponse,
-    KeptKeyResponse,
-    KeyActionGroupResponse,
-    KeyGroupChoiceResponse,
-    KeyProjectRequest,
-    KeyProjectResponse,
     MasterKeyInfoResponse,
     McpSettingsResponse,
-    MintedKeyResponse,
     MyNameResponse,
     PasswordStateResponse,
     PhoneTabsResponse,
     ReloginResponse,
-    SaveSourceResponse,
     SecuritySettingsResponse,
     SettingsSourceCardResponse,
     SettingsSourcesResponse,
@@ -120,90 +99,6 @@ async def settings_sources(svc: Agg) -> SettingsSourcesResponse:
     )
 
 
-# Another account's token would send what agents write somewhere else, so a person decides.
-@router.post(
-    "/sources/{name}",
-    dependencies=[needs_scope("admin"), needs_person("change a source's sign-in")],
-)
-async def settings_save_source(
-    svc: Agg,
-    name: str,
-    values: Annotated[dict[str, str], Body(embed=True)],
-    clear: Annotated[list[str] | None, Body(None, embed=True)] = None,
-) -> SaveSourceResponse:
-    """Test the credentials against the provider, store them, and rebuild the source.
-
-    A blank value keeps the stored one; an optional field listed in ``clear`` is removed.
-    """
-    schema = _editable_schema(svc, name)
-    to_clear = frozenset(_fields_to_clear(schema, values, clear or []))
-    saved = await source_service.save_credentials(svc, schema, values, to_clear=to_clear)
-    return SaveSourceResponse(
-        ok=True,
-        latency_ms=saved.health.latency_ms,
-        cleared=saved.cleared,
-        warnings=list(saved.health.warnings),
-        env_overrides=[
-            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var)
-            for key in saved.env_overrides
-        ],
-    )
-
-
-@router.delete(
-    "/sources/{name}",
-    dependencies=[needs_scope("admin"), needs_person("disconnect a source")],
-)
-async def settings_disconnect_source(
-    svc: Agg,
-    name: str,
-    purge_items: bool = False,
-) -> DisconnectSourceResponse:
-    """Remove a source's stored credentials; its cached items are kept unless purged."""
-    schema = _editable_schema(svc, name)
-    result = await source_service.disconnect_source(svc, schema, purge_items=purge_items)
-    return DisconnectSourceResponse(
-        ok=True,
-        removed_fields=result.removed_fields,
-        items_purged=result.items_purged,
-        items_kept=result.items_kept,
-        configured=svc.is_configured(name),
-        env_overrides=[
-            EnvOverrideResponse(field=key, env_var=schema.field(key).env_var)
-            for key in result.env_fields
-        ],
-    )
-
-
-def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
-    require_source(svc, name, enabled=True)
-    sources = dict(svc.iter_sources())
-    if svc.credential_store.is_locked:
-        raise ConfigError("Your source credentials are locked: set NOTESMCP_MASTER_KEY.")
-    schema = source_service.credential_schema_for(name, sources[name])
-    if schema is None:
-        raise ValidationError(field="name", reason=f"no credential schema for {name}")
-    return schema
-
-
-def _fields_to_clear(
-    schema: CredentialSchema, values: dict[str, str], clear: list[str]
-) -> set[str]:
-    keys = {f.key for f in schema.fields}
-    for key in clear:
-        # Named as a save names a field: the source's title for an unknown key, else the label.
-        if key not in keys:
-            raise ValidationError(field="clear", reason=f"{schema.title} has no field {key!r}")
-        field = schema.field(key)
-        if field.required:
-            reason = f"{field.label} is required and cannot be cleared"
-            raise ValidationError(field="clear", reason=reason)
-        if (values.get(key) or "").strip():
-            reason = f"{field.label} has a value and is also cleared"
-            raise ValidationError(field="clear", reason=reason)
-    return set(clear)
-
-
 # --- MCP server -------------------------------------------------------------------------------
 
 
@@ -226,176 +121,6 @@ async def settings_mcp(request: Request, svc: Agg) -> McpSettingsResponse:
             }
         },
         stdio_config={"mcpServers": {"notesmcp": {"command": "uv", "args": ["run", "notesmcp"]}}},
-    )
-
-
-@router.get("/connect-ai")
-async def settings_connect_ai_clients(svc: Agg) -> ConnectClientsResponse:
-    """The AI tools the Connect wizard knows, with the no-key text for one on this computer."""
-    local = connect.local_base_url(svc.settings.web_port)
-    return ConnectClientsResponse(
-        clients=[
-            ConnectClientResponse(
-                id=c.id, title=c.title, where=c.where, local_text=connect.snippet(c, local, None)
-            )
-            for c in connect.CLIENTS
-        ],
-        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
-    )
-
-
-@router.post("/connect-ai")
-async def settings_connect_ai(
-    request: Request,
-    svc: Agg,
-    client: Annotated[str, Body(embed=True)],
-    projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
-    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    kind: Annotated[Literal["agent", "person"], Body("agent", embed=True)] = "agent",
-    existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
-    replaces: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ConnectAiResponse:
-    """Create a key for one AI tool, optionally limited to some projects and actions; the setup
-    text carries it, shown once. ``kind="person"`` makes its changes apply directly.
-
-    A tool that already uses a key keeps it and no key is made (``kept``), unless ``existing`` is
-    ``another``, or ``replace`` with the key it replaces as ``replaces``: that key keeps working
-    until the new one is first used.
-    """
-    chosen = connect.client_for(client)
-    if chosen is None:
-        raise ValidationError(field="client", reason="unknown client")
-    if kind == "person" and (projects or action_groups):
-        raise ValidationError(field="kind", reason="limits are for an AI tool's (agent) key")
-    label = connect.label_for(chosen)
-    known = all_action_names(request.app)
-    got = await key_service.key_for_label(
-        svc,
-        label=label,
-        existing=existing,
-        replaces=replaces,
-        make=lambda: key_service.mint(
-            svc,
-            label=label,
-            scope="write",
-            expires_at=None,
-            kind=kind,
-            projects=_project_pairs(projects),
-            action_groups=action_groups,
-            known_actions=known,
-        ),
-    )
-    reply = {"client": chosen.id, "title": chosen.title, "where": chosen.where}
-    if got.minted is None:
-        return ConnectAiResponse(
-            **reply,
-            format=chosen.format,
-            text=None,
-            key_prefix=None,
-            kept=_kept(got),
-            note=(
-                f"{chosen.title} already has a key in use, so no new key was made. Its setup "
-                "text was shown when the key was made. Replace the key to get new setup text; "
-                f"the old key keeps working until {chosen.title} connects with the new one."
-            ),
-        )
-    base = str(request.base_url).rstrip("/")
-    handover = (
-        f" The old key stops working once {chosen.title} connects with this one."
-        if existing == "replace"
-        else ""
-    )
-    return ConnectAiResponse(
-        **reply,
-        format=chosen.format,
-        text=connect.snippet(chosen, base, got.minted.token),
-        key_prefix=got.minted.prefix,
-        kept=None,
-        note=(
-            "Shown once. Its changes apply directly and count as yours."
-            if kind == "person"
-            else "Shown once. Its changes appear in Inbox and Activity for you to Keep or Revert."
-        )
-        + handover,
-    )
-
-
-def _kept(got: LabelledKey) -> KeptKeyResponse | None:
-    key = got.kept
-    if key is None:
-        return None
-    return KeptKeyResponse(
-        prefix=key.prefix,
-        kind=key.kind,
-        created_at=key.created_at,
-        last_used_at=key.last_used_at,
-    )
-
-
-@router.post("/connect-phone", dependencies=[needs_person("make a phone key")])
-async def settings_connect_phone(
-    request: Request,
-    svc: Agg,
-    existing: Annotated[ExistingKey, Body("keep", embed=True)] = "keep",
-    replaces: Annotated[str | None, Body(None, embed=True)] = None,
-    admin: Annotated[Flag, Body(False, embed=True)] = False,
-) -> ConnectPhoneResponse:
-    """Create a person key for the phone app; return its QR code and the address to use.
-
-    ``admin`` makes a key that also runs this server's agents; the app then always locks.
-
-    No key is made when a phone cannot reach the server (it listens on this computer only). A key
-    from an earlier click that was never used is replaced, so clicking again does not pile up keys.
-    A key a phone already uses is kept and no code is shown (``kept``), unless ``existing`` is
-    ``another`` (a second phone), or ``replace`` with the key it replaces as ``replaces``: that
-    phone keeps working until the new code is scanned.
-    """
-    bind_host = request.app.state.settings.web_host
-    candidates = connect_phone.reachable_addresses(bind_host, await connect_phone.local_addresses())
-    base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
-    if not reachable:
-        return ConnectPhoneResponse(
-            reachable=False,
-            address=base,
-            link=None,
-            qr_svg=None,
-            other_addresses=[],
-            key_prefix=None,
-            kept=None,
-            note=(
-                "A phone cannot reach NotesMCP yet: it is open on this computer only. In Settings, "
-                "Access, choose My home network, then try again. No key was created."
-            ),
-        )
-    others = [connect_phone.with_host(base, a) for a in candidates]
-    got = await connect_phone.phone_key(
-        svc, existing, replaces, admin=read_flag(admin, "admin", default=False)
-    )
-    if got.minted is None:
-        return ConnectPhoneResponse(
-            link=None,
-            qr_svg=None,
-            address=base,
-            reachable=True,
-            other_addresses=others,
-            key_prefix=None,
-            kept=_kept(got),
-            note=(
-                "A phone already uses a key, so no new key was made. Connect another phone, or "
-                "replace the key; the phone using it keeps working until the new code is scanned."
-            ),
-        )
-    link = connect_phone.deep_link(base, got.minted.token)
-    return ConnectPhoneResponse(
-        link=link,
-        qr_svg=connect_phone.qr_svg(link),
-        address=base,
-        reachable=True,
-        other_addresses=others,
-        key_prefix=got.minted.prefix,
-        kept=None,
-        note="Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera."
-        + (" The old key stops working once it connects." if existing == "replace" else ""),
     )
 
 
@@ -509,137 +234,6 @@ async def settings_phone_tabs_put(
     return PhoneTabsResponse(**out)
 
 
-# --- API keys ---------------------------------------------------------------------------------
-
-
-@router.get("/api-keys")
-async def settings_keys_list(
-    svc: Agg, limit: int = 100, cursor: str | None = None, include_revoked: bool = False
-) -> ApiKeysResponse:
-    """Keys minted on this server, expired ones included; a key revoked over 30 days ago only
-    with ``include_revoked=true``."""
-    keys = await key_service.list_keys(svc, include_revoked=include_revoked)
-    page = paged_window(
-        keys, cursor, clip_limit(limit), query_fingerprint("api_keys", include_revoked)
-    )
-    limits = await key_service.describe_limits(svc, page.window)
-    return ApiKeysResponse.paged(
-        page,
-        fence_notice=key_service.fence_notice(keys),
-        group_choices=[KeyGroupChoiceResponse(key=k, label=v) for k, v in GROUP_LABELS.items()],
-        items=[
-            ApiKeyRowResponse(
-                prefix=k.prefix,
-                label=k.label,
-                scope=k.scope,
-                kind=k.kind,
-                created_at=k.created_at,
-                last_used_at=k.last_used_at,
-                expires_at=k.expires_at,
-                revoked_at=k.revoked_at,
-                expired=k.is_expired,
-                **_limits_fields(limits[k.prefix]),
-            )
-            for k in page.window
-        ],
-    )
-
-
-@router.post("/api-keys")
-async def settings_keys_mint(
-    request: Request,
-    svc: Agg,
-    label: Annotated[str, Body(embed=True)],
-    scope: Annotated[str, Body(embed=True)] = "write",
-    expires_days: Annotated[int | None, Body(None, embed=True)] = None,
-    kind: Annotated[str, Body(embed=True)] = "agent",
-    projects: Annotated[list[KeyProjectRequest] | None, Body(None, embed=True)] = None,
-    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
-) -> MintedKeyResponse:
-    """Mint a key; the token is returned once and never stored in clear.
-
-    An agent key may be limited to ``projects`` (each read or write; empty means every project)
-    and to ``action_groups`` (Read is always included; null means every action its scope allows).
-    """
-    expires_at = key_service.expiry_after(expires_days, now=svc.clock())
-    minted = await key_service.mint(
-        svc,
-        label=label,
-        scope=scope,
-        expires_at=expires_at,
-        kind=kind,
-        projects=_project_pairs(projects),
-        action_groups=action_groups,
-        known_actions=all_action_names(request.app),
-    )
-    answer_created()
-    return MintedKeyResponse(
-        prefix=minted.prefix, label=minted.label, token=minted.token, kind=kind
-    )
-
-
-@router.patch(
-    "/api-keys/{prefix}/fence",
-    dependencies=[needs_scope("admin"), needs_person("change a key's projects and actions")],
-)
-async def settings_keys_set_fence(
-    request: Request,
-    svc: Agg,
-    prefix: str,
-    projects: Annotated[list[KeyProjectRequest], Body(embed=True)],
-    action_groups: Annotated[list[str] | None, Body(None, embed=True)] = None,
-) -> ApiKeyRowResponse:
-    """Replace an agent key's projects and action groups; its next call uses them."""
-    key = await key_service.set_limits(
-        svc,
-        prefix,
-        projects=_project_pairs(projects),
-        action_groups=action_groups,
-        known_actions=all_action_names(request.app),
-    )
-    limits = (await key_service.describe_limits(svc, [key]))[key.prefix]
-    return ApiKeyRowResponse(
-        prefix=key.prefix,
-        label=key.label,
-        scope=key.scope,
-        kind=key.kind,
-        created_at=key.created_at,
-        last_used_at=key.last_used_at,
-        expires_at=key.expires_at,
-        revoked_at=key.revoked_at,
-        expired=key.is_expired,
-        **_limits_fields(limits),
-    )
-
-
-def _project_pairs(projects: list[KeyProjectRequest] | None) -> list[tuple[str, str]]:
-    return [(p.project_id, p.access) for p in projects or []]
-
-
-def _limits_fields(limits: key_service.KeyLimitsView) -> dict[str, Any]:
-    return {
-        "projects": [KeyProjectResponse(**p) for p in limits["projects"]],
-        "action_groups": None
-        if limits["action_groups"] is None
-        else [KeyActionGroupResponse.model_validate(g) for g in limits["action_groups"]],
-        "reach": limits["reach"],
-    }
-
-
-@router.delete("/api-keys/current", status_code=204)
-async def settings_keys_revoke_own(svc: Agg) -> None:
-    """End the key this call is made with. Any key may end itself; a phone does when signing out."""
-    await key_service.revoke_own(svc)
-
-
-@router.delete("/api-keys/{prefix}", status_code=204)
-async def settings_keys_revoke(svc: Agg, prefix: str) -> None:
-    if not await key_service.revoke(svc, prefix=prefix):
-        from notesmcp.core.errors import NotFoundError
-
-        raise NotFoundError(f"no key with prefix {prefix!r}")
-
-
 # --- sessions ---------------------------------------------------------------------------------
 
 
@@ -697,7 +291,7 @@ async def settings_two_step_state(request: Request, svc: Agg) -> TwoStepStateRes
     return TwoStepStateResponse(on=state.on, recovery_left=state.recovery_left)
 
 
-@router.post("/sign-in-codes/setup", dependencies=[needs_person("set up sign-in codes")])
+@router.post("/sign-in-codes", dependencies=[needs_person("set up sign-in codes")])
 async def settings_two_step_setup(request: Request, svc: Agg) -> TwoStepSetupResponse:
     """A new authenticator secret to scan; sign-in codes start once a code from it is confirmed."""
     account = urlsplit(str(request.base_url)).hostname or "NotesMCP"
@@ -709,7 +303,7 @@ async def settings_two_step_setup(request: Request, svc: Agg) -> TwoStepSetupRes
     )
 
 
-@router.post("/sign-in-codes/confirm", dependencies=[needs_person("turn on sign-in codes")])
+@router.put("/sign-in-codes", dependencies=[needs_person("turn on sign-in codes")])
 async def settings_two_step_confirm(
     request: Request, svc: Agg, code: Annotated[str, Body(embed=True)]
 ) -> TwoStepCodesResponse:
@@ -718,7 +312,7 @@ async def settings_two_step_confirm(
     return TwoStepCodesResponse(recovery_codes=codes)
 
 
-@router.post("/sign-in-codes/off", dependencies=[needs_person("turn off sign-in codes")])
+@router.delete("/sign-in-codes", dependencies=[needs_person("turn off sign-in codes")])
 async def settings_two_step_off(
     request: Request, svc: Agg, code: Annotated[str, Body(embed=True)]
 ) -> TwoStepStateResponse:

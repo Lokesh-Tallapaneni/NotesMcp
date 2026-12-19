@@ -68,19 +68,17 @@ def test_the_old_settings_and_dismiss_routes_are_gone(authed_client: TestClient)
 
 def test_delete_revokes_a_key_and_an_unknown_prefix_is_404(authed_client: TestClient) -> None:
     key = asyncio.run(ak.mint(authed_client.app.state.service.cache, label="k", scope="read"))
-    assert (
-        authed_client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=H).status_code == 204
-    )
-    listed = authed_client.get(f"{API}/settings/api-keys", headers=H).json()["items"]
+    assert authed_client.delete(f"{API}/api-keys/{key.prefix}", headers=H).status_code == 204
+    listed = authed_client.get(f"{API}/api-keys", headers=H).json()["items"]
     assert next(k for k in listed if k["prefix"] == key.prefix)["revoked_at"]
-    assert authed_client.delete(f"{API}/settings/api-keys/nope", headers=H).status_code == 404
+    assert authed_client.delete(f"{API}/api-keys/nope", headers=H).status_code == 404
 
 
 @pytest.mark.parametrize("scope", ["read", "write"])
 def test_revoking_a_key_still_needs_admin(client: TestClient, scope: str) -> None:
     key = asyncio.run(ak.mint(client.app.state.service.cache, label="victim", scope="read"))
     headers = {**H, "Authorization": f"Bearer {_token(client, scope)}"}
-    r = client.delete(f"{API}/settings/api-keys/{key.prefix}", headers=headers)
+    r = client.delete(f"{API}/api-keys/{key.prefix}", headers=headers)
     assert r.status_code == 403
     assert client.delete(f"{API}/settings/sessions", headers=headers).status_code == 403
 

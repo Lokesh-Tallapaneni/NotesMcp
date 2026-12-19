@@ -38,19 +38,17 @@ def test_security_rejects_a_malformed_ip(authed_client: TestClient) -> None:
 
 def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
     minted = authed_client.post(
-        "/api/v1/settings/api-keys", json={"label": "laptop", "scope": "read", "expires_days": 7}
+        "/api/v1/api-keys", json={"label": "laptop", "scope": "read", "expires_days": 7}
     ).json()
     assert minted["token"].startswith("nmcp_")
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = authed_client.get("/api/v1/api-keys").json()["items"]
     assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
     assert "token" not in keys[0]
     assert (
-        authed_client.delete(
-            f"/api/v1/settings/api-keys/{minted['prefix']}", headers=_MARK
-        ).status_code
+        authed_client.delete(f"/api/v1/api-keys/{minted['prefix']}", headers=_MARK).status_code
         == 204
     )
-    assert authed_client.get("/api/v1/settings/api-keys").json()["items"][0]["revoked_at"]
+    assert authed_client.get("/api/v1/api-keys").json()["items"][0]["revoked_at"]
 
 
 @pytest.mark.parametrize(
@@ -64,36 +62,36 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
     ],
 )
 def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -> None:
-    assert authed_client.post("/api/v1/settings/api-keys", json=body).status_code == 422
+    assert authed_client.post("/api/v1/api-keys", json=body).status_code == 422
 
 
 @pytest.mark.parametrize("kind", ["agent", "person"])
 def test_api_key_mint_records_the_kind(authed_client: TestClient, kind: str) -> None:
-    minted = authed_client.post("/api/v1/settings/api-keys", json={"label": "k", "kind": kind})
+    minted = authed_client.post("/api/v1/api-keys", json={"label": "k", "kind": kind})
     assert minted.status_code == 201 and minted.json()["kind"] == kind
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    (key,) = authed_client.get("/api/v1/api-keys").json()["items"]
     assert key["kind"] == kind
 
 
 def test_api_key_kind_defaults_to_agent(authed_client: TestClient) -> None:
-    authed_client.post("/api/v1/settings/api-keys", json={"label": "k"})
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    authed_client.post("/api/v1/api-keys", json={"label": "k"})
+    (key,) = authed_client.get("/api/v1/api-keys").json()["items"]
     assert key["kind"] == "agent"
 
 
 def test_the_json_key_form_mints_a_person_key_and_lists_its_kind(authed_client: TestClient) -> None:
     r = authed_client.post(
-        "/api/v1/settings/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
+        "/api/v1/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
     )
     assert r.status_code == 201
-    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    (key,) = authed_client.get("/api/v1/api-keys").json()["items"]
     assert (key["label"], key["kind"]) == ("my-phone", "person")
 
 
 def test_the_json_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
-    r = authed_client.post("/api/v1/settings/api-keys", json={"label": "x", "kind": "robot"})
+    r = authed_client.post("/api/v1/api-keys", json={"label": "x", "kind": "robot"})
     assert r.status_code in (400, 422)
-    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
+    assert authed_client.get("/api/v1/api-keys").json()["items"] == []
 
 
 def test_the_old_settings_pages_send_you_to_the_settings_shell(authed_client: TestClient) -> None:
@@ -121,7 +119,7 @@ def test_the_old_settings_forms_no_longer_exist(authed_client: TestClient) -> No
 
 
 def test_revoking_an_unknown_key_is_404(authed_client: TestClient) -> None:
-    assert authed_client.delete("/api/v1/settings/api-keys/nope", headers=_MARK).status_code == 404
+    assert authed_client.delete("/api/v1/api-keys/nope", headers=_MARK).status_code == 404
 
 
 def test_master_key_rotation_checks_the_current_key(authed_client_unlocked: TestClient) -> None:
@@ -149,11 +147,12 @@ def test_source_save_refuses_unknown_and_locked(
     authed_client: TestClient, authed_client_unlocked: TestClient
 ) -> None:
     assert (
-        authed_client.post("/api/v1/settings/sources/local", json={"values": {}}).status_code >= 400
+        authed_client.put("/api/v1/sources/local/credentials", json={"values": {}}).status_code
+        >= 400
     )
     assert (
-        authed_client_unlocked.post(
-            "/api/v1/settings/sources/nope", json={"values": {}}
+        authed_client_unlocked.put(
+            "/api/v1/sources/nope/credentials", json={"values": {}}
         ).status_code
         == 404
     )
@@ -166,7 +165,7 @@ def test_source_save_runs_the_provider_check(
         return HealthCheck(healthy=False, latency_ms=3, exc_class="AuthError")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", unhealthy)
-    r = authed_client_unlocked.post("/api/v1/settings/sources/local", json={"values": {}})
+    r = authed_client_unlocked.put("/api/v1/sources/local/credentials", json={"values": {}})
     assert r.status_code == 422 and "AuthError" in r.text
 
 
@@ -236,8 +235,8 @@ def test_saving_a_source_with_a_key_below_admin_is_refused_before_anything_is_tr
 ) -> None:
     calls = _healthy_and_counted(monkeypatch)
     headers = _bearer(authed_client_unlocked, "write")
-    r = authed_client_unlocked.post(
-        "/api/v1/settings/sources/local", json={"values": {}}, headers=headers
+    r = authed_client_unlocked.put(
+        "/api/v1/sources/local/credentials", json={"values": {}}, headers=headers
     )
     assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
     assert calls == [], "the provider must not be called for a key that may not save"
@@ -248,8 +247,8 @@ def test_saving_a_source_with_an_admin_key_still_works(
 ) -> None:
     calls = _healthy_and_counted(monkeypatch)
     headers = _bearer(authed_client_unlocked, "admin")
-    r = authed_client_unlocked.post(
-        "/api/v1/settings/sources/local", json={"values": {}}, headers=headers
+    r = authed_client_unlocked.put(
+        "/api/v1/sources/local/credentials", json={"values": {}}, headers=headers
     )
     assert r.status_code == 200 and calls == ["local"]
 
@@ -274,7 +273,7 @@ def test_an_admin_key_may_use_the_settings_api_without_a_session(client: TestCli
     r = client.get("/api/v1/settings/security", headers=headers, follow_redirects=False)
     assert r.status_code == 200
     minted = client.post(
-        "/api/v1/settings/api-keys",
+        "/api/v1/api-keys",
         json={"label": "phone", "scope": "read"},
         headers=headers,
         follow_redirects=False,
@@ -286,9 +285,7 @@ def test_an_admin_key_may_use_the_settings_api_without_a_session(client: TestCli
 def test_a_key_below_admin_is_refused_the_settings_api_in_json(
     client: TestClient, scope: str
 ) -> None:
-    r = client.get(
-        "/api/v1/settings/api-keys", headers=_bearer(client, scope), follow_redirects=False
-    )
+    r = client.get("/api/v1/api-keys", headers=_bearer(client, scope), follow_redirects=False)
     assert r.status_code == 403
     assert r.json()["code"] == "insufficient_scope"
 
@@ -300,12 +297,12 @@ def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> 
 
     victim = asyncio.run(ak.mint(client.app.state.service.cache, label="old", scope="read"))
     r = client.delete(
-        f"/api/v1/settings/api-keys/{victim.prefix}",
+        f"/api/v1/api-keys/{victim.prefix}",
         headers=_bearer(client, "admin"),
         follow_redirects=False,
     )
     assert r.status_code == 204
-    listed = client.get("/api/v1/settings/api-keys", headers=_bearer(client, "admin")).json()
+    listed = client.get("/api/v1/api-keys", headers=_bearer(client, "admin")).json()
     (row,) = [k for k in listed["items"] if k["prefix"] == victim.prefix]
     assert row["revoked_at"]
 
@@ -318,8 +315,8 @@ def test_a_key_below_admin_may_not_mint_or_revoke(client: TestClient, scope: str
 
     other = asyncio.run(ak.mint(client.app.state.service.cache, label="other", scope="read"))
     headers = _bearer(client, scope)
-    minted = client.post("/api/v1/settings/api-keys", json={"label": "x"}, headers=headers)
-    revoked = client.delete(f"/api/v1/settings/api-keys/{other.prefix}", headers=headers)
+    minted = client.post("/api/v1/api-keys", json={"label": "x"}, headers=headers)
+    revoked = client.delete(f"/api/v1/api-keys/{other.prefix}", headers=headers)
     assert minted.status_code == revoked.status_code == 403
 
 

@@ -69,14 +69,14 @@ def _stored(client: TestClient) -> dict[str, str]:
 
 
 def _connect(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.status_code == 200, r.text
 
 
 def test_an_optional_field_can_be_cleared(client: TestClient) -> None:
     _connect(client)
-    r = client.post(
-        "/api/v1/settings/sources/github", json={"values": {}, "clear": ["webhook_secret"]}
+    r = client.put(
+        "/api/v1/sources/github/credentials", json={"values": {}, "clear": ["webhook_secret"]}
     )
     assert r.status_code == 200 and r.json()["cleared"] == ["webhook_secret"]
     assert "webhook_secret" not in _stored(client)
@@ -85,7 +85,7 @@ def test_an_optional_field_can_be_cleared(client: TestClient) -> None:
 
 def test_a_blank_field_without_clear_keeps_the_stored_value(client: TestClient) -> None:
     _connect(client)
-    r = client.post("/api/v1/settings/sources/github", json={"values": {"webhook_secret": ""}})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": {"webhook_secret": ""}})
     assert r.status_code == 200 and r.json()["cleared"] == []
     assert _stored(client)["webhook_secret"] == "s3cret"
 
@@ -103,7 +103,7 @@ def test_clearing_is_refused_for_bad_fields_and_nothing_changes(
     client: TestClient, values: dict, clear: list[str], reason: str
 ) -> None:
     _connect(client)
-    r = client.post("/api/v1/settings/sources/github", json={"values": values, "clear": clear})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": values, "clear": clear})
     assert r.status_code == 422 and reason in r.text
     assert _stored(client) == _GITHUB
 
@@ -112,13 +112,13 @@ def test_saving_warns_which_fields_an_environment_variable_overrides(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "someone-else")
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.status_code == 200
     assert r.json()["env_overrides"] == [{"field": "login", "env_var": "NOTESMCP_GITHUB_LOGIN"}]
 
 
 def test_saving_without_environment_variables_reports_no_override(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.json()["env_overrides"] == []
 
 
@@ -133,7 +133,7 @@ def test_disconnect_removes_credentials_and_keeps_items_by_default(client: TestC
     _add_github_item(client)
     assert _svc(client).is_configured("github")
 
-    r = client.delete("/api/v1/settings/sources/github", headers=_XRW)
+    r = client.delete("/api/v1/sources/github/credentials", headers=_XRW)
 
     assert r.status_code == 200
     body = r.json()
@@ -147,7 +147,7 @@ def test_disconnect_removes_credentials_and_keeps_items_by_default(client: TestC
 def test_disconnect_can_purge_the_cached_items(client: TestClient) -> None:
     _connect(client)
     _add_github_item(client)
-    r = client.delete("/api/v1/settings/sources/github?purge_items=true", headers=_XRW)
+    r = client.delete("/api/v1/sources/github/credentials?purge_items=true", headers=_XRW)
     assert (r.json()["items_purged"], r.json()["items_kept"]) == (1, 0)
     assert asyncio.run(_svc(client).cache.count_items(source="github")) == 0
 
@@ -158,18 +158,18 @@ def test_disconnect_reports_a_source_still_configured_from_the_environment(
     _connect(client)
     for var, value in zip(_ENV_VARS[:3], ("t", "me", "me"), strict=True):
         monkeypatch.setenv(var, value)
-    body = client.delete("/api/v1/settings/sources/github", headers=_XRW).json()
+    body = client.delete("/api/v1/sources/github/credentials", headers=_XRW).json()
     assert body["configured"] is True
     assert [o["field"] for o in body["env_overrides"]] == ["token", "login", "owners"]
 
 
 def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
-    r = client.delete("/api/v1/settings/sources/nope", headers=_XRW)
+    r = client.delete("/api/v1/sources/nope/credentials", headers=_XRW)
     assert r.status_code == 404 and r.json()["code"] == "unknown_source"
 
 
 def test_saving_refuses_an_unknown_source(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/nope", json={"values": {}}, headers=_XRW)
+    r = client.put("/api/v1/sources/nope/credentials", json={"values": {}}, headers=_XRW)
     assert r.status_code == 404 and r.json()["code"] == "unknown_source"
 
 
@@ -179,7 +179,7 @@ def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
     _connect(client)
     minted = asyncio.run(ak.mint(_svc(client).cache, label="w", scope="write", kind="person"))
     r = client.delete(
-        "/api/v1/settings/sources/github",
+        "/api/v1/sources/github/credentials",
         headers={"Authorization": f"Bearer {minted.token}"},
     )
     assert r.status_code == 403
@@ -192,7 +192,7 @@ def test_disconnect_needs_more_than_a_read_key(client: TestClient) -> None:
     _connect(client)
     minted = asyncio.run(ak.mint(_svc(client).cache, label="r", scope="read", kind="person"))
     r = client.delete(
-        "/api/v1/settings/sources/github",
+        "/api/v1/sources/github/credentials",
         headers={"Authorization": f"Bearer {minted.token}"},
     )
     assert r.status_code == 403
@@ -203,7 +203,7 @@ def test_disconnect_purge_is_a_query_parameter_not_a_body_field(client: TestClie
     _connect(client)
     _add_github_item(client)
     r = client.request(
-        "DELETE", "/api/v1/settings/sources/github", json={"purge_items": True}, headers=_XRW
+        "DELETE", "/api/v1/sources/github/credentials", json={"purge_items": True}, headers=_XRW
     )
     assert r.status_code == 200
     assert (r.json()["items_purged"], r.json()["items_kept"]) == (0, 1)
@@ -221,7 +221,7 @@ def test_saving_returns_the_providers_connect_warnings(
         return HealthCheck(healthy=True, latency_ms=1, exc_class=None, warnings=("no Due column",))
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", warns)
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.json()["warnings"] == ["no Due column"]
 
 
@@ -240,7 +240,7 @@ def test_a_source_status_warning_reaches_the_cards_and_status(
 
 
 def test_without_warnings_the_lists_are_empty(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": _GITHUB})
     assert r.json()["warnings"] == []
     cards = client.get("/api/v1/sources").json()["items"]
     assert all(c["warnings"] == [] for c in cards)
@@ -256,8 +256,8 @@ def test_a_missing_required_field_is_named_before_the_provider_is_asked(
         return HealthCheck(healthy=False, latency_ms=1, exc_class="AuthError")
 
     monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", record)
-    r = client.post(
-        "/api/v1/settings/sources/github", json={"values": {"token": "ghp_x", "owners": "me"}}
+    r = client.put(
+        "/api/v1/sources/github/credentials", json={"values": {"token": "ghp_x", "owners": "me"}}
     )
     assert r.status_code == 422, r.text
     assert "GitHub username is required" in r.json()["message"]
@@ -265,7 +265,7 @@ def test_a_missing_required_field_is_named_before_the_provider_is_asked(
 
 
 def test_an_unknown_field_is_refused_and_nothing_is_stored(client: TestClient) -> None:
-    r = client.post("/api/v1/settings/sources/github", json={"values": {**_GITHUB, "nope": "x"}})
+    r = client.put("/api/v1/sources/github/credentials", json={"values": {**_GITHUB, "nope": "x"}})
     assert r.status_code == 422, r.text
     assert "nope" in r.json()["message"]
     assert _stored(client) == {}
@@ -275,7 +275,7 @@ def test_every_route_words_an_unknown_source_the_same_way(client: TestClient) ->
     # Sync, read and credentials share one guard, so the message lists the real sources.
     answers = [
         client.post("/api/v1/sources/sync", json={"source": "nope"}, headers=_XRW),
-        client.delete("/api/v1/settings/sources/nope", headers=_XRW),
+        client.delete("/api/v1/sources/nope/credentials", headers=_XRW),
     ]
     for r in answers:
         assert r.status_code == 404 and r.json()["code"] == "unknown_source", r.text[:200]

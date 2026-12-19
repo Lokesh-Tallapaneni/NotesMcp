@@ -325,9 +325,12 @@ class CatalogEditorTest {
         val keep = CatalogAction.DisconnectSource("github", "GitHub", purge = false)
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(keep.copy(purge = true)))
-        assertEquals("DELETE /api/v1/settings/sources/github", server.takeRequest().let { "${it.method} ${it.path}" })
         assertEquals(
-            "DELETE /api/v1/settings/sources/github?purge_items=true",
+            "DELETE /api/v1/sources/github/credentials",
+            server.takeRequest().let { "${it.method} ${it.path}" }
+        )
+        assertEquals(
+            "DELETE /api/v1/sources/github/credentials?purge_items=true",
             server.takeRequest().let { "${it.method} ${it.path}" }
         )
     }

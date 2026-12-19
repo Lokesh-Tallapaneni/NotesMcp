@@ -35,7 +35,7 @@ def _addresses(found: list[str]) -> Callable[[], Awaitable[list[str]]]:
 
 
 def _unused_phone_keys(client: TestClient) -> list[dict[str, object]]:
-    keys = client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = client.get("/api/v1/api-keys").json()["items"]
     return [
         k
         for k in keys

@@ -344,7 +344,7 @@ class NotesApi(private val client: ApiClient) {
     suspend fun syncAllSources(): AppResult<Unit> = sync(SyncRequestDto()).map { }
 
     suspend fun disconnectSource(name: String, purge: Boolean): AppResult<DisconnectSourceDto> = client.delete(
-        Endpoints.settingsSource(name),
+        Endpoints.sourceCredentials(name),
         if (purge) listOf("purge_items" to "true") else emptyList(),
         DisconnectSourceDto.serializer()
     )

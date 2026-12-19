@@ -20,7 +20,7 @@ from notesmcp.web.schemas import (
     WebhookTestResponse,
 )
 
-router = APIRouter(prefix="/settings/webhooks", tags=["settings"])
+router = APIRouter(prefix="/webhooks/outbound", tags=["webhooks"])
 
 
 def _webhook(view: WebhookView) -> WebhookResponse:

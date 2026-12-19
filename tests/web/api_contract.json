@@ -14,6 +14,18 @@
    "body": [],
    "response": []
   },
+  "DELETE /api/v1/api-keys/current": {
+   "params": [],
+   "body": [],
+   "response": []
+  },
+  "DELETE /api/v1/api-keys/{prefix}": {
+   "params": [
+    "path:prefix*"
+   ],
+   "body": [],
+   "response": []
+  },
   "DELETE /api/v1/archive": {
    "params": [
     "query:confirm"
@@ -95,24 +107,22 @@
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/settings/api-keys/current": {
-   "params": [],
-   "body": [],
-   "response": []
-  },
-  "DELETE /api/v1/settings/api-keys/{prefix}": {
-   "params": [
-    "path:prefix*"
-   ],
-   "body": [],
-   "response": []
-  },
   "DELETE /api/v1/settings/sessions": {
    "params": [],
    "body": [],
    "response": []
   },
-  "DELETE /api/v1/settings/sources/{name}": {
+  "DELETE /api/v1/settings/sign-in-codes": {
+   "params": [],
+   "body": [
+    "code*"
+   ],
+   "response": [
+    "on",
+    "recovery_left"
+   ]
+  },
+  "DELETE /api/v1/sources/{name}/credentials": {
    "params": [
     "path:name*",
     "query:purge_items"
@@ -127,13 +137,6 @@
     "removed_fields"
    ]
   },
-  "DELETE /api/v1/settings/webhooks/{webhook_id}": {
-   "params": [
-    "path:webhook_id*"
-   ],
-   "body": [],
-   "response": []
-  },
   "DELETE /api/v1/tags/{tag_id}": {
    "params": [
     "path:tag_id*"
@@ -142,6 +145,13 @@
    "response": [
     "change_id"
    ]
+  },
+  "DELETE /api/v1/webhooks/outbound/{webhook_id}": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": []
   },
   "GET /": {
    "params": [],
@@ -621,6 +631,30 @@
     "switches_live",
     "workdir",
     "working_since"
+   ]
+  },
+  "GET /api/v1/api-keys": {
+   "params": [
+    "query:cursor",
+    "query:include_revoked",
+    "query:limit"
+   ],
+   "body": [],
+   "response": [
+    "fence_notice",
+    "group_choices",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/api-keys/ai": {
+   "params": [],
+   "body": [],
+   "response": [
+    "clients",
+    "group_choices"
    ]
   },
   "GET /api/v1/api-keys/connected": {
@@ -1158,35 +1192,11 @@
     "total"
    ]
   },
-  "GET /api/v1/settings/api-keys": {
-   "params": [
-    "query:cursor",
-    "query:include_revoked",
-    "query:limit"
-   ],
-   "body": [],
-   "response": [
-    "fence_notice",
-    "group_choices",
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/settings/appearance": {
    "params": [],
    "body": [],
    "response": [
     "palette"
-   ]
-  },
-  "GET /api/v1/settings/connect-ai": {
-   "params": [],
-   "body": [],
-   "response": [
-    "clients",
-    "group_choices"
    ]
   },
   "GET /api/v1/settings/database": {
@@ -1297,30 +1307,6 @@
     "version"
    ]
   },
-  "GET /api/v1/settings/webhooks": {
-   "params": [],
-   "body": [],
-   "response": [
-    "allow_private",
-    "events",
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
-  "GET /api/v1/settings/webhooks/{webhook_id}/attempts": {
-   "params": [
-    "path:webhook_id*"
-   ],
-   "body": [],
-   "response": [
-    "items",
-    "limit",
-    "next_cursor",
-    "total"
-   ]
-  },
   "GET /api/v1/sources": {
    "params": [],
    "body": [],
@@ -1374,6 +1360,30 @@
     "query:cursor",
     "query:limit",
     "query:q"
+   ],
+   "body": [],
+   "response": [
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/webhooks/outbound": {
+   "params": [],
+   "body": [],
+   "response": [
+    "allow_private",
+    "events",
+    "items",
+    "limit",
+    "next_cursor",
+    "total"
+   ]
+  },
+  "GET /api/v1/webhooks/outbound/{webhook_id}/attempts": {
+   "params": [
+    "path:webhook_id*"
    ],
    "body": [],
    "response": [
@@ -1719,6 +1729,29 @@
     "working_since"
    ]
   },
+  "PATCH /api/v1/api-keys/{prefix}/fence": {
+   "params": [
+    "path:prefix*"
+   ],
+   "body": [
+    "action_groups",
+    "projects*"
+   ],
+   "response": [
+    "action_groups",
+    "created_at",
+    "expired",
+    "expires_at",
+    "kind",
+    "label",
+    "last_used_at",
+    "prefix",
+    "projects",
+    "reach",
+    "revoked_at",
+    "scope"
+   ]
+  },
   "PATCH /api/v1/items/{item_id}": {
    "params": [
     "path:item_id*"
@@ -1875,30 +1908,21 @@
     "state"
    ]
   },
-  "PATCH /api/v1/settings/api-keys/{prefix}/fence": {
+  "PATCH /api/v1/tags/{tag_id}": {
    "params": [
-    "path:prefix*"
+    "path:tag_id*"
    ],
    "body": [
-    "action_groups",
-    "projects*"
+    "name*"
    ],
    "response": [
-    "action_groups",
-    "created_at",
-    "expired",
-    "expires_at",
-    "kind",
-    "label",
-    "last_used_at",
-    "prefix",
-    "projects",
-    "reach",
-    "revoked_at",
-    "scope"
+    "change_id",
+    "id",
+    "item_count",
+    "name"
    ]
   },
-  "PATCH /api/v1/settings/webhooks/{webhook_id}": {
+  "PATCH /api/v1/webhooks/outbound/{webhook_id}": {
    "params": [
     "path:webhook_id*"
    ],
@@ -1923,18 +1947,23 @@
     "url"
    ]
   },
-  "PATCH /api/v1/tags/{tag_id}": {
-   "params": [
-    "path:tag_id*"
-   ],
+  "POST /api/ui/records/board": {
+   "params": [],
    "body": [
-    "name*"
+    "field*",
+    "fields",
+    "filters",
+    "include_archived",
+    "order",
+    "order_by",
+    "per_column",
+    "project_id*",
+    "q",
+    "type_name*"
    ],
    "response": [
-    "change_id",
-    "id",
-    "item_count",
-    "name"
+    "columns",
+    "field"
    ]
   },
   "POST /api/v1/agent-chats/messages/approve": {
@@ -2266,6 +2295,62 @@
     "switches_live",
     "workdir",
     "working_since"
+   ]
+  },
+  "POST /api/v1/api-keys": {
+   "params": [],
+   "body": [
+    "action_groups",
+    "expires_days",
+    "kind",
+    "label*",
+    "projects",
+    "scope"
+   ],
+   "response": [
+    "kind",
+    "label",
+    "prefix",
+    "token"
+   ]
+  },
+  "POST /api/v1/api-keys/ai": {
+   "params": [],
+   "body": [
+    "action_groups",
+    "client*",
+    "existing",
+    "kind",
+    "projects",
+    "replaces"
+   ],
+   "response": [
+    "client",
+    "format",
+    "kept",
+    "key_prefix",
+    "note",
+    "text",
+    "title",
+    "where"
+   ]
+  },
+  "POST /api/v1/api-keys/phone": {
+   "params": [],
+   "body": [
+    "admin",
+    "existing",
+    "replaces"
+   ],
+   "response": [
+    "address",
+    "kept",
+    "key_prefix",
+    "link",
+    "note",
+    "other_addresses",
+    "qr_svg",
+    "reachable"
    ]
   },
   "POST /api/v1/archive/purge": {
@@ -2908,62 +2993,6 @@
     "state"
    ]
   },
-  "POST /api/v1/settings/api-keys": {
-   "params": [],
-   "body": [
-    "action_groups",
-    "expires_days",
-    "kind",
-    "label*",
-    "projects",
-    "scope"
-   ],
-   "response": [
-    "kind",
-    "label",
-    "prefix",
-    "token"
-   ]
-  },
-  "POST /api/v1/settings/connect-ai": {
-   "params": [],
-   "body": [
-    "action_groups",
-    "client*",
-    "existing",
-    "kind",
-    "projects",
-    "replaces"
-   ],
-   "response": [
-    "client",
-    "format",
-    "kept",
-    "key_prefix",
-    "note",
-    "text",
-    "title",
-    "where"
-   ]
-  },
-  "POST /api/v1/settings/connect-phone": {
-   "params": [],
-   "body": [
-    "admin",
-    "existing",
-    "replaces"
-   ],
-   "response": [
-    "address",
-    "kept",
-    "key_prefix",
-    "link",
-    "note",
-    "other_addresses",
-    "qr_svg",
-    "reachable"
-   ]
-  },
   "POST /api/v1/settings/master-key": {
    "params": [],
    "body": [
@@ -2981,48 +3010,13 @@
    "body": [],
    "response": []
   },
-  "POST /api/v1/settings/sign-in-codes/confirm": {
-   "params": [],
-   "body": [
-    "code*"
-   ],
-   "response": [
-    "recovery_codes"
-   ]
-  },
-  "POST /api/v1/settings/sign-in-codes/off": {
-   "params": [],
-   "body": [
-    "code*"
-   ],
-   "response": [
-    "on",
-    "recovery_left"
-   ]
-  },
-  "POST /api/v1/settings/sign-in-codes/setup": {
+  "POST /api/v1/settings/sign-in-codes": {
    "params": [],
    "body": [],
    "response": [
     "qr_svg",
     "secret",
     "uri"
-   ]
-  },
-  "POST /api/v1/settings/sources/{name}": {
-   "params": [
-    "path:name*"
-   ],
-   "body": [
-    "clear",
-    "values*"
-   ],
-   "response": [
-    "cleared",
-    "env_overrides",
-    "latency_ms",
-    "ok",
-    "warnings"
    ]
   },
   "POST /api/v1/settings/uninstall": {
@@ -3052,41 +3046,6 @@
    "params": [],
    "body": [],
    "response": []
-  },
-  "POST /api/v1/settings/webhooks": {
-   "params": [],
-   "body": [
-    "events*",
-    "project_id",
-    "url*"
-   ],
-   "response": [
-    "secret",
-    "webhook"
-   ]
-  },
-  "POST /api/v1/settings/webhooks/{webhook_id}/secret": {
-   "params": [
-    "path:webhook_id*"
-   ],
-   "body": [],
-   "response": [
-    "secret",
-    "webhook"
-   ]
-  },
-  "POST /api/v1/settings/webhooks/{webhook_id}/test": {
-   "params": [
-    "path:webhook_id*"
-   ],
-   "body": [],
-   "response": [
-    "duration_ms",
-    "failure",
-    "ok",
-    "response_excerpt",
-    "status_code"
-   ]
   },
   "POST /api/v1/sources/sync": {
    "params": [],
@@ -3121,6 +3080,41 @@
     "id",
     "item_count",
     "name"
+   ]
+  },
+  "POST /api/v1/webhooks/outbound": {
+   "params": [],
+   "body": [
+    "events*",
+    "project_id",
+    "url*"
+   ],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/webhooks/outbound/{webhook_id}/secret": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "secret",
+    "webhook"
+   ]
+  },
+  "POST /api/v1/webhooks/outbound/{webhook_id}/test": {
+   "params": [
+    "path:webhook_id*"
+   ],
+   "body": [],
+   "response": [
+    "duration_ms",
+    "failure",
+    "ok",
+    "response_excerpt",
+    "status_code"
    ]
   },
   "POST /desktop/quit": {
@@ -3267,6 +3261,15 @@
     "trust_proxy_headers"
    ]
   },
+  "PUT /api/v1/settings/sign-in-codes": {
+   "params": [],
+   "body": [
+    "code*"
+   ],
+   "response": [
+    "recovery_codes"
+   ]
+  },
   "PUT /api/v1/settings/sign-in-password": {
    "params": [],
    "body": [
@@ -3286,6 +3289,22 @@
    ],
    "response": [
     "enabled"
+   ]
+  },
+  "PUT /api/v1/sources/{name}/credentials": {
+   "params": [
+    "path:name*"
+   ],
+   "body": [
+    "clear",
+    "values*"
+   ],
+   "response": [
+    "cleared",
+    "env_overrides",
+    "latency_ms",
+    "ok",
+    "warnings"
    ]
   }
  },

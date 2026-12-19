@@ -99,5 +99,5 @@ def test_the_sources_settings_page_still_loads_and_shows_the_fields_as_unset(
     github = next(c for c in listed.json()["items"] if c["name"] == "github")
     assert {f["state"] for f in github["fields"]} == {"unset"}
 
-    saved = client.post("/api/v1/settings/sources/github", json={"values": {}}, headers=headers)
+    saved = client.put("/api/v1/sources/github/credentials", json={"values": {}}, headers=headers)
     assert saved.status_code < 500

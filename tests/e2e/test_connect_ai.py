@@ -161,7 +161,7 @@ def _limited(server: Server) -> dict[str, Any]:
         out_box = page.locator("[data-ai-out]")
         expect(out_box).to_contain_text("Bearer nmcp_")
         out["said"] = out_box.inner_text()
-        keys = page.request.get(f"{server.base_url}/api/v1/settings/api-keys", headers=hdr)
+        keys = page.request.get(f"{server.base_url}/api/v1/api-keys", headers=hdr)
         cursor = next(k for k in keys.json()["items"] if k["label"].startswith("Cursor"))
         out["projects"] = [(p["project_id"], p["access"]) for p in cursor["projects"]]
         out["ops"] = ops

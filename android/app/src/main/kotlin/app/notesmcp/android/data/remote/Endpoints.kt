@@ -30,8 +30,8 @@ internal object Endpoints {
     const val ME = "$API/settings/me"
     const val SETTINGS_APPEARANCE = "$API/settings/appearance"
     const val SETTINGS_PHONE_TABS = "$API/settings/phone-tabs"
-    const val SETTINGS_OWN_KEY = "$API/settings/api-keys/current"
-    const val SETTINGS_KEYS = "$API/settings/api-keys"
+    const val API_KEYS = "$API/api-keys"
+    const val OWN_KEY = "$API_KEYS/current"
     const val LINKS = "$API/links"
     const val COMMENTS = "$API/comments"
     const val DEPENDENCIES = "$API/dependencies"
@@ -42,7 +42,7 @@ internal object Endpoints {
     const val SEARCH_ITEMS = "$API/queries/search"
     const val STATS = "$API/queries/stats"
 
-    const val AGENT_CONNECTED_KEYS = "$API/api-keys/connected"
+    const val AGENT_CONNECTED_KEYS = "$API_KEYS/connected"
     const val AGENT_WHOAMI = "$API/messages/peers/me"
     const val AGENT_RULES = "$API/agent-rules"
     const val AGENT_SESSIONS = "$API/agents"
@@ -80,9 +80,9 @@ internal object Endpoints {
 
     fun agentChat(chatId: String) = "$AGENT_CHATS/$chatId"
 
-    fun settingsSource(name: String) = "$API/settings/sources/$name"
+    fun sourceCredentials(name: String) = "$API/sources/$name/credentials"
 
-    fun settingsKey(prefix: String) = "$SETTINGS_KEYS/$prefix"
+    fun apiKey(prefix: String) = "$API_KEYS/$prefix"
 
     fun agentSessionConversations(id: String) = "$AGENT_SESSIONS/$id/conversations"
 

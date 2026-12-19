@@ -49,7 +49,7 @@ async def _sign_in(client: httpx.AsyncClient) -> dict[str, str]:
 async def _mint(client: httpx.AsyncClient, owner: dict[str, str], label: str) -> str:
     """Mint an agent key as the owner; returns the full bearer token (shown only once)."""
     r = await client.post(
-        f"{BASE_URL}/api/v1/settings/api-keys",
+        f"{BASE_URL}/api/v1/api-keys",
         json={"label": label, "scope": "write", "kind": "agent"},
         headers=owner,
     )

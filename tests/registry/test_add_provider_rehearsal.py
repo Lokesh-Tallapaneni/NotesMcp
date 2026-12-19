@@ -149,8 +149,8 @@ async def app(clean_env: Path) -> AsyncIterator[tuple[AggregatorService, AsyncTe
 
 async def _connect(http: AsyncTestClient) -> None:
     with acme_api() as api:
-        saved = await http.post(
-            "/api/v1/settings/sources/acme",
+        saved = await http.put(
+            "/api/v1/sources/acme/credentials",
             json={"values": {"token": "tok", "user": _USER, "webhook_secret": "hush"}},
         )
         assert saved.status_code == 200, saved.text
@@ -177,8 +177,8 @@ async def test_the_sources_card_shows_the_spec_fields_and_saving_connects(
     ]
     with respx.mock(base_url=BASE_URL, assert_all_called=False) as api:
         api.get("/v1/me").respond(401)
-        refused = await http.post(
-            "/api/v1/settings/sources/acme", json={"values": {"token": "bad", "user": _USER}}
+        refused = await http.put(
+            "/api/v1/sources/acme/credentials", json={"values": {"token": "bad", "user": _USER}}
         )
     assert refused.status_code >= 400
     assert not svc.is_configured("acme")

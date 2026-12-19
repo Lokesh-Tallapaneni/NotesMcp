@@ -14,7 +14,7 @@ from notesmcp.services.api_keys import FENCE_NOTICE, fence_notice
 from tests.web.conftest import authed_client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
-P = "/api/v1/settings/api-keys"
+P = "/api/v1/api-keys"
 
 
 def _project(client: TestClient, name: str, parent: str | None = None) -> str:

@@ -20,8 +20,8 @@ PAGE = {"items", "next_cursor", "limit", "total"}
 # One bounded page: the answer has the page fields but takes no cursor.
 CAPPED = {
     "/api/v1/saved-views",
-    "/api/v1/settings/webhooks",
-    "/api/v1/settings/webhooks/{webhook_id}/attempts",
+    "/api/v1/webhooks/outbound",
+    "/api/v1/webhooks/outbound/{webhook_id}/attempts",
     "/api/v1/projects/{project_id}/people",
     "/api/v1/agents",
     "/api/v1/agents/runtimes",

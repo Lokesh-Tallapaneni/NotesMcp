@@ -9,7 +9,7 @@ from veloce import TestClient
 
 from notesmcp.services import connect
 
-API = "/api/v1/settings/connect-ai"
+API = "/api/v1/api-keys/ai"
 URL = "https://notes.example.com"
 
 
@@ -108,7 +108,7 @@ def test_s03_choosing_a_client_makes_an_agent_key_and_puts_it_in_the_text(
     assert r.status_code == 200
     body = r.json()
     assert body["title"] == "Claude Code" and body["format"] == "shell"
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = authed_client.get("/api/v1/api-keys").json()["items"]
     (key,) = keys
     assert (key["kind"], key["scope"]) == ("agent", "write") and key["prefix"] == body["key_prefix"]
     assert "Claude Code" in key["label"]
@@ -131,7 +131,7 @@ def test_s03_the_key_in_the_text_really_opens_the_api(authed_client: TestClient)
 def test_s04_an_unknown_client_is_refused_and_makes_no_key(authed_client: TestClient) -> None:
     r = authed_client.post(API, json={"client": "emacs"})
     assert r.status_code == 422 and "client" in r.text
-    assert authed_client.get("/api/v1/settings/api-keys").json()["items"] == []
+    assert authed_client.get("/api/v1/api-keys").json()["items"] == []
 
 
 def test_s05_it_needs_a_session(client: TestClient) -> None:
@@ -155,7 +155,7 @@ def test_the_wizard_lists_the_no_key_text_for_this_computer(authed_client: TestC
 
 def test_apply_directly_makes_a_person_key(authed_client: TestClient) -> None:
     body = authed_client.post(API, json={"client": "cursor", "kind": "person"}).json()
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["items"]
+    keys = authed_client.get("/api/v1/api-keys").json()["items"]
     made = next(k for k in keys if k["prefix"] == body["key_prefix"])
     assert made["kind"] == "person" and made["scope"] == "write"
     assert "apply directly" in body["note"]
@@ -172,5 +172,5 @@ def test_s02_the_list_carries_the_action_groups_a_tool_key_may_be_limited_to(
     authed_client: TestClient,
 ) -> None:
     groups = authed_client.get(API).json()["group_choices"]
-    keys = authed_client.get("/api/v1/settings/api-keys").json()["group_choices"]
+    keys = authed_client.get("/api/v1/api-keys").json()["group_choices"]
     assert groups == keys and groups[0]["key"] == "read"

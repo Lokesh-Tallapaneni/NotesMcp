@@ -55,7 +55,7 @@ def _live_keys(server: Server) -> dict[str, object]:
     out: dict[str, object] = {}
     mint = """async (label) => {
       const csrf = document.querySelector('meta[name="csrf"]').content;
-      const r = await fetch('/api/v1/settings/api-keys', { method: 'POST',
+      const r = await fetch('/api/v1/api-keys', { method: 'POST',
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf,
                    'X-Requested-With': 'NotesMCP' },
         body: JSON.stringify({ label, scope: 'read', expires_days: null }) });
@@ -115,7 +115,7 @@ def _kind_selector(server: Server) -> dict[str, object]:
         row.wait_for()
         out["row_kind"] = row.locator("td").nth(2).inner_text()
         out["api_kind"] = page.evaluate(
-            "fetch('/api/v1/settings/api-keys').then(r => r.json())"
+            "fetch('/api/v1/api-keys').then(r => r.json())"
             ".then(d => d.items.find(k => k.label === 'my-phone').kind)"
         )
         browser.close()
