@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** an Android item synced from another service shows "Open in GitHub" (the source's name), which opens its page in the browser, as the web does, instead of the address as plain text; only http and https addresses open.
 - **Fixed:** on Android, Back while editing an item's title or notes asks "Discard your changes?" (Keep editing or Discard) once the text was changed, instead of dropping the edit; with nothing changed Back still just closes the field, and Cancel stays immediate.
 - **Fixed:** closing quick add without saving (a tap outside or Back on Android; Esc or Cancel on the web's New item dialog) keeps what was typed for the next open instead of throwing it away; a save or an empty close still starts the next one fresh.
 - **Added:** Android's Change due date sheet has "Choose on calendar…", the phone's own date picker opened on today (the server's day), so a date no longer has to be typed; typing a date still works.

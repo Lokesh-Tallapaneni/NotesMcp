@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +62,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.isWebLink
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.titleStyle
 import app.notesmcp.android.ui.common.toItemStatus
@@ -71,10 +73,12 @@ import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.ItemRef
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.LocalSources
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SourceTag
 import app.notesmcp.android.ui.designsystem.components.showsSourceTag
+import app.notesmcp.android.ui.designsystem.components.sourceName
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -415,7 +419,25 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
         detail.repeatLabel?.let { FieldRow(stringResource(R.string.repeat_title), it) }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
         FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
-        if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
+        SourceLink(detail)
+    }
+}
+
+/** "Open in GitHub", as on the web: a synced item is changed in its source, so the page links there. */
+@Composable
+private fun SourceLink(detail: ItemDetail) {
+    val url = detail.externalUrl
+    if (isWebLink(url)) {
+        val browser = LocalUriHandler.current
+        AppButton(
+            stringResource(R.string.item_open_in_source, sourceName(detail.source, LocalSources.current)),
+            { browser.openUri(url) },
+            Modifier.padding(horizontal = Spacing.sm),
+            style = ButtonStyle.LINK,
+            iconRes = R.drawable.ic_open_with
+        )
+    } else if (url.isNotBlank()) {
+        FieldRow(stringResource(R.string.item_external), url)
     }
 }
 

@@ -62,6 +62,11 @@ private val SAFE_LINK = Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CA
  */
 fun isSafeLink(url: String): Boolean = SAFE_LINK.containsMatchIn(url)
 
+private val WEB_LINK = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
+
+/** An item's link to its source page opens in the browser only when it is a plain web address (as NM.safeUrl). */
+fun isWebLink(url: String): Boolean = WEB_LINK.matches(url)
+
 @Composable
 private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors

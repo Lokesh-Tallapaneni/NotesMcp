@@ -281,6 +281,7 @@
     <string name="item_created">Created</string>
     <string name="item_updated">Updated</string>
     <string name="item_external">Link</string>
+    <string name="item_open_in_source">Open in %1$s</string>
     <string name="link_copied">Link copied</string>
     <string name="action_copy">Copy</string>
     <string name="code_copy">Copy code</string>

@@ -140,6 +140,13 @@ class ItemInlineEditTest {
     }
 
     @Test
+    fun aSyncedItemLinksToItsSourcePageInsteadOfShowingTheAddress() {
+        show(task.copy(source = "github", externalUrl = "https://github.com/o/r/issues/42"))
+        rule.onNodeWithText("Open in github").assertIsDisplayed()
+        rule.onAllNodesWithText("https://github.com/o/r/issues/42").assertCountEquals(0)
+    }
+
+    @Test
     fun backLeavesUnchangedNotesWithoutAsking() {
         show()
         rule.onNodeWithText("Bank transfer").performClick()
