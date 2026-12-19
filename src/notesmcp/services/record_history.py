@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -17,8 +18,9 @@ from notesmcp.services.pagination import (
     Page,
     PageFields,
     clip_limit,
-    paged_window,
+    keyset_page,
     query_fingerprint,
+    read_after_id,
     read_record_cursor,
     record_cursor,
 )
@@ -40,9 +42,13 @@ async def list_versions(
     """Saved versions of a type, newest first, each with its one-sentence summary."""
     size = clip_limit(limit, MAX_PAGE)
     handle = await require_type(agg, project_id, type_name)
-    versions = await agg.cache.records.list_type_versions(handle.row["id"])
-    query = query_fingerprint("record_versions", handle.row["id"])
-    return paged_window(versions, cursor, size, query)
+    type_id = handle.row["id"]
+    query = query_fingerprint("record_versions", type_id)
+    versions = await agg.cache.records.list_type_versions(
+        type_id, before=read_after_id(cursor, query), limit=size + 1
+    )
+    page = keyset_page(versions, size, query, lambda v: int(v["version"]))
+    return replace(page, total=await agg.cache.records.count_type_versions(type_id))
 
 
 class RecordViolations(PageFields):

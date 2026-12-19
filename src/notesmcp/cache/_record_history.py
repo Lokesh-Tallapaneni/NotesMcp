@@ -74,16 +74,49 @@ class RecordHistoryMixin(CacheHost):
                 rows.append(data)
         return rows
 
-    async def list_type_versions(self, type_id: str) -> list[dict[str, Any]]:
-        """Every saved version of a type, newest first."""
+    async def list_type_versions(
+        self, type_id: str, *, before: int | None = None, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Saved versions of a type, newest first: those below ``before``, at most ``limit``."""
         types, fence_params = fence_sql(self._fence, "project_id")
         fence = f" AND type_id IN (SELECT id FROM record_types WHERE {types[0]})" if types else ""
+        params: list[Any] = [type_id, *fence_params]
         sql = (
             "SELECT version, summary, author, created_at FROM record_type_versions "
-            f"WHERE type_id = ?{fence} ORDER BY version DESC"
+            f"WHERE type_id = ?{fence}"
         )
-        async with self._db.query(sql, (type_id, *fence_params)) as cur:
+        if before is not None:
+            sql += " AND version < ?"
+            params.append(before)
+        sql += " ORDER BY version DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        async with self._db.query(sql, params) as cur:
             return [dict(row) async for row in cur]
+
+    async def get_type_edit_stamp(self, type_id: str) -> tuple[int, int, str | None]:
+        """The type's version, its record count and their latest change: moves on any write to
+        the type or its records, so an edit computed outside a block can tell it is stale."""
+        async with self._db.query(
+            "SELECT t.version, COUNT(r.id), MAX(r.updated_at) FROM record_types t "
+            "LEFT JOIN records r ON r.type_id = t.id WHERE t.id = ? GROUP BY t.version",
+            (type_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return 0, 0, None
+        return int(row[0]), int(row[1]), None if row[2] is None else str(row[2])
+
+    async def count_type_versions(self, type_id: str) -> int:
+        types, fence_params = fence_sql(self._fence, "project_id")
+        fence = f" AND type_id IN (SELECT id FROM record_types WHERE {types[0]})" if types else ""
+        async with self._db.query(
+            f"SELECT COUNT(*) FROM record_type_versions WHERE type_id = ?{fence}",
+            (type_id, *fence_params),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row[0]) if row else 0
 
     @writes
     async def set_record_violations(

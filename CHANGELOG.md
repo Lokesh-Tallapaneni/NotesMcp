@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Editing a record type no longer holds every other write while its records are checked.** The records are read and checked first; the write that follows takes a moment and happens only if nothing changed meanwhile, otherwise the edit is worked out again (up to three times, then a conflict). A type's version history pages in SQL.
 - **An edit on Android reads again only what is on screen, plus the bar's counts.** One edit used to re-read the item, its history, Tasks, Today, the counts, Inbox tasks and Notes, whether shown or not. Now the lists on screen are read before the edit returns, as before, and every other list reads when it is next opened, even when its saved copy is only seconds old. The same rule applies after a batch, a queued send and a review.
 - **Android reads its lists far less often while the live stream is connected.** Item changes and gaps on the stream already start a read within about 1.5 s, so while the stream is up the timer that re-reads Today, Tasks, Notes and the rest waits 15 minutes instead of 1 to 5; when the stream drops, the screen's own cadence comes back at once.
 - **Record search pages without re-reading earlier records, and the record types overview lists each project's types once.** A later page of `/api/ui/record-search` skips whole types by their count and starts inside the first one it needs. A record page still lists every reference, because the edit form builds its reference chips from that list.

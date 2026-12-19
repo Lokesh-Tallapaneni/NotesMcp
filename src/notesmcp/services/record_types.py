@@ -35,6 +35,8 @@ from notesmcp.services.record_reader import record_titles
 
 MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
 _PAGE = 500
+# An edit whose type or records change while it is worked out is worked out again, this often.
+_EDIT_TRIES = 3
 _TIGHTEN_UP = ("minimum", "min_length", "min_items")
 _TIGHTEN_DOWN = ("maximum", "max_length", "max_items")
 
@@ -304,50 +306,92 @@ async def edit_type(
     author: str,
     confirm_breaking: bool = False,
 ) -> dict[str, Any]:
-    """Replace a type's definition. A breaking edit that affects records needs confirmation."""
-    async with agg.cache.transaction():
-        # Read inside the transaction so a concurrent edit is diffed against, never overwritten.
-        row = await _require_row(agg, type_id)
-        if type_def.name != row["name"]:
-            _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
-        old = RecordTypeDef.from_json(row["schema"])
-        keep = frozenset(target.lower() for _, target in _references(old.fields))
-        _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
-        compile_record_model(type_def)
-        changes = _diff(old, type_def)
-        breaking = [sentence for is_breaking, sentence in changes if is_breaking]
-        summary = "; ".join(sentence for _, sentence in changes) or "No changes"
-        # A field added with a default is given to the records already stored, so reads and
-        # filters see it as they would on a record written now.
-        stored = await _all_records(agg, type_id)
-        records = [{**r, "data": with_defaults(type_def.fields, r["data"])} for r in stored]
-        filled = {
+    """Replace a type's definition. A breaking edit that affects records needs confirmation.
+
+    Every record is read and checked outside the write block, so other writes never wait on
+    it; the block then writes only if neither the type nor its records changed meanwhile, and
+    otherwise the edit is worked out again.
+    """
+    for _ in range(_EDIT_TRIES):
+        plan = await _plan_edit(agg, type_id, type_def, confirm_breaking)
+        async with agg.cache.transaction():
+            if await agg.cache.records.get_type_edit_stamp(type_id) != plan.stamp:
+                continue
+            updated = await _apply_edit(agg, type_id, type_def, plan, author)
+        agg.announce_record_change(plan.project_id)
+        return updated
+    raise ConflictError("the type or its records kept changing while it was edited; try again")
+
+
+@dataclass(frozen=True, slots=True)
+class _EditPlan:
+    """An edit worked out from one read of the type and its records."""
+
+    stamp: tuple[int, int, str | None]
+    project_id: str
+    summary: str
+    filled: dict[str, str]
+    rekey: dict[str, str | None] | None
+    broken: dict[str, list[dict[str, Any]]]
+
+
+async def _plan_edit(
+    agg: AggregatorService, type_id: str, type_def: RecordTypeDef, confirm_breaking: bool
+) -> _EditPlan:
+    # The stamp first: a write after it, even during the reads below, makes the edit stale.
+    stamp = await agg.cache.records.get_type_edit_stamp(type_id)
+    row = await _require_row(agg, type_id)
+    if type_def.name != row["name"]:
+        _raise_if([RecordError("name", "immutable_name", row["name"], type_def.name)])
+    old = RecordTypeDef.from_json(row["schema"])
+    keep = frozenset(target.lower() for _, target in _references(old.fields))
+    _raise_if(await _schema_problems(agg, row["project_id"], type_def, keep))
+    compile_record_model(type_def)
+    changes = _diff(old, type_def)
+    breaking = [sentence for is_breaking, sentence in changes if is_breaking]
+    # A field added with a default is given to the records already stored, so reads and
+    # filters see it as they would on a record written now.
+    stored = await _all_records(agg, type_id)
+    records = [{**r, "data": with_defaults(type_def.fields, r["data"])} for r in stored]
+    broken = _validate_all(records, type_def)
+    _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
+    return _EditPlan(
+        stamp=stamp,
+        project_id=str(row["project_id"]),
+        summary="; ".join(sentence for _, sentence in changes) or "No changes",
+        filled={
             r["id"]: json.dumps(r["data"])
             for r, before in zip(records, stored, strict=True)
             if r["data"] != before["data"]
-        }
-        broken = _validate_all(records, type_def)
-        _check_edit_allowed(old, type_def, breaking, len(broken), confirm_breaking)
-        rekey = None
-        if old.key_fields != type_def.key_fields:
-            rekey = await _new_keys(agg, records, type_def)
-        updated = await agg.cache.records.update_record_type(
-            type_id,
-            schema_json=json.dumps(type_def.to_json()),
-            summary_fields=list(type_def.summary_fields),
-            key_fields=list(type_def.key_fields),
-            mode=type_def.mode,
-            summary=summary,
-            author=author,
-        )
-        if filled:
-            await agg.cache.records.update_record_data(filled)
-        if rekey is not None:
-            await agg.cache.records.rekey_records(type_id, rekey)
-        version = int(updated["version"])
-        await agg.cache.records.replace_type_violations(type_id, version, broken)
-        await agg.cache.records.stamp_validated_version(type_id, version)
-    agg.announce_record_change(str(row["project_id"]))
+        },
+        rekey=(
+            await _new_keys(agg, records, type_def)
+            if old.key_fields != type_def.key_fields
+            else None
+        ),
+        broken=broken,
+    )
+
+
+async def _apply_edit(
+    agg: AggregatorService, type_id: str, type_def: RecordTypeDef, plan: _EditPlan, author: str
+) -> dict[str, Any]:
+    updated = await agg.cache.records.update_record_type(
+        type_id,
+        schema_json=json.dumps(type_def.to_json()),
+        summary_fields=list(type_def.summary_fields),
+        key_fields=list(type_def.key_fields),
+        mode=type_def.mode,
+        summary=plan.summary,
+        author=author,
+    )
+    if plan.filled:
+        await agg.cache.records.update_record_data(plan.filled)
+    if plan.rekey is not None:
+        await agg.cache.records.rekey_records(type_id, plan.rekey)
+    version = int(updated["version"])
+    await agg.cache.records.replace_type_violations(type_id, version, plan.broken)
+    await agg.cache.records.stamp_validated_version(type_id, version)
     return updated
 
 
