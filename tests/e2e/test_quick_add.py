@@ -449,3 +449,34 @@ def _draft_kept(seeded: Seeded) -> dict[str, Any]:
 async def test_closing_the_dialog_keeps_what_was_typed_until_it_is_saved(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _draft_kept(seeded))
     assert out == {"after_escape": "Half typed", "after_save": "", "after_empty_close": ""}
+
+
+def _undo_capture(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#list").wait_for()
+        page.keyboard.press("c")
+        dialog = page.get_by_role("dialog", name="New item")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Typo capture")
+        dialog.get_by_role("button", name="Create", exact=True).click()
+        row = page.locator(".task", has_text="Typo capture")
+        row.wait_for()
+        page.locator(".toast.show", has_text="Typo capture").get_by_role(
+            "button", name="Undo"
+        ).click()
+        expect(
+            page.locator(".toast.show", has_text="Removed: Typo capture. It is in Archive.")
+        ).to_be_visible()
+        expect(row).to_have_count(0)
+        out["archived"] = [i.get("archived") for i in _items_titled(page, "Typo capture")]
+        browser.close()
+    return out
+
+
+async def test_undoing_a_capture_takes_the_row_off_every_open_list(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _undo_capture(seeded))
+    assert out["archived"] in ([], [True])

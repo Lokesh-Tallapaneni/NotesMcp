@@ -285,7 +285,7 @@
             dlg.close();
           }
           NM.quickAdd.addedText(item).then(function (text) {
-            NM.toast(text, function () { NM.itemActions.run("archive", [item.id]).then(NM.refreshNav); });
+            NM.toast(text, function () { NM.quickAdd.undoAdded(item); });
           });
           NM.refreshNav();
           document.dispatchEvent(new CustomEvent("nm:created", { detail: item }));

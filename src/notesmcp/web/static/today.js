@@ -255,7 +255,7 @@
       input.value = "";
       captureChips.reset();
       NM.quickAdd.addedText(it).then(function (text) {
-        NM.toast(text, function () { NM.itemActions.run("archive", [it.id]).then(load); });
+        NM.toast(text, function () { NM.quickAdd.undoAdded(it); });
       });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })

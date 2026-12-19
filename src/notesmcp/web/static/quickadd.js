@@ -117,6 +117,17 @@
     }, function () { return NM.addedText(item); });
   };
 
+  /* Undo on the "Added" toast: the new item goes to Archive (the archive job clears it later), every open
+   * list drops it, and a toast says where it went. */
+  quickAdd.undoAdded = function (item) {
+    return NM.itemActions.run("archive", [item.id]).then(function (res) {
+      if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error); return; }
+      document.dispatchEvent(new CustomEvent("nm:changed"));
+      NM.refreshNav();
+      NM.toast("Removed: " + NM.plainTitle(item.title || "") + ". It is in Archive.", null);
+    });
+  };
+
   quickAdd.busyUi = function (form, input, on) {
     if (!form) return;
     if (on) form.setAttribute("aria-busy", "true");
