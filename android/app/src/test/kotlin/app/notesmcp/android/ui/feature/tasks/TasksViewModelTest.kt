@@ -16,6 +16,7 @@ import app.notesmcp.android.domain.task.TaskSearchPage
 import app.notesmcp.android.domain.task.TaskServerQuery
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -30,6 +31,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -61,6 +64,21 @@ class TasksViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a tick within the day redoes only Updated, not the filtered rows`() = runTest {
+        val clock = FixedClock()
+        viewModel = TasksViewModel(scenario.tasks, scenario.scheduler, clock, serverTimezone = { null })
+        scenario.tasks.updated.value = FIXED_NOW
+        val state = observe()
+        val before = state() as TasksUiState.Content
+        clock.now = clock.now.plus(Duration.ofMinutes(5))
+        advanceTimeBy(Duration.ofMinutes(1).toMillis())
+        runCurrent()
+        val after = state() as TasksUiState.Content
+        assertSame(before.rows, after.rows)
+        assertNotEquals(before.freshness, after.freshness)
     }
 
     private fun TestScope.observe(): () -> TasksUiState {

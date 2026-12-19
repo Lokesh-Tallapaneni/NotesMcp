@@ -52,7 +52,8 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
             clock,
             serverTimezone = { sessionRepository.account.value?.serverTimezone },
             savedState = createSavedStateHandle(),
-            myName = people.me().observe().map { it?.value.orEmpty() }
+            myName = people.me().observe().map { it?.value.orEmpty() },
+            work = dispatchers.default
         )
     }
 }

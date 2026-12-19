@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** Android's Tasks list is filtered, sectioned and counted off the main thread, and only again when the list, the filter or the server's day changes; the 30-second tick now only redoes "Updated n min ago".
 - **Changed:** Android reads the project list at most every five minutes as you move between screens (a project write still refreshes it at once), instead of on every visit to Today, Tasks, Inbox, Upcoming and twice on a project page.
 - **Fixed:** an Android list can be refreshed without a pull: its "Updated 3 min ago" footer ends in a Refresh button, which TalkBack, a keyboard and switch access can reach.
 - **Fixed:** Android page titles and section headings (Today's sections, Tasks' groups, Upcoming's days, every PageHeader) are marked as headings, so TalkBack can jump through a screen by heading.
