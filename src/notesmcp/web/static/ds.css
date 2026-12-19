@@ -1207,6 +1207,25 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --t-loop: 1400ms;
+  /* Spacing on Android's 4px grid (tokens/AppDimens.kt Spacing, pinned by test_design_tokens.py); for new and touched rules. */
+  --sp-xxs: 2px;
+  --sp-xs: 4px;
+  --sp-sm: 8px;
+  --sp-md: 12px;
+  --sp-lg: 16px;
+  --sp-xl: 24px;
+  --sp-xxl: 32px;
+  --sp-huge: 48px;
+  /* Stacking order, lowest first. A toast sits over the phone drawer so Undo stays reachable while it is open. */
+  --z-raised: 1;
+  --z-popover: 6;
+  --z-sticky: 20;
+  --z-bulkbar: 25;
+  --z-overlay: 30;
+  --z-drawer: 40;
+  --z-toast: 50;
+  --z-menu: 60;
+  --z-top: 100;
   --sidebar-w: 248px;
   --select-h: 32px;
   --hit: 24px;
@@ -1517,7 +1536,7 @@ body.v3 .skip {
   position: absolute;
   left: 8px;
   top: 8px;
-  z-index: 100;
+  z-index: var(--z-top);
   padding: 8px 12px;
   border-radius: var(--r-ctl);
   background: var(--ink);
@@ -1960,7 +1979,7 @@ body.v3 .nums {
 }
 .rail-tip {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu);
   transform: translateY(-50%);
   padding: 4px 8px;
   border-radius: var(--r-ctl);
@@ -2751,7 +2770,7 @@ a.title {
 }
 .menu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu);
   min-width: 240px;
   padding: 6px;
   background: var(--surface);
@@ -3259,7 +3278,7 @@ tr.kb-cursor > td:first-child {
   /* As wide as its buttons and centred, so Clear stays near the count. */
   width: fit-content;
   margin-inline: auto;
-  z-index: 25;
+  z-index: var(--z-bulkbar);
   box-shadow: var(--shadow);
   display: flex;
   align-items: center;
@@ -3370,7 +3389,7 @@ body.v3 .status-chip .btn {
 .live-chip {
   position: sticky;
   top: 8px;
-  z-index: 20;
+  z-index: var(--z-sticky);
   display: flex;
   width: fit-content;
   margin: 0 auto calc(-1 * var(--chip-h));
@@ -3386,7 +3405,7 @@ body.v3 .status-chip .btn {
 #offline.status-chip {
   position: sticky;
   top: 8px;
-  z-index: 20;
+  z-index: var(--z-sticky);
   display: flex;
   width: fit-content;
   height: var(--chip-h);
@@ -3549,7 +3568,7 @@ bdi {
   background: var(--selected);
   color: var(--ink);
   border: 1px solid var(--wait);
-  z-index: 49;
+  z-index: calc(var(--z-toast) - 1);
 }
 .toast-stack {
   position: fixed;
@@ -3563,7 +3582,7 @@ bdi {
   align-items: center;
   gap: 8px;
   pointer-events: none;
-  z-index: 50;
+  z-index: var(--z-toast);
 }
 .toast {
   position: relative;
@@ -3620,7 +3639,7 @@ bdi {
     font: var(--type-caption);
     white-space: nowrap;
     pointer-events: none;
-    z-index: 30;
+    z-index: var(--z-overlay);
   }
 }
 /* M-32: the palette opens at once (it is used all day) */
@@ -3765,7 +3784,7 @@ bdi {
     display: flex;
     position: fixed;
     inset: auto 0 0 0;
-    z-index: 20;
+    z-index: var(--z-sticky);
     height: var(--bottom-chrome);
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface);
@@ -3825,7 +3844,7 @@ bdi {
     position: fixed;
     right: 16px;
     bottom: calc(var(--bottom-chrome) + 16px);
-    z-index: 20;
+    z-index: var(--z-sticky);
     width: 52px;
     height: 52px;
     border: 0;
@@ -3851,7 +3870,7 @@ bdi {
     position: fixed;
     inset: 0 auto 0 0;
     width: min(86vw, 300px);
-    z-index: 40;
+    z-index: var(--z-drawer);
     transform: translateX(-100%);
     transition: transform var(--t-slow) var(--ease);
   }
@@ -3863,7 +3882,7 @@ bdi {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 30;
+    z-index: var(--z-overlay);
     background: var(--scrim);
   }
   /* Search is a header icon on a phone; the bar holds Today, Inbox, Tasks, Notes and Menu. */
@@ -4555,7 +4574,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* The Today capture box shows what it understood in a strip under the box, without moving the page. */
 #capture { position: relative; }
-.capture-chips { position: absolute; top: calc(100% + 4px); left: 0; z-index: 6; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 6px; box-shadow: var(--shadow); }
+.capture-chips { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-popover); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 6px; box-shadow: var(--shadow); }
 
 /* A button sizes to its text instead of wrapping inside banners and rows. */
 .btn { white-space: nowrap; flex: none; }
@@ -6020,7 +6039,7 @@ button.ac-folder::after {
 .ac-live > .ac-meta {
   position: sticky;
   top: -12px; /* the log's top padding: it sticks flush with the visible edge */
-  z-index: 1;
+  z-index: var(--z-raised);
   margin: -8px -12px 2px;
   padding: 8px 12px 4px;
   border-radius: var(--r-panel) var(--r-panel) 0 0;
@@ -6419,7 +6438,7 @@ body[data-page="tasks"] .pop-panel {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
-  z-index: 30;
+  z-index: var(--z-overlay);
   min-width: 260px;
   padding: 14px;
 }
@@ -6803,7 +6822,7 @@ body[data-page="item"] .viewer {
   --v-line: #2a2a2d;
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-top);
   display: flex;
   flex-direction: column;
   background: var(--v-bg);
@@ -6937,7 +6956,7 @@ body[data-page="item"] .att-drop {
 }
 body[data-page="item"] .v-nav {
   position: absolute;
-  z-index: 1;
+  z-index: var(--z-raised);
   top: 50%;
   width: 44px;
   height: 44px;
@@ -7044,7 +7063,7 @@ body[data-page="item"] .v-thumb[aria-current="true"] {
   body[data-page="item"] #actions.action-bar {
     position: fixed;
     inset: auto 0 var(--bottom-chrome) 0;
-    z-index: 19;
+    z-index: calc(var(--z-sticky) - 1);
     padding: 8px 16px;
     background: var(--surface);
     border-top: 1px solid var(--line);

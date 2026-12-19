@@ -381,3 +381,21 @@ def test_corner_radii_come_from_the_palette_tokens() -> None:
             if literal:
                 offenders.append(f"{path.name}: {value.strip()}")
     assert offenders == []
+
+
+def test_every_z_index_comes_from_the_stacking_scale() -> None:
+    """Stacking is one ordered scale, so a new layer is placed by name, not by a guessed number."""
+    literals = re.findall(r"z-index:\s*(-?\d+)", CSS)
+    assert literals == []
+
+
+def test_web_spacing_matches_android_spacing() -> None:
+    kotlin = (
+        Path(__file__).resolve().parents[2]
+        / "android/app/src/main/kotlin/app/notesmcp/android/ui/designsystem/tokens/AppDimens.kt"
+    ).read_text(encoding="utf-8")
+    spacing = kotlin[kotlin.index("object Spacing") :]
+    for name in ("xxs", "xs", "sm", "md", "lg", "xl", "xxl", "huge"):
+        android = re.search(rf"val {name} = (\d+)\.dp", spacing)
+        assert android, name
+        assert LIGHT[f"--sp-{name}"] == f"{android.group(1)}px", name
