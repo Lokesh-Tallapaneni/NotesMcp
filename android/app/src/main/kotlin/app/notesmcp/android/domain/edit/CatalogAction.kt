@@ -20,6 +20,9 @@ sealed interface CatalogAction {
 
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
+    /** Sets a project's target to [target] (a date or words, read by the server), or clears it when null. */
+    data class SetProjectTarget(val projectId: String, val name: String, val target: String?) : CatalogAction
+
     /** [name] is for the toast. */
     data class ArchiveProject(val projectId: String, val name: String = "") : CatalogAction
 

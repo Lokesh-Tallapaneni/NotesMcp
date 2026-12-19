@@ -314,7 +314,7 @@ internal fun LazyListScope.archivedProject(
     }
 }
 
-internal enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
+internal enum class ProjectDialog { NONE, RENAME, TARGET, ARCHIVE, MOVE, NEW_INSIDE }
 
 /** The header's ⋮; its sheet, [ProjectMenu], is drawn outside the list, since a list row has no height to fill. */
 @Composable
@@ -322,7 +322,7 @@ internal fun ProjectMenuButton(onOpen: () -> Unit) {
     HeaderIconButton(R.drawable.ic_more, stringResource(R.string.project_actions), onOpen)
 }
 
-/** Rename, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start near the top. */
+/** Rename, Set target, Move, New sub-project and Archive behind one ⋮ in the header, so the tasks start high. */
 @Composable
 internal fun ProjectMenu(
     visible: Boolean,
@@ -334,6 +334,7 @@ internal fun ProjectMenu(
     BottomSheet(visible = visible, onDismiss = close) {
         listOf(
             ProjectDialog.RENAME to R.string.action_rename,
+            ProjectDialog.TARGET to R.string.project_set_target,
             ProjectDialog.MOVE to R.string.project_move,
             ProjectDialog.NEW_INSIDE to R.string.project_new_inside,
             ProjectDialog.ARCHIVE to R.string.action_archive
@@ -408,6 +409,7 @@ private fun ProjectDialogs(
             taken = { name -> takenMessage(name, parent, projects, except = project.id) },
             serverError = pending.error
         )
+        ProjectDialog.TARGET -> TargetDialog(project, close, onEvent)
         ProjectDialog.ARCHIVE -> ConfirmDialog(
             title = stringResource(R.string.project_archive_title),
             message = stringResource(R.string.project_archive_message, project.name),
@@ -519,3 +521,27 @@ private fun LazyListScope.projectNotes(project: ProjectDetail, onOpenItem: (Stri
         NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) })
     }
 }
+
+/** The target as a date or words ("end of next month") the server reads, as on the web; Clear when one is set. */
+@Composable
+private fun TargetDialog(project: ProjectDetail, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
+    val current = project.targetAt?.let { dueDay(it, LocalServerZone.current)?.toString() ?: it.take(DAY_LENGTH) }
+    fun run(target: String?) {
+        close()
+        onEvent(CatalogEvent.Run(CatalogAction.SetProjectTarget(project.id, project.name, target)))
+    }
+    NameDialog(
+        title = stringResource(R.string.project_set_target),
+        label = stringResource(R.string.project_target_label),
+        initial = current.orEmpty(),
+        onSave = { run(it) },
+        onDismiss = close,
+        extra = {
+            if (current != null) {
+                AppButton(stringResource(R.string.project_target_clear), { run(null) }, style = ButtonStyle.QUIET)
+            }
+        }
+    )
+}
+
+private const val DAY_LENGTH = 10

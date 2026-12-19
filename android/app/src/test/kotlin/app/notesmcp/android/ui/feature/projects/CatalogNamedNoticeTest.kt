@@ -22,6 +22,14 @@ class CatalogNamedNoticeTest {
     }
 
     @Test
+    fun `setting and clearing a target name the project, as the web toast does`() {
+        val set = named(CatalogAction.SetProjectTarget("p1", "Ops", "2027-01-31"))
+        assertEquals(R.string.notice_target_set to listOf("Ops"), set)
+        val cleared = named(CatalogAction.SetProjectTarget("p1", "Ops", null))
+        assertEquals(R.string.notice_target_cleared to listOf("Ops"), cleared)
+    }
+
+    @Test
     fun `starring and unstarring name the project, as the web toast does`() {
         val on = named(CatalogAction.StarProject("p1", "Ops", starred = true))
         assertEquals(R.string.notice_starred_named to listOf("Ops"), on)

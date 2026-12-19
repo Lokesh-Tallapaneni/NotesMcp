@@ -304,6 +304,9 @@
     <string name="project_health_at_risk">At risk</string>
     <string name="project_health_off_track">Off track</string>
     <string name="project_target">Target</string>
+    <string name="project_set_target">Set target</string>
+    <string name="project_target_label">Target: a date or words such as end of next month</string>
+    <string name="project_target_clear">Clear target</string>
     <string name="project_updates">Updates</string>
     <string name="project_no_tasks">No tasks in this project.</string>
     <plurals name="project_days_to_target">
@@ -1124,6 +1127,8 @@
     <string name="notice_created_named">Created: %1$s</string>
     <string name="notice_created_tag">Created #%1$s</string>
     <string name="notice_renamed_named">Renamed: %1$s</string>
+    <string name="notice_target_set">Target set: %1$s</string>
+    <string name="notice_target_cleared">Target cleared: %1$s</string>
     <string name="notice_renamed_tag">Renamed #%1$s to #%2$s</string>
     <string name="notice_tag_stays">Tag names are stored in lowercase, so #%1$s stays as it is.</string>
     <string name="notice_merged_tag">Merged #%1$s into #%2$s</string>

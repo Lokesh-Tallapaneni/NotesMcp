@@ -113,6 +113,8 @@ internal fun CatalogAction.namedDone(): Pair<Int, List<String>>? = when (this) {
     is CatalogAction.CreateProject -> R.string.notice_created_named to listOf(name)
     is CatalogAction.CreateTag -> R.string.notice_created_tag to listOf(storedTagName(name))
     is CatalogAction.RenameProject -> R.string.notice_renamed_named to listOf(name)
+    is CatalogAction.SetProjectTarget ->
+        (if (target == null) R.string.notice_target_cleared else R.string.notice_target_set) to listOf(name)
     is CatalogAction.RenameTag -> renamedTag(name, storedTagName(newName))
     is CatalogAction.MergeTag -> R.string.notice_merged_tag to listOf(name, storedTagName(into))
     is CatalogAction.DeleteTag -> R.string.notice_deleted_tag to listOf(name)
@@ -160,7 +162,8 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.RenameProject, is CatalogAction.RenameTag, is CatalogAction.RenameView ->
         R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
-    is CatalogAction.UnarchiveProject, is CatalogAction.StarProject -> R.string.notice_done_saved
+    is CatalogAction.UnarchiveProject, is CatalogAction.StarProject, is CatalogAction.SetProjectTarget ->
+        R.string.notice_done_saved
     is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted

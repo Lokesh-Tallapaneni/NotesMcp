@@ -123,6 +123,20 @@ class CatalogEditorTest {
     }
 
     @Test
+    fun `a project target is sent as typed words, and clearing sends null`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        reply(200, Fixtures.load("project_get"))
+        val set = CatalogAction.SetProjectTarget("p1", "Launch", " end of next month ")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(set))
+        val first = server.takeRequest()
+        assertEquals("PATCH", first.method)
+        assertEquals("/api/v1/projects/p1", first.path)
+        assertEquals("""{"target":"end of next month"}""", first.body.readUtf8())
+        editor.perform(CatalogAction.SetProjectTarget("p1", "Launch", null))
+        assertEquals("""{"target":null}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
     fun `unstarring offers starring again as its undo`() {
         assertEquals(
             CatalogAction.StarProject("p1", "Launch", starred = true),

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** Changes to the project tree (move, rename, archive, restore) and the archived projects list. */
+/** Changes to the project tree (move, rename, target, archive, restore) and the archived projects list. */
 class ProjectsApi(private val client: ApiClient) {
     /** A null [parentId] is sent as null, which moves the project to the top level. */
     suspend fun move(projectId: String, parentId: String?): AppResult<Unit> =
@@ -17,6 +17,10 @@ class ProjectsApi(private val client: ApiClient) {
 
     suspend fun rename(projectId: String, name: String): AppResult<Unit> =
         update(projectId, buildJsonObject { put("name", JsonPrimitive(name)) })
+
+    /** [target] is a date or words ("end of next month") the server reads; null clears it. */
+    suspend fun setTarget(projectId: String, target: String?): AppResult<Unit> =
+        update(projectId, buildJsonObject { put("target", target?.let(::JsonPrimitive) ?: JsonNull) })
 
     /** A star is the person's mark for the sidebar and the Menu; the project itself is not edited. */
     suspend fun star(projectId: String, starred: Boolean): AppResult<Unit> = client.put(
