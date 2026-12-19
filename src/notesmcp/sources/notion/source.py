@@ -588,6 +588,9 @@ class NotionSource(BaseSource):
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
         meta = _item_meta(props, self._assignee_prop, self._status_prop).payload()
+        files = _file_properties(props, str(page.get("url") or ""))
+        if files:
+            meta["properties"] = files
         item_id = await self._store.upsert_item(
             id=item_id,
             external_id=external_id,
@@ -966,6 +969,28 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if is_assigned_to_me(_user_key(identity), ids):
             return True
     return False
+
+
+def _file_properties(props: Mapping[str, Any], page_url: str) -> dict[str, Any]:
+    """The page's file properties as ``extract_attachments`` reads them: names and links.
+
+    A file uploaded to Notion has a signed link that expires within an hour, long before the
+    next sync of an unedited page, so it links to its page instead; an external file keeps its own.
+    """
+    out: dict[str, Any] = {}
+    for name, prop in props.items():
+        if not isinstance(prop, Mapping) or prop.get("type") != "files":
+            continue
+        kept = []
+        for entry in prop.get("files") or []:
+            kind = entry.get("type") if isinstance(entry, Mapping) else None
+            if kind in {"file", "external"}:
+                link = entry.get(kind) or {}
+                url = page_url if kind == "file" else link.get("url")
+                kept.append({"name": entry.get("name"), "type": kind, kind: {"url": url}})
+        if kept:
+            out[name] = {"type": "files", "files": kept}
+    return out
 
 
 def _item_meta(props: Mapping[str, Any], assignee_prop: str, status_prop: str) -> ItemMeta:

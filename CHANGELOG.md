@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** files attached to Azure DevOps work items and Notion file properties now show on the item page; the sync never stored them, so the list was always empty. An item fills in the next time it changes upstream. A file uploaded to Notion links to its page, since Notion's own file links expire within the hour.
 - **Changed:** on SQLite, a write held up by another process on the same file (a stdio MCP session beside the web server) past 5 s now answers `503 database_busy` with `Retry-After: 2` instead of a generic database failure; `deploy/operations-safety.md` gains a section on how many processes may use one database.
 - **Fixed:** in a time zone away from UTC, Activity's oldest day, the agents' "this week" count and the change-log, archive and idempotency cutoffs started hours early or late; their edges are now compared in UTC.
 - **Changed:** the item view no longer returns `meta`, the source's raw record of the item; its repeat rule and attachments are still answered, and the record stays on the server as in an export.

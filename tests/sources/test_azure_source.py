@@ -212,3 +212,50 @@ async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
         await src.sync(since=None, identity="user@example.com")
     names = sorted(t["name"] for t in await cache.list_tag_rows())
     assert names == ["valid"]
+
+
+@pytest.mark.asyncio
+async def test_a_synced_work_item_keeps_its_attached_files(cache: UnifiedCache) -> None:
+    """The sync stores what the item view lists: attached files, not the other relations."""
+    import json as _json
+
+    from notesmcp.sources._remote_attachments import remote_attachments
+
+    guid = "0b8c3d52-6f1e-4a47-9f0a-2b7c1d9e8f10"
+    work_item = {
+        **_WORK_ITEM,
+        "relations": [
+            {
+                "rel": "AttachedFile",
+                "url": f"https://dev.azure.com/orgX/_apis/wit/attachments/{guid}",
+                "attributes": {"name": "flow.png", "resourceSize": 10, "comment": "x" * 500},
+            },
+            {
+                "rel": "System.LinkTypes.Hierarchy-Reverse",
+                "url": "https://dev.azure.com/orgX/_apis/wit/workItems/7",
+                "attributes": {"isLocked": False},
+            },
+        ],
+    }
+    settings = Settings()
+    settings.azure_org = "orgX"
+    settings.azure_project = "projectY"
+    settings.azure_token = SecretStr("pat_test")
+    src = AzureSource(source_context(cache, "azure", settings))
+    with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
+        _install_probe_mocks(mock)
+        mock.post("/orgX/projectY/_apis/wit/wiql").mock(
+            return_value=Response(
+                200, json={"asOf": "2099-01-01T00:00:00Z", "workItems": [{"id": 42}]}
+            )
+        )
+        mock.get("/orgX/projectY/_apis/wit/workitems").mock(
+            return_value=Response(200, json={"value": [work_item]})
+        )
+        await src.sync(since=None, identity="user@example.com")
+    [row] = await cache.find_item_rows(source="azure")
+    stored = _json.loads(str(row["raw_payload"]))
+    [one] = remote_attachments("azure", stored)
+    assert one["name"] == "flow.png" and one["size"] == 10 and guid in one["href"]
+    # Only the attached files are kept, and only the parts the list shows.
+    assert "Hierarchy" not in row["raw_payload"] and "comment" not in row["raw_payload"]

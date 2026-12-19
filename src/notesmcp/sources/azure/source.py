@@ -711,7 +711,29 @@ def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, A
     rev = wi.get("rev")
     if isinstance(rev, int):
         meta["revision"] = rev
+    files = _attached_files(wi)
+    if files:
+        meta["relations"] = files
     return meta
+
+
+def _attached_files(wi: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The work item's attached files as ``extract_attachments`` reads them: link, name and size."""
+    out: list[dict[str, Any]] = []
+    for relation in wi.get("relations") or []:
+        if isinstance(relation, Mapping) and relation.get("rel") == "AttachedFile":
+            attrs = relation.get("attributes") or {}
+            out.append(
+                {
+                    "rel": "AttachedFile",
+                    "url": relation.get("url"),
+                    "attributes": {
+                        "name": attrs.get("name"),
+                        "resourceSize": attrs.get("resourceSize"),
+                    },
+                }
+            )
+    return out
 
 
 _REL_PARENT = "System.LinkTypes.Hierarchy-Reverse"
