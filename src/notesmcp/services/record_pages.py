@@ -14,7 +14,8 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_offset_cursor,
 )
-from notesmcp.services.record_reads import RecordReader, is_reference, record_view
+from notesmcp.services.record_reader import RecordReader, is_reference
+from notesmcp.services.record_reads import record_view
 from notesmcp.services.record_types import describe_types
 
 REFERRERS_SHOWN = 10

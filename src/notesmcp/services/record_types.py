@@ -31,6 +31,7 @@ from notesmcp.core.records import (
 )
 from notesmcp.security import scope
 from notesmcp.services._shared import require_project
+from notesmcp.services.record_reader import record_titles
 
 MAX_TYPE_NAME_CHARS = limits.MAX_RECORD_TYPE_NAME_CHARS
 _PAGE = 500
@@ -237,8 +238,6 @@ async def _new_keys(
 
 
 async def _refuse_key_clash(agg: AggregatorService, record_ids: list[str]) -> NoReturn:
-    # record_reads imports this module, so its title reader is imported when needed.
-    from notesmcp.services.record_reads import record_titles
 
     titles = await record_titles(agg, record_ids)
     first, second = (titles[i] for i in record_ids)

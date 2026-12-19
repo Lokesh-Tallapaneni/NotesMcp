@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from notesmcp.aggregator import AggregatorService
@@ -36,11 +36,13 @@ from notesmcp.services.pagination import (
     read_record_cursor,
     record_cursor,
 )
+from notesmcp.services.record_reader import (
+    VERSION_FIELD,
+    RecordReader,
+    is_reference,
+)
 from notesmcp.services.record_types import TypeHandle, require_type
 
-CLIP_CHARS = 200
-PREVIEW_ITEMS = 3
-RELATED_SHOWN = 10
 _REFERRER_SCAN = 50
 _FILTERABLE = frozenset(
     {
@@ -57,8 +59,6 @@ _FILTERABLE = frozenset(
         FieldKind.PERCENT,
     }
 )
-# Not a field: named in ``fields``, a compact row carries the version a write checks against.
-VERSION_FIELD = "updated_at"
 _OPERATORS = frozenset({"eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"})
 # What a filter value must be for the fields stored as text.
 _TEXT_LIKE = {
@@ -67,15 +67,6 @@ _TEXT_LIKE = {
     FieldKind.DATETIME: DATETIME_EXAMPLE,
 }
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"]
-
-
-def is_reference(field: FieldDef | None) -> bool:
-    """A reference field, or a list whose items are references."""
-    if field is None:
-        return False
-    if field.kind is FieldKind.REFERENCE:
-        return True
-    return field.kind is FieldKind.LIST and field.item is not None and is_reference(field.item)
 
 
 @dataclass(slots=True, frozen=True)
@@ -87,158 +78,6 @@ class RecordFilter:
     value: Any
 
 
-@dataclass(slots=True)
-class RecordReader:
-    """Per-call lookups so a page of rows fetches each related type and record once."""
-
-    agg: AggregatorService
-    definitions: dict[str, RecordTypeDef]
-    type_names: dict[str, str]
-    records: dict[str, dict[str, Any] | None] = field(default_factory=dict)
-
-    async def prefetch(self, record_ids: Sequence[str]) -> None:
-        """Read the records not seen yet in one query, so titles of a page cost no extra reads."""
-        missing = sorted({i for i in record_ids if i not in self.records})
-        if not missing:
-            return
-        self.records.update(dict.fromkeys(missing))
-        for record in await self.agg.cache.get_records_by_ids(missing):
-            self.records[str(record["id"])] = record
-
-    async def record(self, record_id: str) -> dict[str, Any] | None:
-        await self.prefetch([record_id])
-        return self.records[record_id]
-
-    async def prefetch_references(
-        self,
-        definition: RecordTypeDef,
-        stored: Sequence[Mapping[str, Any]],
-        names: Sequence[str],
-    ) -> None:
-        """Every record that ``names`` of these records point at, read in one query."""
-        ids: list[str] = []
-        for name in names:
-            if not is_reference(definition.field(name)):
-                continue
-            for record in stored:
-                value = record["data"].get(name)
-                ids.extend(
-                    i for i in (value if isinstance(value, list) else [value]) if isinstance(i, str)
-                )
-        await self.prefetch(ids)
-
-    async def definition(self, type_id: str) -> RecordTypeDef | None:
-        if type_id not in self.definitions:
-            row = await self.agg.cache.get_record_type(type_id)
-            if row is None:
-                return None
-            self.definitions[type_id] = RecordTypeDef.from_json(row["schema"])
-            self.type_names[type_id] = row["name"]
-        return self.definitions[type_id]
-
-    async def title(self, record: Mapping[str, Any]) -> str:
-        """The first summary field of the record that has text, else its id."""
-        definition = await self.definition(record["type_id"])
-        for name in definition.shown_fields() if definition else ():
-            value = record["data"].get(name)
-            if isinstance(value, str) and value:
-                return value if len(value) <= CLIP_CHARS else value[:CLIP_CHARS]
-        return str(record["id"])
-
-    async def title_of(self, record_id: str) -> str:
-        record = await self.record(record_id)
-        return record_id if record is None else await self.title(record)
-
-    async def reference_label(self, record_id: str) -> str:
-        """A referenced record's title, marked when archived so it does not read as live."""
-        record = await self.record(record_id)
-        if record is None:
-            return record_id
-        title = await self.title(record)
-        return f"{title} (archived)" if record["archived"] else title
-
-    async def reference(self, field: FieldDef, value: Any) -> Any:
-        if isinstance(value, list):
-            shown = [i for i in value[:PREVIEW_ITEMS] if isinstance(i, str)]
-            return {"count": len(value), "preview": [await self.reference_label(i) for i in shown]}
-        return await self.reference_label(value) if isinstance(value, str) else value
-
-    async def compact(
-        self, definition: RecordTypeDef, record: Mapping[str, Any], names: Sequence[str]
-    ) -> dict[str, Any]:
-        row: dict[str, Any] = {"id": record["id"]}
-        clipped: list[str] = []
-        for name in names:
-            field, value = definition.field(name), record["data"].get(name)
-            if field is None and name == VERSION_FIELD:
-                # For a client that writes the row back without overwriting a newer change.
-                row[name] = record["updated_at"]
-                continue
-            if field is None or value is None:
-                continue
-            if is_reference(field):
-                row[name] = await self.reference(field, value)
-            elif isinstance(value, str) and len(value) > CLIP_CHARS:
-                row[name] = value[:CLIP_CHARS] + "…"
-                clipped.append(name)
-            else:
-                row[name] = value
-        if clipped:
-            row["text_clipped"] = clipped
-        return row
-
-    async def related(
-        self, definition: RecordTypeDef, record: Mapping[str, Any], include: Sequence[str]
-    ) -> dict[str, Any]:
-        extra: dict[str, Any] = {}
-        expanded: dict[str, list[dict[str, Any]]] = {}
-        for name in include:
-            if name == "referenced_by":
-                extra["referenced_by"] = await self.referenced_by(record["id"])
-                continue
-            if name == "violations":
-                continue
-            value = record["data"].get(name)
-            ids = value if isinstance(value, list) else [value]
-            rows = []
-            for target_id in [i for i in ids if isinstance(i, str)][:RELATED_SHOWN]:
-                target = await self.record(target_id)
-                target_def = await self.definition(target["type_id"]) if target else None
-                if target is not None and target_def is not None:
-                    row = await self.compact(target_def, target, target_def.shown_fields())
-                    if target["archived"]:
-                        row["archived"] = True
-                    rows.append(row)
-            expanded[name] = rows
-        if expanded:
-            extra["related"] = expanded
-        return extra
-
-    async def referenced_by(self, record_id: str) -> list[dict[str, Any]]:
-        counts = await self.agg.cache.count_referrers_by_field(record_id)
-        entries = []
-        for group in counts:
-            referrers, _ = await self.agg.cache.list_referrers(
-                record_id,
-                limit=PREVIEW_ITEMS,
-                include_archived=False,
-                type_id=group["type_id"],
-                field=group["field"],
-            )
-            await self.prefetch([str(row["record_id"]) for row in referrers])
-            titles = [await self.title_of(row["record_id"]) for row in referrers]
-            await self.definition(group["type_id"])
-            entries.append(
-                {
-                    "type": self.type_names.get(group["type_id"], group["type_id"]),
-                    "field": group["field"],
-                    "count": group["count"],
-                    "preview": titles,
-                }
-            )
-        return entries
-
-
 async def compact_record(
     agg: AggregatorService, handle: TypeHandle, record: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -247,13 +86,6 @@ async def compact_record(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
     return await reader.compact(handle.definition, record, handle.definition.shown_fields())
-
-
-async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> dict[str, str]:
-    """Each record's title (its first summary field with text, else its id), read in one query."""
-    reader = RecordReader(agg, {}, {})
-    await reader.prefetch(record_ids)
-    return {i: await reader.title_of(i) for i in record_ids}
 
 
 def record_view(record: Mapping[str, Any]) -> dict[str, Any]:

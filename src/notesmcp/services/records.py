@@ -28,7 +28,7 @@ from notesmcp.core.records import FieldDef, FieldKind, RecordError, RecordTypeDe
 from notesmcp.security import scope
 from notesmcp.services import record_changes, record_history
 from notesmcp.services._shared import require_item, require_project
-from notesmcp.services.record_reads import record_titles
+from notesmcp.services.record_reader import record_titles
 from notesmcp.services.record_types import TypeHandle, require_type
 
 MAX_DEPENDENTS_SHOWN = 10
@@ -347,6 +347,15 @@ async def guard_record(agg: AggregatorService, op: str, target: str) -> None:
     await guard(agg.cache, op, item_id=target, synced=False, is_note=False)
 
 
+async def set_archived(agg: AggregatorService, record: dict[str, Any], archived: bool) -> None:
+    """Archive or restore one read record and log it; nothing when it already is. Call it in a
+    write block, after the guards; one record and a bulk action share this rule."""
+    if bool(record["archived"]) != archived:
+        record_id = str(record["id"])
+        await agg.cache.set_record_archived(record_id, archived)
+        await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
+
+
 async def archive_record(
     agg: AggregatorService,
     record_id: str,
@@ -364,9 +373,7 @@ async def archive_record(
     async with agg.cache.transaction():
         record = await _require_any_record(agg, record_id)
         check_expected(record, expected_updated_at, "record")
-        if bool(record["archived"]) != archived:
-            await agg.cache.set_record_archived(record_id, archived)
-            await record_changes.log_change(agg, record_id, "archive" if archived else "restore")
+        await set_archived(agg, record, archived)
     agg.announce_record_change(str(record["project_id"]), record_id)
     return await _require_any_record(agg, record_id)
 
