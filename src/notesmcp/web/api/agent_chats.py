@@ -16,6 +16,7 @@ from veloce import APIRouter, Body, Query, Request, Response
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import optional_text, require_text
 from notesmcp.services import agent_chat_export as chat_export
+from notesmcp.services import agent_chat_search as chat_search
 from notesmcp.services import agent_chat_views as views
 from notesmcp.services import agent_chats as service
 from notesmcp.services.agent_chat_views import ChatSummary
@@ -297,11 +298,11 @@ async def agent_chats_search(
     """Posts that contain ``q``, newest first: across every chat, in ``chat_id`` alone, or
     ``within`` agents, groups, ``agent:<id>`` or ``group:<id>`` (a tab or one page's chats)."""
     cache, _wake = get_cache_and_wake(request)
-    hits = await views.search_posts(cache, q, chat_id=chat_id, within=within)
+    hits = await chat_search.search_posts(cache, q, chat_id=chat_id, within=within)
     return AgentChatSearchResponse(
         items=[AgentChatSearchHitResponse(**asdict(h)) for h in hits],
         next_cursor=None,
-        limit=views.SEARCH_LIMIT,
+        limit=chat_search.SEARCH_LIMIT,
         total=len(hits),
     )
 

@@ -124,6 +124,29 @@ def test_services_do_not_import_the_web_layer() -> None:
     assert offenders == []
 
 
+def test_no_service_reaches_into_another_services_private_names() -> None:
+    offenders = []
+    for f in (SRC / "services").glob("*.py"):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        aliases = {
+            a.asname or a.name
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module == "notesmcp.services"
+            for a in n.names
+        }
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("notesmcp.services."):
+                offenders += [f"{f.name}: {a.name}" for a in n.names if a.name.startswith("_")]
+            if (
+                isinstance(n, ast.Attribute)
+                and isinstance(n.value, ast.Name)
+                and n.value.id in aliases
+                and n.attr.startswith("_")
+            ):
+                offenders.append(f"{f.name}: {n.value.id}.{n.attr}")
+    assert offenders == []
+
+
 def _imported_modules(path: Path) -> list[str]:
     found: list[str] = []
     for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

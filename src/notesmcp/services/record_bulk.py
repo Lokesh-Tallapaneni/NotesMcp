@@ -15,7 +15,7 @@ from notesmcp.services import record_changes
 from notesmcp.services._shared import require_project
 from notesmcp.services.record_reads import RecordFilter, matching_records
 from notesmcp.services.record_types import TypeHandle, require_type
-from notesmcp.services.records import _write_locked, guard_record, referrer_refusal
+from notesmcp.services.records import guard_record, referrer_refusal, write_locked
 
 BulkAction = Literal["set_field", "archive", "restore", "delete"]
 MAX_RECORDS = limits.MAX_BULK_IDS
@@ -148,7 +148,7 @@ def _setter(
 ) -> _Apply:
     async def apply(record: dict[str, Any]) -> dict[str, Any]:
         before = record["data"].get(field)
-        await _write_locked(
+        await write_locked(
             agg, project_id, type_name, {field: value}, str(record["id"]), False, author
         )
         return {field: before}

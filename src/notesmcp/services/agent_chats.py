@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
-from notesmcp.services.agent_sessions import STATE_TEXT
+from notesmcp.services.agent_sessions import STATE_TEXT, resume_chat
 
 if TYPE_CHECKING:
     from notesmcp.agent_sessions.supervisor import Supervisor
@@ -430,12 +430,7 @@ async def set_paused(
     """Let a paused chat run again (Resume in its header), whatever paused it."""
     if await cache.get_chat(chat_id) is None:
         raise NotFoundError(f"conversation not found: {chat_id}")
-    if sup is not None:
-        await sup.resume_chat(chat_id)
-        return
-    async with cache.transaction():
-        await cache.update_chat(chat_id, reply_count=0, paused_at=None)
-        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
+    await resume_chat(cache, sup, chat_id, publish_event=publish_event)
 
 
 async def _answering_here(

@@ -556,10 +556,23 @@ async def resume_pair(agg: AggregatorService, sup: Supervisor | None, pair: str)
     chat = await agg.cache.get_chat(pair_chat_id(*sides)) if len(sides) == 2 else None
     if chat is None or chat.paused_at is None:
         raise NotFoundError(f"no paused thread {pair}")
+    await resume_chat(agg.cache, sup, chat.id, publish_event=agg.publish_event)
+
+
+async def resume_chat(
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    chat_id: str,
+    *,
+    publish_event: messaging.EventPublisher | None = None,
+) -> None:
+    """Let a paused chat run again, whatever paused it; the one place the rule lives."""
     if sup is not None:
-        await sup.resume_chat(chat.id)
-    else:
-        await agg.cache.update_chat(chat.id, reply_count=0, paused_at=None)
+        await sup.resume_chat(chat_id)
+        return
+    async with cache.transaction():
+        await cache.update_chat(chat_id, reply_count=0, paused_at=None)
+        await messaging.announce_chat(cache, publish_event, chat_id=chat_id, change="status")
 
 
 __all__ = [
@@ -574,6 +587,7 @@ __all__ = [
     "get_agent",
     "list_agents",
     "restart_agent",
+    "resume_chat",
     "resume_pair",
     "runtimes_status",
     "start_agent",

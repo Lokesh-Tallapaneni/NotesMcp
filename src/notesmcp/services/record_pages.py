@@ -14,7 +14,7 @@ from notesmcp.services.pagination import (
     query_fingerprint,
     read_offset_cursor,
 )
-from notesmcp.services.record_reads import _is_reference, _Reader, record_view
+from notesmcp.services.record_reads import RecordReader, is_reference, record_view
 from notesmcp.services.record_types import describe_types
 
 REFERRERS_SHOWN = 10
@@ -88,7 +88,9 @@ async def search_records(
                 search=(words, names),
             )
             total += count
-            reader = _Reader(agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]})
+            reader = RecordReader(
+                agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]}
+            )
             for record in found:
                 if len(rows) < wanted:
                     rows.append(
@@ -116,7 +118,7 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
         raise NotFoundError(f"record not found: {record_id}")
     definition = RecordTypeDef.from_json(type_row["schema"])
     project = await agg.cache.get_project_row(record["project_id"])
-    reader = _Reader(agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]})
+    reader = RecordReader(agg, {type_row["id"]: definition}, {type_row["id"]: type_row["name"]})
     return {
         "id": record_id,
         "project": {"id": record["project_id"], "name": project["name"] if project else ""},
@@ -141,11 +143,11 @@ async def record_page(agg: AggregatorService, record_id: str) -> RecordPage:
 
 
 async def _references(
-    agg: AggregatorService, reader: _Reader, definition: RecordTypeDef, record: dict[str, Any]
+    agg: AggregatorService, reader: RecordReader, definition: RecordTypeDef, record: dict[str, Any]
 ) -> dict[str, list[dict[str, Any]]]:
     found: dict[str, list[dict[str, Any]]] = {}
     for field in definition.fields:
-        if not _is_reference(field):
+        if not is_reference(field):
             continue
         value = record["data"].get(field.name)
         ids = value if isinstance(value, list) else [value]
@@ -168,7 +170,7 @@ async def _references(
 
 
 async def _referenced_by(
-    agg: AggregatorService, reader: _Reader, record_id: str
+    agg: AggregatorService, reader: RecordReader, record_id: str
 ) -> list[dict[str, Any]]:
     groups = []
     for group in await agg.cache.count_referrers_by_field(record_id):

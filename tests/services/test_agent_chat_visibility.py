@@ -12,7 +12,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.services.agent_chat_views import sees_agent_chats
+from notesmcp.services.agent_chat_access import sees_agent_chats
 from tests.databases import make_cache
 
 

@@ -209,7 +209,7 @@ def _datetime_resolver(day: LocalDay) -> Callable[[str], str]:
     return resolve
 
 
-async def _write_locked(
+async def write_locked(
     agg: AggregatorService,
     project_id: str,
     type_name: str,
@@ -282,7 +282,7 @@ async def _write_once(
 ) -> WriteResult:
     """One write, read-check-store inside a single transaction so concurrent writes serialize."""
     async with agg.cache.transaction():
-        return await _write_locked(
+        return await write_locked(
             agg, project_id, type_name, values, record_id, upsert, author, expected_updated_at
         )
 

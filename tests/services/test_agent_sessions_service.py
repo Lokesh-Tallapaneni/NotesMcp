@@ -361,6 +361,25 @@ async def test_paused_threads_show_and_resume(env: Env) -> None:
         await svc.resume_pair(env.agg, env.sup, pair)
 
 
+async def test_resuming_a_pair_without_a_supervisor_tells_open_pages(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = await env.create()
+    await messaging.register(env.agg.cache, prefix="nmcp_peer", display_name="Researcher")
+    chat = await env.agg.cache.ensure_pair_chat("nmcp_peer", view.key_prefix, mode="auto", now=NOW)
+    await env.agg.cache.update_chat(chat.id, reply_count=20, paused_at=NOW)
+    sent: list[dict[str, object]] = []
+
+    async def publish(event: dict[str, object]) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(env.agg, "publish_event", publish)
+    await svc.resume_pair(env.agg, None, "|".join(sorted(("nmcp_peer", view.key_prefix))))
+    resumed = await env.agg.cache.get_chat(chat.id)
+    assert (resumed.paused_at, resumed.reply_count) == (None, 0)
+    assert any(e.get("chat") == chat.id and e.get("change") == "status" for e in sent), sent
+
+
 async def test_an_answered_message_ends_its_turn_done(env: Env) -> None:
     view = await env.create()
     await messaging.send(

@@ -14,7 +14,9 @@ from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.conversation_limits import ConversationLimits, read_limits
 from notesmcp.core.errors import NotFoundError
 from notesmcp.services import agent_chat_views as chats
-from notesmcp.services.agent_chat_views import ChatSummary, HeldView, MemberView
+from notesmcp.services.agent_chat_access import MemberView
+from notesmcp.services.agent_chat_search import conversation_title
+from notesmcp.services.agent_chat_views import ChatSummary, HeldView
 from notesmcp.services.agent_conversations import can_remember
 
 if TYPE_CHECKING:
@@ -129,7 +131,7 @@ class _Live:
         untitled = " and ".join(m.name for m in chat.members)
         return ConversationRow(
             chat=chat,
-            title=chats.conversation_title(chat, chat.title, owner=owner, untitled=untitled),
+            title=conversation_title(chat, chat.title, owner=owner, untitled=untitled),
             running=any(chat.id in self.running(a) for a in ids),
             waiting_for_room=any(chat.id in self.held_back(a) for a in ids),
             usage=_sum(readings),

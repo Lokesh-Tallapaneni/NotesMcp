@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Final
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
-from notesmcp.security.scope import current_actor, has_scope, is_agent
+from notesmcp.services.agent_chat_access import (
+    NOTICE_AUTHOR,
+    Agents,
+    MemberView,
+    author,
+    chat_title,
+    require_sees_chats,
+    sees_agent_chats,
+)
 from notesmcp.services.agent_chats import (
     DIRECT_PREFIX,
     StatusView,
@@ -17,7 +25,6 @@ from notesmcp.services.agent_chats import (
     message_status,
     unstarted_direct_agent,
 )
-from notesmcp.services.agent_sessions import STATE_TEXT, waiting_text
 from notesmcp.services.markdown import render_markdown
 
 if TYPE_CHECKING:
@@ -28,7 +35,6 @@ if TYPE_CHECKING:
         ReplyTurn,
         StoredChat,
         StoredChatMessage,
-        StoredManagedAgent,
         StoredPost,
         StoredTurn,
     )
@@ -40,39 +46,6 @@ REVEAL_MAX = 2000
 REVEAL_CONTEXT: Final = 10
 MAX_CHATS: Final = 500
 PREVIEW_CHARS: Final = 120
-# Search: the shortest text worth a scan, how many posts one search lists, a snippet's length.
-SEARCH_MIN: Final = 2
-SEARCH_LIMIT: Final = 30
-FIRST_CONVERSATION: Final = "First conversation"
-NEW_CONVERSATION: Final = "New conversation"
-SNIPPET_CHARS: Final = 160
-YOU: Final = "You"
-# An agent whose key was revoked (deleted here, or removed in Settings) or has expired.
-REMOVED: Final = "removed"
-REMOVED_TEXT: Final = "Removed"
-NOTICE_AUTHOR: Final = "NotesMCP"
-
-
-@dataclass(frozen=True, slots=True)
-class MemberView:
-    """An agent in a chat; ``state`` is its managed state (None for an agent run elsewhere)."""
-
-    prefix: str
-    name: str
-    agent_id: str | None
-    state: str | None
-    state_text: str | None
-    # The folder a managed agent works in; None for an agent run elsewhere.
-    workdir: str | None
-    # What an idle managed agent waits for ("Waiting for Coder"); also its state_text then.
-    waiting_for: str | None = None
-    # When it entered its state (a slow start counts from it); when a usage limit ends.
-    state_since: str | None = None
-    resume_at: str | None = None
-    # What the person said a managed agent does ("Writes and runs tests").
-    role: str | None = None
-    # What the agent says it does, in its own words, when it registered.
-    about: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,67 +176,6 @@ class ChatView:
     next_cursor: str | None
 
 
-class _Agents:
-    """Names, managed rows and owner checks, looked up once per answer."""
-
-    def __init__(
-        self,
-        cache: UnifiedCache,
-        managed: Iterable[StoredManagedAgent],
-        dead: set[str],
-        waiting: dict[str, str],
-        cards: dict[str, str],
-    ) -> None:
-        self._cache = cache
-        self.managed = {m.key_prefix: m for m in managed}
-        self._dead = dead
-        self._waiting = waiting
-        self._cards = cards
-        self._owner: dict[str, bool] = {}
-
-    @classmethod
-    async def load(cls, cache: UnifiedCache) -> _Agents:
-        managed = await cache.list_managed_agents()
-        waiting = {}
-        for row in managed:
-            text = await waiting_text(cache, row.key_prefix) if row.state == "idle" else None
-            if text is not None:
-                waiting[row.key_prefix] = text
-        dead = await messaging.dead_key_prefixes(cache)
-        return cls(cache, managed, dead, waiting, await cache.list_agent_cards())
-
-    async def is_owner(self, prefix: str) -> bool:
-        if prefix not in self._owner:
-            self._owner[prefix] = await chat_routing.is_owner(self._cache, prefix)
-        return self._owner[prefix]
-
-    def member(self, prefix: str, name: str) -> MemberView:
-        row = self.managed.get(prefix)
-        if row is None and prefix in self._dead:
-            return MemberView(prefix, name, None, REMOVED, REMOVED_TEXT, None)
-        state = row.state if row is not None else None
-        return MemberView(
-            prefix=prefix,
-            name=row.name if row is not None else name,
-            agent_id=row.id if row is not None else None,
-            state=state,
-            state_text=self._waiting.get(prefix)
-            or (STATE_TEXT.get(state) if state is not None else None),
-            workdir=row.workdir if row is not None else None,
-            waiting_for=self._waiting.get(prefix),
-            state_since=row.state_since if row is not None else None,
-            resume_at=row.resume_at if row is not None and state == "limited" else None,
-            role=row.role if row is not None else None,
-            about=self._cards.get(prefix),
-        )
-
-
-def _title(chat: StoredChat, members: Sequence[MemberView]) -> str:
-    if chat.kind != "pair" and chat.name:
-        return chat.name
-    return " and ".join(m.name for m in members) or chat.id
-
-
 def _preview(body: str) -> str:
     line = body.strip().splitlines()[0] if body.strip() else ""
     return line if len(line) <= PREVIEW_CHARS else line[: PREVIEW_CHARS - 1] + "…"
@@ -271,7 +183,7 @@ def _preview(body: str) -> str:
 
 async def _summary(
     cache: UnifiedCache,
-    agents: _Agents,
+    agents: Agents,
     chat: StoredChat,
     waiting: int,
     unread: StoredChatMessage | None = None,
@@ -280,13 +192,13 @@ async def _summary(
     names = await member_names(cache, chat.id)
     members = [agents.member(prefix, name) for prefix, name in names.items()]
     last = await cache.list_chat_posts(chat.id, before=None, limit=1)
-    author = None
+    last_author = None
     if last:
-        author = await _author(agents, last[0], names)
+        last_author = await author(agents, last[0], names)
     return ChatSummary(
         id=chat.id,
         kind=chat.kind,
-        title=_title(chat, members),
+        title=chat_title(chat, members),
         mode=chat.mode,
         paused=chat.paused_at is not None,
         paused_by_you=chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
@@ -294,7 +206,7 @@ async def _summary(
         members=members,
         last_activity_at=chat.last_activity_at,
         preview=_preview(last[0].body) if last else None,
-        preview_author=author,
+        preview_author=last_author,
         waiting=waiting,
         unread=unread is not None,
         unread_answer=await _unread_answer(agents, unread, names) if unread else None,
@@ -316,21 +228,13 @@ def _asking(sup: Supervisor | None, chat_id: str, members: list[MemberView]) -> 
 
 
 async def _unread_answer(
-    agents: _Agents, row: StoredChatMessage, names: dict[str, str]
+    agents: Agents, row: StoredChatMessage, names: dict[str, str]
 ) -> UnreadAnswer:
     if row.notice:
-        author = NOTICE_AUTHOR
+        by = NOTICE_AUTHOR
     else:
-        author = agents.member(row.from_prefix, names.get(row.from_prefix, row.from_prefix)).name
-    return UnreadAnswer(id=row.id, at=row.created_at, author=author, preview=_preview(row.body))
-
-
-async def _author(agents: _Agents, post: StoredPost, names: dict[str, str]) -> str:
-    if post.notice:
-        return NOTICE_AUTHOR
-    if await agents.is_owner(post.from_prefix):
-        return YOU
-    return agents.member(post.from_prefix, names.get(post.from_prefix, post.from_prefix)).name
+        by = agents.member(row.from_prefix, names.get(row.from_prefix, row.from_prefix)).name
+    return UnreadAnswer(id=row.id, at=row.created_at, author=by, preview=_preview(row.body))
 
 
 def _held_counts(rows: Iterable[StoredChatMessage]) -> dict[str, int]:
@@ -340,7 +244,7 @@ def _held_counts(rows: Iterable[StoredChatMessage]) -> dict[str, int]:
     return counts
 
 
-def _unstarted_direct(prefix: str, name: str, agents: _Agents) -> ChatSummary:
+def _unstarted_direct(prefix: str, name: str, agents: Agents) -> ChatSummary:
     """An agent's direct chat before anything was said in it."""
     member = agents.member(prefix, name)
     return ChatSummary(
@@ -358,19 +262,13 @@ def _unstarted_direct(prefix: str, name: str, agents: _Agents) -> ChatSummary:
     )
 
 
-def _require_sees_chats() -> None:
-    """A key fenced to some projects reads no agent chats; to it they do not exist."""
-    if not sees_agent_chats():
-        raise NotFoundError("agent chats are not available to this key")
-
-
 async def list_archived(cache: UnifiedCache) -> list[ChatSummary]:
     """Archived chats, newest activity first."""
-    _require_sees_chats()
-    return await _archived(cache, await _Agents.load(cache))
+    require_sees_chats()
+    return await _archived(cache, await Agents.load(cache))
 
 
-async def _archived(cache: UnifiedCache, agents: _Agents) -> list[ChatSummary]:
+async def _archived(cache: UnifiedCache, agents: Agents) -> list[ChatSummary]:
     if not await cache.count_archived_chats():
         return []
     chats = await cache.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
@@ -379,8 +277,8 @@ async def _archived(cache: UnifiedCache, agents: _Agents) -> list[ChatSummary]:
 
 async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> ChatList:
     """Every chat, newest activity first; agents with no messages yet have their direct chat."""
-    _require_sees_chats()
-    agents = await _Agents.load(cache)
+    require_sees_chats()
+    agents = await Agents.load(cache)
     active: dict[str, str] = {m.key_prefix: m.name for m in agents.managed.values()}
     for agent in await messaging.list_agents(cache):
         active.setdefault(agent.prefix, agent.display_name)
@@ -411,7 +309,7 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
 
 async def managed_members(cache: UnifiedCache) -> list[MemberView]:
     """Each agent this server runs, as it shows in a chat's member list, by name."""
-    agents = await _Agents.load(cache)
+    agents = await Agents.load(cache)
     rows = sorted(agents.managed.values(), key=lambda r: r.name.casefold())
     return [agents.member(r.key_prefix, r.name) for r in rows]
 
@@ -446,16 +344,16 @@ async def _unstarted_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
         raise NotFoundError(f"conversation not found: {chat_id}")
     agent = await cache.get_agent(prefix)
     name = str(agent["display_name"]) if agent else prefix
-    return _unstarted_direct(prefix, name, await _Agents.load(cache))
+    return _unstarted_direct(prefix, name, await Agents.load(cache))
 
 
 async def get_chat_summary(cache: UnifiedCache, chat_id: str) -> ChatSummary:
     """A chat's list row, including an agent's direct chat before its first message."""
-    _require_sees_chats()
+    require_sees_chats()
     chat = await cache.get_chat(chat_id)
     if chat is None:
         return await _unstarted_summary(cache, chat_id)
-    agents = await _Agents.load(cache)
+    agents = await Agents.load(cache)
     return await _summary(cache, agents, chat, len(await cache.list_held(chat_id)))
 
 
@@ -465,7 +363,7 @@ class _PostReader:
     def __init__(
         self,
         chat: StoredChat,
-        agents: _Agents,
+        agents: Agents,
         names: dict[str, str],
         last_post: dict[str, int],
         paused_by_you: bool = False,
@@ -480,7 +378,7 @@ class _PostReader:
     async def load(cls, cache: UnifiedCache, chat: StoredChat) -> _PostReader:
         return cls(
             chat,
-            await _Agents.load(cache),
+            await Agents.load(cache),
             await member_names(cache, chat.id),
             await cache.get_last_post_seqs(chat.id),
             chat.paused_at is not None and await cache.is_chat_paused_by_you(chat.id),
@@ -505,7 +403,7 @@ class _PostReader:
         return PostView(
             id=post.post_id,
             chat_id=post.chat_id,
-            author=await _author(self.agents, post, self.names),
+            author=await author(self.agents, post, self.names),
             author_prefix=post.from_prefix,
             mine=not post.notice and await self.agents.is_owner(post.from_prefix),
             body=post.body,
@@ -578,12 +476,12 @@ async def chat_view(
     ``through`` (a search hit) instead shows every post from that one to the newest, with a few
     before it for context, so the hit can be shown however far back it is.
     """
-    _require_sees_chats()
+    require_sees_chats()
     chat = await cache.get_chat(chat_id)
     if chat is None:
         summary = await _unstarted_summary(cache, chat_id)
         return ChatView(summary, [], [], [], _progress(sup, summary), None)
-    agents = await _Agents.load(cache)
+    agents = await Agents.load(cache)
     newest = None
     if before is None:
         newest = (await cache.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(chat_id)
@@ -642,7 +540,7 @@ def _progress(sup: Supervisor | None, chat: ChatSummary) -> list[dict[str, objec
 
 async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
     """The bubble of one post, such as the one just written."""
-    _require_sees_chats()
+    require_sees_chats()
     post = await cache.get_post(post_id)
     if post is None:
         raise NotFoundError(f"post not found: {post_id}")
@@ -655,18 +553,10 @@ async def read_post(cache: UnifiedCache, post_id: str) -> PostView:
 
 async def post_steps(cache: UnifiedCache, post_id: str) -> list[dict[str, str]]:
     """The steps an agent took to write one answer, as its turn stored them."""
-    _require_sees_chats()
+    require_sees_chats()
     if await cache.get_post(post_id) is None:
         raise NotFoundError(f"post not found: {post_id}")
     return await cache.get_reply_steps(post_id)
-
-
-def sees_agent_chats() -> bool:
-    """Whether the caller may see agent chats: this computer, or an unfenced person admin key."""
-    actor = current_actor()
-    if actor is None:
-        return True
-    return not is_agent(actor) and actor.fence is None and has_scope("admin")
 
 
 async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> int:
@@ -677,152 +567,16 @@ async def count_waiting(cache: UnifiedCache, sup: Supervisor | None = None) -> i
     return await cache.count_held() + (sup.count_asks() if sup is not None else 0)
 
 
-@dataclass(frozen=True, slots=True)
-class SearchHit:
-    """A post that contains the searched text, with enough to list it and open it."""
-
-    chat_id: str
-    chat_title: str
-    archived: bool
-    post_id: str
-    author: str
-    created_at: str
-    # The post on one line, cut around the first match.
-    snippet: str
-
-
-_ONE_AGENT_KINDS: Final = ("direct", "pair")
-
-
-class ChatRef(Protocol):
-    """What naming a conversation needs of a chat: its id and kind."""
-
-    @property
-    def id(self) -> str: ...
-
-    @property
-    def kind(self) -> str: ...
-
-
-WITHIN_HELP: Final = "within is agents, groups, agent:<id> or group:<id>"
-
-
-async def _scope(cache: UnifiedCache, within: str | None) -> dict[str, Any]:
-    """The search filters for a tab ("agents", "groups") or a page ("agent:<id>", "group:<id>")."""
-    if within is None:
-        return {}
-    if within == "agents":
-        return {"kinds": _ONE_AGENT_KINDS}
-    if within == "groups":
-        return {"kinds": ("group",)}
-    kind, _, ref = within.partition(":")
-    if kind == "agent" and ref:
-        row = await cache.get_managed_agent(ref)
-        if row is None:
-            raise NotFoundError(f"managed agent not found: {ref}")
-        return {"kinds": _ONE_AGENT_KINDS, "member": row.key_prefix}
-    if kind == "group" and ref:
-        if await cache.get_agent_group(ref) is None:
-            raise NotFoundError(f"agent group not found: {ref}")
-        return {"group_id": ref}
-    raise ValidationError(field="within", reason=WITHIN_HELP)
-
-
-def conversation_title(chat: ChatRef, title: str, *, owner: str, untitled: str) -> str:
-    """A conversation's name in its agent's or group's list.
-
-    ``owner`` is the agent's or group's name and ``untitled`` what a chat without a name reads as
-    (its members). The chat a group or an agent had before conversations existed is "First
-    conversation"; a new one keeps "New conversation" until its first message names it.
-    """
-    if chat.kind == "pair":
-        return title
-    # A group's first chat carries the group's name; a later direct one has its own id part.
-    later_direct = chat.kind == "direct" and chat.id.count(":") > 1
-    if title == owner and not later_direct:
-        return FIRST_CONVERSATION
-    return NEW_CONVERSATION if title in (owner, untitled) else title
-
-
-async def _hit_title(
-    cache: UnifiedCache, chat: StoredChat, members: Sequence[MemberView], title: str
-) -> str:
-    """ "Planner · Release notes": the agent or group, then the conversation."""
-    untitled = " and ".join(m.name for m in members) or chat.id
-    group_id = await cache.get_chat_group(chat.id)
-    if group_id is not None:
-        group = await cache.get_agent_group(group_id)
-        owner = group.name if group is not None else untitled
-    elif chat.kind == "direct" and len(members) == 1:
-        owner = members[0].name
-    else:
-        return title
-    return f"{owner} · {conversation_title(chat, title, owner=owner, untitled=untitled)}"
-
-
-async def search_posts(
-    cache: UnifiedCache, text: str, *, chat_id: str | None = None, within: str | None = None
-) -> list[SearchHit]:
-    """Posts that contain ``text``, newest first: in every chat, in ``chat_id``, or ``within``
-    one tab or one agent's or group's conversations."""
-    _require_sees_chats()
-    text = " ".join(text.split())
-    if len(text) < SEARCH_MIN:
-        raise ValidationError(field="q", reason=f"Type at least {SEARCH_MIN} characters.")
-    scope = await _scope(cache, within)
-    posts = await cache.search_chat_posts(text, chat_id=chat_id, limit=SEARCH_LIMIT, **scope)
-    agents = await _Agents.load(cache)
-    chats: dict[str, tuple[StoredChat, dict[str, str], str]] = {}
-    hits: list[SearchHit] = []
-    for post in posts:
-        if post.chat_id not in chats:
-            chat = await cache.get_chat(post.chat_id)
-            if chat is None:
-                continue
-            names = await member_names(cache, chat.id)
-            members = [agents.member(prefix, name) for prefix, name in names.items()]
-            title = await _hit_title(cache, chat, members, _title(chat, members))
-            chats[post.chat_id] = (chat, names, title)
-        chat, names, title = chats[post.chat_id]
-        hits.append(
-            SearchHit(
-                chat_id=chat.id,
-                chat_title=title,
-                archived=chat.archived_at is not None,
-                post_id=post.post_id,
-                author=await _author(agents, post, names),
-                created_at=post.created_at,
-                snippet=_snippet(post.body, text),
-            )
-        )
-    return hits
-
-
-def _snippet(body: str, text: str) -> str:
-    line = " ".join(body.split())
-    if len(line) <= SNIPPET_CHARS:
-        return line
-    at = max(line.lower().find(text.lower()), 0)
-    start = max(0, at - (SNIPPET_CHARS - len(text)) // 2)
-    end = min(len(line), start + SNIPPET_CHARS)
-    start = max(0, end - SNIPPET_CHARS)
-    return ("…" if start else "") + line[start:end].strip() + ("…" if end < len(line) else "")
-
-
 __all__ = [
     "ChatList",
     "ChatSummary",
     "ChatView",
-    "MemberView",
     "PostView",
     "RecipientView",
-    "SearchHit",
     "chat_view",
     "count_waiting",
     "get_chat_summary",
     "list_archived",
     "list_chats",
     "read_post",
-    "search_posts",
-    "sees_agent_chats",
 ]

@@ -21,7 +21,7 @@ from notesmcp.aggregator.events import (
     SUBSCRIBER_RETRY_AFTER_SECS,
 )
 from notesmcp.security.scope import current_actor
-from notesmcp.services.agent_chat_views import sees_agent_chats
+from notesmcp.services.agent_chat_access import sees_agent_chats
 from notesmcp.web.deps import Agg
 from notesmcp.web.schemas import ErrorResponse
 

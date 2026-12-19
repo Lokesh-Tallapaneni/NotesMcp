@@ -69,13 +69,13 @@ _TEXT_LIKE = {
 Operator = Literal["eq", "ne", "lt", "lte", "gt", "gte", "contains", "is_empty"]
 
 
-def _is_reference(field: FieldDef | None) -> bool:
+def is_reference(field: FieldDef | None) -> bool:
     """A reference field, or a list whose items are references."""
     if field is None:
         return False
     if field.kind is FieldKind.REFERENCE:
         return True
-    return field.kind is FieldKind.LIST and field.item is not None and _is_reference(field.item)
+    return field.kind is FieldKind.LIST and field.item is not None and is_reference(field.item)
 
 
 @dataclass(slots=True, frozen=True)
@@ -88,7 +88,7 @@ class RecordFilter:
 
 
 @dataclass(slots=True)
-class _Reader:
+class RecordReader:
     """Per-call lookups so a page of rows fetches each related type and record once."""
 
     agg: AggregatorService
@@ -118,7 +118,7 @@ class _Reader:
         """Every record that ``names`` of these records point at, read in one query."""
         ids: list[str] = []
         for name in names:
-            if not _is_reference(definition.field(name)):
+            if not is_reference(definition.field(name)):
                 continue
             for record in stored:
                 value = record["data"].get(name)
@@ -176,7 +176,7 @@ class _Reader:
                 continue
             if field is None or value is None:
                 continue
-            if _is_reference(field):
+            if is_reference(field):
                 row[name] = await self.reference(field, value)
             elif isinstance(value, str) and len(value) > CLIP_CHARS:
                 row[name] = value[:CLIP_CHARS] + "…"
@@ -243,7 +243,7 @@ async def compact_record(
     agg: AggregatorService, handle: TypeHandle, record: Mapping[str, Any]
 ) -> dict[str, Any]:
     """One record as the compact row a list shows: its id and the type's summary fields."""
-    reader = _Reader(
+    reader = RecordReader(
         agg, {handle.row["id"]: handle.definition}, {handle.row["id"]: handle.row["name"]}
     )
     return await reader.compact(handle.definition, record, handle.definition.shown_fields())
@@ -251,7 +251,7 @@ async def compact_record(
 
 async def record_titles(agg: AggregatorService, record_ids: Sequence[str]) -> dict[str, str]:
     """Each record's title (its first summary field with text, else its id), read in one query."""
-    reader = _Reader(agg, {}, {})
+    reader = RecordReader(agg, {}, {})
     await reader.prefetch(record_ids)
     return {i: await reader.title_of(i) for i in record_ids}
 
@@ -381,7 +381,7 @@ def _sort_ref(definition: RecordTypeDef, order_by: str) -> FieldRef:
         sortable = [f.name for f in definition.fields if is_sortable(f)]
         expected = (
             "a field of the type it points at, by reading that type instead"
-            if _is_reference(field)
+            if is_reference(field)
             else ", ".join(sortable) or "a field that has an order"
         )
         raise RecordValidationError.single("order_by", "invalid_sort", expected, order_by, sortable)
@@ -423,7 +423,7 @@ async def _with_violations(
 
 def _check_include(definition: RecordTypeDef, include: Sequence[str]) -> None:
     for name in include:
-        if name not in _ROW_EXTRAS and not _is_reference(definition.field(name)):
+        if name not in _ROW_EXTRAS and not is_reference(definition.field(name)):
             raise RecordValidationError.single(
                 "include",
                 "invalid_include",
@@ -438,7 +438,7 @@ def _text(response: Mapping[str, Any]) -> str:
 
 
 async def _one(
-    reader: _Reader, handle: TypeHandle, record_id: str, include: Sequence[str]
+    reader: RecordReader, handle: TypeHandle, record_id: str, include: Sequence[str]
 ) -> dict[str, Any]:
     record = await reader.agg.cache.get_record(record_id)
     if record is None or record["type_id"] != handle.row["id"]:
@@ -513,7 +513,9 @@ async def find_records(
     handle = await require_type(agg, project_id, type_name)
     definition = handle.definition
     _check_include(definition, include)
-    reader = _Reader(agg, {handle.row["id"]: definition}, {handle.row["id"]: handle.row["name"]})
+    reader = RecordReader(
+        agg, {handle.row["id"]: definition}, {handle.row["id"]: handle.row["name"]}
+    )
     if record_id is not None:
         response = await _one(reader, handle, record_id, include)
     else:
