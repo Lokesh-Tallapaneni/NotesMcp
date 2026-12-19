@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +29,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ItemDetail
@@ -83,23 +88,34 @@ internal fun TitleEditor(detail: ItemDetail, edits: InlineEdits) {
 /** The notes as one field, with the same @ suggestions as a comment; Save keeps them, Cancel or Back does not. */
 @Composable
 internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
-    var body by rememberSaveable(detail.id) { mutableStateOf(detail.body) }
+    // A note can be hundreds of KB, more than the saved-state Bundle may hold (about 1 MB, crashing the app when it
+    // stops). The draft lives in a view model across a rotation; the saved state keeps it for process death only
+    // while it is small.
+    val draft: BodyDraft =
+        viewModel(key = "body-draft:${detail.id}", factory = viewModelFactory { initializer { BodyDraft() } })
+    var restored by rememberSaveable(detail.id, stateSaver = SmallDraft) { mutableStateOf<String?>(null) }
+    val body = draft.text ?: restored ?: detail.body
+    val edit: (String) -> Unit = {
+        draft.text = it
+        restored = it
+    }
     // The field is its own list item and a list keeps a gone item's saved state, so Cancel drops the draft itself.
     val cancel = {
-        body = detail.body
+        draft.text = null
+        restored = null
         edits.onCancel()
     }
     InPlaceEditor(cancel, canSave = true, onSave = { edits.finish(detail, detail.title, body) }) { focus ->
         AppTextField(
             body,
-            { body = it },
+            edit,
             // A long note scrolls inside the field, so Cancel and Save under it stay above the keyboard.
             Modifier.heightIn(max = notesMaxHeight()),
             label = stringResource(R.string.edit_body_label),
             singleLine = false,
             focusRequester = focus
         )
-        MentionSuggestions(body, detail.projectId) { body = it }
+        MentionSuggestions(body, detail.projectId, edit)
     }
 }
 
@@ -140,6 +156,20 @@ private fun InPlaceEditor(
         }
     }
 }
+
+/** The notes being edited, kept while the item page is open (a rotation included), whatever their size. */
+internal class BodyDraft : ViewModel() {
+    var text by mutableStateOf<String?>(null)
+}
+
+/** Characters of a draft the saved state keeps (UTF-16, so about 100 KB of the Bundle's 1 MB); a longer one is not. */
+internal const val SAVED_DRAFT_MAX_CHARS = 50_000
+
+/** Saves a draft only while it is at most [SAVED_DRAFT_MAX_CHARS] long. */
+internal val SmallDraft: Saver<String?, String> = Saver(
+    save = { it?.takeIf { text -> text.length <= SAVED_DRAFT_MAX_CHARS } },
+    restore = { it }
+)
 
 private val EDITOR_RESERVE = 220.dp
 private val EDITOR_MIN = 120.dp

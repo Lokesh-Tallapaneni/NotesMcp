@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** editing a very long note on Android no longer risks a crash when the app goes to the background: the draft is kept in memory across a rotation and written to the saved state only while it is under 50,000 characters.
 - **Fixed:** Android no longer keeps every opened item's view models (detail, actions, history, comments, attachments, picker) and every Quick add's for the whole sign-in: each page's are cleared when it leaves the stack or is replaced beside a list, and Quick add's when it closes.
 - **Changed:** Android's shell keeps one subscription each to the counts, sources, projects, tags, notes and your name, instead of re-querying and decoding them on every recomposition (each navigation, toast or quick add).
 - **Changed:** Android's Tasks list is filtered, sectioned and counted off the main thread, and only again when the list, the filter or the server's day changes; the 30-second tick now only redoes "Updated n min ago".
