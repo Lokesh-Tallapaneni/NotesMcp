@@ -19,7 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.reachableMembers
 import app.notesmcp.android.domain.model.AgentState
@@ -110,16 +109,13 @@ private fun SendButton(enabled: Boolean, onSend: () -> Unit) {
     val colors = AppTheme.colors
     TouchTarget(onSend, enabled = enabled, description = stringResource(R.string.agents_chat_send)) {
         Box(
-            Modifier.size(SEND_SIZE).background(if (enabled) colors.accent else colors.lineStrong, CircleShape),
+            Modifier.size(Sizes.sendButton).background(if (enabled) colors.accent else colors.lineStrong, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            AppIcon(R.drawable.ic_send, tint = colors.onAccent, size = SEND_ICON)
+            AppIcon(R.drawable.ic_send, tint = colors.onAccent, size = Sizes.iconMd)
         }
     }
 }
-
-private val SEND_SIZE = 40.dp
-private val SEND_ICON = 20.dp
 
 /** "Message Planner", "Send queues it while Planner works", or why nobody can get a message. */
 @Composable

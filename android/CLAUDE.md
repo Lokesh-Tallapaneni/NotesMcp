@@ -150,7 +150,7 @@ Constructor injection only. A class receives what it needs; it never reaches for
 - Avoid allocations in composition (no `listOf(...)` or lambdas that capture changing values in hot paths; use `remember` or stable method references).
 - **Every reusable composable has a `@Preview`** covering light and dark, and, where meaningful, compact and expanded widths, plus every state (loading, empty, error, offline, pending, long text, 200% font).
 - **Navigation** uses one typed route definition; screens receive ids, not objects.
-- **No hardcoded text, colours, dp or sp values inside feature code.** Use `AppTheme` tokens (section 8) and string resources. Detekt custom rules and a lint check fail the build on `Color(0x…)`, raw `.dp`/`.sp` literals outside `designsystem`, and `Text("literal")`.
+- **No hardcoded text, colours, dp or sp values inside feature code.** Use `AppTheme` tokens (section 8) and string resources. Detekt custom rules and a lint check fail the build on `Color(0x…)` and `Text("literal")`; `NoLiteralDpTest` fails on a non-zero `.dp` literal outside `designsystem` (named constants too, which detekt's MagicNumber lets through), so a new size is a `Sizes` token.
 
 ---
 

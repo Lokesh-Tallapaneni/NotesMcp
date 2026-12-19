@@ -51,7 +51,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.awaitsAnswer
 import app.notesmcp.android.domain.format.chipColours
@@ -85,8 +84,6 @@ import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val BUBBLE_MAX = 560.dp
-private val REPLY_PULL = 72.dp
 private const val SWIPE_RESIST = 0.5f
 
 /** "14:05" for today, otherwise the day ("Dec 12"), on this phone's clock as the web uses the browser's. */
@@ -127,7 +124,7 @@ internal fun PostBubble(post: ChatPost, chat: Chat, state: AgentChatState, actio
         horizontalAlignment = if (post.mine) Alignment.End else Alignment.Start
     ) {
         Column(
-            Modifier.widthIn(max = BUBBLE_MAX)
+            Modifier.widthIn(max = Sizes.chatBubbleMax)
                 .background(if (post.mine) AppTheme.colors.accentSoft else AppTheme.colors.surface, Radii.panel)
                 .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
                 .longPressFor { actions.onMore(post) }
@@ -460,7 +457,7 @@ internal fun AnswerInProgress(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .widthIn(max = BUBBLE_MAX)
+            .widthIn(max = Sizes.chatBubbleMax)
             .background(AppTheme.colors.surface, Radii.panel)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
@@ -522,7 +519,7 @@ private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (To
             AppText(
                 ask.detail,
                 Modifier.fillMaxWidth()
-                    .heightIn(max = ASK_DETAIL_MAX)
+                    .heightIn(max = Sizes.askDetailMax)
                     .background(AppTheme.colors.surface, Radii.small)
                     .padding(Spacing.xs),
                 style = AppTheme.type.mono
@@ -539,8 +536,6 @@ private fun AskCard(name: String, ask: ToolAsk, answered: Boolean, onAnswer: (To
         }
     }
 }
-
-private val ASK_DETAIL_MAX = 160.dp
 
 /** Finished blocks as markdown, so a table or list does not jump when the answer ends; the open block grows as text. */
 @Composable
@@ -595,7 +590,7 @@ internal fun PinnedAnswerHeadline(
     Box(
         modifier.fillMaxWidth()
             .padding(horizontal = Spacing.lg)
-            .widthIn(max = BUBBLE_MAX)
+            .widthIn(max = Sizes.chatBubbleMax)
             .background(AppTheme.colors.surface, Radii.panel)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(horizontal = Spacing.md, vertical = Spacing.xs)
@@ -734,7 +729,7 @@ private fun Modifier.swipeToReply(enabled: Boolean, onReply: () -> Unit): Modifi
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val reduced = AppTheme.reduceMotion
-    val trigger = with(LocalDensity.current) { REPLY_PULL.toPx() }
+    val trigger = with(LocalDensity.current) { Sizes.replyPull.toPx() }
     return this
         .graphicsLayer { translationX = offset.value }
         .draggable(

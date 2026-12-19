@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -30,11 +31,10 @@ import app.notesmcp.android.ui.designsystem.components.CountText
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.MENU_SHEET_SHARE
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-
-private val SHEET_MAX_HEIGHT = 480.dp
 
 /** One group of the Menu sheet as drawn: an optional heading and its entries. */
 data class MenuSection(@StringRes val title: Int?, val entries: List<NavEntry>)
@@ -51,9 +51,13 @@ fun ColumnScope.MenuSheetContent(
     onSelect: (String) -> Unit
 ) {
     val scroll = rememberScrollState()
+    // A share of the window, so a phone on its side or a large font still shows the sheet's end.
+    val window = LocalConfiguration.current.screenHeightDp.dp
     Box(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).verticalScroll(scroll),
+            Modifier.fillMaxWidth().heightIn(
+                max = minOf(Sizes.menuSheetMax, window * MENU_SHEET_SHARE)
+            ).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             groups.forEach { group ->

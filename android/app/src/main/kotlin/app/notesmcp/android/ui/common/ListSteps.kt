@@ -10,12 +10,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** Where an open page sits in the list it was opened from. */
@@ -72,7 +72,7 @@ fun ListStepper(id: String) {
         StepButton(R.drawable.ic_chevron_left, previous, at.previous, steps)
         AppText(
             stringResource(R.string.list_position, at.index, at.total),
-            Modifier.widthIn(min = POSITION_MIN_WIDTH),
+            Modifier.widthIn(min = Sizes.stepPositionMin),
             style = AppTheme.type.secondary,
             color = AppTheme.colors.ink2,
             maxLines = 1,
@@ -93,5 +93,3 @@ private fun StepButton(icon: Int, description: String, target: String?, steps: L
         AppIcon(icon, tint = tint, size = Spacing.xl)
     }
 }
-
-private val POSITION_MIN_WIDTH = 56.dp

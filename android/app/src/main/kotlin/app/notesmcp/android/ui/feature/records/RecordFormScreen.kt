@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.Names
@@ -272,7 +271,7 @@ private fun MoneyEditor(
             AppTextField(
                 value = part(RecordForm.CURRENCY),
                 onValueChange = { change(RecordForm.CURRENCY, it.take(CURRENCY_CODE_LENGTH).uppercase()) },
-                modifier = Modifier.width(CURRENCY_WIDTH),
+                modifier = Modifier.width(Sizes.currencyField),
                 label = stringResource(R.string.record_currency),
                 placeholder = stringResource(R.string.record_currency_hint),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
@@ -288,7 +287,6 @@ private fun FieldError(text: String) {
 }
 
 private const val CURRENCY_CODE_LENGTH = 3
-private val CURRENCY_WIDTH = 96.dp
 
 @Composable
 private fun Flag(label: String, path: List<String>, input: FieldInput?, form: FormHandle, error: String?) {

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -26,6 +25,7 @@ import app.notesmcp.android.core.settings.isAppLocked
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.widget.WidgetState
 import app.notesmcp.android.domain.widget.widgetState
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlinx.coroutines.flow.first
 
 /** Today's "act now" tasks on the home screen. Tapping anywhere opens Today. Read from the phone's own copy. */
@@ -41,7 +41,7 @@ class TodayWidget : GlanceAppWidget() {
 
 @Composable
 private fun Body(context: Context, state: WidgetState, open: androidx.glance.action.Action) {
-    Column(GlanceModifier.fillMaxSize().padding(12.dp).clickable(open)) {
+    Column(GlanceModifier.fillMaxSize().padding(Spacing.md).clickable(open)) {
         Text(
             context.getString(R.string.widget_title),
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp)

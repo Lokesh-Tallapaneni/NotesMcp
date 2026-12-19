@@ -10,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.unit.dp
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
@@ -29,6 +28,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 /** A dialog with one text field and Cancel / Save, used to rename a project or tag and to name a merge target. */
 @Composable
@@ -231,7 +231,7 @@ internal fun StarToggle(
             AppIcon(
                 if (starred) R.drawable.ic_star_filled else R.drawable.ic_star,
                 tint = if (starred) colors.wait else colors.ink3,
-                size = 20.dp
+                size = Sizes.iconMd
             )
         }
     }

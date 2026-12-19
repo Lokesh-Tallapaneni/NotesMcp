@@ -42,6 +42,7 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** The part of an item that is being edited where it is shown. */
@@ -130,7 +131,7 @@ internal fun BodyEditor(detail: ItemDetail, edits: InlineEdits) {
 private fun notesMaxHeight(): Dp {
     val window = LocalConfiguration.current.screenHeightDp.dp
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    return (window - keyboard - EDITOR_RESERVE).coerceAtLeast(EDITOR_MIN)
+    return (window - keyboard - Sizes.editorReserve).coerceAtLeast(Sizes.editorMin)
 }
 
 /**
@@ -193,9 +194,6 @@ internal val SmallDraft: Saver<String?, String> = Saver(
     save = { it?.takeIf { text -> text.length <= SAVED_DRAFT_MAX_CHARS } },
     restore = { it }
 )
-
-private val EDITOR_RESERVE = 220.dp
-private val EDITOR_MIN = 120.dp
 
 /** Only what changed is sent; a changed title and body travel together so neither is dropped. */
 internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {
