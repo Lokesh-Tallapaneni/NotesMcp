@@ -231,11 +231,19 @@ private fun ActionSheets(
     }
     BottomSheet(visible = sheet == ItemSheet.REPEAT, onDismiss = close) {
         SheetTitle(stringResource(R.string.repeat_title))
-        RepeatChoice.entries.forEach { repeat ->
-            ChoiceButton(stringResource(repeat.label), repeat.rule == detail.repeatRule) {
-                choose(ItemAction.SetRepeat(repeat.rule))
-            }
+        RepeatChoices(detail.repeatRule, detail.repeatLabel, keep = close) { choose(ItemAction.SetRepeat(it)) }
+    }
+}
+
+/** The web's choices, the current one checked; a rule a source set that is not among them is shown checked too. */
+@Composable
+private fun RepeatChoices(rule: String?, label: String?, keep: () -> Unit, set: (String?) -> Unit) {
+    val listed = RepeatChoice.entries.any { it.rule == rule }
+    RepeatChoice.entries.forEach { repeat ->
+        if (repeat == RepeatChoice.NONE && !listed) {
+            ChoiceButton(label ?: rule.orEmpty(), selected = true, onClick = keep)
         }
+        ChoiceButton(stringResource(repeat.label), repeat.rule == rule) { set(repeat.rule) }
     }
 }
 

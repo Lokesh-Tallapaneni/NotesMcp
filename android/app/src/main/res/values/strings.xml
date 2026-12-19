@@ -1499,7 +1499,7 @@
     <string name="repeat_every_other_week">Repeat every other week</string>
     <string name="repeat_monthly">Repeat monthly</string>
     <string name="repeat_yearly">Repeat yearly</string>
-    <string name="repeat_none">Stop repeating</string>
+    <string name="repeat_none">Does not repeat</string>
     <string name="settings_add_widget">Add the Today widget to the home screen</string>
     <string name="connect_method_key">With a key</string>
     <string name="connect_method_password">With a password</string>
