@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -96,6 +97,53 @@ class SyncSchedulerTest {
         assertEquals(2, scenario.tasks.refreshCount)
         advanceTimeBy(1_000)
         assertEquals(3, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `while the live stream is up the timer is a fifteen minute safety net`() = runTest {
+        keepTasksFresh()
+        runCurrent()
+        scenario.liveConnected.value = true
+        runCurrent()
+        // Connecting just after a read does not read again; the events start the next one.
+        assertEquals(1, scenario.tasks.refreshCount)
+        advanceTimeBy(600_000)
+        assertEquals(1, scenario.tasks.refreshCount)
+        scenario.itemChanges.emit(Unit)
+        advanceTimeBy(2_000)
+        assertEquals(2, scenario.tasks.refreshCount)
+        advanceTimeBy(900_000)
+        assertEquals(3, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `a dropped live stream brings the screens own cadence back`() = runTest {
+        scenario.liveConnected.value = true
+        keepTasksFresh()
+        runCurrent()
+        advanceTimeBy(400_000)
+        assertEquals(1, scenario.tasks.refreshCount)
+        scenario.liveConnected.value = false
+        runCurrent()
+        // The read is older than the fresh window, so the drop reads at once and the five-minute timer resumes.
+        assertEquals(2, scenario.tasks.refreshCount)
+        advanceTimeBy(300_001)
+        assertEquals(3, scenario.tasks.refreshCount)
+    }
+
+    /** Tasks kept fresh as a screen does: the loop knows how old the last read is. */
+    private fun TestScope.keepTasksFresh() {
+        var readAt: Long? = null
+        backgroundScope.launch {
+            scenario.scheduler.keepFresh(
+                300_000L,
+                {
+                    readAt = testScheduler.currentTime
+                    scenario.tasks.refresh()
+                },
+                { readAt?.let { testScheduler.currentTime - it } }
+            ) { }
+        }
     }
 
     @Test

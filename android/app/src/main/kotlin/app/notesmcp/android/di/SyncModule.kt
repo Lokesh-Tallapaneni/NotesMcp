@@ -14,6 +14,7 @@ import app.notesmcp.android.data.repository.TodayRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The lists kept on the phone (Today, tasks, the bar's counts), the engine that fills them and its schedule. */
 class SyncModule(
@@ -22,7 +23,8 @@ class SyncModule(
     clock: AppClock,
     connectivity: ConnectivityMonitor,
     session: SessionRepository,
-    itemChanges: Flow<Unit>
+    itemChanges: Flow<Unit>,
+    liveConnected: StateFlow<Boolean>
 ) {
     private val engine = SyncEngine(
         api,
@@ -48,5 +50,5 @@ class SyncModule(
 
     val counts: CountsRepository = DefaultCountsRepository(database.navCountsDao(), engine)
 
-    val scheduler = SyncScheduler(connectivity, today, tasks, counts, session.keyRejected, itemChanges)
+    val scheduler = SyncScheduler(connectivity, today, tasks, counts, session.keyRejected, itemChanges, liveConnected)
 }

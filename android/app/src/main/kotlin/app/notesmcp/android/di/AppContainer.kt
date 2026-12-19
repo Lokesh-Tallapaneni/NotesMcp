@@ -197,7 +197,7 @@ class AppContainer(context: Context) {
     }
 
     val sync: SyncModule by lazy {
-        SyncModule(notesApi, database, clock, connectivity, sessionRepository, live.itemChanges())
+        SyncModule(notesApi, database, clock, connectivity, sessionRepository, live.itemChanges(), live.connected)
     }
 
     val signOut: SignOut by lazy {

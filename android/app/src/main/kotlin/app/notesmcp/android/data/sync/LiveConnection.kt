@@ -12,8 +12,11 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
@@ -46,6 +49,11 @@ class LiveConnection(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val events: SharedFlow<LiveEvent> = flow.asSharedFlow()
+
+    private val up = MutableStateFlow(false)
+
+    /** True while a stream is open and the server said hello, so item events will arrive. */
+    val connected: StateFlow<Boolean> = up.asStateFlow()
 
     private var job: Job? = null
     private var lastEventId: String? = null
@@ -86,10 +94,19 @@ class LiveConnection(
     }
 
     private suspend fun keepOpen() {
+        try {
+            reconnect()
+        } finally {
+            up.value = false
+        }
+    }
+
+    private suspend fun reconnect() {
         var failures = 0
         while (true) {
             var connectedAt: Long? = null
             val end = stream.open(lastEventId) { frame -> if (receive(frame)) connectedAt = now() }
+            up.value = false
             if (end == StreamEnd.REJECTED) return
             // Only a stream that stayed up resets the waits; one that drops as it connects keeps backing off.
             if (stayedUp(connectedAt)) failures = 0
@@ -106,6 +123,7 @@ class LiveConnection(
             // Without an id the server cannot know what this phone missed since it last listened.
             if (connectedBefore && lastEventId == null) flow.emit(LiveEvent.Gap)
             connectedBefore = true
+            up.value = true
         }
         frame.id?.let { lastEventId = it }
         frame.event?.let { flow.emit(it) }

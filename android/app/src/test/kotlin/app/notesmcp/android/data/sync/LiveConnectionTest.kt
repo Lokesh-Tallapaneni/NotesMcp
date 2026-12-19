@@ -73,6 +73,22 @@ class LiveConnectionTest {
         assertEquals(listOf(null, "9"), stream.askedWith)
     }
 
+    @Test
+    fun `says it is connected from the server's hello until the stream drops or is stopped`() = runTest {
+        val stream = Timed({ testScheduler.currentTime }, connectsOn = setOf(0, 1), stays = 5_000)
+        val live = connectionOver(stream)
+        live.start()
+        runCurrent()
+        assertEquals(true, live.connected.value)
+        advanceTimeBy(5_001)
+        assertEquals(false, live.connected.value)
+        advanceTimeBy(1_000)
+        assertEquals(true, live.connected.value)
+        live.stop()
+        runCurrent()
+        assertEquals(false, live.connected.value)
+    }
+
     /**
      * A stream that ends with [end], connecting only on the tries in [connectsOn] and then staying up for [stays] ms;
      * it notes when each try began.

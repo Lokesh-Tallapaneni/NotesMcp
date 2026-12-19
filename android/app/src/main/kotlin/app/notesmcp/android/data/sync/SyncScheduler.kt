@@ -11,6 +11,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -28,13 +29,18 @@ private const val TASKS_INTERVAL_MS = 300_000L
 /** After an item change the read waits this long, so a burst of edits elsewhere ends in one read. */
 private const val ITEM_CHANGE_SETTLE_MS = 1_500L
 
+/** While the live stream is up its events start every read, so the timer is only a safety net. */
+private const val LIVE_SAFETY_INTERVAL_MS = 900_000L
+
 /** A saved answer younger than this is not fetched again just because a screen became visible. */
 const val FRESH_ENOUGH_MS = 30_000L
 
 /**
  * The one place that decides when data is refreshed (spec 7.2). A visible screen calls [keepFresh]; it refreshes
  * at once and then on a timer, but only while the server is reachable and the key is accepted, and straight away
- * when that becomes true again, and soon after the live stream says items changed. Screens never choose the cadence.
+ * when that becomes true again, and soon after the live stream says items changed. While the stream is up the timer
+ * waits [LIVE_SAFETY_INTERVAL_MS] instead, and a dropped stream brings the screen's own cadence back at once. Screens
+ * never choose the cadence.
  */
 class SyncScheduler(
     private val connectivity: ConnectivityMonitor,
@@ -42,7 +48,8 @@ class SyncScheduler(
     private val tasks: TaskRepository,
     private val counts: CountsRepository,
     private val keyRejected: StateFlow<Boolean>,
-    private val itemChanges: Flow<Unit> = emptyFlow()
+    private val itemChanges: Flow<Unit> = emptyFlow(),
+    private val liveConnected: StateFlow<Boolean> = MutableStateFlow(false)
 ) {
     /**
      * Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult].
@@ -67,22 +74,25 @@ class SyncScheduler(
         ageMs: suspend () -> Long? = { null },
         onResult: (AppResult<Unit>) -> Unit
     ) {
-        combine(connectivity.state, keyRejected) { state, rejected -> blockedBy(state, rejected) }
+        combine(connectivity.state, keyRejected, liveConnected) { state, rejected, live ->
+            blockedBy(state, rejected) to live
+        }
             .distinctUntilChanged()
-            .collectLatest { blocked ->
+            .collectLatest { (blocked, live) ->
                 if (blocked != null) {
                     // Lets a screen with nothing saved leave its loading state.
                     onResult(AppResult.Failure(blocked))
                     return@collectLatest
                 }
+                val every = if (live) maxOf(intervalMs, LIVE_SAFETY_INTERVAL_MS) else intervalMs
                 coroutineScope {
                     val changed = Channel<Unit>(Channel.CONFLATED)
                     launch { itemChanges.collect { changed.trySend(Unit) } }
                     val age = ageMs()
-                    if (age != null && age in 0 until FRESH_ENOUGH_MS) waitForNext(intervalMs - age, changed)
+                    if (age != null && age in 0 until FRESH_ENOUGH_MS) waitForNext(every - age, changed)
                     while (true) {
                         onResult(refresh())
-                        waitForNext(intervalMs, changed)
+                        waitForNext(every, changed)
                     }
                 }
             }

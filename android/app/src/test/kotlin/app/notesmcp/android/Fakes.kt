@@ -135,7 +135,9 @@ class Scenario {
     val connectivity = FakeConnectivity()
     val keyRejected = MutableStateFlow(false)
     val itemChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    val scheduler = SyncScheduler(connectivity, today, tasks, counts, keyRejected as StateFlow<Boolean>, itemChanges)
+    val liveConnected = MutableStateFlow(false)
+    val scheduler =
+        SyncScheduler(connectivity, today, tasks, counts, keyRejected as StateFlow<Boolean>, itemChanges, liveConnected)
 }
 
 val OFFLINE: AppResult<Unit> = AppResult.Failure(AppError.Offline)
