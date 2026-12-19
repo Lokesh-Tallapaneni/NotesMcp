@@ -383,7 +383,8 @@ def _static_js() -> dict[str, str]:
 
 def test_scripts_set_no_literal_font_size() -> None:
     """Sizes come from the --fs-* tokens in ds.css, never a px value in a script's markup."""
-    hits = [name for name, text in _static_js().items() if re.search(r"font-size:\s*\d+px", text)]
+    literal = re.compile(r"font-size(:\s*\d+px|=[\"']\d)")
+    hits = [name for name, text in _static_js().items() if literal.search(text)]
     assert hits == []
 
 

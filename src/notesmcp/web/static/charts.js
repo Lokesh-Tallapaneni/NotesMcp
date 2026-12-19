@@ -13,17 +13,17 @@
     day: function (n, W) {
       var H = 170, pad = 28, bw = (W - pad) / n, step = Math.max(1, Math.ceil(30 / bw)), w = bw / 2 - 4;
       function value(cx, top, count) {
-        return count && w >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + count + "</text>" : "";
+        return count && w >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" fill="var(--ink-2)" text-anchor="middle">' + count + "</text>" : "";
       }
       return {
         H: H, base: H - 24, span: H - 40, aria: "day",
         axis: '<line x1="' + pad + '" x2="' + W + '" y1="' + (H - 24) + '" y2="' + (H - 24) + '" stroke="var(--line)"/>',
-        head: function (max) { return '<text x="0" y="14" font-size="12" fill="var(--ink-3)">' + max + "</text>"; },
+        head: function (max) { return '<text x="0" y="14" fill="var(--ink-3)">' + max + "</text>"; },
         place: function (idx) { var x = pad + idx * bw; return { x1: x + 3, x2: x + bw / 2, w: w, mid: x + bw / 2 }; },
         title: function (b, what) { return b.key + " " + what + " " + (what === "created" ? b.c : b.d); },
         labels: function (b, idx, g, top1, top2) {
           return value(g.x1 + w / 2, top1, b.c) + value(g.x2 + w / 2, top2, b.d) +
-            (idx % step === 0 ? '<text x="' + g.mid + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + Number(b.key.slice(8)) + "</text>" : "");
+            (idx % step === 0 ? '<text x="' + g.mid + '" y="' + (H - 8) + '" fill="var(--ink-3)" text-anchor="middle">' + Number(b.key.slice(8)) + "</text>" : "");
         }
       };
     },
@@ -37,9 +37,9 @@
         title: function (b, what) { return (what === "created" ? "Created " + b.c : "Done " + b.d); },
         labels: function (b, idx, g, top1, top2) {
           // An empty week draws no figures: a row of zeros reads louder than the bars that matter.
-          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
-            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
-            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
+          return (b.c ? '<text x="' + (g.mid - w / 2 - 1) + '" y="' + (top1 - 6) + '" fill="var(--ink-2)" text-anchor="middle">' + b.c + "</text>" : "") +
+            (b.d ? '<text x="' + (g.mid + w / 2 + 1) + '" y="' + (top2 - 6) + '" fill="var(--ink-2)" text-anchor="middle">' + b.d + "</text>" : "") +
+            '<text x="' + g.mid + '" y="' + (this.H - 10) + '" fill="var(--ink-3)" text-anchor="middle">' + NM.esc(b.label) + "</text>";
         }
       };
     }

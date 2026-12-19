@@ -3535,6 +3535,12 @@ bdi {
   width: 100%;
   height: auto;
 }
+/* Chart labels and counts read as figures: the palette's number face, aligned digits. */
+svg.chart text {
+  font: var(--type-caption);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
 .legend {
   display: flex;
   gap: 16px;
