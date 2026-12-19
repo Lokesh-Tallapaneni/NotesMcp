@@ -50,6 +50,6 @@ def test_no_route_takes_a_plain_bool_from_the_body() -> None:
         f"{path.name}:{n}"
         for path in sorted(SRC.glob("*.py"))
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if "Annotated[bool, Body" in line
+        if "Annotated[bool, Body" in line or "Annotated[bool | None, Body" in line
     ]
     assert found == []

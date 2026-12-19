@@ -130,7 +130,7 @@ async def update_project(
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     target: Annotated[str | None, Body(None, embed=True)] = None,
-    archived: Annotated[bool | None, Body(None, embed=True)] = None,
+    archived: Annotated[Flag, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectEditResponse:
     """Rename, move, set the target of, archive or restore a project, as a merge patch."""

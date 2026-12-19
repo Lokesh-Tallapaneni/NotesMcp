@@ -74,7 +74,7 @@ async def settings_webhooks_update(
     events: Annotated[list[str] | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     all_projects: Annotated[Flag, Body(embed=True)] = False,
-    enabled: Annotated[bool | None, Body(None, embed=True)] = None,
+    enabled: Annotated[Flag, Body(None, embed=True)] = None,
 ) -> WebhookResponse:
     """Change the address, events or project (``all_projects`` drops it), or turn it on or off.
 
