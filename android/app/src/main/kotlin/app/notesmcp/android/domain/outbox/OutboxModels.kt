@@ -42,6 +42,9 @@ sealed interface Problem {
     /** The server already has something under this key with different content. */
     data class Conflict(val message: String) : Problem
 
+    /** The item changed somewhere else after this change was made; it can be applied anyway or discarded. */
+    data object ChangedElsewhere : Problem
+
     data class Invalid(val field: String?, val reason: String) : Problem
 
     /** The item belongs to a source that cannot be changed from here; sending it again cannot help. */
@@ -66,6 +69,7 @@ sealed interface Problem {
             ProjectGone -> "PROJECT_GONE"
             NotFound -> "NOT_FOUND"
             is Conflict -> "CONFLICT:${problem.message}"
+            ChangedElsewhere -> "CHANGED_ELSEWHERE"
             is Invalid -> "INVALID:${problem.field.orEmpty()}:${problem.reason}"
             MaybeExists -> "MAYBE_EXISTS"
             ReadOnly -> "READ_ONLY"
@@ -75,7 +79,7 @@ sealed interface Problem {
         }
 
         private val withoutDetail: Map<String, Problem> by lazy {
-            listOf(ProjectGone, NotFound, MaybeExists, ReadOnly).associateBy { encode(it) }
+            listOf(ProjectGone, NotFound, MaybeExists, ReadOnly, ChangedElsewhere).associateBy { encode(it) }
         }
 
         private val withDetail: Map<String, (String) -> Problem?> = mapOf(

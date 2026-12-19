@@ -92,6 +92,9 @@ interface OutboxRepository {
     /** Send a queued Complete again with force, for a task that still waits on other items. */
     suspend fun completeAnyway(id: Long)
 
+    /** Send a queued change again without its version, over what changed elsewhere since. */
+    suspend fun applyAnyway(id: Long)
+
     suspend fun createWithoutProject(id: Long)
 
     suspend fun check(id: Long): AppResult<CheckOutcome>
@@ -264,6 +267,21 @@ class DefaultOutboxRepository(
         val row = outbox.get(id) ?: return
         if (row.type != OutboxType.ITEM_ACTION.name) return
         val change = json.decodeFromString(ItemChangePayload.serializer(), row.payload).copy(force = true)
+        outbox.update(
+            row.copy(
+                payload = json.encodeToString(ItemChangePayload.serializer(), change),
+                state = OutboxState.PENDING.name,
+                nextAttemptAt = null,
+                lastError = null
+            )
+        )
+        kick.kick()
+    }
+
+    override suspend fun applyAnyway(id: Long) {
+        val row = outbox.get(id) ?: return
+        if (row.type != OutboxType.ITEM_ACTION.name) return
+        val change = json.decodeFromString(ItemChangePayload.serializer(), row.payload).copy(expectedUpdatedAt = null)
         outbox.update(
             row.copy(
                 payload = json.encodeToString(ItemChangePayload.serializer(), change),

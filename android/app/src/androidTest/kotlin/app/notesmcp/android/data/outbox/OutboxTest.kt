@@ -31,6 +31,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -871,6 +873,47 @@ class OutboxTest {
             requests.map { "${it.method} ${it.path}" }
         )
         assertEquals(3, sent)
+        assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun each_queued_change_carries_the_version_it_was_made_on_and_the_next_follows_the_answer() = runBlocking {
+        savedItem("t1")
+        var version = 0
+        on("/api/v1/items/t1", method = "PATCH") {
+            version++
+            ok("""{"id":"t1","title":"x","created_at":"2026-11-13T12:00:00+00:00","updated_at":"v$version"}""")
+        }
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Complete())
+        assertTrue(processor.processAll().finished)
+        val sentVersions = bodies.map {
+            json.parseToJsonElement(it).jsonObject["expected_updated_at"]?.jsonPrimitive?.content
+        }
+        // The phone's own first change moves the second to the version it left, so it is not refused.
+        assertEquals(listOf("2026-11-13T12:00:00+00:00", "v1"), sentVersions)
+        assertEquals("v2", db.itemDao().getItem("t1")!!.updatedAt)
+    }
+
+    @Test
+    fun a_change_refused_as_changed_elsewhere_waits_for_the_person_and_apply_anyway_sends_it_over() = runBlocking {
+        savedItem("t1")
+        var stale = true
+        on("/api/v1/items/t1", method = "PATCH") {
+            if (stale) {
+                MockResponse().setResponseCode(409).setBody("""{"code":"stale_write","message":"changed"}""")
+            } else {
+                ok(itemJson("t1"))
+            }
+        }
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        processor.processAll()
+        val held = repository.actions.first().single()
+        assertEquals(Problem.ChangedElsewhere, held.problem)
+        stale = false
+        repository.applyAnyway(held.id)
+        assertTrue(processor.processAll().finished)
+        assertFalse("expected_updated_at" in json.parseToJsonElement(bodies.last()).jsonObject)
         assertTrue(repository.actions.first().isEmpty())
     }
 

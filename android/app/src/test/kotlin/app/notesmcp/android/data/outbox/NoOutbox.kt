@@ -41,6 +41,7 @@ class NoOutbox : OutboxRepository {
     override suspend fun sendAnyway(id: Long) = Unit
 
     override suspend fun completeAnyway(id: Long) = Unit
+    override suspend fun applyAnyway(id: Long) = Unit
 
     override suspend fun createWithoutProject(id: Long) = Unit
 

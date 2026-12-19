@@ -42,7 +42,9 @@ internal class ItemChangeQueue(
                 kind = kind.name,
                 value = value,
                 previousDone = first?.previousDone ?: shown?.done,
-                previousDue = if (first != null) first.previousDue else shown?.dueAt
+                previousDue = if (first != null) first.previousDue else shown?.dueAt,
+                // The version the person saw when they first made this change.
+                expectedUpdatedAt = if (first != null) first.expectedUpdatedAt else shown?.updatedAt
             )
             val body = json.encodeToString(ItemChangePayload.serializer(), payload)
             outbox.insert(newRow(OutboxType.ITEM_ACTION, body, LOCAL_PREFIX + ids.newId()))
@@ -108,4 +110,28 @@ internal class ItemChangeQueue(
         ChangeKind.SNOOZE, ChangeKind.UNSNOOZE -> "snooze"
         ChangeKind.SET_DUE, ChangeKind.CLEAR_DUE -> "due"
     }
+}
+
+/**
+ * This change moved the item to [version]: the item's later queued changes made on the same version move with
+ * it, so the phone's own earlier change is never read as a change made elsewhere.
+ */
+internal suspend fun rebaseQueuedChanges(
+    outbox: OutboxDao,
+    items: ItemDao,
+    json: Json,
+    sent: ItemChangePayload,
+    version: String
+) {
+    items.setUpdatedAt(sent.itemId, version)
+    val base = sent.expectedUpdatedAt ?: return
+    outbox.payloadsLike("%\"itemId\":\"${sent.itemId}\"%")
+        .filter { it.type == OutboxType.ITEM_ACTION.name && it.state != OutboxState.DONE.name }
+        .forEach { row ->
+            val later = json.decodeFromString(ItemChangePayload.serializer(), row.payload)
+            if (later.itemId == sent.itemId && later.expectedUpdatedAt == base) {
+                val moved = later.copy(expectedUpdatedAt = version)
+                outbox.update(row.copy(payload = json.encodeToString(ItemChangePayload.serializer(), moved)))
+            }
+        }
 }

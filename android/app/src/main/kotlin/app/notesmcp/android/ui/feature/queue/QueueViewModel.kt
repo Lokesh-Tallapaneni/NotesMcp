@@ -44,6 +44,8 @@ sealed interface QueueEvent {
 
     data class CompleteAnyway(val id: Long) : QueueEvent
 
+    data class ApplyAnyway(val id: Long) : QueueEvent
+
     data class CreateWithoutProject(val id: Long) : QueueEvent
 
     data class Rename(val localRef: String, val title: String) : QueueEvent
@@ -73,6 +75,7 @@ class QueueViewModel(private val outbox: OutboxRepository, private val discards:
                 is QueueEvent.Discard, is QueueEvent.UndoDiscard, QueueEvent.DismissDiscarded -> Unit
                 is QueueEvent.SendAnyway -> outbox.sendAnyway(event.id)
                 is QueueEvent.CompleteAnyway -> outbox.completeAnyway(event.id)
+                is QueueEvent.ApplyAnyway -> outbox.applyAnyway(event.id)
                 is QueueEvent.CreateWithoutProject -> outbox.createWithoutProject(event.id)
                 is QueueEvent.Rename -> outbox.renamePending(event.localRef, event.title)
                 is QueueEvent.Check -> check(event.id)

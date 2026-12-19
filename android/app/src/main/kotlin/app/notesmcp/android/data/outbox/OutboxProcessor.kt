@@ -10,10 +10,7 @@ import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.AgentChatPostRequestDto
-import app.notesmcp.android.data.remote.dto.ClearableField
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
-import app.notesmcp.android.data.remote.dto.ItemPatchDto
-import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.Problem
 import app.notesmcp.android.domain.outbox.WaitReason
 import java.time.Duration
@@ -152,18 +149,11 @@ class OutboxProcessor(
             attempts = start.attempts + 1
         )
         outbox.update(sending)
-        val result: AppResult<Unit> = when (ChangeKind.valueOf(change.kind)) {
-            ChangeKind.COMPLETE -> api.markDone(change.itemId, change.force)
-            ChangeKind.REOPEN -> api.reopen(change.itemId)
-            ChangeKind.SNOOZE -> api.snooze(change.itemId, change.value.orEmpty())
-            ChangeKind.UNSNOOZE -> api.unsnooze(change.itemId)
-            ChangeKind.SET_DUE -> api.editItem(change.itemId, ItemPatchDto(due = change.value))
-            ChangeKind.CLEAR_DUE -> api.editItem(change.itemId, ItemPatchDto(clear = setOf(ClearableField.DUE)))
-        }
-        return when (result) {
-            is AppResult.Failure -> failed(sending, result.error)
+        return when (val result = api.patchItem(change.itemId, change.toPatch())) {
+            is AppResult.Failure -> failed(sending, result.error, change = true)
             is AppResult.Success -> {
                 outbox.update(sending.copy(state = OutboxState.DONE.name, lastError = null))
+                result.value?.let { version -> rebaseQueuedChanges(outbox, items, json, change, version) }
                 afterItemSent()
                 Step.Continue
             }
@@ -300,7 +290,12 @@ class OutboxProcessor(
         }
     }
 
-    private suspend fun failed(row: OutboxEntity, error: AppError, createStep: Boolean = false): Step = when (error) {
+    private suspend fun failed(
+        row: OutboxEntity,
+        error: AppError,
+        createStep: Boolean = false,
+        change: Boolean = false
+    ): Step = when (error) {
         AppError.Unauthorized -> {
             outbox.update(row.copy(state = OutboxState.PENDING.name))
             onUnauthorized()
@@ -312,7 +307,7 @@ class OutboxProcessor(
         }
         is AppError.RateLimited ->
             retryLater(row, error.retryAfterSeconds * MILLIS, WaitReason.SERVER_BUSY, countAttempt = false)
-        else -> problemFor(error, createStep)?.let { needsAttention(row, it) }
+        else -> problemFor(error, createStep, change)?.let { needsAttention(row, it) }
             ?: retryLater(row, backoffFor(row.attempts), waitReasonFor(error), countAttempt = true)
     }
 
@@ -343,7 +338,7 @@ class OutboxProcessor(
  * its order), so every other answer stops the action instead and the rest are still sent; one doomed change can never
  * hold the queue. The `when` names every error, so a new one has to choose.
  */
-internal fun problemFor(error: AppError, createStep: Boolean): Problem? = when (error) {
+internal fun problemFor(error: AppError, createStep: Boolean, change: Boolean = false): Problem? = when (error) {
     AppError.Offline, AppError.ServerNotAnswering, is AppError.RateLimited -> null
     // Handled before this, by pausing the whole queue.
     AppError.Unauthorized, AppError.RouteMissing -> null
@@ -352,7 +347,8 @@ internal fun problemFor(error: AppError, createStep: Boolean): Problem? = when (
     is AppError.Forbidden -> Problem.Scope(error.neededScope)
     is AppError.Refused -> Problem.Refused(error.message)
     AppError.NotFound -> if (createStep) Problem.ProjectGone else Problem.NotFound
-    is AppError.Conflict -> Problem.Conflict(error.message)
+    // On a queued change the conflict is the server's stale_write: the item changed since.
+    is AppError.Conflict -> if (change) Problem.ChangedElsewhere else Problem.Conflict(error.message)
     is AppError.Validation -> Problem.Invalid(error.field, error.reason)
     is AppError.RecordRejected -> Problem.Invalid(
         error.errors.firstOrNull()?.path,

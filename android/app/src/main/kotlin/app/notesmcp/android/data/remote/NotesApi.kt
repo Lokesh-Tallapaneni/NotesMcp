@@ -49,6 +49,9 @@ import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** The server's read calls, one function per endpoint. Paths come from [Endpoints]. */
@@ -291,11 +294,14 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun unpin(itemId: String): AppResult<Unit> = editItem(itemId, ItemPatchDto(pinned = false))
 
-    suspend fun editItem(itemId: String, patch: ItemPatchDto): AppResult<Unit> = client.patch(
+    suspend fun editItem(itemId: String, patch: ItemPatchDto): AppResult<Unit> = patchItem(itemId, patch).map { }
+
+    /** The same PATCH, answering the item's new `updated_at` (null when the answer has none). */
+    suspend fun patchItem(itemId: String, patch: ItemPatchDto): AppResult<String?> = client.patch(
         Endpoints.item(itemId),
         patch.encode(ApiClient.defaultJson),
         JsonElement.serializer()
-    ).map { }
+    ).map { answer -> ((answer as? JsonObject)?.get("updated_at") as? JsonPrimitive)?.contentOrNull }
 
     suspend fun tickBodyTask(itemId: String, line: Int, checked: Boolean, expectedUpdatedAt: String): AppResult<Unit> =
         postJson(

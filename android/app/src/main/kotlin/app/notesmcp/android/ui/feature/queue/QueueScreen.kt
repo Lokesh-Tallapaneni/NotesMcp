@@ -130,6 +130,7 @@ private fun stateText(action: OutboxAction): String = when (val problem = action
     Problem.ProjectGone -> stringResource(R.string.queue_problem_project_gone)
     Problem.NotFound -> stringResource(R.string.queue_problem_not_found)
     is Problem.Conflict -> stringResource(R.string.queue_problem_conflict)
+    Problem.ChangedElsewhere -> stringResource(R.string.queue_problem_changed_elsewhere)
     is Problem.Invalid -> stringResource(R.string.queue_problem_invalid, problem.field ?: "", problem.reason)
     Problem.MaybeExists -> stringResource(R.string.queue_problem_maybe_exists)
     Problem.ReadOnly -> stringResource(R.string.queue_problem_read_only)
@@ -169,6 +170,8 @@ private fun Buttons(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
                 AppButton(stringResource(R.string.force_complete_confirm), {
                     onEvent(QueueEvent.CompleteAnyway(action.id))
                 })
+            Problem.ChangedElsewhere ->
+                AppButton(stringResource(R.string.queue_apply_anyway), { onEvent(QueueEvent.ApplyAnyway(action.id)) })
             null, is Problem.Scope, is Problem.Refused, Problem.NotFound, is Problem.Conflict,
             is Problem.ServerFailed, is Problem.Unexpected ->
                 AppButton(stringResource(R.string.banner_action_retry), { onEvent(QueueEvent.Retry(action.id)) })
