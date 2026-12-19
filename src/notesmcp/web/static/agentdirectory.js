@@ -55,7 +55,10 @@
     dialog.style.setProperty("--dialog-w", "460px");
     document.body.appendChild(dialog);
 
+    // A list a chat change skipped (it was not on screen): read again when it is shown.
+    var stale = { agents: false, groups: false };
     function load() {
+      stale = { agents: false, groups: false };
       var calls = [NM.server.agentConversations.agents(), NM.server.agentGroups.view()];
       if (at) calls.push(at.kind === "agent" ? NM.server.agentConversations.agent(at.id) : NM.server.agentGroups.page(at.id));
       return Promise.all(calls).then(function (r) {
@@ -66,6 +69,33 @@
         if (at && err.status === 404) { at = null; return load(); }
         throw err;
       });
+    }
+    /* A chat changed: its marks show only on what is on screen, so read that and leave the other list for later. */
+    function refresh() {
+      if (!agents || !groups) return load();
+      if (at) {
+        var where = at;
+        stale = { agents: true, groups: true };
+        return (where.kind === "agent" ? NM.server.agentConversations.agent(where.id) : NM.server.agentGroups.page(where.id)).then(function (p) {
+          if (at === where) { page = p; live = null; }
+        }, function (err) { if (err.status === 404) { at = null; return load(); } throw err; });
+      }
+      var which = tab;
+      stale[which === "groups" ? "agents" : "groups"] = true;
+      return readList(which);
+    }
+    function readList(which) {
+      stale[which] = false;
+      return (which === "groups" ? NM.server.agentGroups.view() : NM.server.agentConversations.agents()).then(function (v) {
+        if (which === "groups") groups = v; else agents = v;
+        live = null;
+      });
+    }
+    // Draws at once from what it has, then again once a list a chat change skipped is read.
+    function catchUp() {
+      if (at || !stale[tab]) return;
+      var which = tab;
+      readList(which).then(function () { if (!at && tab === which) paint(); }, function () { stale[which] = true; });
     }
     function usageOf(kind, id, fallback) {
       if (live) return live[kind][id] || null;
@@ -218,6 +248,7 @@
       hosts.body.innerHTML = tab === "groups" ? groupsHtml() : agentsHtml();
       hosts.body.insertAdjacentHTML("beforeend", openLineHtml());
       NM.swapIn(hosts.body, tab === "groups" ? 1 : -1);
+      catchUp();
     }
     function go(next, direction) {
       at = next;
@@ -329,6 +360,7 @@
       } else if (t.hasAttribute("data-dir-back")) {
         at = null; page = null;
         paint(-1);
+        catchUp();
         hooks.scopeChanged();
       } else if (t.hasAttribute("data-dir-new")) {
         startDialog();
@@ -368,7 +400,7 @@
     }
 
     return {
-      load: load, paint: paint, onUsage: onUsage, reveal: reveal, within: within, matchesHtml: matchesHtml,
+      load: load, refresh: refresh, paint: paint, onUsage: onUsage, reveal: reveal, within: within, matchesHtml: matchesHtml,
       ready: function () { return !!agents; }
     };
   }

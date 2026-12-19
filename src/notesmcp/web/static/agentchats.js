@@ -22,7 +22,7 @@
     var newDialog = document.getElementById("agent-chat-dialog");
     var sessions = NM.agentSessions.controls(document.getElementById("agent-session-dialog"), function () {
       if (opts && opts.onAgentsChanged) opts.onAgentsChanged();
-      else loadList();
+      else loadList(true);
       if (openId) loadView();
     });
     var editingQueued = null, editingBody = "", sending = Promise.resolve();
@@ -66,8 +66,8 @@
     function soon(key, fn) { clearTimeout(pending[key]); pending[key] = setTimeout(fn, 150); }
 
     /* ---------------- the chat list ---------------- */
-    function loadList() {
-      return Promise.all([NM.server.agentChats.chats(), directory.load()]).then(function (r) { lists = r[0]; paintList(); }, function (err) {
+    function loadList(full) {  // full: the agents or groups themselves changed, not only a chat
+      return Promise.all([NM.server.agentChats.chats(), full ? directory.load() : directory.refresh()]).then(function (r) { lists = r[0]; paintList(); }, function (err) {
         if (err.status === 403) { root.hidden = true; return; }
         root.hidden = false;
         listHost.innerHTML = '<p class="status-chip" role="status"><span>Chats did not load: ' + NM.esc(err.message) + "</span></p>";
@@ -1159,16 +1159,16 @@
       soon("list", loadList);
       if (ev && ev.chat === openId) soon("view", loadView);
     });
-    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", loadList); });
+    NM.onLive("agent_session", function () { sessions.load().then(function () { if (view) { paintHead(); tick(); } }); soon("list", function () { loadList(true); }); });
     NM.onLive("agent_progress", onProgress);
     NM.onLive("agent_usage", function (ev) { directory.onUsage(ev); });
     // After a gap in the live stream (sleep, a dropped connection, a restart) the chats are read again.
-    NM.live.background.push(function () { soon("list", loadList); if (openId) soon("view", loadView); });
+    NM.live.background.push(function () { soon("list", function () { loadList(true); }); if (openId) soon("view", loadView); });
 
     var start = new URLSearchParams(location.search).get("chat");
     function load() {
       return sessions.load().catch(function () { return null; }).then(function () {
-        return loadList().then(function () { if (start && !openId) open(start, { replace: true }); else if (openId) loadView(); });
+        return loadList(true).then(function () { if (start && !openId) open(start, { replace: true }); else if (openId) loadView(); });
       });
     }
     /* On a phone an open chat takes exactly the screen under the page header, however that header wraps,

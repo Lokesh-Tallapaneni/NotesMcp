@@ -11,7 +11,7 @@
     return '<div class="s-db50155"><div class="meta">' + label + '</div><div class="n nums s-4bdfdaa">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
   // The chats load with the page, so its Retry and refreshes reload them too.
-  var chats = NM.agentChats.mount($("agent-chats"), { autoload: false, onAgentsChanged: function () { loadAgents(); } });
+  var chats = NM.agentChats.mount($("agent-chats"), { autoload: false, onAgentsChanged: function () { chatsRead = false; loadAgents(); } });
   /* With chats, they are the page and the keys, tiles and rules sit under Manage; without, there is
      nothing to switch between. The choice rides in ?tab=manage, so a reload or a shared link keeps it. */
   var tab = new URLSearchParams(location.search).get("tab") === "manage" ? "manage" : "chats";
@@ -33,9 +33,12 @@
     history.replaceState(history.state, "", url);
     showTabs(true);
   });
+  // The chats load with the rest the first time, so the page draws once; after that their live events keep them current.
+  var chatsRead = false;
   function fetchAgents() {
-    // The chats load with the rest, so the page draws once.
-    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules(), chats ? chats.load() : null]);
+    var first = chats && !chatsRead;
+    chatsRead = true;
+    return Promise.all([NM.server.agents.list(), NM.server.agents.connectedKeys(), NM.server.agents.messages(30), NM.server.agents.rules(), first ? chats.load() : null]);
   }
   // An agent can be added here even before any chat exists.
   function newAgentButton() {

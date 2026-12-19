@@ -1664,3 +1664,31 @@ async def test_the_list_keeps_its_tabs_beside_an_open_chat_and_each_tab_adds_its
     # The conversations whose names match come first, then the messages.
     assert out["labels"] == ["Conversations · 1", "Messages · 2"]
     assert set(out["hits"]) == {"Planner · Write the release notes"}
+
+
+async def test_a_chat_change_rereads_only_the_lists_on_screen(live: Live) -> None:
+    def run(page: Any) -> dict[str, Any]:
+        _agent(page, live, "Planner")
+        page.goto(f"{live.base_url}/agents")
+        expect(_card(page, "agent", "Planner")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        asked: list[str] = []
+        reads = ("/api/ui/agent-chats/list", "/api/ui/agents/view", "/api/ui/agent-groups/view")
+        page.on(
+            "request",
+            lambda r: asked.extend(p for p in reads if p in r.url),
+        )
+        event = {"type": "agent_chat", "chat": "direct:nobody", "change": "status"}
+        live.call(live.svc.publish_event(event))
+        page.wait_for_timeout(800)
+        count = len(asked)
+        # The Groups list was skipped while hidden: showing it reads it then.
+        page.get_by_role("tab", name=re.compile("^Groups")).click()
+        page.wait_for_timeout(500)
+        return {"event": sorted(asked[:count]), "groups_tab": asked[count:]}
+
+    out = await _browse(live, WIDE, run)
+    assert out["errors"] == []
+    # One chat list and the Agents list on screen; no Groups list, no full directory.
+    assert out["event"] == ["/api/ui/agent-chats/list", "/api/ui/agents/view"], out
+    assert "/api/ui/agent-groups/view" in out["groups_tab"], out
