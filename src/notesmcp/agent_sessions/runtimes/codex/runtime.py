@@ -14,7 +14,7 @@ import socket
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from notesmcp.agent_sessions.process import ChildProcess
+from notesmcp.agent_sessions.process import PROCESS_RECORD, ChildProcess
 from notesmcp.agent_sessions.runtime import (
     MCP_SERVER_NAME,
     Progress,
@@ -61,7 +61,7 @@ class CodexRuntime:
 
     def __init__(self, config: RuntimeConfig) -> None:
         self._config = config
-        self._child = ChildProcess()
+        self._child = ChildProcess(record=config.state_dir / PROCESS_RECORD)
         self._session_ref = config.session_ref
         self._transport: WebSocketTransport | None = None
         self._rpc: JsonRpc | None = None

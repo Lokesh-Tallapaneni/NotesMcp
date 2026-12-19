@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** agent processes no longer outlive the server: each running conversation notes its process in its state folder, and a server that starts after a crash stops whatever an earlier one left running (Codex keeps listening without its parent). Stopping an agent also ends helpers that moved out of its process group.
 - **Fixed:** after a provider refuses for its rate limit (a 429, or GitHub's secondary-limit 403), NotesMCP waits until its `Retry-After` (a minute without one) before calling it again, instead of calling it again on the next sync page, search or write. Notion, which sends no remaining-count header, is now paused too.
 - **Fixed:** a source's "last synced" now means the same for every source: a run that read everything it could. A GitHub sync where every repository failed no longer counts as synced, and a Todoist run cut short by its budget no longer waits a whole interval before carrying on.
 - **Removed:** the settings `NOTESMCP_GITHUB_OWNER`, `NOTESMCP_GITHUB_REPO` and `NOTESMCP_<SOURCE>_CACHE_PATH`, which nothing read; `NOTESMCP_GITHUB_OWNERS` picks the repositories. A `config.toml` that still names one starts with a warning.

@@ -34,7 +34,7 @@ from notesmcp.agent_sessions.managed import (
     ClaimLostError,
     ManagedAgent,
 )
-from notesmcp.agent_sessions.process import pid_alive
+from notesmcp.agent_sessions.process import pid_alive, reap_recorded
 from notesmcp.agent_sessions.progress import ProgressView
 from notesmcp.agent_sessions.runtime import ModelChoice, Runtime, RuntimeFactory
 from notesmcp.agent_sessions.usage import Reading, UsageSampler, usage_payload
@@ -143,6 +143,10 @@ class Supervisor:
         """Start every enabled agent, unless another server process already runs them."""
         if not await self._claim():
             return
+        # Agents a server left running when it died hard (Codex keeps listening without it).
+        reaped = await asyncio.to_thread(reap_recorded, self._host.state_root)
+        if reaped:
+            logger.warning("agent_processes_reaped", extra={"count": reaped})
         await self._launch_enabled()
         self._usage_task = asyncio.create_task(self._sample_usage(), name="agent-usage")
 

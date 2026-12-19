@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
+from notesmcp.agent_sessions.process import PROCESS_RECORD, ChildExitedError, ChildProcess
 from notesmcp.agent_sessions.runtime import (
     HELPER_TOOLS,
     MCP_SERVER_NAME,
@@ -84,7 +84,7 @@ class ClaudeRuntime:
 
     def __init__(self, config: RuntimeConfig) -> None:
         self._config = config
-        self._child = ChildProcess()
+        self._child = ChildProcess(record=config.state_dir / PROCESS_RECORD)
         self._session_ref = config.session_ref
         self._fork = config.fork_session
         self._in_turn = False

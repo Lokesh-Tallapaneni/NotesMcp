@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
 
-from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess
+import psutil
+import pytest
+
+from notesmcp.agent_sessions.process import ChildExitedError, ChildProcess, reap_recorded
 from tests.agent_sessions.conftest import pid_alive
 
 _SPAWNER = (
@@ -114,3 +119,73 @@ def test_an_agent_never_sees_the_servers_own_settings(tmp_path, monkeypatch) -> 
     assert not {k for k in seen if k.upper() in {"NOTESMCP_MASTER_KEY", "NOTESMCP_GITHUB_TOKEN"}}
     assert seen["ANTHROPIC_BASE_URL"] == "https://proxy.example"
     assert seen["NOTESMCP_AGENT_TOKEN"] == "its-own-key"
+
+
+_LEAVER = (
+    "import subprocess, sys, time\n"
+    "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3600)'],"
+    " start_new_session=True)\n"
+    "print(c.pid, flush=True)\n"
+    "time.sleep(3600)\n"
+)
+
+
+def _gone(pid: int) -> bool:
+    deadline = time.monotonic() + 10
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return not pid_alive(pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="setsid is POSIX; Windows kills by tree")
+def test_kill_tree_kills_a_descendant_that_left_the_process_group(tmp_path) -> None:
+    child = ChildProcess()
+    child.start([sys.executable, "-c", _LEAVER], cwd=tmp_path)
+    leaver = int(child.read_line(timeout=20) or "0")
+    assert pid_alive(leaver)
+    try:
+        child.kill_tree()
+        assert _gone(leaver)
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(leaver, 9)
+
+
+def test_a_running_child_is_recorded_and_the_record_goes_when_it_is_killed(tmp_path) -> None:
+    record = tmp_path / "state" / "process.json"
+    child = ChildProcess(record=record)
+    child.start([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path)
+    saved = json.loads(record.read_text(encoding="utf-8"))
+    assert saved["pid"] == child.pid and saved["created"] > 0
+    child.kill_tree()
+    assert not record.exists()
+
+
+def test_a_process_left_by_an_earlier_server_is_reaped_on_start(tmp_path) -> None:
+    left = subprocess.Popen([sys.executable, "-c", _SPAWNER], stdout=subprocess.PIPE)
+    try:
+        assert left.stdout is not None
+        grandchild = int(left.stdout.readline())
+        record = tmp_path / "agent" / "chat" / "process.json"
+        record.parent.mkdir(parents=True)
+        created = psutil.Process(left.pid).create_time()
+        record.write_text(json.dumps({"pid": left.pid, "created": created}), encoding="utf-8")
+        assert reap_recorded(tmp_path) == 1
+        assert _gone(left.pid) and _gone(grandchild) and not record.exists()
+    finally:
+        left.kill()
+        left.wait(timeout=10)
+
+
+def test_a_record_whose_pid_now_names_another_process_is_dropped_not_killed(tmp_path) -> None:
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        record = tmp_path / "agent" / "chat" / "process.json"
+        record.parent.mkdir(parents=True)
+        # The recorded process started at another time: the pid was reused.
+        record.write_text(json.dumps({"pid": other.pid, "created": 1.0}), encoding="utf-8")
+        assert reap_recorded(tmp_path) == 0
+        assert pid_alive(other.pid) and not record.exists()
+    finally:
+        other.kill()
+        other.wait(timeout=10)

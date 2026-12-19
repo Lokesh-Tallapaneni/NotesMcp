@@ -3,11 +3,14 @@
 ``--web`` on Windows runs a Selector loop, where asyncio subprocesses are not supported, so the
 agent runtimes use ``subprocess.Popen`` and two reader threads, as ``desktop/caddy.py`` does.
 Killing always takes the whole tree: the agent CLIs start MCP servers and tools as children.
+A child given a ``record`` file notes its pid there while it runs, so a server that died hard
+reaps it on its next start (:func:`reap_recorded`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import queue
@@ -20,6 +23,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
+import psutil
+
 logger = logging.getLogger(__name__)
 
 _STDERR_KEPT: Final[int] = 50
@@ -29,6 +34,8 @@ _STILL_ACTIVE: Final = 259
 # Every setting this server reads from its environment has this prefix: the master key, source
 # tokens, the database address. An agent that can run a command must not be able to print them.
 _SERVER_ONLY_PREFIX: Final = "NOTESMCP_"
+# The file in a conversation's state folder naming its running process.
+PROCESS_RECORD: Final = "process.json"
 
 
 def agent_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -53,7 +60,8 @@ class ChildExitedError(Exception):
 class ChildProcess:
     """One child: write lines to its stdin, read lines from its stdout with a timeout."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, record: Path | None = None) -> None:
+        self._record = record
         self._proc: subprocess.Popen[bytes] | None = None
         self._lines: queue.Queue[object] = queue.Queue()
         self._stderr: deque[str] = deque(maxlen=_STDERR_KEPT)
@@ -88,6 +96,7 @@ class ChildProcess:
             stderr=subprocess.PIPE,
             **kwargs,  # type: ignore[call-overload]
         )
+        self._write_record(self._proc.pid)
         threading.Thread(target=self._read_stdout, daemon=True, name="agent-stdout").start()
         threading.Thread(target=self._read_stderr, daemon=True, name="agent-stderr").start()
 
@@ -158,11 +167,28 @@ class ChildProcess:
             return False
         return True
 
+    def _write_record(self, pid: int) -> None:
+        if self._record is None:
+            return
+        try:
+            created = psutil.Process(pid).create_time()
+            self._record.parent.mkdir(parents=True, exist_ok=True)
+            self._record.write_text(json.dumps({"pid": pid, "created": created}), encoding="utf-8")
+        except (OSError, psutil.Error):
+            logger.warning("agent_process_record_failed", extra={"pid": pid}, exc_info=True)
+
+    def _drop_record(self) -> None:
+        if self._record is not None:
+            with contextlib.suppress(FileNotFoundError):
+                self._record.unlink()
+
     def kill_tree(self) -> None:
         """Kill the process and everything it started; safe to call twice."""
         proc = self._proc
         if proc is None:
             return
+        # Read first: a descendant that called setsid has left the process group killpg reaches.
+        descendants = _descendants(proc.pid) if proc.poll() is None else []
         if proc.poll() is None:
             if sys.platform == "win32":
                 subprocess.run(
@@ -175,11 +201,13 @@ class ChildProcess:
                     os.killpg(proc.pid, signal.SIGKILL)
         else:
             self._kill_group_leftovers(proc.pid)
+        _kill_all(descendants)
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
         self.close_stdin()
+        self._drop_record()
 
     @staticmethod
     def _kill_group_leftovers(pid: int) -> None:
@@ -188,6 +216,47 @@ class ChildProcess:
             return
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pid, signal.SIGKILL)
+
+
+def _descendants(pid: int) -> list[psutil.Process]:
+    try:
+        return list(psutil.Process(pid).children(recursive=True))
+    except psutil.Error:
+        return []
+
+
+def _kill_all(processes: Sequence[psutil.Process]) -> None:
+    for process in processes:
+        with contextlib.suppress(psutil.Error):
+            process.kill()
+
+
+def reap_recorded(root: Path) -> int:
+    """Kill each process a ``record`` file under ``root`` names, with its descendants; how many.
+
+    A record is left only by a server that ended without stopping its agents. One whose pid now
+    names a process started at another time (the pid was reused) is dropped and nothing is killed.
+    """
+    reaped = 0
+    for record in root.rglob(PROCESS_RECORD):
+        try:
+            saved = json.loads(record.read_text(encoding="utf-8"))
+            process = psutil.Process(int(saved["pid"]))
+            if abs(process.create_time() - float(saved["created"])) < 1.0:
+                tree = [*_descendants(process.pid), process]
+                _kill_all(tree)
+                psutil.wait_procs(tree, timeout=10)
+                reaped += 1
+                logger.info(
+                    "agent_process_reaped", extra={"pid": process.pid, "record": str(record)}
+                )
+        except (OSError, ValueError, KeyError, TypeError, psutil.Error):
+            logger.debug(
+                "agent_process_record_skipped", extra={"record": str(record)}, exc_info=True
+            )
+        with contextlib.suppress(FileNotFoundError):
+            record.unlink()
+    return reaped
 
 
 def pid_alive(pid: int) -> bool:
@@ -214,4 +283,4 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-__all__ = ["ChildExitedError", "ChildProcess", "pid_alive"]
+__all__ = ["PROCESS_RECORD", "ChildExitedError", "ChildProcess", "pid_alive", "reap_recorded"]
