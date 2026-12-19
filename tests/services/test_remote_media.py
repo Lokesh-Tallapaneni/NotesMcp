@@ -9,8 +9,8 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 
-from notesmcp.core import public_url
 from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.security import public_url
 from notesmcp.services import remote_media
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

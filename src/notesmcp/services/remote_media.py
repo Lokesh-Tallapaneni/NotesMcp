@@ -1,7 +1,7 @@
 """Images that notes link to on other sites, fetched by this server so nothing else contacts them.
 
 The browser and the phone only ever ask this server for ``/api/v1/media?url=...``. The fetch is
-guarded by ``core.public_url`` (public addresses only, the connection pinned to the address that
+guarded by ``security.public_url`` (public addresses only, the connection pinned to the address that
 was checked), each redirect is checked again, and the body must be a small PNG, JPEG, GIF or
 WebP by its first bytes (SVG and HTML are never passed on).
 """
@@ -17,7 +17,7 @@ import httpx
 
 from notesmcp.core import limits
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.public_url import check_url, pinned_request, resolve_public
+from notesmcp.security.public_url import check_url, pinned_request, resolve_public
 from notesmcp.services.attachments import sniff_image_type
 
 logger = logging.getLogger(__name__)

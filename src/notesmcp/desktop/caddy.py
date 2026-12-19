@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import IO, Final
 
 from notesmcp.core.errors import ConfigError
-from notesmcp.core.release_manifest import verify_file, verify_manifest
 from notesmcp.desktop.release_info import ReleaseInfo, load_release_info
 from notesmcp.desktop.updates import fetch_release_file, manifest_name
+from notesmcp.security.release_manifest import verify_file, verify_manifest
 
 logger = logging.getLogger(__name__)
 

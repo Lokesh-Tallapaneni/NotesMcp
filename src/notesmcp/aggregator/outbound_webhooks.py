@@ -21,8 +21,8 @@ import httpx
 
 from notesmcp.core.change_log import actor_kind, webhook_event
 from notesmcp.core.errors import NotesMCPError, ValidationError
-from notesmcp.core.public_url import check_url, pinned_request, resolve_public
 from notesmcp.core.ulid import new_ulid
+from notesmcp.security.public_url import check_url, pinned_request, resolve_public
 
 if TYPE_CHECKING:
     from notesmcp.cache import StoredAttempt, StoredWebhook

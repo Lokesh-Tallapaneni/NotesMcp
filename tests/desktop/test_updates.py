@@ -12,18 +12,18 @@ from pathlib import Path
 import pytest
 
 from notesmcp.core.errors import ReleaseVerificationError
-from notesmcp.core.release_manifest import (
-    build_manifest,
-    new_signing_key,
-    public_key_of,
-    sign_manifest,
-)
 from notesmcp.desktop.updates import (
     Updater,
     _version_key,
     fetch_release_file,
     manifest_name,
     unsafe_folder,
+)
+from notesmcp.security.release_manifest import (
+    build_manifest,
+    new_signing_key,
+    public_key_of,
+    sign_manifest,
 )
 
 FILE = "NotesMCP-1.3.0-full.nupkg"

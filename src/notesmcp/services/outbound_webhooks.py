@@ -21,8 +21,8 @@ from notesmcp.aggregator.outbound_webhooks import (
 from notesmcp.cache import StoredAttempt, StoredWebhook
 from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.core.errors import NotFoundError, ValidationError
-from notesmcp.core.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.core.ulid import new_ulid
+from notesmcp.security.public_url import NOT_PUBLIC, check_url, resolve_public
 from notesmcp.security.scope import require_person
 
 MAX_WEBHOOKS: Final[int] = 20

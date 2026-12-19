@@ -12,16 +12,16 @@ from pathlib import Path
 import pytest
 
 from notesmcp.core.errors import ConfigError, ReleaseVerificationError
-from notesmcp.core.release_manifest import (
+from notesmcp.desktop import caddy
+from notesmcp.desktop.caddy import CaddyProcess, archive_name, caddyfile, ensure_caddy
+from notesmcp.desktop.release_info import ReleaseInfo
+from notesmcp.desktop.updates import manifest_name
+from notesmcp.security.release_manifest import (
     build_manifest,
     new_signing_key,
     public_key_of,
     sign_manifest,
 )
-from notesmcp.desktop import caddy
-from notesmcp.desktop.caddy import CaddyProcess, archive_name, caddyfile, ensure_caddy
-from notesmcp.desktop.release_info import ReleaseInfo
-from notesmcp.desktop.updates import manifest_name
 
 BINARY = b"#!/bin/sh\necho caddy\n"
 

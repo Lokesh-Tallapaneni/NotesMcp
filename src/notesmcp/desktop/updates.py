@@ -23,9 +23,9 @@ from urllib.parse import urlsplit
 import httpx
 
 from notesmcp.core.errors import ConflictError, ReleaseVerificationError
-from notesmcp.core.release_manifest import verify_file, verify_manifest
 from notesmcp.core.updates import UpdateStatus
 from notesmcp.desktop.release_info import ReleaseInfo, load_release_info
+from notesmcp.security.release_manifest import verify_file, verify_manifest
 
 logger = logging.getLogger(__name__)
 

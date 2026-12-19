@@ -20,8 +20,8 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.change_log import WEBHOOK_EVENTS
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.public_url import NOT_PUBLIC
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.security.public_url import NOT_PUBLIC
 from notesmcp.services import comments
 from notesmcp.services import outbound_webhooks as webhooks
 from tests.databases import make_cache
@@ -297,7 +297,6 @@ async def test_a_slow_receiver_never_delays_a_write() -> None:
     assert await delivering == 1
 
 
-
 async def test_two_creates_at_once_cannot_pass_the_limit_together(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -313,6 +312,7 @@ async def test_two_creates_at_once_cannot_pass_the_limit_together(
     )
     assert sum(isinstance(m, ValidationError) for m in made) == 1
     assert len(await svc.cache.list_webhooks()) == 1
+
 
 async def test_a_new_secret_signs_the_next_delivery() -> None:
     svc = await _service()

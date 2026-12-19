@@ -23,15 +23,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from notesmcp.core.release_manifest import (  # noqa: E402
+from notesmcp.desktop.caddy import CADDY_VERSION, archive_name  # noqa: E402
+from notesmcp.desktop.release_info import INFO_FILE  # noqa: E402
+from notesmcp.desktop.updates import PACK_ID, manifest_name  # noqa: E402
+from notesmcp.security.release_manifest import (  # noqa: E402
     build_manifest,
     new_signing_key,
     public_key_of,
     sign_manifest,
 )
-from notesmcp.desktop.caddy import CADDY_VERSION, archive_name  # noqa: E402
-from notesmcp.desktop.release_info import INFO_FILE  # noqa: E402
-from notesmcp.desktop.updates import PACK_ID, manifest_name  # noqa: E402
 
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"

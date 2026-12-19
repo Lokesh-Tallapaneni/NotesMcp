@@ -76,8 +76,12 @@ CACHE_DENY = [
     f"notesmcp.{p}"
     for p in ("security", "services", "web", "aggregator", "sources", "hooks", "credentials")
 ]
+# Core is models and pure helpers: no network or crypto stack (the guards for both are security).
 CORE_DENY = [
-    f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")
+    "httpx",
+    "socket",
+    "cryptography",
+    *(f"notesmcp.{p}" for p in ("services", "web", "adapters", "aggregator", "sources", "cache")),
 ]
 
 

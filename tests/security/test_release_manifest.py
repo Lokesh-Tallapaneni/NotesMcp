@@ -9,7 +9,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from notesmcp.core.errors import ReleaseVerificationError
-from notesmcp.core.release_manifest import (
+from notesmcp.security.release_manifest import (
     build_manifest,
     new_signing_key,
     public_key_of,
