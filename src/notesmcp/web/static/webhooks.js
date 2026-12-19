@@ -89,7 +89,7 @@
   function openForm(w) {
     var dlg = dialog(), chosen = w ? w.events : data.events;
     var hint = data.allow_private ? "" : '<span class="meta">Addresses on this computer or its network are refused unless NotesMCP runs with <span class="mono">NOTESMCP_WEBHOOKS_ALLOW_PRIVATE=1</span>.</span>';
-    show(dlg, '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-text-18" id="webhook-dialog-h">' + (w ? "Edit webhook" : "Add a webhook") + "</h2>" +
+    show(dlg, '<form id="webhook-form"' + (w ? ' data-id="' + NM.esc(w.id) + '"' : "") + '><h2 class="h2 u-dialog-title" id="webhook-dialog-h">' + (w ? "Edit webhook" : "Add a webhook") + "</h2>" +
       '<label class="s-fae00db"><span>Address</span><input class="field" name="url" type="url" required autocomplete="off" placeholder="https://hooks.example.com/notesmcp" value="' + NM.esc(w ? w.url : "") + '">' + hint + "</label>" +
       '<fieldset class="wh-events"><legend class="s-22f4c29">Send these events</legend>' + data.events.map(function (e) {
         return '<label class="hstack"><input type="checkbox" name="events" value="' + NM.esc(e) + '"' + (chosen.indexOf(e) >= 0 ? " checked" : "") + "> " + NM.esc(EVENT_LABELS[e] || e) + "</label>";
@@ -103,7 +103,7 @@
   // A new secret breaks the receiver until it is given the new one, so it asks first and says so.
   function confirmSecret(w) {
     var dlg = dialog();
-    show(dlg, '<h2 class="h2 u-text-18" id="webhook-dialog-h">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
+    show(dlg, '<h2 class="h2 u-dialog-title" id="webhook-dialog-h">Make a new signing secret for ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">The current secret stops working at once: ' + NM.esc(w.host) + " rejects every delivery until you paste the new secret into it. The new one is shown once.</p>" +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-secret-go data-id="' + NM.esc(w.id) + '"' + (rotating[w.id] ? " disabled" : "") + ">" + (rotating[w.id] ? "Making a new secret…" : "Make a new secret") + "</button></div>");
     dlg.querySelector("[data-wh-cancel]").focus();
@@ -111,7 +111,7 @@
 
   function confirmDelete(w) {
     var dlg = dialog();
-    show(dlg, '<h2 class="h2 u-text-18" id="webhook-dialog-h">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
+    show(dlg, '<h2 class="h2 u-dialog-title" id="webhook-dialog-h">Delete the webhook to ' + NM.esc(w.host) + "?</h2>" +
       '<p class="meta u-my-8-12">Nothing more is sent to <span class="mono">' + NM.esc(w.url) + "</span>. Its call log and signing secret are deleted too. This cannot be undone.</p>" +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-wh-cancel>Cancel</button><button type="button" class="btn danger" data-wh-delete-go data-id="' + NM.esc(w.id) + '">Delete webhook</button></div>');
   }

@@ -76,13 +76,13 @@ private fun face(
     fontFeatureSettings = if (tabular) TABULAR else null
 )
 
-/** The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp. Nothing in the app is smaller than 12 sp. */
+/** The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp, the web roles in ds.css (tests/web/test_design_tokens.py). */
 data class AppTypography(
     val faces: Faces = Faces(),
-    val pageTitle: TextStyle = face(faces.display, 28.sp, 36.sp, FontWeight.SemiBold),
-    val pageTitleCompact: TextStyle = face(faces.display, 24.sp, 32.sp, FontWeight.SemiBold),
-    val sectionTitle: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.SemiBold),
-    val dialogTitle: TextStyle = face(faces.ui, 18.sp, 24.sp, FontWeight.SemiBold),
+    val pageTitle: TextStyle = face(faces.display, 28.sp, 36.sp, FontWeight.Medium),
+    val pageTitleCompact: TextStyle = face(faces.display, 24.sp, 32.sp, FontWeight.Medium),
+    val sectionTitle: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.Medium),
+    val dialogTitle: TextStyle = face(faces.ui, 18.sp, 24.sp, FontWeight.Medium),
     val reading: TextStyle = face(faces.ui, 16.sp, 26.sp, FontWeight.Normal),
     val body: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Normal),
     val bodyStrong: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
@@ -90,11 +90,11 @@ data class AppTypography(
     val tabSelected: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.SemiBold),
     val secondary: TextStyle = face(faces.ui, 13.sp, 20.sp, FontWeight.Normal),
     val caption: TextStyle = face(faces.meta, 12.sp, 16.sp, FontWeight.Normal),
-    val captionLabel: TextStyle = face(faces.meta, 12.sp, 20.sp, FontWeight.Medium),
+    val captionLabel: TextStyle = face(faces.meta, 12.sp, 16.sp, FontWeight.Medium),
     /** Headings inside a rendered body (Markdown h1/h2, then h3), one level below the page title. */
     val heading: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.Medium),
     val subheading: TextStyle = face(faces.display, 16.sp, 24.sp, FontWeight.Medium),
-    val stat: TextStyle = face(faces.num, 28.sp, 36.sp, FontWeight.SemiBold, tabular = true),
+    val stat: TextStyle = face(faces.num, 28.sp, 36.sp, FontWeight.Medium, tabular = true),
     val number: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Normal, tabular = true),
     val mono: TextStyle = TextStyle(
         fontFamily = MonoFamily,

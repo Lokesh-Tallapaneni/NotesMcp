@@ -220,7 +220,7 @@
         var errs = ctx.errorsOf(err);
         if (errs.length) { $("schema-msg").innerHTML = errs.map(function (e) { return esc(ctx.say(e)); }).join("<br>"); return; }
         if (err.code === "confirm_required") {
-          ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
+          ctx.dlg.innerHTML = '<form id="confirm-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Apply this change?</h2><p class="meta u-my-8-12">' + esc(err.message) + '</p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="confirm-go">Apply anyway</button></div></form>';
           ctx.dlg.showModal();
           return;
         }

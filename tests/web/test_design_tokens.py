@@ -399,3 +399,63 @@ def test_web_spacing_matches_android_spacing() -> None:
         android = re.search(rf"val {name} = (\d+)\.dp", spacing)
         assert android, name
         assert LIGHT[f"--sp-{name}"] == f"{android.group(1)}px", name
+
+
+_TOKENS_KT = (
+    Path(__file__).resolve().parents[2]
+    / "android/app/src/main/kotlin/app/notesmcp/android/ui/designsystem/tokens"
+)
+_WEIGHT = {"Normal": 400, "Medium": 500, "SemiBold": 600}
+# Android role -> web role. Chrome sizes (tab bar, rail, FAB, content width) follow each platform's
+# own conventions and are not paired.
+_TYPE_PAIRS = {
+    "pageTitle": "--type-title",
+    "pageTitleCompact": "--type-title-phone",
+    "sectionTitle": "--type-heading",
+    "dialogTitle": "--type-dialog-title",
+    "reading": "--type-read",
+    "body": "--type-body",
+    "bodyStrong": "--type-body-strong",
+    "secondary": "--type-small",
+    "caption": "--type-caption",
+    "captionLabel": "--type-caption-strong",
+    "heading": "--type-heading",
+    "subheading": "--type-h2",
+    "stat": "--type-figure",
+}
+
+
+def _web_role(token: str) -> tuple[int, int, int]:
+    """(weight, size px, line px) of a web type role."""
+    value = LIGHT[token]
+    for name in re.findall(r"var\((--f[sw]-[\w-]+)\)", value):
+        value = value.replace(f"var({name})", LIGHT[name])
+    weight, size, line = re.match(r"(\d+) (\d+)px / (\d+)px", value).groups()
+    return int(weight), int(size), int(line)
+
+
+@pytest.mark.parametrize(("android", "web"), list(_TYPE_PAIRS.items()))
+def test_android_type_roles_match_the_web(android: str, web: str) -> None:
+    kotlin = (_TOKENS_KT / "AppTypography.kt").read_text(encoding="utf-8")
+    face = re.search(
+        rf"val {android}: TextStyle = face\(faces\.\w+, (\d+)\.sp, (\d+)\.sp, FontWeight\.(\w+)",
+        kotlin,
+    )
+    assert face, android
+    size, line, weight = face.groups()
+    assert (_WEIGHT[weight], int(size), int(line)) == _web_role(web)
+
+
+@pytest.mark.parametrize(
+    ("palette", "tokens"), [("GRAPHITE", LIGHT), ("PAPER", PAPER_LIGHT), ("CONSOLE", CONSOLE_LIGHT)]
+)
+def test_android_radii_match_the_web_palette(palette: str, tokens: dict[str, str]) -> None:
+    kotlin = (_TOKENS_KT / "AppDimens.kt").read_text(encoding="utf-8")
+    radii = re.search(
+        rf"Palette\.{palette} -> RadiusSet\(small = (\d+)\.dp, control = (\d+)\.dp, "
+        rf"panel = (\d+)\.dp, sheet = (\d+)\.dp\)",
+        kotlin,
+    )
+    assert radii, palette
+    web = [tokens[t] for t in ("--r-sm", "--r-ctl", "--r-panel", "--r-dialog")]
+    assert [f"{v}px" for v in radii.groups()] == web

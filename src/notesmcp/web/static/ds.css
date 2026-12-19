@@ -1141,6 +1141,8 @@
   --type-h2: var(--fw-medium) var(--fs-read) / 24px var(--font-display);
   --type-heading: var(--fw-medium) var(--fs-heading) / 28px var(--font-display);
   --type-title: var(--fw-medium) var(--fs-title) / 36px var(--font-display);
+  /* A dialog's heading sits between a section heading and body text; Android's dialogTitle is the same. */
+  --type-dialog-title: var(--fw-medium) 18px / 24px var(--font-ui);
   --type-title-phone: var(--fw-medium) 24px / 32px var(--font-display);
   --type-figure: var(--fw-medium) var(--fs-title) / 36px var(--font-num);
   --type-brand: var(--fw-strong) 15px / 20px var(--font-ui);
@@ -5348,8 +5350,8 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
 .u-my-8-12 {
   margin: 8px 0 12px;
 }
-.u-text-18 {
-  font: var(--type-heading);
+.u-dialog-title {
+  font: var(--type-dialog-title);
 }
 .u-weight-500 {
   font-weight: var(--fw-medium);

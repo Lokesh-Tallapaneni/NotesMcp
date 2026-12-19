@@ -55,7 +55,7 @@
       ? "Your notes, tasks, records, attachments, keys and settings on this computer are deleted. Items from your sources stay in those services. This cannot be undone."
       : "The program is removed. Your notes and settings stay on this computer.";
     var typed = deleteData ? '<label class="s-fae00db"><span>Type <b>' + count + '</b> to confirm</span><input class="field" id="uninstall-type" inputmode="numeric" autocomplete="off"></label>' : "";
-    dlg.innerHTML = '<h2 class="h2 u-text-18" id="uninstall-dialog-h">' + esc(title) + '</h2><p class="meta u-my-8-12">' + esc(body) + "</p>" + (deleteData ? folderList(folders) : "") + typed +
+    dlg.innerHTML = '<h2 class="h2 u-dialog-title" id="uninstall-dialog-h">' + esc(title) + '</h2><p class="meta u-my-8-12">' + esc(body) + "</p>" + (deleteData ? folderList(folders) : "") + typed +
       '<div class="dialog-actions"><button type="button" class="btn quiet" data-uninstall-cancel>Cancel</button><button type="button" class="btn danger" data-uninstall-go' + (deleteData ? " disabled" : "") + ">" + (deleteData ? "Uninstall and delete" : "Uninstall") + "</button></div>";
     var go = dlg.querySelector("[data-uninstall-go]");
     var input = dlg.querySelector("#uninstall-type");

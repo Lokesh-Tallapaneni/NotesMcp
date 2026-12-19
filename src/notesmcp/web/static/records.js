@@ -588,7 +588,7 @@
   }
   function askBulkDelete() {
     var n = pickedCount();
-    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
+    dlg.innerHTML = '<form id="bulk-delete-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Delete ' + plural(n, "record") + ' for good?</h2><p class="meta u-my-8-12">This cannot be undone. A record that others point at is skipped and stays selected.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="bulk-delete-go">Delete ' + plural(n, "record") + "</button></div></form>";
     dlg.showModal();
   }
   function bulkDelete() {
@@ -604,7 +604,7 @@
   function askBulkSet() {
     var def = tab.def, fields = settableFields(def), n = pickedCount();
     form = { def: def, record: null, ctx: { project: projectId }, refSeq: 0 };
-    dlg.innerHTML = '<form id="bulk-set-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Set a field on ' + plural(n, "record") + "</h2>" +
+    dlg.innerHTML = '<form id="bulk-set-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Set a field on ' + plural(n, "record") + "</h2>" +
       '<label class="meta" for="bulk-field">Field</label><select class="field u-mb-12" id="bulk-field">' + fields.map(function (f) { return '<option value="' + esc(f.name) + '">' + esc(human(f.name)) + "</option>"; }).join("") + "</select>" +
       '<div id="bulk-value" class="u-mb-12"></div><p class="meta">Leave it empty to clear it on every record.</p><p id="record-form-error" class="due-over" role="alert"></p>' +
       '<div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn primary" id="bulk-set-go">Set on ' + plural(n, "record") + "</button></div></form>";
@@ -696,7 +696,7 @@
   function openForm(def, record, ctx) {
     form = { def: def, record: record, ctx: ctx, refSeq: 0 };
     var data = record || {};
-    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(midSentence(def.name)) + "</h2>" +
+    dlg.innerHTML = '<form id="record-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">' + (record ? "Edit " : "New ") + esc(midSentence(def.name)) + "</h2>" +
       (def.fields || []).map(function (f) {
         var wrap = f.kind === "boolean" ? "" : labelHtml(f, "f-" + f.name);
         return '<div class="u-mb-12" data-wrap="' + esc(f.name) + '">' + wrap + inputHtml(f, data[f.name], ctx, "") + '<p class="due-over" data-error-for="' + esc(f.name) + '" role="alert"></p></div>';
@@ -1029,7 +1029,7 @@
   }
   function askDelete() {
     var page = rec.page;
-    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-text-18" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
+    dlg.innerHTML = '<form id="delete-form" novalidate><h2 class="h2 u-dialog-title" id="record-dialog-title">Delete ' + esc(page.title) + ' for good?</h2><p class="meta u-my-8-12">This removes the record and cannot be undone. A record that others point at cannot be deleted.</p><p id="record-form-error" class="due-over" role="alert"></p><div class="dialog-actions"><button type="button" class="btn" id="record-cancel">Cancel</button><button type="submit" class="btn danger" id="delete-go">Delete for good</button></div></form>';
     dlg.showModal();
   }
   dlg.addEventListener("submit", function (e) {

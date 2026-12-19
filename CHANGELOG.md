@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** titles, dialog headings and figures now have the same weight and size in the web app and the Android app.
 - **Fixed:** chart labels and counts on the web use the palette's number font with aligned digits (Console's figures now reach the charts).
 - **Changed:** the web stylesheet names its stacking layers and spacing steps (matching the Android app's spacing); nothing looks different.
 - **Fixed:** on the web, hovering a chip on the Upcoming calendar is visible in every palette (it was almost invisible in Console dark), and the Tasks sheets dim the page like every other dialog.

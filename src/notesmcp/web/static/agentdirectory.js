@@ -305,7 +305,7 @@
       };
       var cannot = canRemember() ? "" : '<p class="meta">' + NM.esc(at.kind === "agent" ? page.agent.runtime_label + " cannot copy a conversation yet." : "None of these agents can copy a conversation yet.") + "</p>";
       var rememberLabel = latest ? "Remembering “" + latest.title + "”" : W.NEW_CONVERSATION.remember[0];
-      dialog.innerHTML = '<form class="as-form" data-dir-form><h2 class="h2 u-text-18" id="dir-new-h">New conversation ' + (at.kind === "agent" ? "with " : "in ") + NM.esc(who) + "</h2>" +
+      dialog.innerHTML = '<form class="as-form" data-dir-form><h2 class="h2 u-dialog-title" id="dir-new-h">New conversation ' + (at.kind === "agent" ? "with " : "in ") + NM.esc(who) + "</h2>" +
         '<label class="s-fae00db"><span>Title</span><input class="field" name="title" maxlength="80" autocomplete="off" placeholder="Optional" aria-describedby="dir-title-hint">' +
         '<span class="meta" id="dir-title-hint">Without one it is named after your first message.</span></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">Start</legend>' +

@@ -25,7 +25,7 @@
 {% macro view_dialog(hint, example) -%}
 <dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
   <form id="view-form" method="dialog">
-    <h2 class="h2 u-text-18" id="vd-h">Save this view</h2>
+    <h2 class="h2 u-dialog-title" id="vd-h">Save this view</h2>
     <p class="meta s-c8ccf97" id="vd-hint">{{ hint }}</p>
     <label class="meta s-95eb79a" for="vd-name">Name</label>
     <input class="field s-0466783" id="vd-name" maxlength="60" autocomplete="off" placeholder="{{ example }}">

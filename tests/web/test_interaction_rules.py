@@ -466,6 +466,6 @@ def test_a_dialog_filled_by_a_script_is_named_by_its_heading() -> None:
         f"{p.name}:{n}"
         for p in sorted((WEB / "static").glob("*.js"))
         for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
-        if '<h2 class="h2 u-text-18">' in line and FILLS_DIALOG.search(line)
+        if '<h2 class="h2 u-dialog-title">' in line and FILLS_DIALOG.search(line)
     ]
     assert unnamed == [], "give a dialog heading the id its dialog's aria-labelledby names"
