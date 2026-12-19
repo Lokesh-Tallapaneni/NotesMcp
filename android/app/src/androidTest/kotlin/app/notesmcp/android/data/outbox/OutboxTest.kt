@@ -872,7 +872,8 @@ class OutboxTest {
             listOf("PATCH /api/v1/items/t1", "PATCH /api/v1/items/t1", "PATCH /api/v1/items/t1"),
             requests.map { "${it.method} ${it.path}" }
         )
-        assertEquals(3, sent)
+        // Three sends, one refresh of the lists after the run.
+        assertEquals(1, sent)
         assertTrue(repository.actions.first().isEmpty())
     }
 

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed (Android):** sending queued actions reads the lists again once per run, not once per action (30 offline captures were about 150 list reads on reconnect).
 - **Added:** `tab=done` on `GET /api/ui/tasks/view` lists finished tasks only. **Changed (Android):** a Tasks refresh reads finished tasks with it instead of reading every task, open ones included, a second time.
 - **Changed (Android):** a saved screen is decoded again only when its own saved answer changes, not whenever any other screen's answer is saved.
 - **Changed:** a record's page reads the records it points at, the records that point at it and its linked items in one query each, instead of one query per reference or link.

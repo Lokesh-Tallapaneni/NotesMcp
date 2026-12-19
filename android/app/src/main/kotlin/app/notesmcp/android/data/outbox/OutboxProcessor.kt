@@ -66,8 +66,16 @@ class OutboxProcessor(
 ) {
     private val runLock = Mutex()
 
+    /** Set when this run sent an item; the lists are read again once per run, not once per item. */
+    private var sentThisRun = false
+
     /** One run at a time: a user's Retry and a scheduled retry can both ask for a run. */
-    suspend fun processAll(): ProcessOutcome = runLock.withLock { processInOrder() }
+    suspend fun processAll(): ProcessOutcome = runLock.withLock {
+        sentThisRun = false
+        val outcome = processInOrder()
+        if (sentThisRun) afterItemSent()
+        outcome
+    }
 
     private suspend fun processInOrder(): ProcessOutcome {
         outbox.resetSending()
@@ -154,7 +162,7 @@ class OutboxProcessor(
             is AppResult.Success -> {
                 outbox.update(sending.copy(state = OutboxState.DONE.name, lastError = null))
                 result.value?.let { version -> rebaseQueuedChanges(outbox, items, json, change, version) }
-                afterItemSent()
+                sentThisRun = true
                 Step.Continue
             }
         }
@@ -179,7 +187,7 @@ class OutboxProcessor(
         }
         outbox.update(row.copy(state = OutboxState.DONE.name, lastError = null))
         items.discardPending(row.localRef)
-        afterItemSent()
+        sentThisRun = true
         return Step.Continue
     }
 
