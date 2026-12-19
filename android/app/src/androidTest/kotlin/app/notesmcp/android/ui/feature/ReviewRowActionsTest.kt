@@ -8,7 +8,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
@@ -67,12 +69,13 @@ class ReviewRowActionsTest {
     }
 
     @Test
-    fun aChangeIsUndoneBySwipingItLeftAndKeepsItsWholeWidth() {
+    fun aChangeShowsUndoAsOnTheWebAndASwipeLeftStillUndoesIt() {
         show(ReviewActionsUiState(canWrite = true, ownLabel = "phone"))
         rule.onNodeWithText("Keep").assertDoesNotExist()
-        rule.onNodeWithText("Undo").assertDoesNotExist()
-        rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
+        rule.onNodeWithContentDescription("Undo: Pay rent").performClick()
         assertEquals(listOf(ReviewActionsEvent.Revert(7, "Pay rent")), sent)
+        rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
+        assertEquals(2, sent.size)
     }
 
     @Test
@@ -98,6 +101,7 @@ class ReviewRowActionsTest {
     fun aViewOnlyKeyIsNotOfferedKeepOrTheSwipe() {
         show(ReviewActionsUiState(canWrite = false))
         rule.onNodeWithText("Keep", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Undo").assertDoesNotExist()
         rule.onNodeWithText("Pay rent").performTouchInput { swipeLeft() }
         assertEquals(emptyList<ReviewActionsEvent>(), sent)
     }

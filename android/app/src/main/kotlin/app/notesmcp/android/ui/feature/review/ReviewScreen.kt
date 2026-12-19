@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.ChangeGroups
@@ -59,7 +61,8 @@ fun ReviewRoute(
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
     initialTab: ReviewTab = ReviewTab.ALL,
-    title: Int = R.string.nav_review
+    title: Int = R.string.nav_review,
+    onOpenSources: () -> Unit = {}
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab.name) }
     val review by actions.state.collectAsStateWithLifecycle()
@@ -70,7 +73,7 @@ fun ReviewRoute(
             ResourceRoute(viewModel, stringResource(title)) { content ->
                 val selected = ReviewTab.valueOf(tab)
                 reviewTabs(content, selected) { tab = it.name }
-                reviewSections(content, selected, onOpen, review, actions::onEvent, zone)
+                reviewSections(content, selected, onOpen, review, actions::onEvent, zone, onOpenSources)
             }
             ReviewToast(review.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
         }
@@ -100,7 +103,8 @@ internal fun LazyListScope.reviewSections(
     onOpen: (String) -> Unit,
     review: ReviewActionsUiState,
     onReview: (ReviewActionsEvent) -> Unit,
-    zone: ZoneId = ZoneOffset.UTC
+    zone: ZoneId = ZoneOffset.UTC,
+    onOpenSources: () -> Unit = {}
 ) {
     val changes = if (tab == ReviewTab.ALL || tab == ReviewTab.CHANGES) content.changes else emptyList()
     val sources = if (tab == ReviewTab.ALL || tab == ReviewTab.SOURCES) content.sources else emptyList()
@@ -112,7 +116,7 @@ internal fun LazyListScope.reviewSections(
     val headed = tab == ReviewTab.ALL
     changesHeading(changes.size, headed)
     changeSection(content.copy(changes = changes), onOpen, review, onReview, zone)
-    sourceSection(sources, headed)
+    sourceSection(sources, headed, onOpenSources)
     dueSection(due, onOpen, headed)
 }
 
@@ -156,8 +160,8 @@ private fun LazyListScope.changeSection(
     // A change you can still undo stays on its own line; the ones you cannot review group when they repeat.
     val reviewable = { change: ChangeEntry -> review.canWrite && change.actor != review.ownLabel }
     changeLines(ChangeGroups.group(changes, zone, reviewable), onOpen, reviewable) { change ->
-        // Review by exception: a change stays unless you undo it, so the row keeps its whole width and a swipe to
-        // the left undoes it; offline the swipe explains why nothing happened. The "Undone" toast's Undo puts it back.
+        // Review by exception: a change stays unless you undo it, with the row's Undo or a swipe to the left; offline
+        // either explains why nothing happened. The "Undone" toast's Undo puts it back.
         { if (available) onReview(ReviewActionsEvent.Revert(change.id, change.itemTitle)) else explain() }
     }
 }
@@ -184,8 +188,23 @@ private fun LazyListScope.changeLines(
                 val change = line.first
                 val undoWord = stringResource(R.string.inbox_revert)
                 val swipe = if (reviewable(change)) SwipeChoice(undoWord, undo(change)) else null
+                // Undo shows on the row as on the web; the swipe stays a shortcut.
+                val undoNamed = stringResource(R.string.inbox_revert_item, Markdown.plainTitle(change.itemTitle))
                 SwipeRow(start = null, end = swipe, modifier = LocalTabSlide.current) {
-                    ChangeRow(change, onClick = { onOpen(change.itemId) })
+                    ChangeRow(
+                        change,
+                        onClick = { onOpen(change.itemId) },
+                        trailing = swipe?.let { choice ->
+                            {
+                                AppButton(
+                                    undoWord,
+                                    choice.run,
+                                    Modifier.semantics { contentDescription = undoNamed },
+                                    style = ButtonStyle.QUIET
+                                )
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -218,7 +237,8 @@ private fun ReviewToast(notice: ReviewNotice?, onEvent: (ReviewActionsEvent) -> 
     )
 }
 
-private fun LazyListScope.sourceSection(sources: List<SourceSummary>, headed: Boolean) {
+/** A source that needs attention opens Sources, where it is set up again; it is not an item, so it says no status. */
+private fun LazyListScope.sourceSection(sources: List<SourceSummary>, headed: Boolean, onOpenSources: () -> Unit) {
     if (sources.isEmpty()) return
     if (headed) {
         item(key = "sources-title") {
@@ -227,15 +247,17 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>, headed: Bo
     }
     items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
         val source = sources[index]
+        val problem = source.error ?: stringResource(R.string.sources_needs_setup)
         ListRow(
             RowContent(
                 source.title,
                 ItemStatus.OVERDUE,
-                listOfNotNull(
-                    source.error ?: stringResource(R.string.sources_needs_setup)
-                )
+                listOf(problem),
+                speakable = "${source.title}, $problem",
+                iconRes = R.drawable.ic_sources,
+                statusSaid = false
             ),
-            onClick = {},
+            onClick = onOpenSources,
             modifier = LocalTabSlide.current.padding(horizontal = Spacing.md)
         )
     }

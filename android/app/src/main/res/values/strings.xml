@@ -989,6 +989,7 @@
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
     <string name="inbox_accept">Keep</string>
     <string name="inbox_revert">Undo</string>
+    <string name="inbox_revert_item">Undo: %1$s</string>
     <string name="inbox_notice_accepted">Kept.</string>
     <string name="inbox_notice_reverted">Undone.</string>
     <string name="inbox_notice_kept_item">Kept: %1$s</string>

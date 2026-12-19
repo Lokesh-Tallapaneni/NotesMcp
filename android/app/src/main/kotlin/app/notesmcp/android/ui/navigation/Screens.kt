@@ -420,7 +420,8 @@ internal fun TopLevelScreen(
             resourceModel("review", scope, container, reads.reviewContent(container.sync.today.asResource())),
             actions = viewModel(key = "inbox-actions:$scope", factory = container.reviewActionsFactory()),
             openItem,
-            initialTab = ReviewTab.CHANGES
+            initialTab = ReviewTab.CHANGES,
+            onOpenSources = { onJump(JumpTarget.Screen("/sources")) }
         )
         Destination.UPCOMING -> UpcomingRoute(
             resourceModel(
