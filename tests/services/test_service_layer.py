@@ -101,6 +101,27 @@ def test_only_the_agent_routes_take_the_raw_cache_from_deps() -> None:
     assert users == {"agents.py", "agent_chats.py", "agent_conversations.py"}
 
 
+_AGENT_SERVICES = sorted(Path(services_pkg.__file__).parent.glob("agent*.py"))
+_STORES = ("cache", "agg")
+
+
+@pytest.mark.parametrize("module", _AGENT_SERVICES, ids=lambda p: p.stem)
+def test_agent_services_take_their_store_then_wake_then_sup(module: Path) -> None:
+    """One order for every agent service, so a caller never has to look it up."""
+    offenders = []
+    for n in ast.parse(module.read_text(encoding="utf-8")).body:
+        if not isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) or n.name.startswith("_"):
+            continue
+        names = [a.arg for a in n.args.args + n.args.kwonlyargs]
+        if not set(names) & {*_STORES, "wake", "sup"}:
+            continue  # pure helpers (titles, statuses) take no store
+        expected = [s for s in _STORES if s in names][:1]
+        expected += [x for x in ("wake", "sup") if x in names]
+        if names[: len(expected)] != expected or len(set(names) & set(_STORES)) != 1:
+            offenders.append(f"{n.name}{tuple(names)}")
+    assert offenders == [], f"{module.name}: " + ", ".join(offenders)
+
+
 def test_the_cache_class_is_only_imported_for_typing_outside_deps() -> None:
     offenders = []
     for f in _web_modules():
