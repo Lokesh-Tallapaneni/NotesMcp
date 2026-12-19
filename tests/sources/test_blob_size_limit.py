@@ -27,7 +27,7 @@ class _RawStore(FakeBlobStore):
         super().__init__(None)
         self._raw = raw
 
-    async def download(self) -> bytes | None:
+    def _bytes(self) -> bytes | None:
         return self._raw
 
 

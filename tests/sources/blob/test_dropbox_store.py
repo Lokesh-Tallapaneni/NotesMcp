@@ -8,7 +8,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob.store import BlobStore
+from notesmcp.adapters.blob.store import BlobStat, BlobStore
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob.dropbox_store import DropboxStore
 
@@ -156,18 +156,20 @@ def test_satisfies_blob_store_protocol() -> None:
 
 @respx.mock
 @pytest.mark.parametrize(
-    ("answer", "size"),
+    ("answer", "stat"),
     [
-        (Response(200, json={"size": 2048}), 2048),
+        (Response(200, json={"size": 2048, "rev": "015f"}), BlobStat(2048, "015f")),
         (Response(409, json={"error_summary": "path/not_found/.."}), None),
     ],
 )
-async def test_size_reads_metadata_without_downloading(answer: Response, size: int | None) -> None:
+async def test_stat_reads_metadata_without_downloading(
+    answer: Response, stat: BlobStat | None
+) -> None:
     respx.post(_PROBE_URL).mock(return_value=Response(200))
     meta = respx.post("https://api.dropboxapi.com/2/files/get_metadata").mock(return_value=answer)
     download = respx.post("https://content.dropboxapi.com/2/files/download")
     store = _make_store()
     await store.open()
-    assert await store.size() == size
+    assert await store.stat() == stat
     await store.close()
     assert meta.called and not download.called

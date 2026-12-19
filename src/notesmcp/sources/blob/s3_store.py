@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from notesmcp.adapters.blob.http_store import HttpBlobStoreBase
+from notesmcp.adapters.blob.store import BlobStat
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.blob._sigv4 import amz_datestamp, sign_request
 from notesmcp.sources.blob.spec import check_s3_bucket, check_s3_region
@@ -102,12 +103,15 @@ class S3Store(HttpBlobStoreBase):
             return resp.content
         raise self.failed("download", resp)
 
-    async def size(self) -> int | None:
+    async def stat(self) -> BlobStat | None:
         resp = await self._send("HEAD", b"")
         if resp.status_code == 404:
             return None
         if resp.status_code == 200:
-            return int(resp.headers.get("Content-Length") or 0)
+            return BlobStat(
+                size=int(resp.headers.get("Content-Length") or 0),
+                revision=resp.headers.get("ETag") or "",
+            )
         raise self.failed("head", resp)
 
     async def upload(self, data: bytes) -> None:

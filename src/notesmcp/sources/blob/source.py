@@ -40,6 +40,15 @@ logger = logging.getLogger(__name__)
 
 _BACKEND = "blob"
 _DOC_VERSION = 1
+# The store revision of the document last applied; an unchanged one is not downloaded again.
+_APPLIED_REVISION = "applied_revision"
+
+
+@dataclass(frozen=True, slots=True)
+class _Downloaded:
+    content: bytes
+    revision: str
+
 
 DROPBOX_CREDENTIAL_SCHEMA = DROPBOX_SPEC.credentials
 
@@ -64,10 +73,10 @@ class BlobSource(BaseSource):
             self.name, logger, retriable=(AdapterError, ConfigError, OSError)
         ) as state:
             await self._ensure_open()
-            data = await self._download_checked()
+            data = await self._download_if_changed()
             if data is not None:
                 # The whole file is checked before the first write, so a bad file changes nothing.
-                doc = _parse_document(_parse_payload(data))
+                doc = _parse_document(_parse_payload(data.content))
                 project_ids = await self._sync_projects(doc.projects)
                 item_ids: dict[str, str] = {}
                 for page in in_pages(doc.items):
@@ -91,6 +100,7 @@ class BlobSource(BaseSource):
                     )
                 # The file holds every item, so one that is gone from it was deleted.
                 state.deleted += len(await self._store.remove_missing_upstream(item_ids))
+                await self._store.set_checkpoint(_APPLIED_REVISION, data.revision)
         if state.synced_at is not None:
             self._last_sync_at = state.synced_at
         self._last_error = state.last_error
@@ -114,7 +124,8 @@ class BlobSource(BaseSource):
         t0 = datetime.now(UTC)
         try:
             await self._ensure_open()
-            self._check_size(await self._blob.size())
+            stat = await self._blob.stat()
+            self._check_size(None if stat is None else stat.size)
         except (AdapterError, ConfigError, OSError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
@@ -127,11 +138,21 @@ class BlobSource(BaseSource):
     # mark_done / mark_undone / set_body / set_due are intentionally absent;
     # the aggregator's getattr-based dispatch surfaces ReadOnlyError.
 
-    async def _download_checked(self) -> bytes | None:
-        """Download the document, refusing one over the size limit before it is parsed."""
-        data = await self._blob.download()
-        self._check_size(None if data is None else len(data))
-        return data
+    async def _download_if_changed(self) -> _Downloaded | None:
+        """The document when its revision differs from the one last applied; None when it is
+        missing or unchanged. One over the size limit is refused before it is downloaded."""
+        stat = await self._blob.stat()
+        if stat is None:
+            return None
+        self._check_size(stat.size)
+        if stat.revision and stat.revision == await self._store.checkpoint(_APPLIED_REVISION):
+            return None
+        content = await self._blob.download()
+        if content is None:
+            return None
+        # The file may have grown between the two calls.
+        self._check_size(len(content))
+        return _Downloaded(content, stat.revision)
 
     def _check_size(self, size: int | None) -> None:
         if size is not None and size > MAX_BLOB_BYTES:

@@ -9,6 +9,7 @@ from datetime import datetime
 import httpx
 
 from notesmcp.adapters.blob.http_store import BACKEND, HttpBlobStoreBase
+from notesmcp.adapters.blob.store import BlobStat
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob._oauth import RefreshTokenAuth
 
@@ -77,12 +78,13 @@ class DropboxStore(HttpBlobStoreBase):
             )
         raise self.failed("download", resp)
 
-    async def size(self) -> int | None:
+    async def stat(self) -> BlobStat | None:
         resp = await self.call(
             lambda http: http.post(f"{_API}/2/files/get_metadata", json={"path": self._path})
         )
         if resp.status_code == 200:
-            return int(resp.json().get("size") or 0)
+            meta = resp.json()
+            return BlobStat(size=int(meta.get("size") or 0), revision=str(meta.get("rev") or ""))
         if resp.status_code == 409 and _error_summary(resp).startswith("path/not_found"):
             return None
         raise self.failed("metadata", resp)

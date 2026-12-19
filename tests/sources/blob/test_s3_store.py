@@ -6,7 +6,7 @@ import pytest
 import respx
 from httpx import Response
 
-from notesmcp.adapters.blob.store import BlobStore
+from notesmcp.adapters.blob.store import BlobStat, BlobStore
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.sources.blob.s3_store import S3Store
 
@@ -160,17 +160,23 @@ def test_satisfies_blob_store_protocol() -> None:
 
 @respx.mock
 @pytest.mark.parametrize(
-    ("answer", "size"),
-    [(Response(200, headers={"Content-Length": "1234"}), 1234), (Response(404), None)],
+    ("answer", "stat"),
+    [
+        (
+            Response(200, headers={"Content-Length": "1234", "ETag": '"9b2c"'}),
+            BlobStat(1234, '"9b2c"'),
+        ),
+        (Response(404), None),
+    ],
 )
-async def test_size_reads_the_object_head_without_downloading(
-    answer: Response, size: int | None
+async def test_stat_reads_the_object_head_without_downloading(
+    answer: Response, stat: BlobStat | None
 ) -> None:
     head = respx.head(_URL, name="head").mock(return_value=answer)
     get = respx.get(_URL, name="get").mock(return_value=Response(200, content=b"x" * 10))
     store = _make_store()
     await store.open()
-    assert await store.size() == size
+    assert await store.stat() == stat
     await store.close()
     assert head.call_count == 2 and not get.called
 
