@@ -155,7 +155,9 @@ private fun Shell(
     }
     val stack = BackStack.decode(stackText)
     var twoPaneShown by remember { mutableStateOf(false) }
-    val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
+    val counts by remember(container) {
+        container.sync.counts.observe()
+    }.collectAsStateWithLifecycle(initialValue = null)
     val inbox = remember(container) { container.readRepository.inboxTasks() }
     // The server's count moving means the Inbox list is behind: read it again, so list and badge agree.
     var seenCounts by remember { mutableStateOf<Int?>(null) }
@@ -170,7 +172,7 @@ private fun Shell(
     val phoneTabs by container.phoneTabs.tabs.collectAsStateWithLifecycle()
     val chooseTabs: suspend (List<String>) -> AppResult<Unit> = { tabs -> container.phoneTabs.choose(tabs) }
     val sourceList = remember(container) { container.readRepository.sources() }
-    val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
+    val sources by remember(sourceList) { sourceList.observe() }.collectAsStateWithLifecycle(initialValue = null)
     // Read once per session so rows know whether a source tag tells anything apart.
     LaunchedEffect(sourceList) { sourceList.refresh() }
 

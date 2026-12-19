@@ -95,7 +95,7 @@ private fun RefreshMyName(container: AppContainer) {
 @Composable
 private fun rememberNotes(container: AppContainer): List<NoteSummary> {
     val resource = remember(container) { container.readRepository.notes() }
-    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    val saved by remember(resource) { resource.observe() }.collectAsStateWithLifecycle(initialValue = null)
     return saved?.value.orEmpty()
 }
 

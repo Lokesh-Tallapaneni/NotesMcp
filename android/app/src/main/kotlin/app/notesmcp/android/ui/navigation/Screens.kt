@@ -102,7 +102,7 @@ import java.time.Duration
 @Composable
 private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     val resource = remember(container) { container.readRepository.projects() }
-    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    val saved by remember(resource) { resource.observe() }.collectAsStateWithLifecycle(initialValue = null)
     // Pickers and breadcrumbs read this list on most screens; a project write refreshes it at once, and otherwise one
     // read every few minutes keeps a project made elsewhere coming in without a request per screen.
     LaunchedEffect(resource) { resource.refreshIfOlderThan(PROJECTS_MAX_AGE, container.clock) }
@@ -364,7 +364,7 @@ internal fun TopLevelScreen(
                 key = "local-settings",
                 factory = container.localSettingsFactory(LocalContext.current)
             )
-            val me by remember(container) { container.people.me() }.observe().collectAsStateWithLifecycle(null)
+            val me by remember(container) { container.people.me().observe() }.collectAsStateWithLifecycle(null)
             val link by container.connectivityMonitor.state.collectAsStateWithLifecycle()
             val online = link == ConnectionState.ONLINE
             val writable = online && account.canWrite
@@ -533,6 +533,8 @@ private fun catalogModel(container: AppContainer, scope: String, name: String): 
 /** The starred projects' ids, from the sidebar list the counts carry (kept offline with them). */
 @Composable
 private fun starredProjects(container: AppContainer): Set<String> {
-    val counts by container.sync.counts.observe().collectAsStateWithLifecycle(initialValue = null)
+    val counts by remember(container) {
+        container.sync.counts.observe()
+    }.collectAsStateWithLifecycle(initialValue = null)
     return counts?.projects.orEmpty().filter { it.starred }.mapTo(mutableSetOf()) { it.id }
 }

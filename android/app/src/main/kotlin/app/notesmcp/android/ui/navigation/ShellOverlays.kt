@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -42,9 +43,11 @@ internal fun QuickAdd(
     val shared by container.sharedText.collectAsStateWithLifecycle()
     val viewModel: QuickAddViewModel =
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
-    val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
+    val projects by remember(container) { container.readRepository.projects().observe() }
+        .collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
-    val tags by container.readRepository.tags().observe().collectAsStateWithLifecycle(initialValue = null)
+    val tags by remember(container) { container.readRepository.tags().observe() }
+        .collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(tags) { tags?.let { viewModel.setTags(it.value) } }
     LaunchedEffect(visible) {
         if (visible) viewModel.onEvent(QuickAddEvent.Opened(opening.asTask, opening.projectId))
