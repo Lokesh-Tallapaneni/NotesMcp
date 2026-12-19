@@ -106,19 +106,21 @@ fun AppShell(
                     LocalAddButtonShown provides addShown,
                     LocalStatusChipShown provides chipShown
                 ) { content() }
-                // The chip keeps clear of the + button, which is wider when it names what it adds.
+                // The chip keeps clear of the + button, which is wider when it names what it adds; with no button
+                // (an item or record page) it may use the whole width, so its words are not cut short.
                 val density = LocalDensity.current
                 var fabWidth by remember { mutableStateOf(Sizes.fab) }
+                val fabDrawn = onQuickAdd != null && addShown
                 ConnectionChip(
                     state.connection,
                     Modifier.align(Alignment.BottomStart).padding(
                         start = Spacing.lg,
-                        end = Spacing.lg + fabWidth + Spacing.lg,
+                        end = if (fabDrawn) Spacing.lg + fabWidth + Spacing.lg else Spacing.lg,
                         bottom = Spacing.lg + (Sizes.fab - Sizes.statusChip) / 2
                     ),
                     state.apiMismatch
                 )
-                if (onQuickAdd != null && addShown) {
+                if (onQuickAdd != null && fabDrawn) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
                         description = addLabel ?: stringResource(R.string.quick_add_title),
