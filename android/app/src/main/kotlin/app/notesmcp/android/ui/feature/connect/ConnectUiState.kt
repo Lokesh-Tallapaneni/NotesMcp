@@ -71,8 +71,11 @@ sealed interface ConnectUiEvent {
 
     data object Submit : ConnectUiEvent
 
-    /** A `notesmcp://connect` link fills in what it carries; the user still taps Connect. */
-    data class Prefill(val address: String?, val key: String?) : ConnectUiEvent {
+    /**
+     * A `notesmcp://connect` link fills in what it carries. A code scanned here ([connectNow]) connects at once,
+     * since scanning was the choice; a link opened from elsewhere waits for the user's Connect.
+     */
+    data class Prefill(val address: String?, val key: String?, val connectNow: Boolean = false) : ConnectUiEvent {
         override fun toString(): String = "Prefill(address=$address, key=${if (key == null) "none" else "set"})"
     }
 

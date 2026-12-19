@@ -115,7 +115,7 @@
 
     <!-- Connect -->
     <string name="connect_scan">Scan QR code</string>
-    <string name="connect_scan_not_ours">That code is not a NotesMCP connect code. Make one in Settings, Connect a phone.</string>
+    <string name="connect_scan_not_ours">That code is not a NotesMCP connect code. Make one on the web in Settings › MCP server › Connect a phone.</string>
     <string name="connect_scan_unavailable">Scanning is not available on this phone. Open your camera app and point it at the code instead.</string>
     <string name="connect_title">Connect to your server</string>
     <string name="connect_discard_title">Connect and lose unsent changes?</string>
@@ -130,7 +130,7 @@
     <string name="connect_url_placeholder">https://notes.example.com</string>
     <string name="connect_key_label">API key</string>
     <string name="connect_key_placeholder">nmcp_…</string>
-    <string name="connect_key_help">Create a person key with write access in the NotesMCP web app under Settings → API keys.</string>
+    <string name="connect_key_help">Scan the code from Settings › MCP server › Connect a phone on the web. Or paste a person key with write access from Settings › API keys.</string>
     <string name="connect_show_key">Show key</string>
     <string name="connect_hide_key">Hide key</string>
     <string name="connect_button">Connect</string>
@@ -151,7 +151,7 @@
     <string name="connect_error_not_answering">The server is taking too long to answer. Check it is running and not busy, then try again.</string>
     <string name="connect_error_not_notesmcp">This doesn\'t look like a NotesMCP server.</string>
     <string name="connect_error_key_rejected">That key was not accepted.</string>
-    <string name="connect_error_agent_key">This is an agent key. Create a person key in the web app under Settings → API keys.</string>
+    <string name="connect_error_agent_key">This is an agent key. Scan the code from Settings › MCP server › Connect a phone on the web, or paste a person key from Settings › API keys.</string>
     <string name="connect_error_rate_limited">The server asked the app to wait. Try again in %1$d s.</string>
     <string name="connect_error_server">The server answered with an error. Try again in a moment.</string>
     <string name="connect_error_unknown">Could not connect. Try again.</string>

@@ -258,6 +258,21 @@ class ConnectViewModelTest {
     }
 
     @Test
+    fun `a code scanned in the app connects at once`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", "nmcp_a.b", connectNow = true))
+        runCurrent()
+        assertEquals(1, session.calls)
+        assertEquals("https://notes.example.com", viewModel.state.value.address)
+    }
+
+    @Test
+    fun `a scanned code without a key waits for the user`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", null, connectNow = true))
+        runCurrent()
+        assertEquals(0, session.calls)
+    }
+
+    @Test
     fun `a link without a key keeps what the user typed`() = runTest {
         fill(key = "nmcp_typed.key")
         viewModel.onEvent(ConnectUiEvent.Prefill(null, null))

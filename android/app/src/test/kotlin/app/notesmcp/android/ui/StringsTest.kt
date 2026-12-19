@@ -13,8 +13,14 @@ class StringsTest {
 
     @Test
     fun `help text names the API keys tab of the web app`() {
-        assertFalse("Settings → Keys is not a place in the web app", strings.contains("Settings → Keys"))
-        assertEquals(2, Regex("Settings → API keys").findAll(strings).count())
+        assertFalse("Settings › Keys is not a place in the web app", strings.contains("Settings › Keys"))
+        assertEquals(2, Regex("Settings › API keys").findAll(strings).count())
+    }
+
+    @Test
+    fun `a place in Settings is written one way`() {
+        assertFalse("write Settings › Tab", Regex("Settings(,| →| ->| >) ").containsMatchIn(strings))
+        assertEquals(3, Regex("Settings › MCP server › Connect a phone").findAll(strings).count())
     }
 
     @Test

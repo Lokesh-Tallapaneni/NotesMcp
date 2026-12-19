@@ -37,24 +37,26 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
             ConnectUiEvent.ToggleKeyVisible -> mutableState.update { it.copy(keyVisible = !it.keyVisible) }
             is ConnectUiEvent.AllowInsecureChanged -> mutableState.update { it.copy(allowInsecure = event.value) }
             ConnectUiEvent.Submit -> submit(discardUnsent = false)
-            is ConnectUiEvent.Prefill -> mutableState.update {
-                if (it.working) {
-                    it
-                } else {
-                    it.copy(
-                        address = event.address ?: it.address,
-                        key = event.key ?: it.key,
-                        failure = null,
-                        usePassword = false
-                    )
-                }
-            }
+            is ConnectUiEvent.Prefill -> prefill(event)
             ConnectUiEvent.ConfirmDiscard -> {
                 mutableState.update { it.copy(confirmDiscard = null) }
                 submit(discardUnsent = true)
             }
             ConnectUiEvent.CancelDiscard -> mutableState.update { it.copy(confirmDiscard = null) }
         }
+    }
+
+    private fun prefill(event: ConnectUiEvent.Prefill) {
+        if (mutableState.value.working) return
+        mutableState.update {
+            it.copy(
+                address = event.address ?: it.address,
+                key = event.key ?: it.key,
+                failure = null,
+                usePassword = false
+            )
+        }
+        if (event.connectNow && event.address != null && event.key != null) submit(discardUnsent = false)
     }
 
     private fun submit(discardUnsent: Boolean) {

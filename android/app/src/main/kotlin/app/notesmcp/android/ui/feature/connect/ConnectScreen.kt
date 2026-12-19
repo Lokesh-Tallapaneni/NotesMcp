@@ -65,7 +65,9 @@ fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     ConnectScreen(state, viewModel::onEvent, modifier, onScan = {
         startQrScan(context) { result ->
             when (result) {
-                is ScanResult.Link -> viewModel.onEvent(ConnectUiEvent.Prefill(result.address, result.key))
+                is ScanResult.Link -> viewModel.onEvent(
+                    ConnectUiEvent.Prefill(result.address, result.key, connectNow = true)
+                )
                 ScanResult.NotOurs -> Toast.makeText(context, R.string.connect_scan_not_ours, Toast.LENGTH_LONG).show()
                 ScanResult.Unavailable -> Toast.makeText(
                     context,
