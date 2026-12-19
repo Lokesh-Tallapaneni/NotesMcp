@@ -1,14 +1,13 @@
 """Agent-to-agent messaging operations.
 
-Nine tools dual-exposed as REST routes (``/api/v1/messages/...``) and MCP tools:
+Eight tools exposed as REST routes (``/api/v1/messages/...``) and MCP tools:
 ``register_agent``, ``get_current_agent``, ``send_message``, ``broadcast_message``,
 ``receive_messages``, ``ack_messages``, ``list_agents``, ``list_messages``.
 
 Identity binding: the caller's identity (``from_prefix``) is the API-key
 prefix stamped on ``request.state.api_key_prefix`` by ``build_api_key_gate``.
-Non-loopback callers without a key are rejected by the gate before reaching
-here. Loopback callers without a key fall back to the reserved
-``__local__`` identity for development convenience.
+Callers without a key are refused by the gate, except on loopback while no agent
+exists; those act as the reserved ``LOOPBACK_PREFIX`` (``get_identity``).
 """
 
 from __future__ import annotations

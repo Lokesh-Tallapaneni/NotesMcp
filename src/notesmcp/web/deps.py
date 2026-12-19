@@ -11,8 +11,8 @@ once. ``app.dependency_overrides[get_aggregator] = lambda: fake`` swaps a
 fake in for tests — no ``app.state.service = …`` monkey-patching needed.
 
 The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
-``get_event_publisher``) is called inline by agent_messaging.py, whose handlers take
-``request:`` directly.
+``get_event_publisher``) is called inline by the agent routes (``web/api/agents.py``,
+``agent_chats.py`` and others), whose handlers take ``request:`` directly.
 """
 
 from __future__ import annotations

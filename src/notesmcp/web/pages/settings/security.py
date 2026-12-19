@@ -269,7 +269,7 @@ async def logout_post(request: Request) -> Any:
     """Sign out this browser only: its session stops working, even as a copied cookie.
 
     Other browsers stay signed in; "Sign out everywhere" is the separate emergency action
-    (``POST /api/v1/settings/sessions/revoke``)."""
+    (``DELETE /api/v1/settings/sessions``)."""
     cookie = request.cookies.get(COOKIE_NAME)
     store = app_state.settings_store(request)
     if cookie and store is not None:
