@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from importlib import resources
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import psycopg
 from psycopg.pq import TransactionStatus
@@ -368,6 +368,14 @@ class PostgresDatabase(DriverBase[psycopg.AsyncConnection[Any]]):
             reason="a Postgres database is backed up by its host (pg_dump or the provider's "
             "snapshots); notesmcp --backup copies a SQLite file only",
         )
+
+    @asynccontextmanager
+    async def migration_block(self, *, rebuild: bool) -> AsyncIterator[Self]:
+        # Postgres changes constraints in place, so a rebuild needs nothing more; a large
+        # table rewrite must not hit the connection's 30 s statement limit.
+        async with self.transaction():
+            await self.execute("SET LOCAL statement_timeout = 0")
+            yield self
 
     async def backup_before_migrate(self, target_version: int) -> str | None:
         # The host keeps the copies (snapshots, point-in-time restore); there is no file to copy.

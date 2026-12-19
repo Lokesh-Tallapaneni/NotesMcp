@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Self
 
 import aiosqlite
 
@@ -265,6 +265,30 @@ class SqliteDatabase(DriverBase[aiosqlite.Connection]):
             raise AdapterError(
                 backend="sqlite", message=f"could not write the backup to {dest}: {exc}"
             ) from exc
+
+    @asynccontextmanager
+    async def migration_block(self, *, rebuild: bool) -> AsyncIterator[Self]:
+        if not rebuild:
+            async with self.transaction():
+                yield self
+            return
+        if self.current_block() is not None:
+            raise AdapterError(backend=self.label, message="a rebuild cannot run inside a block")
+        # SQLite ignores this pragma inside a transaction, so it is set before BEGIN.
+        conn = await self._writer_ready()
+        await self._run_to_completion(conn, "PRAGMA foreign_keys=OFF")
+        try:
+            async with self.transaction():
+                yield self
+                broken = await self.fetch_all("PRAGMA foreign_key_check")
+                if broken:
+                    tables = sorted({str(r[0]) for r in broken})
+                    raise AdapterError(
+                        backend=self.label,
+                        message=f"the rebuild left rows pointing at nothing in {', '.join(tables)}",
+                    )
+        finally:
+            await self._run_to_completion(conn, "PRAGMA foreign_keys=ON")
 
     async def backup_before_migrate(self, target_version: int) -> str | None:
         """Copy the file aside before upgrading its schema; keep the newest few."""

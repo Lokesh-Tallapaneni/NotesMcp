@@ -160,6 +160,14 @@ class Database(Protocol):
         right after the table and its alias; empty where the planner takes no such hint."""
         ...
 
+    def migration_block(self, *, rebuild: bool) -> AbstractAsyncContextManager[Database]:
+        """A block for one migration file and its version row, with no statement time limit.
+
+        ``rebuild`` (a file marked ``-- rebuild``) lets it drop and recreate a table without the
+        drop cascading into child rows; every reference must still hold when it commits.
+        """
+        ...
+
     async def backup_before_migrate(self, target_version: int) -> str | None:
         """Copy the data aside before a schema upgrade; where it went, or None when not kept."""
         ...

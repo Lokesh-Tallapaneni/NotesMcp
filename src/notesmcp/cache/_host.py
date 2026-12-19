@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from notesmcp.core.errors import AdapterError, ConfigError, NotesMCPError
 from notesmcp.storage.console import SqlConsole
 from notesmcp.storage.contract import Backend, Database
-from notesmcp.storage.migrations import baseline_migration, pending_migrations
+from notesmcp.storage.migrations import REBUILD_MARK, baseline_migration, pending_migrations
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +138,7 @@ class CacheBase(CacheRepository):
             sql = migration.read_text(encoding="utf-8")
             try:
                 # The script and its version row land together or not at all.
-                async with db.transaction():
+                async with db.migration_block(rebuild=REBUILD_MARK.search(sql) is not None):
                     await self._run_migration_sql(version, sql)
                     await db.execute(
                         "INSERT INTO _schema_version (version, applied_at) VALUES (?, ?)",

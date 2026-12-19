@@ -9,7 +9,7 @@ import pytest
 
 from notesmcp.cache import unified
 from notesmcp.core.errors import ConfigError
-from notesmcp.storage.migrations import pending_migrations
+from notesmcp.storage.migrations import REBUILD_MARK, migration_version, pending_migrations
 
 MIGRATIONS = unified._MIGRATIONS_DIR
 _NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
@@ -67,3 +67,18 @@ def test_newer_migrations_after_the_highest_applied_still_run(tmp_path: Path) ->
     for name in ("0001_initial.sql", "0002_a.sql", "0003_b.sql"):
         (tmp_path / name).write_text("SELECT 1;\n", encoding="utf-8")
     assert [v for v, _ in pending_migrations(tmp_path, applied=[1])] == [2, 3]
+
+
+# Files from before the rebuild mark; 0069 keeps its rows by hand with TEMP copies.
+_DROPS_BEFORE_THE_MARK = 79
+
+
+def test_a_new_migration_that_drops_a_table_is_marked_as_a_rebuild() -> None:
+    unmarked = [
+        path.name
+        for path in sorted(unified.UnifiedCache._MIGRATIONS_DIR.glob("*.sql"))
+        if migration_version(path) > _DROPS_BEFORE_THE_MARK
+        and re.search(r"\bDROP\s+TABLE\b", path.read_text(encoding="utf-8"), re.IGNORECASE)
+        and not REBUILD_MARK.search(path.read_text(encoding="utf-8"))
+    ]
+    assert unmarked == []
