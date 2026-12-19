@@ -30,9 +30,11 @@ internal class DialogCall<F : Any, R : Any> : ViewModel() {
     private var done by mutableStateOf<R?>(null)
     private var reading: Job? = null
 
-    /** Reads the form once; a failed read is tried again the next time the dialog asks. */
+    /** Reads the form once; a failed read is tried again the next time the dialog asks (or Retry is pressed). */
     fun load(read: suspend () -> AppResult<F>) {
         if (form != null || reading?.isActive == true) return
+        // The old error goes while the new read runs, so the dialog shows it is loading again.
+        error = null
         reading = viewModelScope.launch {
             when (val answer = read()) {
                 is AppResult.Success -> {

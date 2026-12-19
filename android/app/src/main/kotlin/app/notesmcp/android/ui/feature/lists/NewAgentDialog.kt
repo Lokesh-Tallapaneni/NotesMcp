@@ -123,6 +123,12 @@ internal fun NewAgentDialog(input: NewAgentInput, onCreated: (String) -> Unit, o
         (problem ?: call.error?.message())?.let {
             AppText(it, color = AppTheme.colors.signal, style = AppTheme.type.secondary)
         }
+        // A form that failed to load can be read again here, instead of closing and reopening the dialog.
+        if (form == null && call.error != null) {
+            AppButton(stringResource(R.string.banner_action_retry), {
+                call.load(input.form)
+            }, style = ButtonStyle.QUIET)
+        }
     }
 }
 
@@ -213,14 +219,17 @@ private fun FolderPicker(form: NewAgentForm, fields: NewAgentFields) {
 private fun ModePicker(runtime: RuntimeChoice?, fields: NewAgentFields) {
     val allowed = runtime?.modes.orEmpty().ifEmpty { PHONE_MODES.map { it.first } }
     val options = PHONE_MODES.filter { it.first in allowed }
-    if (fields.mode !in options.map { it.first }) fields.mode = "read-only"
+    val keys = options.map { it.first }
+    // A mode this runtime does not offer reads as read-only at once, and is stored as such after the frame.
+    val shown = fields.mode.takeIf { it in keys } ?: "read-only"
+    LaunchedEffect(shown) { fields.mode = shown }
     AppText(stringResource(R.string.agents_new_agent_may), style = AppTheme.type.captionLabel)
     SegmentedControl(
         options = options.map { it.first to stringResource(it.second) },
-        selectedKey = fields.mode,
+        selectedKey = shown,
         onSelect = { fields.mode = it }
     )
-    MODE_NOTES[fields.mode]?.let { RowDetail(stringResource(it)) }
+    MODE_NOTES[shown]?.let { RowDetail(stringResource(it)) }
     RowDetail(stringResource(R.string.agents_new_agent_full_here_only))
 }
 
