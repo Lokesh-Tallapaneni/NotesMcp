@@ -665,7 +665,8 @@ internal fun AnsweringRow(state: AgentChatState, chat: Chat, onEvent: (ChatEvent
         AppButton(
             stringResource(R.string.agents_chat_stop_all),
             { onEvent(ChatEvent.StopAll) },
-            style = ButtonStyle.QUIET
+            style = ButtonStyle.QUIET,
+            loading = state.chatBusy
         )
     }
 }
@@ -691,7 +692,8 @@ internal fun QueuedStrip(state: AgentChatState, onEvent: (ChatEvent) -> Unit, on
                 AppButton(
                     stringResource(R.string.agents_chat_send_now),
                     { onEvent(ChatEvent.SendNow) },
-                    style = ButtonStyle.QUIET
+                    style = ButtonStyle.QUIET,
+                    loading = state.chatBusy
                 )
             }
         }

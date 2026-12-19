@@ -105,7 +105,7 @@ data class AgentChatState(
     val replyTo: ChatPost? = null,
     /** The steps an answer took, by post id, once its "n steps" was opened. */
     val steps: Map<String, List<TurnStep>> = emptyMap(),
-    /** Posts an action is being sent for, so their buttons wait. */
+    /** Posts an action is being sent for, so their buttons wait; [CHAT_BUSY] while a chat-level one is. */
     val busy: Set<String> = emptySet(),
     /** Tool calls whose Allow or Deny is on its way or arrived; a failed one leaves the set. */
     val asksAnswered: Set<String> = emptySet(),
@@ -121,6 +121,9 @@ data class AgentChatState(
 ) {
     val chat: Chat? get() = view?.chat
 
+    /** A chat-level action (Pause, Stop all, Send now, Rename) is on its way. */
+    val chatBusy: Boolean get() = CHAT_BUSY in busy
+
     val posts: List<ChatPost> get() = earlier + view?.posts.orEmpty() + onPhone
 
     val queued: List<ChatPost> get() = view?.queued.orEmpty()
@@ -135,6 +138,16 @@ data class AgentChatState(
     /** A post of this chat by id, or one of its recipients' message ids (a reply names either). */
     fun postOf(id: String): ChatPost? =
         (posts + queued).firstOrNull { post -> post.id == id || post.recipients.any { it.messageId == id } }
+}
+
+/** The busy mark of an action on the chat itself rather than on one post. */
+internal const val CHAT_BUSY = "chat"
+
+/** Marks [key] busy; false when it already was, so the second tap is dropped. */
+private fun MutableStateFlow<AgentChatState>.markBusy(key: String): Boolean {
+    if (key in value.busy) return false
+    update { it.copy(busy = it.busy + key) }
+    return true
 }
 
 sealed interface ChatEvent {
@@ -324,7 +337,6 @@ class AgentChatViewModel(
         }
     }
 
-    /** Sends one call for [post] (null for the chat), keeps its buttons waiting meanwhile and reads the chat again. */
     /** One answer per tool call: a second tap waits, and a failure lets you answer again. */
     private fun answerAsk(chat: Chat, event: ChatEvent.AnswerAsk) {
         val id = event.ask.id
@@ -339,13 +351,14 @@ class AgentChatViewModel(
         }
     }
 
+    /** Sends one call for [post] (null for the chat), keeps its buttons waiting meanwhile and reads the chat again. */
     private fun perform(post: ChatPost?, call: suspend () -> AppResult<Unit>, done: () -> Unit) {
-        // A second tap while the first is on its way does nothing.
-        if (post != null && post.id in state.value.busy) return
-        post?.let { p -> mutableState.update { it.copy(busy = it.busy + p.id) } }
+        // A second tap while the first is on its way does nothing; the chat's own actions share one mark.
+        val key = post?.id ?: CHAT_BUSY
+        if (!mutableState.markBusy(key)) return
         viewModelScope.launch {
             val result = call()
-            post?.let { p -> mutableState.update { it.copy(busy = it.busy - p.id) } }
+            mutableState.update { it.copy(busy = it.busy - key) }
             result.errorOrNull()?.let { fail(it) } ?: done()
             refresh()
         }

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** in an Android agent chat, a second tap on Stop all, Pause, Send now or a rename while the first is on its way sends nothing, and Stop all and Send now show they are working.
 - **Fixed:** when Android's New agent dialog cannot load its choices, a Retry button reads them again instead of leaving Create disabled until the dialog is reopened.
 - **Changed:** Android parses a message's Markdown once per change instead of on every redraw, so a streaming agent answer does less work per word.
 - **Fixed:** Android's Menu sheet fits a phone held sideways (it takes at most 70% of the window height), and every size on Android screens now comes from the design system's tokens.

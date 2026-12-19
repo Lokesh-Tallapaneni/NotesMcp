@@ -132,7 +132,14 @@ class AgentChatScreenTest {
 
         override suspend fun sendNow(chatId: String) = ok("send now")
 
-        override suspend fun stopAnswers(chatId: String) = ok("stop all")
+        /** While set, a chat-level call (Stop all) waits for it: a request still on its way. */
+        var chatGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun stopAnswers(chatId: String): AppResult<Unit> {
+            val answer = ok("stop all")
+            chatGate?.await()
+            return answer
+        }
 
         /** While set, answering a tool call fails, as when the phone is offline. */
         var askFails = false
@@ -284,6 +291,22 @@ class AgentChatScreenTest {
         gate.complete(Unit)
         // One more mark for the update it skipped, and no loop on the stale unread flag after that.
         assertEquals(listOf("read ${chat.id}", "read ${chat.id}"), store.calls)
+    }
+
+    @Test
+    fun `a second tap on a chat action while the first is on its way sends nothing`() {
+        open(view(emptyList()))
+        val gate = CompletableDeferred<Unit>()
+        store.chatGate = gate
+        model.onEvent(ChatEvent.StopAll)
+        assertTrue(model.state.value.chatBusy)
+        model.onEvent(ChatEvent.StopAll)
+        model.onEvent(ChatEvent.Pause)
+        assertEquals(listOf("stop all"), store.calls)
+        gate.complete(Unit)
+        assertFalse(model.state.value.chatBusy)
+        model.onEvent(ChatEvent.Pause)
+        assertEquals(listOf("stop all", "pause"), store.calls)
     }
 
     @Test
