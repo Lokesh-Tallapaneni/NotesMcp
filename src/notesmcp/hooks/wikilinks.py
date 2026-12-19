@@ -11,16 +11,23 @@ def _bodies_changed(event: SyncFinished) -> list[str]:
     return [*changes.created, *edited]
 
 
+# A hook runs in the background after the sync; a first sync of a large source needs longer
+# than an edit does.
 @on_sync(
     name="wikilinks",
     when=lambda e: e.outcome in {"ok", "partial"} and bool(_bodies_changed(e)),
     order=40,
-    timeout_secs=30.0,
+    timeout_secs=120.0,
     default_enabled=True,
 )
 async def wikilinks(event: SyncFinished, ctx: HookContext) -> None:
+    created = set(event.changes.created)
     for row in await ctx.get_items(_bodies_changed(event)):
-        await ctx.refresh_wikilinks(str(row["id"]), str(row["body"] or ""))
+        body = str(row["body"] or "")
+        # A new item without a [[link]] has none to store; an edited one may have lost its last.
+        if "[[" not in body and str(row["id"]) in created:
+            continue
+        await ctx.refresh_wikilinks(str(row["id"]), body)
 
 
 # Inline, so the links are stored when the write returns and a page that reads them next sees them.
