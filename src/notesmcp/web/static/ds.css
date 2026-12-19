@@ -4920,6 +4920,10 @@ dialog.closing::backdrop {
 .fill-in {
   animation: fade-in var(--t-fast) var(--ease);
 }
+/* A disclosure's content fades in as it opens; its height changes at once (animating height moves layout). */
+details[open] > :not(summary) {
+  animation: fade-in var(--t-fast) var(--ease);
+}
 body.v3 input[type="checkbox"].ticked:checked::after {
   animation: tick-in var(--t-fast) var(--ease);
 }

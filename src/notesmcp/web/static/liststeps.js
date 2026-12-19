@@ -148,6 +148,7 @@
     var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
     if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
+    var leavingRow = function (n) { var k = rowKey(n); return !!k && !freshKeys[k] && current.indexOf(n) !== -1; };
     // An unchanged heading or footer is reused, not replaced: replacing it would move every row after it,
     // and a moved row loses keyboard focus.
     var spare = current.filter(function (n) { return !rowKey(n); }), reused = [];
@@ -165,9 +166,12 @@
         next.classList.add("row-in");
       }
       var ref = cursor ? cursor.nextSibling : host.firstChild;
+      // Step over rows about to leave: moving the next row in front of one would blur it if it has focus.
+      while (ref && ref !== node && leavingRow(ref)) ref = ref.nextSibling;
       if (node !== ref) host.insertBefore(node, ref);
       cursor = node;
     });
+    var gone = [];
     current.forEach(function (n) {
       var k = rowKey(n);
       if (k && kept[k]) return;
@@ -178,7 +182,36 @@
       n.removeAttribute("data-key");
       n.setAttribute("aria-hidden", "true");
       n.classList.add("row-out");
-      setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, NM.ROW_EXIT_MS);
+      gone.push(n);
     });
+    if (gone.length) setTimeout(function () { closeGaps(host, gone); }, NM.ROW_EXIT_MS);
   };
+  /* Remove faded rows; the rows below slide up into the gap (FLIP: measured, moved back, then let go) instead
+     of jumping, as Android's rows do. Nodes never move in the DOM, so focus stays where it was. */
+  function closeGaps(host, gone) {
+    var stay = Array.prototype.filter.call(host.children, function (n) { return gone.indexOf(n) === -1; });
+    var slide = !NM.reduceMotion() && stay.length <= 200;
+    var before = slide ? stay.map(function (n) { return n.offsetTop; }) : [];
+    gone.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    if (!slide) return;
+    var moved = [];
+    stay.forEach(function (n, i) {
+      var dy = before[i] - n.offsetTop;
+      if (!dy) return;
+      n.style.transition = "none";
+      n.style.transform = "translateY(" + dy + "px)";
+      moved.push(n);
+    });
+    if (!moved.length) return;
+    void host.offsetHeight;
+    moved.forEach(function (n) {
+      n.style.transition = "transform var(--t-base) var(--ease)";
+      n.style.transform = "";
+      n.addEventListener("transitionend", function done(e) {
+        if (e.target !== n) return;
+        n.style.transition = "";
+        n.removeEventListener("transitionend", done);
+      });
+    });
+  }
 })();
