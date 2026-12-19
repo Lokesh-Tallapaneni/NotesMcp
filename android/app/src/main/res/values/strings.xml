@@ -1413,6 +1413,9 @@
     <string name="shortcut_search">Search</string>
     <string name="widget_title">Today</string>
     <string name="widget_empty">Nothing due. Tap to open.</string>
+    <string name="widget_signed_out">Sign in to NotesMCP to see today.</string>
+    <string name="widget_more">+%1$d more</string>
+    <string name="settings_widget_manual">This home screen cannot add it from here. Hold an empty spot on the home screen, choose Widgets, and pick NotesMCP.</string>
     <string name="widget_description">Tasks that need you today</string>
     <plurals name="widget_count">
         <item quantity="one">%1$d task needs you</item>

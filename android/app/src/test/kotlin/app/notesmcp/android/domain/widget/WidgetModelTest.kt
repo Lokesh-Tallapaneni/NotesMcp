@@ -59,4 +59,19 @@ class WidgetModelTest {
     fun `the count includes overdue tasks the server left out of the list`() {
         assertEquals(46, widgetState(today(6).copy(actNowHidden = 40), locked = false).count)
     }
+
+    @Test
+    fun `tasks past the titles shown are counted as more`() {
+        assertEquals(2, widgetState(today(6), locked = false).more)
+        assertEquals(0, widgetState(today(3), locked = false).more)
+        assertEquals(0, widgetState(today(6), locked = true).more)
+    }
+
+    @Test
+    fun `signed out is said, never shown as nothing due`() {
+        val state = widgetState(today(6), locked = false, signedIn = false)
+        assertTrue(state.signedOut)
+        assertEquals(0, state.count)
+        assertTrue(state.titles.isEmpty())
+    }
 }

@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** the Android Today widget has its own themed background, says "+N more" when more tasks need you than it lists, and says when you are signed out; where the home screen cannot add it from Settings, Settings tells you how to add it yourself.
 - **Fixed:** on Android, finding a record for a reference field waits until you pause typing, always shows the answer to the latest text, and says when it cannot reach the server instead of "No match".
 - **Fixed:** Android's Waiting to send list keeps every button at large font sizes, shows an empty list like the other lists, and says "Trying again: <item>" after Retry and "Title saved" after renaming a pending item.
 - **Fixed:** on Android's Tree, opening an item no longer rebuilds every row below it (the list keeps its place), and pulling to refresh keeps the extra pages you had loaded.

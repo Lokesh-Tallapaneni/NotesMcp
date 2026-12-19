@@ -82,6 +82,7 @@ fun SettingsRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
     var remindersDenied by rememberSaveable { mutableStateOf(false) }
+    var widgetManual by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         remindersDenied = !granted
         if (granted) local.onEvent(LocalSettingsEvent.SetReminders(true))
@@ -89,7 +90,7 @@ fun SettingsRoute(
     val context = LocalContext.current
     val onLocal: (LocalSettingsEvent) -> Unit = { event ->
         if (event == LocalSettingsEvent.AddWidget) {
-            requestPinTodayWidget(context)
+            widgetManual = !requestPinTodayWidget(context)
         } else if (event is LocalSettingsEvent.SetReminders && event.on && !notificationsGranted(context)) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -105,6 +106,7 @@ fun SettingsRoute(
         localState,
         onLocal,
         remindersDenied,
+        widgetManual,
         myName,
         palette,
         tabs,
@@ -136,6 +138,8 @@ fun SettingsScreen(
     local: LocalSettingsUiState? = null,
     onLocal: (LocalSettingsEvent) -> Unit = {},
     remindersDenied: Boolean = false,
+    /** True after Add widget found a home screen that cannot add it from here; the hint says how instead. */
+    widgetManual: Boolean = false,
     myName: MyName? = null,
     palette: PaletteChoice? = null,
     tabs: TabsChoice? = null,
@@ -164,6 +168,14 @@ fun SettingsScreen(
             if (local != null) {
                 SettingsSection(stringResource(R.string.settings_home_screen)) {
                     ValueRow(stringResource(R.string.settings_add_widget), { onLocal(LocalSettingsEvent.AddWidget) })
+                    if (widgetManual) {
+                        AppText(
+                            stringResource(R.string.settings_widget_manual),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = AppTheme.type.secondary,
+                            color = AppTheme.colors.ink2
+                        )
+                    }
                 }
             }
             agentLimits?.let { AgentLimitsSection(it) }

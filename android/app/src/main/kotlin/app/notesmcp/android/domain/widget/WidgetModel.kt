@@ -5,13 +5,23 @@ import app.notesmcp.android.domain.model.TodayContent
 const val WIDGET_MAX_ROWS = 4
 
 /** What the home-screen widget shows: how many tasks need action now and the first few titles. */
-data class WidgetState(val count: Int, val titles: List<String>, val hidden: Boolean)
+data class WidgetState(val count: Int, val titles: List<String>, val hidden: Boolean, val signedOut: Boolean = false) {
+    /** Tasks counted but not listed, said as "+N more" under the titles. */
+    val more: Int get() = if (hidden) 0 else (count - titles.size).coerceAtLeast(0)
+}
 
 /**
  * The widget sits on a screen anyone can see, so while the app is locked it shows only the count, never titles
  * (the same rule as the reminder notification's lock-screen version).
  */
-fun widgetState(content: TodayContent?, locked: Boolean, max: Int = WIDGET_MAX_ROWS): WidgetState {
+fun widgetState(
+    content: TodayContent?,
+    locked: Boolean,
+    signedIn: Boolean = true,
+    max: Int = WIDGET_MAX_ROWS
+): WidgetState {
+    // Signed out, the phone's copy says nothing about today: "Nothing due" would read as all clear.
+    if (!signedIn) return WidgetState(0, emptyList(), hidden = false, signedOut = true)
     val rows = content?.actNow.orEmpty()
     return WidgetState(
         count = content?.actNowCount ?: 0,
