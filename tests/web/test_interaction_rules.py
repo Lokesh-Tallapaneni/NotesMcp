@@ -53,6 +53,33 @@ def _block(css: str, selector: str) -> str:
     return css[css.index("{", start) + 1 : css.index("}", start)]
 
 
+FORCED = "@media (forced-colors: active) {"
+
+
+def _forced_colours_blocks() -> list[tuple[int, str]]:
+    """Each ``@media (forced-colors: active)`` block in ds.css: where it starts and its body."""
+    blocks = []
+    start = CSS.find(FORCED)
+    while start != -1:
+        depth, end = 0, start
+        for end in range(CSS.index("{", start), len(CSS)):
+            depth += {"{": 1, "}": -1}.get(CSS[end], 0)
+            if depth == 0:
+                break
+        blocks.append((start, CSS[CSS.index("{", start) + 1 : end]))
+        start = CSS.find(FORCED, end)
+    return blocks
+
+
+def _rules(css: str) -> list[tuple[list[str], str]]:
+    """Innermost rules as (selectors, body), comments dropped."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [
+        ([" ".join(s.split()) for s in head.split(",")], body)
+        for head, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)
+    ]
+
+
 def test_the_scanner_finds_a_bare_hover_and_accepts_a_wrapped_one() -> None:
     assert _rules_outside_hover_media(".a:hover{color:red}") == [".a:hover"]
     assert _rules_outside_hover_media("@media (hover: hover){.a:hover{color:red}}") == []
@@ -132,11 +159,44 @@ def test_the_styled_open_list_is_kept_to_a_mouse_and_a_phone_keeps_its_picker() 
 
 
 def test_high_contrast_mode_gives_the_select_back_to_the_system() -> None:
-    forced = CSS[CSS.rindex("@media (forced-colors: active)") :]
+    [(start, forced)] = [b for b in _forced_colours_blocks() if "body.v3 select.field {" in b[1]]
     rule = _block(forced, "body.v3 select.field {")
     assert "appearance: auto" in rule and "background-image: none" in rule
     # It must come after the drawn style, or the drawn caret wins on equal specificity.
-    assert CSS.rindex("@media (forced-colors: active)") > CSS.index("body.v3 select.field {")
+    assert start > CSS.index("body.v3 select.field {")
+
+
+# Focus shown another way: the command bar's caret, and the system-drawn list of a select.
+OUTLINE_EXEMPT = {
+    "body.v3 #palette-input:focus-visible",
+    "body.v3 select.field option:hover",
+    "body.v3 select.field option:focus-visible",
+}
+
+
+def test_every_focus_without_an_outline_gets_one_back_in_high_contrast() -> None:
+    """Forced colours replace backgrounds and drop shadows: a focus drawn by a tint vanishes."""
+    forced = "".join(body for _, body in _forced_colours_blocks())
+    outside = CSS
+    for _, body in _forced_colours_blocks():
+        outside = outside.replace(body, "")
+    restored = {s for selectors, body in _rules(forced) if "outline:" in body for s in selectors}
+    bare = {
+        s
+        for selectors, body in _rules(outside)
+        if re.search(r"outline:\s*(none|0)\b", body)
+        for s in selectors
+    }
+    assert sorted(bare - OUTLINE_EXEMPT - restored) == []
+
+
+def test_high_contrast_mode_marks_the_selected_tab_segment_and_cursor_row() -> None:
+    forced = [r for _, body in _forced_colours_blocks() for r in _rules(body)]
+    marked = {s: body for selectors, body in forced for s in selectors}
+    for selector in (".tab-ink", ".seg-thumb"):
+        assert "forced-color-adjust: none" in marked[selector]
+    for selector in (".kb-cursor", '.task[aria-current="true"]'):
+        assert "outline: 2px solid Highlight" in marked[selector]
 
 
 def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:

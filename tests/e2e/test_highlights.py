@@ -113,6 +113,40 @@ async def test_today_shows_the_j_k_cursor_row(seeded: Seeded) -> None:  # noqa: 
     assert out["moved"] == 1, out
 
 
+def _high_contrast(seeded: Seeded) -> dict[str, Any]:  # noqa: F811
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        viewport = {"width": 1280, "height": 900}
+        page = browser.new_context(viewport=viewport, forced_colors="active").new_page()
+        page.goto(f"{seeded.base_url}/today")
+        expect(page.locator("#main .row").first).to_be_visible()
+        page.locator("body").press("j")
+        cursor = page.locator("#main .row.kb-cursor")
+        expect(cursor).to_have_count(1)
+        out = {"cursor": cursor.evaluate("e => getComputedStyle(e).outlineStyle")}
+        page.goto(f"{seeded.base_url}/tasks")
+        ink = page.locator(".tabs .tab-ink").first
+        ink.wait_for(state="attached")
+        out["ink"] = ink.evaluate(
+            "e => [getComputedStyle(e).forcedColorAdjust, getComputedStyle(e).backgroundColor]"
+        )
+        browser.close()
+        return out
+
+
+async def test_high_contrast_keeps_the_cursor_row_and_the_selected_tab(seeded: Seeded) -> None:  # noqa: F811
+    from datetime import UTC, datetime, timedelta
+
+    for index in range(2):
+        await seeded.svc.add_item(
+            title=f"Due {index}", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+        )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _high_contrast(seeded))
+    assert out["cursor"] == "solid", out
+    adjust, colour = out["ink"]
+    assert adjust == "none" and colour not in ("rgba(0, 0, 0, 0)", "transparent"), out
+
+
 def _records_rows(world: World) -> dict[str, Any]:  # noqa: F811
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
