@@ -30,7 +30,8 @@ async def did_you_mean(
     if len(words) != 1:
         return None, None
     # A word that finds items is spelled right; the empty result came from the rest of the query.
-    if await svc.search(words[0], limit=1, source=source):
+    # When the query is only that word, the caller has just searched it and found nothing.
+    if text.strip() != words[0] and await svc.search(words[0], limit=1, source=source):
         return None, None
     titles = await svc.cache.list_item_titles(limit=_VOCABULARY_ROWS)
     vocabulary = {w.lower() for title in titles for w in _WORD.findall(title)}

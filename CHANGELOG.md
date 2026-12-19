@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Changed:** a search that finds nothing no longer searches the same word again before suggesting another spelling, and the title and body fallback folds ASCII text with the database's own lower() instead of a per-row Python call.
 - **Changed:** the sidebar's project order reads each project's latest change from an index (migration 0078) instead of grouping every item on each page.
 - **Changed:** the Insights and Activity day counts and the agent-completion count read only the days asked for through an index (migration 0077 adds one on `done_at`) instead of scanning every item.
 - **Changed:** editing an item's body, or a sync that finds nothing new, no longer makes the next Today or item view reload the whole relationship graph (migration 0076 on SQLite and Postgres).

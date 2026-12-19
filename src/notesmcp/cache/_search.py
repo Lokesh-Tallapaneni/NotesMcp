@@ -14,6 +14,7 @@ from notesmcp.cache._protocols import writes
 from notesmcp.cache._purge import ARCHIVED_AT
 from notesmcp.cache._types import (
     FtsStatus,
+    fold_function,
     instant,
     search_filters_sql,
     search_visibility_sql,
@@ -352,14 +353,16 @@ class SearchMixin(CacheHost):
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"
-            # Postgres's LIKE is case-sensitive; ulower() folds both sides the same way everywhere.
+            # Postgres's LIKE is case-sensitive, so both sides are folded: by the built-in lower()
+            # for ASCII text (no per-row Python call on SQLite), else by ulower() everywhere.
+            fold = fold_function(text)
             if title_only:
-                sql += " AND ulower(title) LIKE ulower(?) ESCAPE '\\'"
+                sql += f" AND {fold}(title) LIKE {fold}(?) ESCAPE '\\'"
                 params.append(like)
             else:
                 sql += (
-                    " AND (ulower(title) LIKE ulower(?) ESCAPE '\\' "
-                    "OR ulower(body) LIKE ulower(?) ESCAPE '\\')"
+                    f" AND ({fold}(title) LIKE {fold}(?) ESCAPE '\\' "
+                    f"OR {fold}(body) LIKE {fold}(?) ESCAPE '\\')"
                 )
                 params += [like, like]
         if exclude_ids:

@@ -419,6 +419,34 @@ async def test_did_you_mean_still_suggests_from_titles(agg: AggregatorService) -
     assert await search.did_you_mean(agg, "zzzzzzzz", None) == (None, None)
 
 
+async def test_a_one_word_query_is_not_searched_again_to_check_its_spelling(
+    agg: AggregatorService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The page just searched "quartrly" and found nothing; only the candidates are searched.
+    await agg.add_item(title="Quarterly planning", is_task=True)
+    searched: list[str] = []
+    real_search = agg.search
+
+    async def spy(text: str, *args: Any, **kwargs: Any) -> Any:
+        searched.append(text)
+        return await real_search(text, *args, **kwargs)
+
+    monkeypatch.setattr(agg, "search", spy)
+    assert (await search.did_you_mean(agg, "quartrly", None))[0] == "quarterly"
+    assert searched == ["quarterly"]
+
+
+@pytest.mark.parametrize(
+    ("title", "typed"), [("Pay the rent", "PAY THE"), ("Äpfel kaufen", "äPFEL KAU")]
+)
+async def test_the_substring_fallback_ignores_case_in_any_script(
+    agg: AggregatorService, title: str, typed: str
+) -> None:
+    await agg.add_item(title=title, is_task=True)
+    rows = await agg.cache._list_matching(typed, limit=5, source=None)
+    assert [r["title"] for r in rows] == [title]
+
+
 async def test_a_word_that_finds_items_gets_no_other_spelling(agg: AggregatorService) -> None:
     # "report OR" found nothing because of the OR, never because of how report is spelled.
     await agg.add_item(title="Quarterly report", is_task=True)
