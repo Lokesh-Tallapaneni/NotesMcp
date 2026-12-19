@@ -8,6 +8,7 @@ from veloce import HTTPException, JSONResponse, Request, Response, Veloce
 from veloce.exceptions import RequestValidationError, TooManyRequests
 
 from notesmcp.core.errors import NotesMCPError, RateLimitedError
+from notesmcp.core.limits import MAX_REQUEST_BYTES
 from notesmcp.core.paths import API_PREFIX
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
@@ -95,6 +96,8 @@ def framework_error_payload(exc: HTTPException) -> dict[str, Any]:
     detail = exc.detail
     message = detail if isinstance(detail, str) and detail else f"HTTP {exc.status_code}"
     details: dict[str, Any] = detail if isinstance(detail, dict) else {}
+    if exc.status_code == 413:
+        details = {**details, "limit_bytes": MAX_REQUEST_BYTES}
     return _payload(_HTTP_CODES.get(exc.status_code, "http_error"), message, details)
 
 

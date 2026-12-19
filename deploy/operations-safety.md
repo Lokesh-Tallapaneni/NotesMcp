@@ -69,6 +69,7 @@ Each limit is defined once in `src/notesmcp/core/limits.py` and enforced where t
 | `MAX_PROJECT_UPDATE_CHARS` | One project update | 2000 characters |
 | `MAX_MESSAGE_BYTES` | One agent-to-agent message | 65536 bytes (64 KiB) |
 | `MAX_ATTACHMENT_BYTES` | One uploaded attachment | 5242880 bytes (5 MiB) |
+| `MAX_REQUEST_BYTES` | One request body; a larger one is refused before it is read (`413 too_large`, `details.limit_bytes`) | 8388608 bytes (8 MiB) |
 | `MAX_REMOTE_IMAGE_BYTES` | A picture fetched for a note through the media proxy | 5242880 bytes (5 MiB) |
 | `MAX_BLOB_BYTES` | The stored document of a Dropbox, S3 or Google Drive source | 26214400 bytes (25 MiB) |
 | `MAX_REMOTE_ATTACHMENT_BYTES` | One Azure DevOps attachment downloaded through the attachment proxy | 26214400 bytes (25 MiB) |

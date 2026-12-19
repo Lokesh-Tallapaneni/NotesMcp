@@ -487,7 +487,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `route_not_found` | 404 | no such route (an older server, or a misspelt path) |
 | `method_not_allowed` | 405 | the route exists but not with that HTTP method |
 | `bad_request` | 400 | the body is not valid JSON |
-| `too_large` | 413 | the request body is over the server's 8 MiB limit |
+| `too_large` | 413 | the request body is over the server's 8 MiB limit; `details.limit_bytes` is the limit |
 | `conflict` | 409 | a uniqueness rule (for example a duplicate name) or a revert the item has moved past: pick another value or act by hand rather than retrying |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
@@ -533,7 +533,7 @@ these codes, in the same shape:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `webhook_rejected` | 400 | the source refused the delivery (for example a bad signature) |
-| `webhook_too_large` | 413 | the body is over the limit; `details.limit` is the size in bytes |
+| `webhook_too_large` | 413 | the body is over the limit; `details.limit_bytes` is the size in bytes |
 | `source_unconfigured` | 503 | the webhook names a source that is enabled but has no saved credentials (an attachment of such a source is the 409 `source_not_configured` above) |
 | `webhook_secret_required` | 503 | the source declares a webhook secret and none is set; `details.source` |
 | `invalid_attachment_id` | 400 | the attachment id is not one the source accepts (Azure: a UUID) |

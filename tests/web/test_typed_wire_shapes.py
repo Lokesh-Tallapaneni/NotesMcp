@@ -228,7 +228,7 @@ def test_remote_attachments_keep_their_wire_format(source: str, payload: dict[st
     "body",
     [
         {"code": "too_many_subscribers", "message": "cap reached", "details": {"max": 32}},
-        {"code": "webhook_too_large", "message": "body exceeds 5 bytes", "details": {"limit": 5}},
+        {"code": "webhook_too_large", "message": "over 5 bytes", "details": {"limit_bytes": 5}},
         {"code": "webhook_secret_required", "message": "set it", "details": {"source": "github"}},
         {"code": "source_not_configured", "message": "azure source not configured", "details": {}},
     ],

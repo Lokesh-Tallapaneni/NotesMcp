@@ -120,7 +120,7 @@ async def process_webhook(
     if len(body) > WEBHOOK_MAX_BODY_BYTES:
         raise WebhookTooLarge(
             f"body exceeds {WEBHOOK_MAX_BODY_BYTES} bytes",
-            {"limit": WEBHOOK_MAX_BODY_BYTES},
+            {"limit_bytes": WEBHOOK_MAX_BODY_BYTES},
         )
     require_source(agg, source)
     if not agg.is_configured(source):

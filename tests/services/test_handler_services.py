@@ -169,7 +169,8 @@ async def test_an_oversized_delivery_is_refused_before_any_lookup(agg: Aggregato
         await webhooks.process_webhook(
             agg, "no-such-source", headers={}, body=b"x" * (webhooks.WEBHOOK_MAX_BODY_BYTES + 1)
         )
-    assert err.value.status == 413 and err.value.extra["limit"] == webhooks.WEBHOOK_MAX_BODY_BYTES
+    assert err.value.status == 413
+    assert err.value.extra["limit_bytes"] == webhooks.WEBHOOK_MAX_BODY_BYTES
 
 
 async def test_an_unknown_source_is_refused(agg: AggregatorService) -> None:

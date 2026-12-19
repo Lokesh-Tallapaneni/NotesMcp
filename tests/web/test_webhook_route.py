@@ -239,7 +239,7 @@ def test_webhook_rejects_oversized_body() -> None:
     assert r.status_code == 413
     body = r.json()
     assert body["code"] == "webhook_too_large"
-    assert body["details"] == {"limit": WEBHOOK_MAX_BODY_BYTES}
+    assert body["details"] == {"limit_bytes": WEBHOOK_MAX_BODY_BYTES}
 
 
 def test_webhook_underreported_content_length_still_rejected() -> None:

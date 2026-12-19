@@ -8,8 +8,8 @@ sealed interface AppError {
     /** The server was asked but did not answer in time (a read or call timeout): slow or stuck, not offline. */
     data object ServerNotAnswering : AppError
 
-    /** The server answered with 5xx. */
-    data class ServerTrouble(val status: Int) : AppError
+    /** The server answered with 5xx; [code] and [message] are its own when it sent them (none from a proxy). */
+    data class ServerTrouble(val status: Int, val code: String = "", val message: String = "") : AppError
 
     /** 401: the key is missing, invalid or revoked. */
     data object Unauthorized : AppError
@@ -59,7 +59,7 @@ sealed interface AppError {
     /** 429: wait [retryAfterSeconds] before trying again. */
     data class RateLimited(val retryAfterSeconds: Long) : AppError
 
-    /** A file is larger than the server accepts ([limitBytes]), so it was not sent or kept. */
+    /** A file or request is larger than the server accepts ([limitBytes]), so it was not sent or kept. */
     data class TooLarge(val limitBytes: Long) : AppError
 
     /** The response was not the shape the app expects. */

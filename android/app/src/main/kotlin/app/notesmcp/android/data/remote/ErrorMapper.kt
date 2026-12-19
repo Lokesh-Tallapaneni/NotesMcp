@@ -22,7 +22,7 @@ object ErrorMapper {
     fun fromResponse(status: Int, body: String, retryAfter: String?): AppError = when {
         status == HTTP_TOO_MANY -> AppError.RateLimited(retryAfter?.toLongOrNull() ?: DEFAULT_RETRY_SECONDS)
         status == HTTP_NOT_IMPLEMENTED -> clientError(status, parseBody(body))
-        status >= SERVER_ERROR_FROM -> AppError.ServerTrouble(status)
+        status >= SERVER_ERROR_FROM -> parseBody(body).let { AppError.ServerTrouble(status, it.code, it.message) }
         else -> clientError(status, parseBody(body))
     }
 
@@ -56,8 +56,17 @@ object ErrorMapper {
         HTTP_PRECONDITION_FAILED -> AppError.Conflict(body.message)
         HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE -> validation(body)
         HTTP_NOT_IMPLEMENTED -> AppError.Refused(body.code, body.message)
+        // A method this server does not take for the path: it is older or newer than the app.
+        HTTP_METHOD_NOT_ALLOWED -> AppError.RouteMissing
+        HTTP_TOO_LARGE -> tooLarge(status, body)
         else -> AppError.BadResponse("HTTP $status")
     }
+
+    /** The server names its request limit; a proxy's own 413 does not, and says nothing the app can show. */
+    private fun tooLarge(status: Int, body: ErrorBodyDto): AppError =
+        (body.details["limit_bytes"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+            ?.let { AppError.TooLarge(it) }
+            ?: AppError.BadResponse("HTTP $status")
 
     private fun conflict(body: ErrorBodyDto): AppError = when (body.code) {
         "read_only" -> AppError.ReadOnlyItem
@@ -114,8 +123,10 @@ object ErrorMapper {
     private const val HTTP_UNAUTHORIZED = 401
     private const val HTTP_FORBIDDEN = 403
     private const val HTTP_NOT_FOUND = 404
+    private const val HTTP_METHOD_NOT_ALLOWED = 405
     private const val HTTP_CONFLICT = 409
     private const val HTTP_PRECONDITION_FAILED = 412
+    private const val HTTP_TOO_LARGE = 413
     private const val HTTP_UNPROCESSABLE = 422
     private const val HTTP_TOO_MANY = 429
     private const val HTTP_NOT_IMPLEMENTED = 501

@@ -38,6 +38,7 @@ NOT_AN_ANSWER = {
     "plain_titles": "shared NM.plainTitle / PlainTitle cases",
     "snooze_choices": "shared NM.snoozeChoices / SnoozeChoices cases",
     "shared_limits": "values the server, web and app all hold (SharedLimitsTest)",
+    "error_codes": "every server error code and status (ErrorMapperCodesTest)",
     "capture_phrases": "shared parse_when / NM.parseCapture / QuickAddParser cases",
     "openapi": "the reviewed OpenAPI document",
     "_seed_ids": "the ids the fixtures were recorded with",

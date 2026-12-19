@@ -37,6 +37,7 @@ from veloce.observability import instrument_access_log
 from notesmcp import __version__
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
+from notesmcp.core.limits import MAX_REQUEST_BYTES
 from notesmcp.core.paths import API_REVISION, API_REVISION_HEADER
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.mcp_surface import install_argument_check
@@ -703,7 +704,7 @@ def create_app(
     # while still bounding attacker-controlled webhook payloads. Webhooks
     # additionally cap themselves at WEBHOOK_MAX_BODY_BYTES (1 MiB) inside
     # the handler to keep HMAC verification work bounded.
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
     # Tool schemas say `additionalProperties: false`, so a strict client knows an unknown argument
     # is refused (install_argument_check refuses it, and REST body keys and query parameters too).
     app.config["MCP_CLOSED_INPUT_SCHEMAS"] = True

@@ -68,6 +68,29 @@ class ErrorMapperTest {
     }
 
     @Test
+    fun `5xx keeps the server's own code and words`() {
+        val body = """{"code":"credentials_locked","message":"There is no master key.","details":{}}"""
+        assertEquals(
+            AppError.ServerTrouble(503, "credentials_locked", "There is no master key."),
+            ErrorMapper.fromResponse(503, body, null)
+        )
+    }
+
+    @Test
+    fun `a body over the server's limit is too large, naming the limit`() {
+        val body = """{"code":"too_large","message":"too big","details":{"limit_bytes":8388608}}"""
+        assertEquals(AppError.TooLarge(8_388_608), ErrorMapper.fromResponse(413, body, null))
+        // A proxy's own 413 names no limit.
+        assertTrue(ErrorMapper.fromResponse(413, "<html>too large</html>", null) is AppError.BadResponse)
+    }
+
+    @Test
+    fun `a method the server does not take reads as a call this server lacks`() {
+        val body = """{"code":"method_not_allowed","message":"Method Not Allowed","details":{}}"""
+        assertEquals(AppError.RouteMissing, ErrorMapper.fromResponse(405, body, null))
+    }
+
+    @Test
     fun `exceptions map by kind`() {
         assertEquals(AppError.Offline, ErrorMapper.fromException(IOException("no route")))
         assertTrue(ErrorMapper.fromException(SerializationException("bad")) is AppError.BadResponse)

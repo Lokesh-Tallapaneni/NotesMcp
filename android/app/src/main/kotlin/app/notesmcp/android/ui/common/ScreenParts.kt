@@ -41,7 +41,7 @@ fun AppError.inlineNoticeOrNull(): AppError? = takeUnless {
 fun AppError.message(): String = when (this) {
     AppError.Offline -> stringResource(R.string.error_offline_no_data)
     AppError.ServerNotAnswering -> stringResource(R.string.error_server_not_answering)
-    is AppError.ServerTrouble -> stringResource(R.string.error_server)
+    is AppError.ServerTrouble -> message.ifBlank { stringResource(R.string.error_server) }
     AppError.Unauthorized -> stringResource(R.string.error_unauthorized)
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
     is AppError.RateLimited -> stringResource(R.string.error_rate_limited, retryAfterSeconds.toInt())
