@@ -139,7 +139,7 @@
     </div>
     <input class="field s-0466783" name="title" aria-label="Title" aria-describedby="ni-hint" placeholder="Call Sam tomorrow 4pm p1 #calls" autocomplete="off" maxlength="200">
     <p class="meta ni-hint" id="ni-hint">Reads <kbd>tomorrow</kbd> <kbd>fri 4pm</kbd> <kbd>p1</kbd>–<kbd>p4</kbd> <kbd>#tag</kbd> <kbd>project:Home</kbd> <kbd>every week</kbd>. Click a chip to keep its words as text.</p>
-    <div id="ni-chips" class="chips" aria-live="polite" hidden></div>
+    <div id="ni-chips" class="chips" hidden></div>
     <button type="button" class="link ni-more" aria-expanded="false" aria-controls="ni-details">Add details</button>
     <div id="ni-details" class="s-6788b49" hidden>
       <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>
@@ -192,6 +192,7 @@
   <p class="meta u-mt-12">Shortcuts only fire when focus is not in a text field. Every action is also a visible button.</p>
 </dialog>
 <div class="toast-stack" role="status" aria-live="polite"></div>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="/static/ds.js?v={{ asset_v }}"></script>
 <script src="/static/api.js?v={{ asset_v }}"></script>
 <script src="/static/liststeps.js?v={{ asset_v }}"></script>

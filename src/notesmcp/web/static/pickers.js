@@ -135,6 +135,10 @@
 
   /* --- date picker: type "next thu" or pick from the calendar ------------------------------ */
   var LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  /* The due to send when one item moves to day ``key``: its time of day kept, else midnight (as the phone). */
+  NM.dueOnDay = function (key, dueAt) {
+    return key + "T" + (dueAt ? NM.clockIn(new Date(dueAt)) : "00:00") + ":00";
+  };
   var ymd = NM.ymd = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   var fromYmd = NM.fromYmd = function (s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); };
   /* opts: {value: "YYYY-MM-DD" | "", writesTo: a provider title | ""}; resolves {date} | {clear: true} | null. */

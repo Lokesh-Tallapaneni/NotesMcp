@@ -335,3 +335,18 @@ def test_no_transition_animates_layout() -> None:
         if layout.search(value)
     ]
     assert found == []
+
+
+def test_lists_panes_and_the_calendar_are_not_live_regions() -> None:
+    # A live list is read again, row by row, on each render; pages say a count via NM.announce.
+    templates = Path(__file__).parents[2] / "src" / "notesmcp" / "web" / "templates"
+    live = [
+        f"{path.name}:{number}"
+        for path in sorted(templates.glob("*.html"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        for tag in re.findall(r"<(?:div|section|ul|ol|table)\b[^>]*aria-live[^>]*>", line)
+        if 'role="status"' not in tag
+    ]
+    assert live == []
+    shell = (templates / "shell.html").read_text(encoding="utf-8")
+    assert '<div id="sr-status" class="sr-only" role="status"' in shell

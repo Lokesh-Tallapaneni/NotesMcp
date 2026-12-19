@@ -2062,3 +2062,30 @@ def test_upcoming_and_the_item_page_move_a_due_with_the_shared_rule() -> None:
     item = (DS.parent / "item.js").read_text(encoding="utf-8")
     assert '"12:00"' not in upcoming and "NM.dueOnDay(NM.ymd(day), before)" in upcoming
     assert "NM.dueOnDay(c.date, v.item.due_at)" in item
+
+
+_ANNOUNCE = (
+    "(function () { var status = { textContent: '' }; var heard = [];"
+    " document.getElementById = function (id) { return id === 'sr-status' ? status : null; };"
+    " function wait() { return new Promise(function (r) { setTimeout(function () { heard.push(status.textContent);"
+    " r(); }, 450); }); }"
+)
+
+
+def test_the_status_line_says_only_the_last_of_a_burst_and_never_repeats() -> None:
+    heard = run_ds(
+        _ANNOUNCE + " NM.announce('D'); NM.announce('Due Fri'); NM.announce('Due Fri, Tag x');"
+        " return wait().then(function () { status.textContent = 'cleared'; NM.announce('Due Fri, Tag  x');"
+        " return wait(); }).then(function () { return heard; }); })()"
+    )
+    # Typing "D", "Due Fri", ... says only the last; the same words again are not said twice.
+    assert heard == ["Due Fri, Tag x", "cleared"]
+
+
+def test_the_count_line_gives_way_to_a_fuller_line_from_the_same_render() -> None:
+    heard = run_ds(
+        _ANNOUNCE + " NM.announce('March 2027. 4 tasks'); NM.announce('4 tasks', true);"
+        " return wait().then(function () { NM.announce('5 tasks', true); return wait(); })"
+        ".then(function () { return heard; }); })()"
+    )
+    assert heard == ["March 2027. 4 tasks", "5 tasks"]

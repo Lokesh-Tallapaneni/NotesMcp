@@ -9,9 +9,9 @@
 <section class="panel notes-wrap">
   <div class="notes-side">
     <div class="filter"><input class="field s-0466783" id="filter" type="search" placeholder="Filter notes" aria-label="Filter notes"></div>
-    <div id="note-list" aria-live="polite"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+    <div id="note-list"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
   </div>
-  <div id="note-pane" aria-live="polite"></div>
+  <div id="note-pane"></div>
 </section>
 {% endblock %}
 {% block scripts %}<script src="/static/bodyeditor.js?v={{ asset_v }}"></script><script src="/static/notes.js?v={{ asset_v }}"></script>{% endblock %}

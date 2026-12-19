@@ -8,7 +8,7 @@
 <div id="err" class="due-over u-mb-8" role="alert"></div>
 <div class="bulkbar" id="rec-bulk" hidden role="toolbar" aria-label="Selected records"></div>
 <div id="records-root" data-view="{{ view }}"{% for key, value in hooks.items() %} data-{{ key }}="{{ value }}"{% endfor %}>
-  <section class="panel u-clip" aria-live="polite" id="records-body"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section>
+  <section class="panel u-clip" id="records-body"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></section>
 </div>
 <dialog id="view-dialog" class="panel dialog-box" aria-labelledby="vd-h" style="--dialog-w:420px">
   <form id="view-form" method="dialog">

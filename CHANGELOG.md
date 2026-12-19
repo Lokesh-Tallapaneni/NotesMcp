@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** screen readers no longer read a whole list, note, month grid or chip row again on every render. Those containers are not live regions any more; one hidden status line (`NM.announce`) says the page's count after a load ("3 open · 0 done"), the month on an Upcoming step, and the chips a capture read, after a short pause and never twice.
 - **Changed:** the Inbox's Someday is now Snooze 3 months (`S`), with the toast "Snoozed until <day>: <title>". It always stored a 91-day snooze, which the phone showed as "snoozed until" a date in March. The MCP instructions now map the screen words to the API ones (Keep and Undo in Review; plan, due and snooze).
 - **Added:** the Android app sets or clears a project's target from the project's ⋮ menu (a date or words such as "end of next month"), as the web's Set target does.
 - **Fixed:** moving one item to another day (dragging on Upcoming, the Due picker on the item page, the phone's Due sheet) keeps its time of day on the server's clock, or midnight when it had none. Upcoming used to set 12:00 and the item page midnight, so the same move sorted differently by surface.

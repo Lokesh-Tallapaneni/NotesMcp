@@ -110,7 +110,11 @@
       if (p.repeat) chips.push(chip(p.repeat, "Repeats " + NM.esc(p.repeat), "repeat"));
       if (p.priority) chips.push(chip(p.priorityWord, "Priority " + p.priority, "priority", p.priority));
       p.tags.forEach(function (t) { chips.push(chip("#" + t, "Tag " + NM.esc(t), "tag", t)); });
-      function show() { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; }
+      function show() {
+        chipsEl.innerHTML = chips.join(" ");
+        chipsEl.hidden = !chips.length;
+        NM.announce(Array.prototype.map.call(chipsEl.querySelectorAll(".chip"), function (b) { return b.textContent.replace(/ ×$/, ""); }).join(", "));
+      }
       if (!p.dateWord && !p.timeWord && !p.projectWord) return show();
       // One Due chip stands for the day and the time ("tomorrow 16:00"), so undoing it keeps both as words.
       var undo = [p.dateWord, p.timeWord && "!" + p.timeWord].filter(Boolean).join("\n");

@@ -171,6 +171,7 @@
     var dated = state.tasks.length, undated = state.undated ? state.undated + (dated ? " more have none" : state.undated === 1 ? " task has no due date" : " tasks have no due date") : "";
     $("sub").textContent = (dated ? dated + (pager && pager.next ? "+" : "") + (dated === 1 ? " task" : " tasks") + " with due dates in this view" : "") + (dated && undated ? " · " : "") + undated;
     $("cal-title").textContent = title();
+    NM.announce(title() + ". " + $("sub").textContent);
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
     var side = nextDays();

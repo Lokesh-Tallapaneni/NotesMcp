@@ -290,10 +290,6 @@
   NM.clockIn = function (date) {
     return new Intl.DateTimeFormat("en-GB", { timeZone: NM.zoneId(), hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
   };
-  /* The due to send when one item moves to day ``key``: its time of day kept, else midnight (as the phone). */
-  NM.dueOnDay = function (key, dueAt) {
-    return key + "T" + (dueAt ? NM.clockIn(new Date(dueAt)) : "00:00") + ":00";
-  };
 
   NM.needsKey = function (data) {
     var code = data && data.code;

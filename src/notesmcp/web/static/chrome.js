@@ -1,7 +1,37 @@
-/* Offline write pause, the offline banner, theme and mobile menu, motion, and the page boot. Loaded last of the shared scripts. */
+/* Offline write pause, the offline banner, theme and mobile menu, motion, the status line, and the page boot. Loaded last of the shared scripts. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
+
+  /* The page's one hidden status line. Lists, panes and the calendar are not live regions (a screen reader would
+     read every row again on each render), so a page says what changed here: a count, a month, the read chips.
+     Waits 400 ms so typing or a burst of renders says only the last, and never repeats itself. A ``fallback``
+     line (the count line below) gives way to a fuller one the page sent in the same burst. */
+  var lastStatus = "", statusTimer, statusLine = "", statusFull = false;
+  NM.announce = function (text, fallback) {
+    var line = String(text || "").replace(/\s+/g, " ").trim();
+    if (fallback && statusFull) return;
+    statusLine = line;
+    statusFull = !fallback;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () {
+      var el = document.getElementById("sr-status");
+      statusFull = false;
+      if (!el || !statusLine || statusLine === lastStatus) return;
+      lastStatus = statusLine;
+      el.textContent = statusLine;
+    }, 400);
+  };
+  /* Every page writes its count line (#sub) after a load, so that line is what the status says by default. */
+  function announceCountLine() {
+    var sub = document.getElementById("sub");
+    if (!sub || typeof MutationObserver === "undefined") return;
+    new MutationObserver(function () {
+      if (sub.textContent.trim() !== "Loading…") NM.announce(sub.textContent, true);
+    }).observe(sub, { childList: true, characterData: true, subtree: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", announceCountLine);
+  else announceCountLine();
 
   /* Shortcut labels for this platform, and any "open the palette" link. */
   NM.labelShortcuts = function (root) {

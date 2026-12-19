@@ -5,7 +5,7 @@
 {% call page_head("Today", sub=none, before=eyebrow) %}
   <form class="s-1c92652" id="capture" aria-label="Quick capture">
     <input class="field s-d764135" id="capture-input" placeholder='Capture: "Call Sam fri 4pm p1 #payments"' autocomplete="off" aria-label="Quick capture">
-    <div id="capture-chips" class="chips capture-chips" aria-live="polite" hidden></div>
+    <div id="capture-chips" class="chips capture-chips" hidden></div>
   </form>
 {% endcall %}
 
@@ -61,7 +61,7 @@
 </div>
 <dialog class="s-dda8ed7" id="close-dialog" aria-labelledby="h-close">
   <h2 class="h2 u-mt-0" id="h-close">Close the day</h2>
-  <div id="close-body" aria-live="polite"></div>
+  <div id="close-body"></div>
   <div class="dialog-actions">
     <button type="button" class="btn" id="close-slip" hidden>Move planned tasks to tomorrow</button>
     <button type="button" class="btn primary" id="close-done">Done for today</button>

@@ -18,7 +18,7 @@
 {% if nav == 'activity' %}{# Drawn with the page (the action list fills in later), so the list below never moves. #}<div class="tabs ink" role="tablist" id="tabs" aria-label="Who">{% for key, label in [("all", "Everyone"), ("people", "People"), ("agents", "Agents")] %}<button type="button" role="tab" class="tab" data-act-tab="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}</div><div class="filter-row" id="act-filters"><select class="field" id="act-op" aria-label="Action"><option value="all">Any action</option></select><select class="field" id="act-kind" aria-label="Kind of change"><option value="all">All changes</option><option value="refused">Refused writes</option></select><button class="btn filter-end" id="act-export" type="button" title="Downloads the changes the list shows now, with its filters">Export shown as CSV</button></div>{% endif %}
 {% if nav == 'projects' %}<p class="meta s-0af5b98 phone-hide">A project is a folder of local notes, or a project, repository or epic synced from a source. Health is worked out from overdue and blocked work.</p>{% endif %}
 <div id="err" class="due-over u-mb-8" role="alert"></div>
-<section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x" aria-live="polite">
+<section class="{% if nav not in ('tags', 'sources') %}panel {% endif %}u-scroll-x">
   <div id="list" data-kind="{{ nav }}"><div class="u-pad-16"><div class="skeleton rows" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
 </section>
 <div id="more-wrap" class="u-mt-12" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
