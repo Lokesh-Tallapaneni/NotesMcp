@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Added:** Android Settings › Connected devices and tools has Sign out everywhere: it signs out every browser signed in to Settings, and every phone that signed in with the password, so a lost laptop can be cut off from the phone. When this phone signed in with the password, the dialog says so and the phone signs out too.
 - **Changed (breaking):** admin resources moved out of `/api/v1/settings` to their domain's path, with no aliases: API keys to `/api/v1/api-keys` (`/api-keys/ai` and `/api-keys/phone` replace `settings/connect-ai` and `settings/connect-phone`), outbound webhooks to `/api/v1/webhooks/outbound`, and saving or removing a source's sign-in to `PUT`/`DELETE /api/v1/sources/{name}/credentials`. Sign-in codes are `POST` (set up), `PUT` (confirm) and `DELETE` (turn off) on `/api/v1/settings/sign-in-codes`. The settings sign-in and CSRF check covers the new paths; key fences are unchanged.
 - **Changed:** a record board reads the first page of every column in one request (`POST /api/ui/records/board`) on the web and Android, instead of one request per column; a column's next page is still `records/find`, and the server now leaves empty values out of "Other values" and its count.
 - **Changed:** at startup the server warns, by name only, about any `NOTESMCP_*` variable in the environment or `.env` that no setting reads (for example a typo such as `NOTESMCP_GITHUB_STALE_SEC`).

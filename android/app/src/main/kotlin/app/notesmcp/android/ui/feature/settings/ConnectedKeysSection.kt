@@ -43,7 +43,11 @@ class ConnectedKeysChoice(
     val ownPrefix: String,
     val now: () -> Instant,
     /** Why they cannot be read now (offline), shown in place of the rows; null when they can. */
-    val unavailable: Int? = null
+    val unavailable: Int? = null,
+    /** Signs out every browser, and every phone that signed in with the password. */
+    val signOutBrowsers: suspend () -> AppResult<Unit> = { AppResult.Success(Unit) },
+    /** Ends this phone's sign-in here, after the server ended its key. */
+    val signOutHere: suspend () -> Unit = {}
 )
 
 /** A lost phone or laptop can be cut off from here, so it does not need a computer at hand. */
@@ -52,6 +56,8 @@ internal fun ConnectedKeysSection(choice: ConnectedKeysChoice) {
     val call = rememberDialogCall<List<ConnectedKey>, Unit>("connected-keys")
     var revoking by rememberSaveable { mutableStateOf<String?>(null) }
     var revoked by rememberSaveable { mutableStateOf<String?>(null) }
+    var askingBrowsers by rememberSaveable { mutableStateOf(false) }
+    var browsersOut by rememberSaveable { mutableStateOf(false) }
     val available = choice.unavailable == null
     LaunchedEffect(available) { if (available) call.load(choice.load) }
     val keys = call.form
@@ -76,6 +82,21 @@ internal fun ConnectedKeysSection(choice: ConnectedKeysChoice) {
                 }, style = ButtonStyle.QUIET)
             }
             revoked?.let { MutedText(stringResource(R.string.settings_keys_revoked, it)) }
+            MutedText(stringResource(R.string.settings_browsers_note))
+            if (browsersOut) MutedText(stringResource(R.string.settings_browsers_done))
+            AppButton(
+                stringResource(R.string.settings_browsers_sign_out),
+                { askingBrowsers = true },
+                style = ButtonStyle.QUIET,
+                enabled = available
+            )
+        }
+    }
+    if (askingBrowsers) {
+        val thisPhone = keys?.firstOrNull { it.prefix == choice.ownPrefix }?.signedInWithPassword == true
+        SignOutBrowsersDialog(thisPhone, choice, close = { askingBrowsers = false }) {
+            askingBrowsers = false
+            browsersOut = true
         }
     }
     keys?.firstOrNull { it.prefix == revoking }?.let { key ->
@@ -138,6 +159,34 @@ private fun KeyScope?.words(): Int = when (this) {
     KeyScope.WRITE -> R.string.settings_scope_write
     KeyScope.ADMIN -> R.string.settings_scope_admin
     null -> R.string.settings_scope_unknown
+}
+
+@Composable
+private fun SignOutBrowsersDialog(
+    thisPhone: Boolean,
+    choice: ConnectedKeysChoice,
+    close: () -> Unit,
+    onDone: () -> Unit
+) {
+    val call = rememberDialogCall<Unit, Unit>("sign-out-browsers")
+    call.OnDone { onDone() }
+    AppDialog(stringResource(R.string.settings_browsers_title), close, actions = {
+        AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+        AppButton(
+            stringResource(R.string.settings_browsers_go),
+            {
+                call.submit {
+                    choice.signOutBrowsers().also { if (it is AppResult.Success && thisPhone) choice.signOutHere() }
+                }
+            },
+            style = ButtonStyle.DANGER,
+            loading = call.saving
+        )
+    }) {
+        AppText(stringResource(R.string.settings_browsers_message), color = AppTheme.colors.ink2)
+        if (thisPhone) AppText(stringResource(R.string.settings_browsers_this_phone), color = AppTheme.colors.ink2)
+        call.error?.let { AppText(it.message(), color = AppTheme.colors.signal, style = AppTheme.type.secondary) }
+    }
 }
 
 @Composable

@@ -417,4 +417,12 @@ data class ConnectedKey(
     val kind: KeyKind?,
     val scope: KeyScope?,
     val lastUsedAt: String?
-)
+) {
+    /** A phone key got by signing in with the password: signing out every browser ends it too. */
+    val signedInWithPassword: Boolean get() = label == SIGNED_IN_PHONE_LABEL
+
+    companion object {
+        /** The server's label for such a key (services/connect_phone.py SIGNED_IN_PHONE_LABEL). */
+        const val SIGNED_IN_PHONE_LABEL = "Phone (signed in with the password)"
+    }
+}

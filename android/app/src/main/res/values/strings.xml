@@ -183,6 +183,13 @@
     <string name="settings_keys_revoke_go">Revoke</string>
     <string name="settings_keys_revoked">Revoked: %1$s</string>
     <string name="settings_keys_none">No other keys can reach this server.</string>
+    <string name="settings_browsers_note">Signs out every browser signed in with the master key or the password, and every phone that signed in with the password. Use it after losing a device. Other API keys keep working.</string>
+    <string name="settings_browsers_sign_out">Sign out everywhere…</string>
+    <string name="settings_browsers_title">Sign out every browser?</string>
+    <string name="settings_browsers_message">Each one, and every phone that signed in with the password, has to sign in again. Other API keys, such as a phone paired with the QR code, keep working.</string>
+    <string name="settings_browsers_this_phone">This phone signed in with the password, so it is signed out too.</string>
+    <string name="settings_browsers_go">Sign out every browser</string>
+    <string name="settings_browsers_done">Every browser is signed out.</string>
     <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Revert them in the Inbox.</string>
     <string name="settings_server_zone">Server time zone</string>
     <string name="settings_zone_setting">set on the server</string>

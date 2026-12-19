@@ -13,6 +13,8 @@ class ConnectedKeysRepository(private val api: KeyApi) {
     suspend fun list(): AppResult<List<ConnectedKey>> = api.keys().map(::connectedKeys)
 
     suspend fun revoke(prefix: String): AppResult<Unit> = api.revoke(prefix)
+
+    suspend fun signOutBrowsers(): AppResult<Unit> = api.signOutBrowsers()
 }
 
 /** Only keys that still work, the most recently used first and never-used ones last. */

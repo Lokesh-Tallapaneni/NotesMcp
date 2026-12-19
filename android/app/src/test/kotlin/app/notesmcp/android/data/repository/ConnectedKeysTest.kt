@@ -2,6 +2,7 @@ package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.data.remote.ApiKeyDto
 import app.notesmcp.android.data.remote.ApiKeysDto
+import app.notesmcp.android.domain.model.ConnectedKey
 import app.notesmcp.android.domain.model.KeyKind
 import app.notesmcp.android.domain.model.KeyScope
 import org.junit.Assert.assertEquals
@@ -27,5 +28,14 @@ class ConnectedKeysTest {
         assertEquals(listOf("new", "old", "never"), listed.map { it.prefix })
         assertEquals(KeyKind.PERSON, listed.first().kind)
         assertEquals(KeyScope.ADMIN, listed.first().scope)
+    }
+
+    @Test
+    fun `a phone that signed in with the password is told apart from one paired with the QR code`() {
+        val signedIn = ApiKeyDto("p1", ConnectedKey.SIGNED_IN_PHONE_LABEL, "admin", "person", null, null, false)
+        val paired = ApiKeyDto("p2", "Phone", "admin", "person", null, null, false)
+        val listed = connectedKeys(ApiKeysDto(listOf(signedIn, paired))).associateBy { it.prefix }
+        assertEquals(true, listed.getValue("p1").signedInWithPassword)
+        assertEquals(false, listed.getValue("p2").signedInWithPassword)
     }
 }

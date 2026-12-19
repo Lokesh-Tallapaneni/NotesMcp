@@ -20,6 +20,10 @@ class KeyApi(private val client: ApiClient) {
     suspend fun revoke(prefix: String): AppResult<Unit> =
         client.delete(Endpoints.apiKey(prefix), strategy = JsonElement.serializer()).map { }
 
+    /** Signs out every browser signed in to Settings, and every phone that signed in with the password. */
+    suspend fun signOutBrowsers(): AppResult<Unit> =
+        client.delete(Endpoints.SETTINGS_SESSIONS, strategy = JsonElement.serializer()).map { }
+
     private companion object {
         const val KEY_PAGE = 200
     }

@@ -416,7 +416,9 @@ internal fun TopLevelScreen(
                     container.connectedKeys::revoke,
                     ownPrefix = account.prefix,
                     now = { container.clock.now() },
-                    unavailable = R.string.error_needs_connection.takeUnless { online }
+                    unavailable = R.string.error_needs_connection.takeUnless { online },
+                    signOutBrowsers = container.connectedKeys::signOutBrowsers,
+                    signOutHere = { container.signOut() }
                 ).takeIf { account.canAdmin }
             )
         }
