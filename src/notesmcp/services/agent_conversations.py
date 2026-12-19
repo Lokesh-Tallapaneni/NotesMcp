@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Final, Literal
 from notesmcp.agent_sessions import runtime_registry
 from notesmcp.agent_sessions.runtime import RuntimeCapability
 from notesmcp.agents import messaging
-from notesmcp.core.clock import utc_now
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services.agent_chats import CHAT_MODES, check_members, check_name
 
@@ -133,7 +132,7 @@ async def start_agent_conversation(
         raise ValidationError(field="start", reason=CANNOT_REMEMBER.format(runtime=runtime))
     if how == "remember" and await cache.agents.get_latest_chat_session(row.id) is None:
         raise ValidationError(field="start", reason=NOTHING_TO_REMEMBER.format(name=row.name))
-    now = utc_now().isoformat()
+    now = cache.agents.clock().isoformat()
     async with cache.transaction():
         chat = await cache.agents.create_direct_conversation(row.key_prefix, title=cleaned, now=now)
         if how == "remember":
@@ -156,7 +155,7 @@ async def start_group_conversation(
         raise ValidationError(field="group", reason="restore the group to start a conversation")
     how = _start(start)
     cleaned = _title(title)
-    now = utc_now().isoformat()
+    now = cache.agents.clock().isoformat()
     fresh: list[str] = []
     async with cache.transaction():
         chat = await cache.agents.create_group_conversation(group_id, title=cleaned, now=now)
@@ -188,7 +187,7 @@ async def change_group(
     async with cache.transaction():
         await _group(cache, group_id)
         checked = await check_members(cache, members) if members is not None else None
-        now = utc_now().isoformat()
+        now = cache.agents.clock().isoformat()
         group = await cache.agents.update_agent_group(
             group_id,
             name=check_name(name) if name is not None else None,

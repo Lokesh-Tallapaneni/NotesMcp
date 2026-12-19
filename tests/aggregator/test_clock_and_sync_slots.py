@@ -15,6 +15,7 @@ from notesmcp.aggregator.people import PeopleCollaborator
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.aggregator.sync import MAX_PARALLEL_SYNCS, SyncCollaborator
 from notesmcp.config import Settings
+from notesmcp.core.fence import Fence
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.hooks.contract import HookContext, HookSpec
 from notesmcp.providers.contract import SyncResult, SyncState
@@ -96,3 +97,28 @@ async def test_ages_and_the_agent_context_time_come_from_the_clock(tmp_path: Any
 
 def _no_hook_context(spec: HookSpec) -> HookContext:
     raise AssertionError(f"no hook should run here: {spec.name}")
+
+
+async def test_agent_rows_are_stamped_from_the_aggregators_clock(tmp_path: Any) -> None:
+    from notesmcp.services import agent_chats
+
+    cache = make_cache(str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        AggregatorService(
+            cache=cache,
+            sources={},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+            clock=lambda: _T,
+        )
+        chat = await cache.agents.ensure_direct_chat("plan", now="2026-01-01T00:00:00+00:00")
+        await agent_chats.change_chat(cache, chat.id, archived=True)
+        archived = await cache.agents.get_chat(chat.id)
+        assert archived is not None and archived.archived_at == _T.isoformat()
+        # A fenced copy shares the store, so its writes keep the same clock.
+        fence = Fence(roots=(), read=frozenset(), write=frozenset())
+        assert cache.get_fenced_copy(fence).agents.clock() == _T
+    finally:
+        await cache.close()

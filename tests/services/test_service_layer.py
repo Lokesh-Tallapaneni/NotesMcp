@@ -147,7 +147,7 @@ def test_services_do_not_import_the_web_layer() -> None:
 
 
 def test_services_never_read_the_wall_clock_themselves() -> None:
-    """Now comes from ``agg.clock`` (or ``core.clock.utc_now`` where only the cache is at hand)."""
+    """Now comes from ``agg.clock``, or ``cache.agents.clock`` where only the cache is at hand."""
     offenders = []
     for f in (SRC / "services").glob("*.py"):
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
@@ -156,7 +156,7 @@ def test_services_never_read_the_wall_clock_themselves() -> None:
                 and n.attr in {"now", "utcnow", "today", "time"}
                 and isinstance(n.value, ast.Name)
                 and n.value.id in {"datetime", "date", "time"}
-            ):
+            ) or (isinstance(n, ast.Name) and n.id == "utc_now"):
                 offenders.append(f"{f.name}:{n.lineno}")
     assert offenders == []
 

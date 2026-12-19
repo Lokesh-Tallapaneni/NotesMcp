@@ -88,6 +88,7 @@ class AggregatorService:
         self.updates: UpdateChannel | None = None
         self._events = EventBus()
         cache.set_change_listener(self._item_changed)
+        cache.agents.clock = clock
         self._hooks = HookRunner(
             [
                 s
