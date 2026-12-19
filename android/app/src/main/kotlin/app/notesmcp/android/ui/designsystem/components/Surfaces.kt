@@ -131,7 +131,14 @@ fun Chip(
         if (onClick == null) {
             Box(at) { body() }
         } else {
-            TouchTarget(onClick, at, role = Role.Button, interactionSource = source, description = description) {
+            TouchTarget(
+                onClick,
+                at,
+                role = Role.Button,
+                interactionSource = source,
+                description = description,
+                pressFeedback = false
+            ) {
                 body()
             }
         }

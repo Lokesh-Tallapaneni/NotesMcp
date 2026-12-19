@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Fixed:** on Android every tap target shows it was pressed: tabs, segmented controls, menu items, value and link rows, nav entries and board cards get the rows' pressed tint, so a tap on a slow network no longer looks ignored. Buttons, the + button, chips and list rows keep their own press feedback.
 - **Changed:** Review holds the same thing on the web and Android: the agents' changes waiting for Keep or Undo. Android's Review lost its All, Changes, Sources and Due tabs (sources needing attention stay on Sources, due tasks on Today). Below the list, both surfaces now name what else waits for you, with a link to it: agents' messages and questions in Agents, and sources that need attention in Sources.
 - **Fixed:** signing out on the phone ends its key on the server too. New `DELETE /api/v1/settings/api-keys/current` lets any key, of any scope or kind (fenced ones too), end itself; Android's Sign out calls it before wiping the phone. Offline, the phone still signs out and the connect screen says the key still works until it is revoked in Settings › API keys.
 - **Fixed:** Android's connect help names the places the web has: "Settings › MCP server › Connect a phone", with a person key from Settings › API keys as the second choice. It no longer says "Settings, Connect a phone" (no such tab) or mixes separators. A code scanned in the app connects at once; a link opened from elsewhere still waits for Connect.

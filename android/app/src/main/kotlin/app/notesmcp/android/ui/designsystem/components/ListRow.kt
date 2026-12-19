@@ -116,6 +116,7 @@ fun ListRow(
         },
         role = Role.Button,
         interactionSource = source,
+        pressFeedback = false,
         onLongClick = onLongClick,
         onLongClickLabel = if (onLongClick != null) stringResource(R.string.a11y_select) else null
     ) {
@@ -223,8 +224,6 @@ private fun MetaText(parts: List<MetaPart>, color: Color, maxLines: Int) {
         overflow = TextOverflow.Ellipsis
     )
 }
-
-private const val PRESSED_ALPHA = 0.4f
 
 /** From this font scale a title may take two lines, so large text does not cut every title to a few words. */
 private const val LARGE_FONT_SCALE = 1.3f

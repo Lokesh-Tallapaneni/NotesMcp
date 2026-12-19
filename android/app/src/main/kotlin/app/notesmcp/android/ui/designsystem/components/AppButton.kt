@@ -68,7 +68,15 @@ fun AppButton(
         ButtonStyle.DANGER -> colors.signal
         ButtonStyle.DEFAULT -> colors.lineCtl
     }
-    TouchTarget(onClick, modifier, enabled && !loading, Role.Button, source, showFocusRing = false) {
+    TouchTarget(
+        onClick,
+        modifier,
+        enabled && !loading,
+        Role.Button,
+        source,
+        pressFeedback = false,
+        showFocusRing = false
+    ) {
         Row(
             modifier = Modifier
                 .pressOffset(pressed)

@@ -282,7 +282,7 @@ fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifi
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val fill by animateColorAsState(if (pressed) colors.ink2 else colors.ink, Motion.feedback(), label = "fab")
-    TouchTarget(onClick, modifier, interactionSource = source) {
+    TouchTarget(onClick, modifier, interactionSource = source, pressFeedback = false) {
         Box(
             Modifier
                 .pressOffset(pressed)
