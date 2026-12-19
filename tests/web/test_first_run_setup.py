@@ -280,3 +280,27 @@ def test_c7_a_refused_setup_keeps_the_gate_chosen_and_ties_the_error_to_the_fiel
     assert page.text.count(" checked") == 1
     assert 'id="setup-err"' in page.text
     assert page.text.count('aria-invalid="true" aria-describedby="setup-err"') == 2
+
+
+def test_s03_setup_hashes_the_password_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # scrypt takes about half a second; on the loop it stalled every request and stream.
+    from notesmcp.web.pages import setup
+
+    app, _svc, token = _app(monkeypatch)
+    on_loop: list[bool] = []
+    real = setup.check_new_password
+
+    def watched(**kwargs: object) -> str:
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(setup, "check_new_password", watched)
+    c = TestClient(app)
+    c.post("/setup", data={"token": token, "password": GOOD, "confirm": GOOD})
+    assert on_loop == [False]

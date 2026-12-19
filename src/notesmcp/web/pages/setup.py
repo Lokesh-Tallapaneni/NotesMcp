@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 from dataclasses import replace
 from typing import Any
@@ -107,7 +108,9 @@ async def setup_post(request: Request) -> Any:
             gate=gate,
         )
     try:
-        encoded = check_new_password(
+        # scrypt takes about half a second by design, so it runs off the event loop.
+        encoded = await asyncio.to_thread(
+            check_new_password,
             existing_hash=None,
             current="",
             new_password=str(form.get("password") or ""),
