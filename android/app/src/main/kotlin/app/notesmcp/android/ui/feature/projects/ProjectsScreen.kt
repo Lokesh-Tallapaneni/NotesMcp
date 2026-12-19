@@ -251,9 +251,15 @@ fun ProjectRoute(
     val resource by viewModel.state.collectAsStateWithLifecycle()
     val current = (resource as? ResourceState.Content)?.value
     val notice = catalogState.notice
-    LaunchedEffect(notice?.id) {
-        if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
-        if (notice is CatalogNotice.Done && notice.action is CatalogAction.UnarchiveProject) viewModel.refreshNow()
+    // The catalog's notice is shared with the Projects list: a toast already showing when this page opened (say, the
+    // Undo of another project's archive) is not about this page.
+    val noticeOnArrival = remember { notice?.id }
+    LaunchedEffect(notice?.id, current?.id) {
+        when (projectNoticeHere(notice, current?.id ?: return@LaunchedEffect, noticeOnArrival)) {
+            ProjectNoticeEffect.CLOSE -> onBack()
+            ProjectNoticeEffect.REFRESH -> viewModel.refreshNow()
+            null -> Unit
+        }
     }
     // The name is the title, with its path ("Payments / Ledger") above it, so a sub-project is never mistaken.
     val crumb = { project: ProjectDetail ->
@@ -546,3 +552,19 @@ private fun TargetDialog(project: ProjectDetail, close: () -> Unit, onEvent: (Ca
 }
 
 private const val DAY_LENGTH = 10
+
+/** What a catalog notice does to an open project page. */
+internal enum class ProjectNoticeEffect { CLOSE, REFRESH }
+
+/**
+ * The page closes when the server archived this project and reads it again when it was restored; a notice about
+ * another project, a failure, or one older than the page ([seenOnArrival]) does nothing.
+ */
+internal fun projectNoticeHere(notice: CatalogNotice?, projectId: String, seenOnArrival: Long?): ProjectNoticeEffect? {
+    if (notice !is CatalogNotice.Done || notice.id == seenOnArrival) return null
+    return when (val action = notice.action) {
+        is CatalogAction.ArchiveProject -> ProjectNoticeEffect.CLOSE.takeIf { action.projectId == projectId }
+        is CatalogAction.UnarchiveProject -> ProjectNoticeEffect.REFRESH.takeIf { action.projectId == projectId }
+        else -> null
+    }
+}
