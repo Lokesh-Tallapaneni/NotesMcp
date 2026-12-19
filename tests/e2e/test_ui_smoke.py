@@ -2585,6 +2585,15 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         out["after_undo"] = dialog.locator("#ni-chips").inner_text()
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
+        # The draft comes back as it was left, the undone tag still undone.
+        page.keyboard.press("c")
+        dialog.wait_for()
+        out["kept"] = dialog.get_by_label("Title").input_value()
+        out["kept_chips"] = dialog.locator("#ni-chips").inner_text()
+        # An emptied draft is let go: the next opening starts fresh and reads the tag again.
+        dialog.get_by_label("Title").fill("")
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
         page.keyboard.press("c")
         dialog.wait_for()
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
@@ -2611,6 +2620,7 @@ async def test_quick_add_reads_dates_and_tags_and_each_can_be_undone(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _quick_add(seeded))
     assert "Due" in str(out["chips"]) and "Tag payments" in str(out["chips"])
     assert "Tag" not in str(out["after_undo"]) and "Due" in str(out["after_undo"])
+    assert out["kept"] == "Call Sam fri #payments" and "Tag" not in str(out["kept_chips"]), out
     assert out["due_set"] is True and out["tag"] == ["payments"] and out["no_chips"] is True, out
 
 

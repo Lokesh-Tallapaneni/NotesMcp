@@ -219,6 +219,8 @@
     });
     // ``kind`` comes from the button (data-new-item="note"); a key press takes the page's own New button's.
     function open(kind) {
+      qa = NM.quickAdd.session();
+      NM.quickAdd.busyUi(form, form.elements.title, false);
       if (keepDraft) {
         err.textContent = "";
         dlg.showModal();
@@ -238,8 +240,6 @@
       showDetails(false);
       syncKind();
       chips.reset();
-      qa = NM.quickAdd.session();
-      NM.quickAdd.busyUi(form, form.elements.title, false);
       fillProjects();
       dlg.showModal();
       form.elements.title.focus();
