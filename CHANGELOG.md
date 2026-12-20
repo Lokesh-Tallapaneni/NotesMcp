@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Menu rows on the phone show they were pressed.** A Menu row painted its own opaque background over the pressed tint, so a press showed only a thin outline; the row is now see-through unless it is the open page, and the whole row tints while held.
 - **Emptying the archive on the phone says how many items went.** The toast said only "Deleted."; it now says "Deleted 2 items", the web's words, using the count the confirm asked about.
 - **Signing out offline says the key keeps working before you confirm.** The phone's Sign out question always said "This ends this phone's key on the server", even when the server could not be reached and the key would stay live; offline it now says so and names where to revoke it (Settings › API keys on the web), the same words as the note shown after.
 - **The phone's calendar opens on the task's due day.** Choose on calendar… opened on today even for a task already due next week; it now opens on the task's own due day (on the server's calendar), and on today for a task with no date, a selection or quick add.

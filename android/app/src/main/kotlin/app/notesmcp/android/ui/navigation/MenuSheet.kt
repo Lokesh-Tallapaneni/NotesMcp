@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -107,7 +108,8 @@ private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Un
                 .fillMaxWidth()
                 .heightIn(min = Sizes.control)
                 .clip(Radii.control)
-                .background(if (selected) colors.selected else colors.surface)
+                // Transparent when not chosen, so TouchTarget's pressed tint behind the row shows through.
+                .background(if (selected) colors.selected else Color.Transparent)
                 .padding(start = if (nested) Spacing.md + Spacing.xl else Spacing.md, end = Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
