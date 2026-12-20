@@ -74,4 +74,17 @@ class WidgetModelTest {
         assertEquals(0, state.count)
         assertTrue(state.titles.isEmpty())
     }
+
+    @Test
+    fun `a taller widget lists more titles and keeps a line for the rest`() {
+        // Each line 18 dp under 72 dp of header and padding: 224 dp holds 8 lines.
+        assertEquals(7, titlesThatFit(224f, chromeDp = 72f, lineDp = 18f, count = 9))
+        assertEquals(8, titlesThatFit(224f, chromeDp = 72f, lineDp = 18f, count = 8))
+        assertEquals(3, titlesThatFit(224f, chromeDp = 72f, lineDp = 18f, count = 3))
+    }
+
+    @Test
+    fun `the smallest widget still lists one title`() {
+        assertEquals(1, titlesThatFit(90f, chromeDp = 72f, lineDp = 18f, count = 5))
+    }
 }

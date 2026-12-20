@@ -11,6 +11,15 @@ data class WidgetState(val count: Int, val titles: List<String>, val hidden: Boo
 }
 
 /**
+ * How many titles a widget [heightDp] tall lists: [chromeDp] goes to the header and padding, each line takes [lineDp],
+ * and when [count] does not all fit the last line is kept for "+N more". At least one title is listed.
+ */
+fun titlesThatFit(heightDp: Float, chromeDp: Float, lineDp: Float, count: Int): Int {
+    val lines = ((heightDp - chromeDp) / lineDp).toInt().coerceAtLeast(1)
+    return if (count <= lines) count else (lines - 1).coerceAtLeast(1)
+}
+
+/**
  * The widget sits on a screen anyone can see, so while the app is locked it shows only the count, never titles
  * (the same rule as the reminder notification's lock-screen version).
  */

@@ -11,9 +11,11 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
@@ -36,6 +38,7 @@ import app.notesmcp.android.core.settings.Palette
 import app.notesmcp.android.core.settings.isAppLocked
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.widget.WidgetState
+import app.notesmcp.android.domain.widget.titlesThatFit
 import app.notesmcp.android.domain.widget.widgetState
 import app.notesmcp.android.ui.designsystem.tokens.RadiusSet
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -47,16 +50,22 @@ import kotlinx.coroutines.flow.first
  * Quick Settings tile's way in (the app lock still asks first). Read from the phone's own copy.
  */
 class TodayWidget : GlanceAppWidget() {
+    // Laid out at the size the launcher gives it, so a taller widget lists more of today.
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as NotesApp).container
         val content = runCatching { container.sync.today.observe().first() }.getOrNull()
         val signedIn = container.secureStore.read()?.apiKey != null
-        val state = widgetState(content, container.settings.isAppLocked, signedIn)
+        val locked = container.settings.isAppLocked
+        val lineDp = LINE_SP * context.resources.configuration.fontScale * LINE_HEIGHT
         val open = Intent(Intent.ACTION_VIEW, Uri.parse(DeepLink.goUri("today")), context, MainActivity::class.java)
         val add = Intent(context, MainActivity::class.java)
             .setAction(MainActivity.ACTION_NEW_ITEM)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         provideContent {
+            val fit = titlesThatFit(LocalSize.current.height.value, CHROME_DP, lineDp, content?.actNowCount ?: 0)
+            val state = widgetState(content, locked, signedIn, max = fit)
             GlanceTheme {
                 Body(context, state, actionStartActivity(open), actionStartActivity(add).takeUnless { state.signedOut })
             }
@@ -72,7 +81,7 @@ private fun Body(
     add: androidx.glance.action.Action?
 ) {
     // Theme colours on the widget's own background, so the text reads on any wallpaper, light or dark.
-    val line = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurface)
+    val line = TextStyle(fontSize = LINE_SP.sp, color = GlanceTheme.colors.onSurface)
     Column(
         GlanceModifier.fillMaxSize()
             .appWidgetBackground()
@@ -109,11 +118,18 @@ private fun Body(
         if (state.more > 0) {
             Text(
                 context.getString(R.string.widget_more, state.more),
-                style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant)
+                style = TextStyle(fontSize = LINE_SP.sp, color = GlanceTheme.colors.onSurfaceVariant)
             )
         }
     }
 }
+
+/** The size of a title line, and its height as a share of that size (the platform's line spacing for this text). */
+private const val LINE_SP = 13f
+private const val LINE_HEIGHT = 1.4f
+
+/** The header row (a 48 dp tap target) and the padding above and below the list. */
+private val CHROME_DP = Sizes.touchTarget.value + 2 * Spacing.md.value
 
 class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayWidget()
