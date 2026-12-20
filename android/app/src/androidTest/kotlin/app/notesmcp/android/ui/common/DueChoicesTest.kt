@@ -3,6 +3,8 @@ package app.notesmcp.android.ui.common
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -10,10 +12,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
@@ -38,12 +37,14 @@ class DueChoicesTest {
     fun aTypedTimeIsShownInTheReadersClock() {
         show(Locale.US)
         rule.onNode(hasSetTextAction()).performTextInput("4pm")
-        // The platform's own short time (its space before PM varies by version), never the 24-hour "16:00".
-        val clock = DateTimeFormatter.ofLocalizedTime(
-            FormatStyle.SHORT
-        ).withLocale(Locale.US).format(LocalTime.of(16, 0))
-        rule.onNodeWithText(clock, substring = true).assertExists()
+        // The space before PM is plain or narrow no-break depending on the formatter and Android version.
+        rule.onNode(textWithSpaces("4:00 PM")).assertExists()
         rule.onNodeWithText("16:00", substring = true).assertDoesNotExist()
+    }
+
+    private fun textWithSpaces(part: String) = SemanticsMatcher("text contains $part") { node ->
+        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }
+            .any { it.text.replace(Regex("[\\u00a0\\u202f]"), " ").contains(part) }
     }
 
     @Test

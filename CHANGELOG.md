@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **The phone's calendar opens on the task's due day.** Choose on calendar… opened on today even for a task already due next week; it now opens on the task's own due day (on the server's calendar), and on today for a task with no date, a selection or quick add.
 - **A priority or plan change says what it did, to which item, with Undo, on both surfaces.** On the phone's item page these said only "Saved." with no Undo; they now use the web's words ("Priority medium: Pay rent", "Planned for this evening: Pay rent", "Plan removed: Pay rent") and Undo puts the previous priority or plan back (a plan for another date comes back exactly). The web's item page now names the item in these toasts too, as its other toasts do.
 - **Phone sheets are 640 dp wide on a wide window.** With the phone on its side (about 914 dp) the Menu and every other sheet spanned the whole screen, rows at the far left and the grab handle alone in the middle. A sheet is now at most 640 dp, centred, as the web's (`min(100%, 640px)`); on a phone held upright nothing changes.
 - **The phone's Repeat sheet uses the web's words and marks a source's own rule.** With nothing repeating the checked row read "Stop repeating", an action, where the web says "Does not repeat"; it now says that. A rule a source set that is not among the six choices (every 3 days) was marked nowhere; it is shown checked by its label, and tapping it keeps it without a write.

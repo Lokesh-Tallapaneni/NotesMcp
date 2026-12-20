@@ -85,4 +85,12 @@ class PickDateTest {
         val zone = ZoneId.of("Asia/Kolkata")
         assertEquals("2026-12-23T00:00:00+05:30", PickDate.dueAt(PickDate.calendarDay(2026, 11, 23), zone))
     }
+
+    @Test
+    fun `the calendar opens on the item's due day on the server's clock, else on today`() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val today = LocalDate.of(2026, 12, 20)
+        assertEquals(LocalDate.of(2026, 12, 25), PickDate.calendarStart("2026-12-24T20:00:00Z", zone, today))
+        assertEquals(today, PickDate.calendarStart(null, zone, today))
+    }
 }

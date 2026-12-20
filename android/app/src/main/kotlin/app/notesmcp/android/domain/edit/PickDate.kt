@@ -39,6 +39,10 @@ object PickDate {
         OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalTime().withSecond(0).withNano(0)
     }
 
+    /** The day the calendar opens on: an item's due day on the server's clock ([zone]), else [today]. */
+    fun calendarStart(dueAt: String?, zone: ZoneId, today: LocalDate): LocalDate =
+        dueAt?.let { OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalDate() } ?: today
+
     /** The day a platform calendar answers: its month counts from 0 (java.util.Calendar). */
     fun calendarDay(year: Int, zeroBasedMonth: Int, dayOfMonth: Int): LocalDate =
         LocalDate.of(year, zeroBasedMonth + 1, dayOfMonth)

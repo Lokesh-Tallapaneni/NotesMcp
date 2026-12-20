@@ -24,23 +24,23 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
 
 /**
- * The due date choices one item and a selection share: the coming days, a calendar opened on the server's today, a
- * typed date, and Clear when [canClear].
- * A picked day keeps [keep] (one item's time of day, from [PickDate.keepTime]), else it starts at local midnight;
- * a typed time wins over both.
+ * The due date choices one item and a selection share: the coming days, a calendar, a typed date, and Clear when
+ * [canClear]. For one item due at [dueAt] the calendar opens on that day and a picked day keeps its time of day
+ * ([PickDate.keepTime]); otherwise the calendar opens on the server's today and a day starts at local midnight. A typed
+ * time wins over both.
  */
 @Composable
 fun DueChoices(
     now: Instant,
     zone: ZoneId,
     canClear: Boolean,
-    keep: LocalTime? = null,
+    dueAt: String? = null,
     choose: (ItemAction) -> Unit
 ) {
+    val keep = PickDate.keepTime(dueAt, zone)
     SheetTitle(stringResource(R.string.due_title))
     SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
         ChoiceButton(stringResource(choice.label())) {
@@ -48,16 +48,16 @@ fun DueChoices(
         }
     }
     val context = LocalContext.current
-    val today = now.atZone(zone).toLocalDate()
+    val start = PickDate.calendarStart(dueAt, zone, now.atZone(zone).toLocalDate())
     ChoiceButton(stringResource(R.string.due_calendar)) {
         DatePickerDialog(
             context,
             { _, year, month, day ->
                 choose(ItemAction.SetDue(PickDate.dueAt(PickDate.calendarDay(year, month, day), zone, keep)))
             },
-            today.year,
-            today.monthValue - 1,
-            today.dayOfMonth
+            start.year,
+            start.monthValue - 1,
+            start.dayOfMonth
         ).show()
     }
     PickADate(now, zone) { picked ->
