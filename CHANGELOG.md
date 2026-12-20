@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Count badges on the phone keep their digits at large text sizes.** The red count on a bar tab had a fixed 16 dp height, so at 200% system text "11" was cut to two stubs; it now grows with its text.
 - **The Today widget fills the space it is given.** It always listed at most four tasks and "+N more", even on a widget made taller; it now lists as many as fit its height and keeps the last line for "+N more" only when some do not fit.
 - **Menu rows on the phone show they were pressed.** A Menu row painted its own opaque background over the pressed tint, so a press showed only a thin outline; the row is now see-through unless it is the open page, and the whole row tints while held.
 - **Emptying the archive on the phone says how many items went.** The toast said only "Deleted."; it now says "Deleted 2 items", the web's words, using the count the confirm asked about.

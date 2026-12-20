@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -298,7 +297,8 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, description: String? =
         color = colors.onInk,
         modifier = modifier
             .semantics { contentDescription = description ?: count.toString() }
-            .height(BADGE_MIN)
+            // A minimum, not a fixed height: large system text grows the pill instead of cutting its digits off.
+            .heightIn(min = BADGE_MIN)
             .clip(Radii.full)
             .background(colors.signal)
             .border(Sizes.hairline, colors.signal, Radii.full)
