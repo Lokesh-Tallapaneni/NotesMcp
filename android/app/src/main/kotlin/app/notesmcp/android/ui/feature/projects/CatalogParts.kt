@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import app.notesmcp.android.R
@@ -76,6 +77,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
     val done = (notice as? CatalogNotice.Done)?.action
     val restored = done as? CatalogAction.UnarchiveProject
     val removedView = done as? CatalogAction.DeleteView
+    val deleted = done?.deletedCount()
     val text = when {
         notice == null -> ""
         removedView != null -> stringResource(R.string.notice_removed_view, removedView.name)
@@ -83,6 +85,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
             stringResource(R.string.notice_restored_top, restored.name)
         restored != null -> stringResource(R.string.notice_restored, restored.name)
         notice is CatalogNotice.Done && notice.stillRunning -> stringResource(R.string.notice_sync_running)
+        deleted != null -> pluralStringResource(R.plurals.notice_deleted_items, deleted, deleted)
         notice is CatalogNotice.Done && notice.stillConnected ->
             stringResource(R.string.notice_still_connected, (done as? CatalogAction.DisconnectSource)?.title.orEmpty())
         notice is CatalogNotice.Done -> notice.action.namedDone()?.let { (res, names) -> namedText(res, names) }
@@ -105,6 +108,9 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         modifier = modifier
     )
 }
+
+/** How many items an emptied archive lost, for "Deleted 2 items" as on the web; null for anything else. */
+internal fun CatalogAction.deletedCount(): Int? = (this as? CatalogAction.EmptyArchive)?.count
 
 /**
  * What a done action says when it can name what it changed, in the web's words ("Created: Ops", "Created #ops",
@@ -172,7 +178,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
     is CatalogAction.SaveView -> R.string.notice_done_saved
     is CatalogAction.SetRule -> R.string.notice_done_saved
-    is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
+    is CatalogAction.DeleteForever, is CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
     is CatalogAction.DisconnectSource -> R.string.notice_done_saved
     is CatalogAction.RunAgent -> action.doneNamed()

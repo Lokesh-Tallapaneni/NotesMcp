@@ -1412,6 +1412,10 @@
         <item quantity="one">Delete %1$d item for good?</item>
         <item quantity="other">Delete %1$d items for good?</item>
     </plurals>
+    <plurals name="notice_deleted_items">
+        <item quantity="one">Deleted %1$d item</item>
+        <item quantity="other">Deleted %1$d items</item>
+    </plurals>
     <plurals name="archive_empty_question">
         <item quantity="one">Empty the archive: delete %1$d item for good?</item>
         <item quantity="other">Empty the archive: delete %1$d items for good?</item>

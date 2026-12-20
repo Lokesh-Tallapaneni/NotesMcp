@@ -55,8 +55,8 @@ sealed interface CatalogAction {
     /** Admin only: delete archived items for good. */
     data class DeleteForever(val ids: List<String>) : CatalogAction
 
-    /** Admin only: delete everything in the archive. */
-    data object EmptyArchive : CatalogAction
+    /** Admin only: delete every archived local item; [count] is how many the server counted when it was asked. */
+    data class EmptyArchive(val count: Int) : CatalogAction
 
     /** Admin only: switch an agent review rule on or off. */
     data class SetRule(val rule: String, val enabled: Boolean, val label: String) : CatalogAction

@@ -50,7 +50,7 @@ internal class CatalogRefresh(
                 add { readRepository.savedViews().refresh() }
             is CatalogAction.SetRule, is CatalogAction.RunAgent ->
                 add { readRepository.agents().refresh() }
-            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
+            is CatalogAction.DeleteForever, is CatalogAction.EmptyArchive -> {
                 add { readRepository.archive().refresh() }
                 add { countsRepository.refresh() }
             }

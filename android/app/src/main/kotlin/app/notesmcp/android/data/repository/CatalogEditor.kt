@@ -51,7 +51,7 @@ class DefaultCatalogEditor(
         action is CatalogAction.SetRule ||
             action.touchesSource() ||
             action is CatalogAction.DeleteForever ||
-            action == CatalogAction.EmptyArchive ||
+            action is CatalogAction.EmptyArchive ||
             action is CatalogAction.RunAgent ||
             action is CatalogAction.ArchiveChat ||
             action is CatalogAction.RestoreChat ||
@@ -117,7 +117,7 @@ class DefaultCatalogEditor(
         is CatalogAction.DisconnectSource -> error("a disconnect is read by send")
         CatalogAction.SyncAll -> api.syncAllSources()
         is CatalogAction.DeleteForever -> api.archive.deleteForGood(action.ids)
-        CatalogAction.EmptyArchive -> api.archive.empty()
+        is CatalogAction.EmptyArchive -> api.archive.empty()
         is CatalogAction.RunAgent -> api.agents.run(action.id, action.action)
         is CatalogAction.ArchiveChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = true))
         is CatalogAction.RestoreChat -> api.agents.update(action.chatId, AgentChatUpdateRequestDto(archived = false))

@@ -381,7 +381,7 @@ class CatalogEditorTest {
         reply(200, Fixtures.load("archive_delete"))
         reply(200, Fixtures.load("archive_delete"))
         assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteForever(listOf("a", "b"))))
-        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive(2)))
         val one = server.takeRequest()
         assertEquals("POST", one.method)
         assertEquals("/api/v1/archive/purge", one.requestUrl!!.encodedPath)
@@ -398,7 +398,7 @@ class CatalogEditorTest {
         admin = false
         val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
         assertEquals(denied, editor.perform(CatalogAction.DeleteForever(listOf("a"))).errorOrNull())
-        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive(2)).errorOrNull())
         assertEquals(0, server.requestCount)
     }
 

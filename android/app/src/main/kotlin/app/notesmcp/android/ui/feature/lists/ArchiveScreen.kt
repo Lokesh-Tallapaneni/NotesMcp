@@ -133,7 +133,7 @@ fun ArchiveRoute(
         val count = if (target == ALL_ARCHIVED) emptied ?: return@let else 1
         DeleteDialog(title, count, onClose = { confirming = null }) {
             val action = when (target) {
-                ALL_ARCHIVED -> CatalogAction.EmptyArchive
+                ALL_ARCHIVED -> CatalogAction.EmptyArchive(count)
                 else -> CatalogAction.DeleteForever(listOf(target))
             }
             catalog.onEvent(CatalogEvent.Run(action))

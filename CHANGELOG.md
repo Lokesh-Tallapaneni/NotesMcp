@@ -75,6 +75,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 
+- **Emptying the archive on the phone says how many items went.** The toast said only "Deleted."; it now says "Deleted 2 items", the web's words, using the count the confirm asked about.
 - **Signing out offline says the key keeps working before you confirm.** The phone's Sign out question always said "This ends this phone's key on the server", even when the server could not be reached and the key would stay live; offline it now says so and names where to revoke it (Settings › API keys on the web), the same words as the note shown after.
 - **The phone's calendar opens on the task's due day.** Choose on calendar… opened on today even for a task already due next week; it now opens on the task's own due day (on the server's calendar), and on today for a task with no date, a selection or quick add.
 - **A priority or plan change says what it did, to which item, with Undo, on both surfaces.** On the phone's item page these said only "Saved." with no Undo; they now use the web's words ("Priority medium: Pay rent", "Planned for this evening: Pay rent", "Plan removed: Pay rent") and Undo puts the previous priority or plan back (a plan for another date comes back exactly). The web's item page now names the item in these toasts too, as its other toasts do.
