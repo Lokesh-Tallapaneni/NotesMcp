@@ -195,7 +195,9 @@ fun SettingsScreen(
     if (state.confirmingSignOut) {
         ConfirmDialog(
             title = stringResource(R.string.settings_sign_out_title),
-            message = stringResource(R.string.settings_sign_out_body).let { body ->
+            message = stringResource(
+                if (state.offline) R.string.settings_sign_out_body_offline else R.string.settings_sign_out_body
+            ).let { body ->
                 if (state.pendingCount > 0) {
                     val pending =
                         pluralStringResource(

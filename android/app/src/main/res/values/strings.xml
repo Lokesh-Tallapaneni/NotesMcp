@@ -200,6 +200,7 @@
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out?</string>
     <string name="settings_sign_out_body">This ends this phone\'s key on the server and removes all saved data from this phone.</string>
+    <string name="settings_sign_out_body_offline">The server cannot be reached, so this phone\'s key will keep working until you revoke it on the web in Settings › API keys. All saved data is removed from this phone.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
     <string name="action_cancel">Cancel</string>
 

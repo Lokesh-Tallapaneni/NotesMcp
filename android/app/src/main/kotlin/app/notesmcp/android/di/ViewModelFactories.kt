@@ -64,7 +64,8 @@ fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory
             sessionRepository,
             signOut,
             deviceTimezone = { ZoneId.systemDefault().id },
-            pendingCount = outbox.repository.openCount
+            pendingCount = outbox.repository.openCount,
+            online = connectivityMonitor.state.map { it == ConnectionState.ONLINE }
         )
     }
 }

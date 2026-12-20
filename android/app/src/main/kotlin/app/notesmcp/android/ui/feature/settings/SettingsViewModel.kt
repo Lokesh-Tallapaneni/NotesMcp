@@ -23,7 +23,9 @@ data class SettingsUiState(
     val timezoneMismatch: TimezoneMismatch? = null,
     val confirmingSignOut: Boolean = false,
     /** Creates still waiting to send; signing out would lose them. */
-    val pendingCount: Int = 0
+    val pendingCount: Int = 0,
+    /** The server cannot be reached, so signing out now leaves this phone's key working. */
+    val offline: Boolean = false
 )
 
 data class TimezoneMismatch(val server: String, val device: String)
@@ -40,16 +42,18 @@ class SettingsViewModel(
     session: SessionRepository,
     private val signOut: SignOut,
     private val deviceTimezone: () -> String,
-    pendingCount: Flow<Int> = flowOf(0)
+    pendingCount: Flow<Int> = flowOf(0),
+    online: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
     private val confirming = MutableStateFlow(false)
 
-    val state: StateFlow<SettingsUiState> = combine(session.account, confirming, pendingCount) {
+    val state: StateFlow<SettingsUiState> = combine(session.account, confirming, pendingCount, online) {
             account,
             asking,
-            pending
+            pending,
+            reachable
         ->
-        SettingsUiState(account, mismatchFor(account), asking, pending)
+        SettingsUiState(account, mismatchFor(account), asking, pending, offline = !reachable)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState())
 
     fun onEvent(event: SettingsUiEvent) {

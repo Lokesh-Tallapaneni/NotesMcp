@@ -96,6 +96,17 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `the sign out question knows when the server cannot be reached`() = runTest {
+        val online = MutableStateFlow(true)
+        viewModel = SettingsViewModel(session, SignOut(session, Mutex()) { }, { "Europe/London" }, online = online)
+        val state = observe()
+        assertFalse(state().offline)
+        online.value = false
+        runCurrent()
+        assertTrue(state().offline)
+    }
+
+    @Test
     fun `shows the account and the time zone difference`() = runTest {
         val state = observe()
         assertEquals(account, state().account)
