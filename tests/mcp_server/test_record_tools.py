@@ -110,16 +110,16 @@ async def test_a_link_comes_from_exactly_one_item_or_record(sources: dict[str, s
     assert raised.value.code == "validation" and "exactly one" in raised.value.message
 
 
-async def test_create_comment_comments_on_a_record() -> None:
+async def test_write_comment_comments_on_a_record() -> None:
     _, server, project = await _setup()
     made = await mcp_call(
         server, "write_record", project_id=project, type_name="Company", values={"name": "G"}
     )
     record_id = made["record"]["id"]
-    posted = await mcp_call(server, "create_comment", record_id=record_id, body="Called them")
+    posted = await mcp_call(server, "write_comment", record_id=record_id, body="Called them")
     assert posted["body"] == "Called them" and posted["editable"] is True
     with pytest.raises(McpToolError) as raised:
-        await mcp_call(server, "create_comment", item_id="x", record_id=record_id, body="Both")
+        await mcp_call(server, "write_comment", item_id="x", record_id=record_id, body="Both")
     assert raised.value.code == "validation" and "exactly one" in raised.value.message
 
 

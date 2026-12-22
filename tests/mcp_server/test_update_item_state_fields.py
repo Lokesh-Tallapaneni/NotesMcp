@@ -66,7 +66,9 @@ async def test_done_is_blocked_by_open_blockers_unless_forced() -> None:
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="a", is_task=True)
     b = await add_item_via_service(svc, title="b", is_task=True)
-    await mcp_call(server, "create_dependency", blocker_id=a["id"], blocked_id=b["id"])
+    await mcp_call(
+        server, "create_link", from_item_id=a["id"], to_item_id=b["id"], link_type="blocks"
+    )
     with pytest.raises(McpToolError) as ctx:
         await mcp_call(server, "update_item", item_id=b["id"], done=True)
     assert ctx.value.code == "blocked_by_dependencies"

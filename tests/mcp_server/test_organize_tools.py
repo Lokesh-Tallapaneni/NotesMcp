@@ -14,6 +14,7 @@ from notesmcp.aggregator.service import AggregatorService
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,
+    list_tool_names,
     make_server,
     make_service,
     mcp_call,
@@ -81,7 +82,8 @@ async def test_update_project_archived_is_checked(  # type: ignore[no-untyped-de
     with pytest.raises(McpToolError) as raised:
         await mcp_call(server, "update_project", project_id=p["id"], **fields)
     assert raised.value.code == "validation" and reason in raised.value.message
-    assert (await mcp_call(server, "get_project", project_id=p["id"]))["archived"] is False
+    (kept,) = (await mcp_call(server, "list_projects", ids=[p["id"]]))["items"]
+    assert kept["archived"] is False
 
 
 async def test_list_projects(server_and_service) -> None:  # type: ignore[no-untyped-def]
@@ -96,8 +98,52 @@ async def test_remove_dependency(server_and_service) -> None:  # type: ignore[no
     server, svc = server_and_service
     a = await add_item_via_service(svc, title="a", is_task=True)
     b = await add_item_via_service(svc, title="b", is_task=True)
-    await mcp_call(server, "create_dependency", blocker_id=a["id"], blocked_id=b["id"])
-    await mcp_call(server, "delete_dependency", blocker_id=a["id"], blocked_id=b["id"])
+    edge = {"from_item_id": a["id"], "to_item_id": b["id"], "link_type": "blocks"}
+    await mcp_call(server, "create_link", **edge)
+    await mcp_call(server, "delete_link", **edge)
     with pytest.raises(McpToolError) as err:
-        await mcp_call(server, "delete_dependency", blocker_id=a["id"], blocked_id=b["id"])
+        await mcp_call(server, "delete_link", **edge)
     assert err.value.code == "not_found"
+
+
+async def test_a_blocks_link_is_a_dependency_with_its_rules(server_and_service) -> None:  # type: ignore[no-untyped-def]
+    server, svc = server_and_service
+    a = await add_item_via_service(svc, title="a", is_task=True)
+    b = await add_item_via_service(svc, title="b", is_task=True)
+    made = await mcp_call(
+        server, "create_link", from_item_id=a["id"], to_item_id=b["id"], link_type="blocks"
+    )
+    assert made["link_type"] == "blocks"
+    found = await mcp_call(server, "get_item", item_id=b["id"])
+    assert [w["id"] for w in found["relationships"]["waits_on"]] == [a["id"]]
+    # A loop and an item blocking itself are refused, as before.
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(
+            server, "create_link", from_item_id=b["id"], to_item_id=a["id"], link_type="blocks"
+        )
+    assert err.value.code == "cycle_detected"
+    with pytest.raises(McpToolError):
+        await mcp_call(
+            server, "create_link", from_item_id=a["id"], to_item_id=a["id"], link_type="blocks"
+        )
+    # Dependencies are between items only.
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(
+            server, "create_link", from_record_id="r1", to_item_id=a["id"], link_type="blocks"
+        )
+    assert err.value.code == "validation"
+    # expected_updated_at belongs to a dependency, not to a plain link.
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(
+            server,
+            "create_link",
+            from_item_id=a["id"],
+            to_item_id=b["id"],
+            expected_updated_at="2026-01-01T00:00:00+00:00",
+        )
+    assert err.value.code == "validation"
+
+
+async def test_dependencies_have_no_tools_of_their_own(server_and_service) -> None:  # type: ignore[no-untyped-def]
+    server, _ = server_and_service
+    assert not await list_tool_names(server) & {"create_dependency", "delete_dependency"}

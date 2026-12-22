@@ -436,9 +436,9 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 
 ## MCP tool sets and errors
 
-Every tool schema is loaded into each agent session (the full set of 47 tools is about 101 KB,
+Every tool schema is loaded into each agent session (the full set of 40 tools is about 96 KB,
 over half of it output schemas; `uv run python scripts/tool_listing_report.py` measures it). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (20 everyday tools, including
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (18 everyday tools, including
 every tool the server instructions name; about half the size) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; under 3 KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
@@ -451,7 +451,7 @@ and `bulk_records` (one change to many records of a
 type, picked by `ids` or by `filters` and `q`: set a field, archive, restore or delete; each record
 answers on its own, a refused one is left whole with its reason, and `previous` says what a change
 replaced so it can be put back). `create_link` and `delete_link` with `from_record_id` link a
-record to a note or task, and `create_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
+record to a note or task, and `write_comment` with `record_id` comments on one. A rule break is a `record_invalid` error whose
 `details.errors` lists every problem as `{path, rule, expected, received, options}`.
 Field kinds are text, number, boolean, date, datetime, url, email, money, percent, enum, list,
 reference and a small nested object. A datetime is stored in UTC (`2026-12-09T09:30:00Z`); one
@@ -521,6 +521,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `sign_in_codes_needed` | 409 | phone sign-in asked before a sign-in password and sign-in codes are both set up |
 | `internal` | 500 | an unexpected server failure; `details.request_id` finds it in the log |
 | `config_error` | 503 | a setting is missing or invalid, or a provider refused the configured credentials or names |
+| `database_busy` | 503 | another process (a stdio MCP session beside `--web`, or a second server on Postgres) held the database's write lock past the wait; retry after `details.retry_after` seconds |
 | `credentials_locked` | 503 | there is no master key, so saved source credentials cannot be read or written |
 | `credentials_unreadable` | 503 | a saved credential cannot be decrypted with the current master key |
 | `credential_validation` | 422 | a source credential is missing or malformed; `details.field` and `details.source` name it |

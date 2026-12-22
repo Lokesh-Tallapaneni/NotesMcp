@@ -1,7 +1,7 @@
 """What the MCP server shows to agents: tool profiles and the documented error codes.
 
 Every tool's schema and description is loaded into every agent session, so the full catalogue
-(about 101 KB; ``scripts/tool_listing_report.py`` measures it) is a real cost for sessions that
+(about 96 KB; ``scripts/tool_listing_report.py`` measures it) is a real cost for sessions that
 only need to read and write notes. The
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
@@ -68,9 +68,7 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "find_items",
         "search_items",
         "get_agent_context",
-        "get_item_relationships",
         "create_link",
-        "create_dependency",
         "list_projects",
         "list_tags",
         "list_sources",

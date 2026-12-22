@@ -268,6 +268,10 @@ ORDER_DIRECTION: Mapping[Order, str] = MappingProxyType({"asc": "ASC", "desc": "
 
 # The wire names of LinkType, for arguments that publish them as an enum.
 LinkTypeName = Literal["related_to", "implements", "references", "duplicates"]
+# What the link routes take: a LinkType, or "blocks", which is a dependency (from must be done
+# before to) and is kept with the dependencies, not with the links.
+BLOCKS: Final[str] = "blocks"
+EdgeTypeName = Literal["related_to", "implements", "references", "duplicates", "blocks"]
 
 
 class LinkType(StrEnum):

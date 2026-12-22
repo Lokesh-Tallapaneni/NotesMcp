@@ -23,18 +23,6 @@
     "idempotentHint": false,
     "openWorldHint": null
   },
-  "create_comment": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": true
-  },
-  "create_dependency": {
-    "readOnlyHint": false,
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
   "create_item": {
     "readOnlyHint": false,
     "destructiveHint": false,
@@ -57,12 +45,6 @@
     "readOnlyHint": false,
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": null
-  },
-  "delete_dependency": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
-    "idempotentHint": true,
     "openWorldHint": null
   },
   "delete_link": {
@@ -113,18 +95,6 @@
     "idempotentHint": true,
     "openWorldHint": false
   },
-  "get_item_relationships": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
-  "get_project": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false
-  },
   "get_record_type": {
     "readOnlyHint": true,
     "destructiveHint": false,
@@ -136,12 +106,6 @@
     "destructiveHint": false,
     "idempotentHint": true,
     "openWorldHint": false
-  },
-  "get_source": {
-    "readOnlyHint": true,
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": true
   },
   "import_item": {
     "readOnlyHint": false,
@@ -201,19 +165,13 @@
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
-    "openWorldHint": false
+    "openWorldHint": true
   },
   "list_tags": {
     "readOnlyHint": true,
     "destructiveHint": false,
     "idempotentHint": true,
     "openWorldHint": false
-  },
-  "merge_tags": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
-    "idempotentHint": false,
-    "openWorldHint": null
   },
   "receive_messages": {
     "readOnlyHint": false,
@@ -224,12 +182,6 @@
   "register_agent": {
     "readOnlyHint": false,
     "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
-  "rename_tag": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
   },
@@ -257,12 +209,6 @@
     "idempotentHint": false,
     "openWorldHint": true
   },
-  "update_comment": {
-    "readOnlyHint": false,
-    "destructiveHint": true,
-    "idempotentHint": false,
-    "openWorldHint": null
-  },
   "update_item": {
     "readOnlyHint": false,
     "destructiveHint": true,
@@ -274,6 +220,18 @@
     "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": null
+  },
+  "update_tag": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": null
+  },
+  "write_comment": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
   },
   "write_record": {
     "readOnlyHint": false,

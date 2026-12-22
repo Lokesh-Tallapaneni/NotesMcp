@@ -19,6 +19,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Request, Response
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.services.guards import require_source
@@ -136,36 +137,47 @@ async def _sync_all(request: Request, agg: AggregatorService, wait: bool) -> Syn
     "",
     expose_as_mcp_tool=True,
     summary="List sources",
+    mcp_annotations={"openWorldHint": True},
     mcp_description=(
-        "Configured sources: every source with counts, last sync age and state (ok, stale, "
-        "failing, never_synced, not_configured), plus the database's state and instance_id "
-        "(the same value means the same server)."
+        "Configured sources: every source with counts, last sync age, state (ok, stale, "
+        "failing, never_synced, not_configured) and when a rate limit frees up, plus the "
+        "database's state and instance_id (the same value means the same server). source "
+        "narrows it to one; live=true with source also pings that provider and answers "
+        "`live` {healthy, latency_ms, exc_class, warnings} (admin key)."
     ),
 )
-async def list_sources(agg: Agg) -> SourcesListResponse:
-    """Every configured source as a card, the database's state and this server's id."""
+async def list_sources(
+    agg: Agg, source: str | None = None, live: bool = False
+) -> SourcesListResponse:
+    """Every configured source as a card, or one; the database's state and this server's id."""
+    if live:
+        require_scope("admin")  # a live ping calls the provider, the same bar as sync
+        if source is None:
+            raise ValidationError(field="source", reason="a live ping names one source")
+    if source is not None:
+        require_source(agg, source, enabled=True)
     database = await service.database_state(agg)
-    cards = await agg.list_sources()
-    return SourcesListResponse(
-        items=[serialize_source_card(c) for c in cards],
-        next_cursor=None,
-        limit=len(cards),
-        total=len(cards),
-        database=database,
-        instance_id=await service.instance_id(agg),
+    cards = [c for c in await agg.list_sources() if source is None or c.name == source]
+    rows = [serialize_source_card(c) for c in cards]
+    if live and source is not None:
+        rows = [row.model_copy(update={"live": await _ping(agg, source)}) for row in rows]
+    return SourcesListResponse.whole(
+        rows, database=database, instance_id=await service.instance_id(agg)
     )
 
 
-@router.get(
-    "/{name}",
-    expose_as_mcp_tool=True,
-    summary="Get a source",
-    mcp_annotations={"openWorldHint": True},
-    mcp_description=(
-        "One source's snapshot: cache counts, last sync and state. live=true also pings the "
-        "provider and answers `live` {healthy, latency_ms, exc_class, warnings} (admin key)."
-    ),
-)
+async def _ping(agg: AggregatorService, name: str) -> HealthCheckResponse:
+    hc = await agg.source_health_check(name)
+    return HealthCheckResponse(
+        healthy=hc.healthy,
+        latency_ms=hc.latency_ms,
+        exc_class=hc.exc_class,
+        warnings=list(hc.warnings),
+    )
+
+
+# HTTP only, for the web: agents read one source with list_sources(source=...).
+@router.get("/{name}", summary="Get a source")
 async def get_source(agg: Agg, name: str, live: bool = False) -> SourceStatusResponse:
     """One source's status from the cache, and with ``live`` a ping of its provider."""
     if live:
@@ -174,17 +186,7 @@ async def get_source(agg: Agg, name: str, live: bool = False) -> SourceStatusRes
     status = serialize_source_status(await agg.source_status(name))
     if not live:
         return status
-    hc = await agg.source_health_check(name)
-    return status.model_copy(
-        update={
-            "live": HealthCheckResponse(
-                healthy=hc.healthy,
-                latency_ms=hc.latency_ms,
-                exc_class=hc.exc_class,
-                warnings=list(hc.warnings),
-            )
-        }
-    )
+    return status.model_copy(update={"live": await _ping(agg, name)})
 
 
 @router.post(
@@ -195,7 +197,7 @@ async def get_source(agg: Agg, name: str, live: bool = False) -> SourceStatusRes
     mcp_description=(
         "Sync every remote source (default) or the one named (admin key). A sync longer than "
         "about a second continues in the background with outcome 'running' (wait=false "
-        "returns that at once); follow it with get_source."
+        "returns that at once); follow it with list_sources(source=...)."
     ),
     dependencies=[needs_scope("admin")],
 )

@@ -177,5 +177,7 @@ async def test_a_source_health_ping_needs_admin_but_summary_and_status_do_not(
     assert (await server.get("/api/v1/sources", headers=headers)).status_code == 200
     status = await server.get("/api/v1/sources/local", headers=headers)
     assert status.status_code == 200, status.text
-    over_mcp = await _call(server, key.token, "get_source", {"name": "local", "live": True})
+    listed = await server.get("/api/v1/sources?source=local&live=true", headers=headers)
+    assert listed.status_code == 403, listed.text
+    over_mcp = await _call(server, key.token, "list_sources", {"source": "local", "live": True})
     assert over_mcp.get("isError") is True

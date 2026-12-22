@@ -165,6 +165,9 @@ class SyncCollaborator:
                     error=status.last_error,
                     unconfigured=is_unconfigured(source),
                     warnings=status.warnings,
+                    ratelimit_remaining=status.ratelimit_remaining,
+                    ratelimit_resets_at=status.ratelimit_resets_at,
+                    next_retry_after=status.next_retry_after,
                 )
             )
         return cards

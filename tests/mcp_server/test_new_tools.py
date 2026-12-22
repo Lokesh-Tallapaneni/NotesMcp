@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from tests.mcp_server._helpers import (
+    McpToolError,
     add_item_via_service,
     list_tool_names,
     make_server,
@@ -35,7 +36,9 @@ async def test_ready_to_work_excludes_blocked() -> None:
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="A", is_task=True)
     b = await add_item_via_service(svc, title="B", is_task=True)
-    await mcp_call(server, "create_dependency", blocker_id=a["id"], blocked_id=b["id"])
+    await mcp_call(
+        server, "create_link", from_item_id=a["id"], to_item_id=b["id"], link_type="blocks"
+    )
     # find_items(ready_only=True) is the ready-to-work read.
     out = await mcp_call(server, "find_items", ready_only=True)
     titles = {i["title"] for i in out["items"]}
@@ -79,11 +82,26 @@ async def test_list_sources_returns_local() -> None:
 
 
 @pytest.mark.asyncio
-async def test_source_status_returns_status_dict() -> None:
+async def test_list_sources_narrows_to_one_source_with_its_rate_limit() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "get_source", name="local")
-    assert "items_total" in out
+    out = await mcp_call(server, "list_sources", source="local")
+    (row,) = out["items"]
+    assert row["name"] == "local" and "items_total" in row
+    # Every row says when a provider's rate limit frees up (null when none is known).
+    assert {"ratelimit_remaining", "ratelimit_resets_at", "next_retry_after"} <= row.keys()
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(server, "list_sources", source="nosuchsource")
+    assert err.value.code == "unknown_source"
+
+
+@pytest.mark.asyncio
+async def test_a_live_ping_names_one_source() -> None:
+    server = await make_server(await make_service())
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(server, "list_sources", live=True)
+    assert err.value.code == "validation"
+    assert "get_source" not in await list_tool_names(server)
 
 
 async def test_get_source_counts_items_as_list_sources_does() -> None:
@@ -94,7 +112,7 @@ async def test_get_source_counts_items_as_list_sources_does() -> None:
     await svc.archive_item(gone["id"])
     listed = await mcp_call(server, "list_sources")
     card = next(s for s in listed["items"] if s["name"] == "local")
-    one = await mcp_call(server, "get_source", name="local")
+    (one,) = (await mcp_call(server, "list_sources", source="local"))["items"]
     assert one["items_total"] == card["items_total"] == 1
 
 
@@ -120,8 +138,8 @@ async def test_sync_all_returns_results_dict() -> None:
 async def test_source_health_check_local_is_healthy() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "get_source", name="local", live=True)
-    assert out["live"]["healthy"] is True
+    out = await mcp_call(server, "list_sources", source="local", live=True)
+    assert out["items"][0]["live"]["healthy"] is True
 
 
 @pytest.mark.asyncio

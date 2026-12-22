@@ -21,11 +21,13 @@ from notesmcp.aggregator.sync import SourceStatus
 from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
 from notesmcp.providers.contract import SyncResult
+from notesmcp.services.agent_chat_views import ChatSummary
 from notesmcp.services.agent_context import AgentContext
 from notesmcp.services.catalog import source_display
 from notesmcp.services.item_queries import ItemRows
 from notesmcp.services.items import Planning
 from notesmcp.web.schemas import (
+    AgentChatResponse,
     AgentContextCountsResponse,
     AgentContextResponse,
     BulkItemError,
@@ -44,6 +46,11 @@ from notesmcp.web.schemas import (
     SyncResultResponse,
     TaskStatusResponse,
 )
+
+
+def serialize_chat_summary(summary: ChatSummary) -> AgentChatResponse:
+    """One agent chat as a list row and as the answer of a chat write."""
+    return AgentChatResponse.model_validate(asdict(summary))
 
 
 def serialize_project(p: Project, target_at: str | None) -> ProjectResponse:
@@ -203,6 +210,9 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         state=card.state,
         error=card.error,
         warnings=list(card.warnings),
+        ratelimit_remaining=card.ratelimit_remaining,
+        ratelimit_resets_at=card.ratelimit_resets_at,
+        next_retry_after=card.next_retry_after,
         **source_display(card.name),
     )
 

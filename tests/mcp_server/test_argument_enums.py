@@ -7,7 +7,7 @@ from typing import Any, get_args
 
 import pytest
 
-from notesmcp.core.models import LinkType, LinkTypeName
+from notesmcp.core.models import BLOCKS, LinkType, LinkTypeName
 from tests.mcp_server._helpers import make_server, make_service
 
 CLOSED = {
@@ -38,8 +38,9 @@ CLOSED = {
     ("create_item", "priority"): {"urgent", "high", "medium", "low"},
     ("update_item", "priority"): {"urgent", "high", "medium", "low"},
     ("bulk_update_items", "priority"): {"urgent", "high", "medium", "low"},
-    ("create_link", "link_type"): {t.value for t in LinkType},
-    ("delete_link", "link_type"): {t.value for t in LinkType},
+    # A link type, or blocks: a dependency.
+    ("create_link", "link_type"): {t.value for t in LinkType} | {BLOCKS},
+    ("delete_link", "link_type"): {t.value for t in LinkType} | {BLOCKS},
 }
 
 

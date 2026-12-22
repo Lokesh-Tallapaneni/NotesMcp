@@ -29,8 +29,15 @@ from tests.mcp_server._helpers import make_server, make_service
 # and to 101,700 when text search left find_items for its own search_items: find_items went
 # from 7,558 to 7,170 and search_items is 5,746, 4,462 of it the item list output schema the
 # two share (101,269 measured), and to 101,900 when list_activity gained who and op, so
-# Activity's Who tab and action list filter the whole log on the server (101,813 measured).
-LISTING_MAX_CHARS = 101_900
+# Activity's Who tab and action list filter the whole log on the server (101,813 measured),
+# and down to 101,200 when rename_tag and merge_tags became update_tag (101,075 measured),
+# and to 100,000 when create_dependency and delete_dependency became link_type=blocks on
+# create_link and delete_link (99,925 measured), and to 99,200 when get_project became
+# list_projects(ids=...) (99,085 measured), and to 96,700 when get_item_relationships left
+# (get_item answers the same relationships; 96,607 measured), and to 96,600 when get_source
+# became list_sources(source=, live=), each row gaining its rate-limit fields (96,511), and
+# to 95,800 when create_comment and update_comment became write_comment (95,720 measured).
+LISTING_MAX_CHARS = 95_800
 RECORD_TOOLS = {
     "list_record_types",
     "get_record_type",
@@ -77,46 +84,39 @@ TOOL_MAX_CHARS = {
     "broadcast_message": 950,
     "bulk_records": 3_000,
     "bulk_update_items": 5_000,
-    "create_comment": 1_500,
-    "create_dependency": 1_100,
     "create_item": 3_550,  # repeat joined the create (XL-002): 3,507
-    "create_link": 1_500,
+    "create_link": 1_850,  # link_type=blocks, the dependency, with expected_updated_at
     "create_project": 1_300,
     "create_tag": 700,
-    "delete_dependency": 650,
-    "delete_link": 750,  # link_type is an enum
+    "delete_link": 950,  # link_type is an enum; blocks removes a dependency
     "delete_tag": 700,
     "duplicate_item": 2_950,
     "find_items": 7_550,
     "search_items": 6_050,
     # fit: the rows that fit the size cap instead of an error (C-B18).
     "find_records": 2_500,
-    "get_agent_context": 6_300,
+    "get_agent_context": 7_250,  # its source cards carry the rate-limit fields (6,873)
     "get_current_agent": 900,
     "get_item": 5_850,
-    "get_item_relationships": 2_700,
-    "get_project": 1_050,
     "get_record_type": 1_650,
     "get_review": 3_800,
-    "get_source": 1_900,  # live=true took check_source_health's ping
     "import_item": 2_650,
     "list_activity": 3_050,  # the change log with item, review, day, who and op filters
     "list_agents": 1_450,
     "list_comments": 1_650,  # gained the cursor argument when kept threads began to page
     "list_links": 1_850,
     "list_messages": 1_650,
-    "list_projects": 1_600,
+    "list_projects": 1_850,  # ids: projects by id, which get_project did
     "list_record_types": 1_500,  # the page envelope
-    "list_sources": 1_950,  # the page envelope, database and instance_id (from get_health)
+    "list_sources": 3_000,  # the page, database, instance_id, rate limits; source and live
     "list_tags": 1_250,
-    "merge_tags": 850,
     "receive_messages": 2_000,  # max_messages and truncated, from drain_messages
     "register_agent": 1_600,
-    "rename_tag": 900,
     "send_message": 1_650,
     "summarize_items": 1_750,  # group_by is an enum
     "sync_sources": 1_450,
-    "update_comment": 1_000,
+    "update_tag": 1_000,  # rename_tag and merge_tags in one (938 measured)
+    "write_comment": 1_700,  # create_comment, and update_comment as comment_id (1,606)
     "update_item": 5_200,
     "update_project": 2_050,
     "write_record": 2_000,

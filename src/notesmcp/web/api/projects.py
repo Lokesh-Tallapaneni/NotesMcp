@@ -6,10 +6,12 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
 from notesmcp.core.paths import project_url
 from notesmcp.services import people as people_service
 from notesmcp.services import projects as projects_service
+from notesmcp.services.item_queries import MAX_BATCH_IDS
 from notesmcp.services.item_updates import parse_expected
 from notesmcp.services.pagination import clip_limit, paged_window, query_fingerprint
 from notesmcp.web.api._responses import (
@@ -44,7 +46,8 @@ ui_routers = (ui_router,)
     summary="List projects",
     mcp_description=(
         "List projects (include_archived=true adds archived ones). Page with limit; pass "
-        "next_cursor back as cursor until it is null."
+        "next_cursor back as cursor until it is null. ids: up to 100 projects by id, in "
+        "order, archived ones too; unknown ids are skipped; nothing else goes with ids."
     ),
 )
 async def list_projects(
@@ -52,8 +55,18 @@ async def list_projects(
     include_archived: bool = False,
     limit: int = 100,
     cursor: str | None = None,
+    ids: list[str] | None = None,
 ) -> ProjectsListResponse:
-    """List projects, optionally including archived ones."""
+    """List projects, optionally including archived ones, or read some by id."""
+    if ids is not None:
+        for name, value in (("include_archived", include_archived), ("cursor", cursor)):
+            if value:
+                raise ValidationError(field=name, reason="cannot be combined with ids")
+        found = await projects_service.projects_by_ids(svc, ids)
+        rows = [serialize_project(p.project, p.target_at) for p in found]
+        return ProjectsListResponse(
+            items=rows, next_cursor=None, limit=MAX_BATCH_IDS, total=len(rows)
+        )
     projects = await projects_service.list_projects(svc, include_archived=include_archived)
     query = query_fingerprint("projects", include_archived)
     page = paged_window(projects, cursor, clip_limit(limit), query)
@@ -62,12 +75,8 @@ async def list_projects(
     )
 
 
-@router.get(
-    "/{project_id}",
-    expose_as_mcp_tool=True,
-    summary="Get project",
-    mcp_description="Read one project: name, parent, archived flag, target date, timestamps.",
-)
+# HTTP only: agents read one project with list_projects(ids=[...]).
+@router.get("/{project_id}", summary="Get project")
 async def get_project(
     svc: Agg,
     project_id: str,

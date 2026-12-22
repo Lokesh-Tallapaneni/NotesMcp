@@ -49,6 +49,12 @@ class SourceCardResponse(WireModel):
     title: str
     short_code: str
     hide_ref: bool
+    # When the provider's rate limit frees up; null when none is known.
+    ratelimit_remaining: int | None
+    ratelimit_resets_at: IsoDatetimeOpt
+    next_retry_after: IsoDatetimeOpt
+    # list_sources(source=..., live=true) only: the provider ping.
+    live: HealthCheckResponse | None = None
 
 
 class SyncResultResponse(WireModel):

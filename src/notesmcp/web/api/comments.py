@@ -7,6 +7,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.services import comments
 from notesmcp.services.item_updates import parse_expected
@@ -66,16 +67,17 @@ async def list_comments(
     "",
     dependencies=[needs_scope("write")],
     expose_as_mcp_tool=True,
-    summary="Create comment",
+    summary="Write comment",
     mcp_annotations={"openWorldHint": True},
     mcp_description=(
         "Comment on an item (item_id; a synced one posts to its provider, a local one is kept "
         "here) or a record (record_id): exactly one of them. @[Name](person:id) mentions "
         "someone. idempotency_key: a retry posts once (other body: 409); "
-        "expected_updated_at: 409 if the item or record changed."
+        "expected_updated_at: 409 if the item or record changed. With comment_id it edits "
+        "that comment on item_id instead (one kept here; its author or the owner only)."
     ),
 )
-async def create_comment(
+async def write_comment(
     request: Request,
     agg: Agg,
     body: Annotated[str, Body(embed=True)],
@@ -83,8 +85,13 @@ async def create_comment(
     record_id: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
+    comment_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> CommentResponse:
-    """Add a comment to an item or a record; a repeated ``idempotency_key`` posts nothing new."""
+    """Add a comment to an item or a record, or with ``comment_id`` edit one on an item."""
+    if comment_id is not None:
+        return await _edit(
+            agg, item_id, comment_id, body, record_id, idempotency_key, expected_updated_at
+        )
     if (item_id is None) == (record_id is None):
         raise ValidationError(field="item_id", reason="send exactly one of item_id and record_id")
     key = request_idempotency_key(request, idempotency_key)
@@ -116,13 +123,27 @@ async def create_comment(
     return made
 
 
-@router.patch(
-    "/{item_id}/comments/{comment_id}",
-    dependencies=[needs_scope("write")],
-    expose_as_mcp_tool=True,
-    summary="Update comment",
-    mcp_description="Change a kept comment on an item (its author or the owner only).",
-)
+async def _edit(
+    agg: AggregatorService,
+    item_id: str | None,
+    comment_id: str,
+    body: str,
+    *only_new: str | None,
+) -> CommentResponse:
+    """An edit names its item; record_id, idempotency_key and expected_updated_at are a new
+    comment's alone, so one sent with comment_id is refused rather than ignored."""
+    for name, value in zip(
+        ("record_id", "idempotency_key", "expected_updated_at"), only_new, strict=True
+    ):
+        if value is not None:
+            raise ValidationError(field=name, reason="not taken with comment_id")
+    if item_id is None:
+        raise ValidationError(field="item_id", reason="an edit names the item of the comment")
+    return _response(await comments.edit_comment(agg, "item", item_id, comment_id, body))
+
+
+# HTTP only, for the web and Android: agents edit with write_comment(comment_id=...).
+@router.patch("/{item_id}/comments/{comment_id}", dependencies=[needs_scope("write")])
 async def update_comment(
     agg: Agg, item_id: str, comment_id: str, body: Annotated[str, Body(embed=True)]
 ) -> CommentResponse:
