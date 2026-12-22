@@ -173,7 +173,7 @@ def _who(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/insights")
         expect(page.locator("#who .num").first).to_be_visible()
         page.wait_for_load_state("networkidle")
-        out = {"counts": page.locator("#who .num").all_inner_texts(), "feed": feed}
+        out = {"agents": page.locator('#who [data-who="agents"]').inner_text(), "feed": feed}
         browser.close()
         return out
 
@@ -190,4 +190,4 @@ async def test_who_changed_things_counts_the_whole_week_on_the_server(seeded: Se
             diff={"title": ["a", "b"]},
         )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _who(seeded))
-    assert out["counts"][0] == "205" and out["feed"] == [], out
+    assert out["agents"] == "205" and out["feed"] == [], out

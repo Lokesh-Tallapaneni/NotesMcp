@@ -59,6 +59,6 @@ async def test_markdown_headings_code_and_titles_use_the_type_roles(seeded: Seed
         "#body-view pre": "400 14px/22px",
         "#body-view pre code": "400 14px/22px",
         "note row": "500",
-        "phone item title": "500 24px/32px",
-        "phone note title": "500 24px/32px",
+        "phone item title": "500 28px/36px",
+        "phone note title": "500 28px/36px",
     }

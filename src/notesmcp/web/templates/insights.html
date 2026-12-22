@@ -2,7 +2,7 @@
 {% block page %}insights{% endblock %}
 {% from "_macros.html" import page_head with context %}
 {% block content %}
-{{ page_head("Insights", sub="Group open work any way you like. Every number comes from the same open tasks.") }}
+{{ page_head("Insights") }}
 {#- The week's figures moved here from Today; a dash holds each place until its answer arrives. #}
 <section class="panel s-f63ff09" aria-labelledby="h-week" id="week-sec">
   <div class="section-head u-mb-12"><h2 class="h2" id="h-week">Last 7 days</h2></div>
@@ -23,7 +23,6 @@
     </div>
   </div>
   <div id="pivot" class="insights-pivot"></div>
-  <p class="meta s-d870e82" id="pivot-note">Darker shading means more, compared within each column. Overdue is the only column in red.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
 <div class="cols insights-cols">

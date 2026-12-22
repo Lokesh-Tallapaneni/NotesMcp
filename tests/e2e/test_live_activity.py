@@ -77,7 +77,8 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         out["agent_review"] = agent_row.get_by_role(
             "link", name="Waiting for review"
         ).get_attribute("href")
-        out["sub_review"] = page.locator("#sub a", has_text="Review").get_attribute("href")
+        # The subtitle no longer points at Review: the Menu and its badge do that.
+        out["sub"] = page.locator("#sub").inner_text()
         page.get_by_label("Action").select_option("mark_done")
         page.wait_for_timeout(150)
         out["done_rows"] = page.locator("#list .row").all_inner_texts()
@@ -103,7 +104,7 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     assert "ci-agent" in refused and out["undo_buttons"] == 0
     assert out["kinds"] == ["All changes", "Refused writes"]
     assert out["tab_names"] == ["Everyone", "People", "Agents"], out
-    assert out["agent_review"] == "/review" and out["sub_review"] == "/review"
+    assert out["agent_review"] == "/review" and out["sub"] == "Every change, newest first"
     done = " ".join(out["done_rows"])  # type: ignore[arg-type]
     assert "Finished by you" in done and "claude-laptop" not in done
     csv_lines = out["csv"]

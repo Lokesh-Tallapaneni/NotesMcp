@@ -90,7 +90,7 @@
       // The state and the full folder in words: a dot's colour says nothing alone, and a phone has no hover.
       var where = o.own ? o.note || "" : [rowState(chat), paths].filter(Boolean).join(" · ");
       var extraHtml = o.noteHtml || "";
-      // Unread is a bold title and a dot, never a count: count badges mean "needs you" (approvals).
+      // Unread is the dot alone (the title keeps its weight), never a count: count badges mean "needs you" (approvals).
       var unread = chat.unread ? '<span class="ac-unread" aria-hidden="true"></span><span class="sr-only">Unread, </span>' : "";
       return '<button type="button" class="ac-row' + (chat.unread ? " unread" : "") + '" data-chat="' + NM.esc(chat.id) + '"' + (chat.id === openId ? ' aria-current="true"' : "") + ">" + (o.own ? "" : dot(chat)) +
         '<span class="ac-row-text"><span class="ac-row-top">' + unread + '<span class="ac-row-title">' + NM.esc(o.title || chat.title) + "</span>" + paused +
@@ -678,7 +678,7 @@
       var agents = allChats().filter(function (c) { return c.kind === "direct" && c.members[0].state !== "removed"; }).map(function (c) { return c.members[0]; })
         .filter(function (m) { if (seen[m.prefix]) return false; seen[m.prefix] = true; return true; });
       newDialog.innerHTML = '<form id="ac-new-form" class="as-form"><h2 class="h2 u-dialog-title" id="agent-chat-dialog-h">New group</h2>' +
-        '<p class="meta">Several agents in one conversation. Tag one with @ to ask only that one; the others still read along. A group can have many conversations.</p>' +
+        '<p class="meta">Tag an agent with @ to ask only that one; the others still read along.</p>' +
         '<label class="s-fae00db"><span>Name</span><input class="field" name="name" required maxlength="80" autocomplete="off" placeholder="Launch plan"></label>' +
         '<fieldset class="as-field"><legend class="s-22f4c29">Agents</legend>' + (agents.length ? agents.map(function (m) {
           return '<label class="ac-pick"><input type="checkbox" name="members" value="' + NM.esc(m.prefix) + '"> ' + NM.esc(m.name) + "</label>";

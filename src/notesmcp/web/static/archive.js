@@ -12,16 +12,19 @@
 
   function render() {
     var emptyButton = document.getElementById("empty-archive");
+    var nothing = !archive.items.some(function (i) { return i.archived; });
+    // An empty archive says so once, in its empty state: no count above it and no footnote below.
+    var bare = nothing && !state.q.trim();
+    document.getElementById("archive-note").hidden = bare;
     if (emptyButton) {
-      var nothing = !archive.items.some(function (i) { return i.archived; });
       // An empty archive shows only its empty state: no search box and no Empty archive button.
       emptyButton.hidden = nothing;
       document.getElementById("filter").parentElement.hidden = nothing && !state.q.trim();
     }
     var list = state.items.filter(function (i) { return i.archived; });
     var q = pager !== archive ? state.q.trim() : "", n = String(list.length) + (pager.next ? "+" : "");
-    document.getElementById("sub").textContent = q ? n + (n === "1" ? " archived item matches “" : " archived items match “") + q + "”" : n + " archived";
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (q ? "No archived items match “" + NM.esc(q) + "”." : "Nothing archived.") + "</div>" + pager.footer(); renderBar(); return; }
+    document.getElementById("sub").textContent = q ? n + (n === "1" ? " archived item matches “" : " archived items match “") + q + "”" : bare ? "" : n + " archived";
+    if (!list.length) { host.innerHTML = (q ? '<div class="empty">No archived items match “' + NM.esc(q) + "”</div>" : '<div class="empty"><b class="empty-title">Nothing archived</b><p class="meta">Archived items stay restorable; synced items stay open at their source</p></div>') + pager.footer(); renderBar(); return; }
     renderArchive(list);
   }
 
@@ -64,7 +67,7 @@
     if (emptyAll) {
       localArchivedCount().then(function (n) {
         if (n) openPurge(ids, true, n);
-        else NM.toast("Nothing to delete: archived items synced from a source are kept; remove those at the source.");
+        else NM.toast("Nothing to delete: synced items stay at their source");
       }).catch(NM.reportError);
       return;
     }

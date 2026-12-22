@@ -94,7 +94,7 @@
       runtimes: function () { return get("/agents/runtimes"); }
     },
     archive: {
-      empty: function (confirm) { return send("DELETE", "/archive?confirm=" + enc(confirm)); },
+      empty: function (confirm) { return post("/archive/purge", { all: true, confirm: confirm }); },
       remove: function (ids) { return post("/archive/purge", { ids: ids }); }
     },
     attachments: {
@@ -105,9 +105,10 @@
     dates: {
       parse: function (text) { return ui("/dates/parse?text=" + enc(text)); }
     },
+    // A dependency is a link of type blocks: the blocker must be done before the blocked item.
     dependencies: {
-      add: function (blockerId, blockedId) { return post("/dependencies", { blocker_id: blockerId, blocked_id: blockedId }); },
-      remove: function (blockerId, blockedId) { return send("DELETE", "/dependencies?" + query({ blocker_id: blockerId, blocked_id: blockedId })); }
+      add: function (blockerId, blockedId) { return post("/links", { from_item_id: blockerId, to_item_id: blockedId, link_type: "blocks" }); },
+      remove: function (blockerId, blockedId) { return send("DELETE", "/links?" + query({ from_item_id: blockerId, to_item_id: blockedId, link_type: "blocks" })); }
     },
     graph: {
       tree: function (params) { return uiQuery("/tree", params); },
@@ -139,7 +140,8 @@
       editComment: function (id, cid, text) { return send("PATCH", "/items/" + enc(id) + "/comments/" + enc(cid), { body: text }); },
       deleteComment: function (id, cid) { return send("DELETE", "/items/" + enc(id) + "/comments/" + enc(cid)); },
       restoreComment: function (id, cid) { return post("/items/" + enc(id) + "/comments/" + enc(cid) + "/restore", {}); },
-      relationships: function (id) { return get("/items/" + enc(id) + "/relationships"); },
+      // The item's own read answers its relationships (waits_on, holds_up, children...).
+      relationships: function (id) { return get("/items/" + enc(id)).then(function (d) { return d.relationships; }); },
       checkTaskLine: function (id, body) { return post("/items/" + enc(id) + "/body/task", body); },
       plan: function (id, day, evening) { return editItem(id, { plan: day, plan_evening: !!evening }); },
       assignee: function (id, assignee) { return editItem(id, { assignee: assignee || null }); },
@@ -197,7 +199,7 @@
       types: function (projectId) { return withQuery("/record-types", { project_id: projectId }); },
       type: function (projectId, typeName) { return get("/projects/" + enc(projectId) + "/record-types/" + enc(typeName)); },
       defineType: function (projectId, definition) { return post("/record-types", { project_id: projectId, definition: definition }); },
-      archiveType: function (typeId, archived) { return post("/record-types/" + enc(typeId) + (archived ? "/archive" : "/restore"), {}); },
+      archiveType: function (typeId, archived) { return send("PATCH", "/record-types/" + enc(typeId), { archived: !!archived }); },
       editType: function (typeId, definition, confirmBreaking) { return send("PUT", "/record-types/" + enc(typeId), { definition: definition, confirm_breaking: !!confirmBreaking }); },
       find: function (body) { return post("/records/find", body); },
       // A board's first page of every column, read together; a column's next page is find.
@@ -205,7 +207,8 @@
       create: function (body) { return post("/records", body); },
       get: function (id) { return get("/records/" + enc(id)); },
       history: function (id, limit, cursor) { return withQuery("/records/" + enc(id) + "/history", { limit: limit, cursor: cursor }); },
-      archive: function (id, archived) { return post("/records/" + enc(id) + (archived ? "/archive" : "/restore"), {}); },
+      // Archiving one record is write_record's archived field; it names the record's project and type.
+      archive: function (id, archived, projectId, typeName) { return post("/records", { project_id: projectId, type_name: typeName, record_id: id, archived: !!archived }); },
       remove: function (id) { return send("DELETE", "/records/" + enc(id)); },
       comments: function (id) { return get("/records/" + enc(id) + "/comments"); },
       addComment: function (id, text) { return post("/comments", { record_id: id, body: text }); },
@@ -282,7 +285,8 @@
       // Resolves {status, data}: 201 made the tag, 200 means one by that name already existed.
       create: function (name) { return NM.api(P + "/tags", { body: { name: name }, withStatus: true }); },
       rename: function (tagId, name) { return send("PATCH", "/tags/" + enc(tagId), { name: name }); },
-      merge: function (tagId, intoId) { return post("/tags/" + enc(tagId) + "/merge", { into_id: intoId }); },
+      // A name another tag already has merges into that tag.
+      merge: function (tagId, intoName) { return send("PATCH", "/tags/" + enc(tagId), { name: intoName }); },
       remove: function (tagId) { return send("DELETE", "/tags/" + enc(tagId)); }
     },
     tasks: {

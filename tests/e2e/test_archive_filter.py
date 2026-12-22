@@ -71,7 +71,7 @@ async def test_the_filter_finds_an_item_beyond_the_first_page(seeded: Seeded) ->
     assert out["rows"] == 1 and out["sub"] == "1 archived item matches “quarterly”", out
     # The exact number, counted on the server, so it can be typed to confirm.
     assert out["purge_heading"] == "Empty the archive: delete 206 items for good?", out
-    assert out["empty"] == "No archived items match “no such words at all”.", out
+    assert out["empty"] == "No archived items match “no such words at all”", out
     assert out["sub_cleared"].endswith("+ archived"), out
 
 
@@ -110,4 +110,4 @@ async def test_emptying_an_archive_of_synced_items_says_nothing_is_deleted(
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _only_synced(seeded))
     assert not out["dialog_open"], out
-    assert "synced from a source are kept" in out["toast"], out
+    assert "synced items stay at their source" in out["toast"], out

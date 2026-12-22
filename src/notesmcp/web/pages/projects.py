@@ -11,7 +11,8 @@ router = APIRouter(tags=["pages"])
 
 @router.get("/projects")
 async def projects_page(request: Request) -> Response:
-    return render_page(request, "adminpage.html", "Projects", "projects")
+    # The + button makes a project here (a sheet with name and parent), not an item.
+    return render_page(request, "adminpage.html", "Projects", "projects", fab_new="project")
 
 
 @router.get("/projects/{project_id}")

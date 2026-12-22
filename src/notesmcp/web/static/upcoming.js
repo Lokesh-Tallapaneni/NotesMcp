@@ -152,6 +152,9 @@
     return '<div class="row s-3877ff1">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '" title="' + NM.esc(NM.plainTitle(i.title)) + '">' + NM.title(i.title) + '</a><div class="meta">' + [due, NM.refTag(i.ref), NM.srcTag(i.source)].filter(Boolean).join(" · ") + "</div></div></div>";
   }
 
+  // How to move a task: at the foot of the side list, or under the calendar when there is no side list.
+  var MOVE_HINT = '<p class="meta u-mt-12 drag-hint">Drag onto a day or press <kbd>D</kbd>. Synced tasks move at their source; read-only ones cannot</p>';
+
   // Agenda already lists these days, so the side list is drawn only beside the calendar grids.
   function nextDays() {
     if (state.mode === "agenda") return "";
@@ -159,12 +162,16 @@
     var list = (state.upNext || state.tasks).filter(function (i) { var k = dueKey(i); return k >= from && k < end; });
     if (!list.length) return "";
     return '<aside class="panel s-c572271 cal-side"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
-      list.map(sideRow).join("") + '<p class="meta u-mt-12">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+      list.map(sideRow).join("") + MOVE_HINT + "</aside>";
   }
 
   function banner() {
+    // On a phone the banner gives way to a slim chip beside the view switch that opens the overdue list.
+    var chip = $("od-chip");
+    chip.hidden = !state.overdue.length;
+    chip.innerHTML = "<span>" + state.overdue.length + (state.overdueMore ? "+" : "") + " overdue</span>";
     if (!state.overdue.length) return "";
-    return '<div class="agent-note s-92494c8" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
+    return '<div class="agent-note s-92494c8 od-banner" role="status"><b class="s-dd8612f">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> <span class=\"od-chips\">" + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip s-4ec2269" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</span></div>";
   }
 
   function title() {
@@ -181,7 +188,7 @@
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
     var side = nextDays();
-    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (pager ? pager.footer() : "");
+    $("cal").innerHTML = banner() + '<div class="cal-layout' + (side ? "" : " solo") + '">' + (state.mode === "agenda" ? agenda() : grid()) + side + "</div>" + (!side && state.tasks.length ? MOVE_HINT : "") + (pager ? pager.footer() : "");
   }
 
   function step(n) {

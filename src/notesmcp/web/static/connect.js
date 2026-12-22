@@ -31,25 +31,27 @@
     var items = n.tasks + n.notes;
     var remote = n.sources.filter(function (s) { return s.is_remote && s.state !== "not_configured"; }).length;
     var agents = r[1].items.length + r[2].items.length + r[3].items.length;
+    // A touch screen has no keyboard to press C or Ctrl K on, so it gets the tap wording and no shortcut step.
+    var touch = !!(window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
     var steps = [
-      { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
+      { done: items > 0, title: "Write your first note or task", body: touch ? "Tap + on any list, or capture on Today" : "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
       { done: remote > 0, skipped: !remote && sourcesSkipped(), title: "Connect a source", body: "Pull in issues, work items, pages or tasks from the tools you already use. Optional.", cta: '<a class="btn" href="/settings/connect">Connect a source</a><button type="button" class="btn quiet" data-skip-sources>Skip this step</button>' },
       { done: agents > 0, title: "Connect an agent", body: "AI tools connect over MCP: on this computer with no key, from elsewhere with one. They show up under Agents.", cta: '<a class="btn" href="/settings?tab=mcp">Connect an AI tool</a>' },
-      { done: NM.searchUsed(), title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
     ];
+    if (!touch) steps.push({ done: NM.searchUsed(), title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' });
     if (steps.every(function (s) { return s.done || s.skipped; })) { paintSetUp(steps[1].skipped); return; }
     var finished = steps.filter(function (s) { return s.done; }).length;
     $("sub").textContent = finished + " of " + steps.length + " done";
     var segments = '<div class="welcome-steps" role="img" aria-label="' + finished + " of " + steps.length + ' steps done">' + steps.map(function (s) { return '<i class="' + (s.done ? "on" : "") + '"></i>'; }).join("") + "</div>";
     var list = steps.map(function (s, i) {
       var end = s.done ? '<span class="meta">Done</span>' : s.skipped ? '<span class="meta">Skipped</span><button type="button" class="btn quiet" data-unskip-sources>Undo</button>' : s.cta;
-      return '<div class="row s-3589bfc">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + end + "</div>";
+      return '<div class="row s-3589bfc welcome-step">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + '</div></div><div class="step-end">' + end + "</div></div>";
     }).join("");
     var preview = '<aside class="welcome-preview" aria-label="Preview"><div class="meta s-ee7bbda">What you will see each morning</div><div class="panel s-01b9273"><h2 class="h2 s-761d3ad">Today</h2>' +
       '<div class="row s-dace990">' + NM.status("overdue") + '<span>Things that are late, first</span></div>' +
       '<div class="row s-dace990">' + NM.status("waiting") + "<span>What is waiting and on what</span></div>" +
-      '<div class="row s-dace990"><span class="who agent" aria-hidden="true">AI</span><span>What your agents changed, to review</span></div>' +
-      '<div class="row s-dace990"><span class="src-tag">AZ</span><span>Which sources are fresh and which are not</span></div></div>' +
+      '<div class="row s-dace990"><span class="nav-glyph" aria-hidden="true">' + NM.navIcon("agents") + "</span><span>What your agents changed, to review</span></div>" +
+      '<div class="row s-dace990"><span class="nav-glyph" aria-hidden="true">' + NM.navIcon("sources") + "</span><span>Which sources are fresh and which are not</span></div></div>" +
       '<p class="meta s-1b0f499">One list across every tool, with links between tasks and notes. Your agents use the same data through MCP.</p></aside>';
     host.innerHTML = '<div class="welcome-grid"><div>' + segments + '<div class="panel s-bd37e1a">' + list + "</div></div>" + preview + "</div>";
   }

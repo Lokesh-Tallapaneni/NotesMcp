@@ -23,6 +23,22 @@
 
   var pendingChanges = [];
 
+  /* The key legend describes rows, so an empty list has neither it nor its ? button. */
+  function showKeyStrip(on) {
+    $("inbox-keys").hidden = !on;
+    $("keys-toggle").hidden = !on;
+  }
+  // ? (the button or the key) keeps the strip shown; it otherwise shows only while the list has the pointer or focus.
+  function pinKeyStrip() {
+    var strip = $("inbox-keys"), on = !strip.hasAttribute("data-pinned");
+    strip.toggleAttribute("data-pinned", on);
+    $("keys-toggle").setAttribute("aria-expanded", String(on));
+  }
+  $("keys-toggle").addEventListener("click", pinKeyStrip);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "?" && !NM.isTyping(e) && !e.metaKey && !e.ctrlKey && !e.altKey) pinKeyStrip();
+  });
+
   function changeRow(c) {
     var undoLabel = NM.REVIEW.undo + ": " + NM.plainTitle(c.item_title || "");
     // Review by exception: a change stays unless you revert it, so each row has one quiet Revert and
@@ -51,7 +67,7 @@
     $("sub").textContent = waiting ? waiting + (waiting === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Revert · newest first" : "";
     $("list-foot").innerHTML = reviewPager.footer();
     // The key legend describes rows; an empty list shows only its empty state.
-    $("inbox-keys").hidden = !rows.length;
+    showKeyStrip(rows.length > 0);
     NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
     pendingChanges = r.changes.map(function (x) { return x.id; });
     paintAlsoWaiting();
@@ -151,7 +167,7 @@
     $("sub").textContent = n ? n + (n === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "";
     $("list-foot").innerHTML = inboxPager.footer();
     NM.listContext.remember(items.map(function (t) { return t.id; }), n);
-    $("inbox-keys").hidden = !items.length;
+    showKeyStrip(items.length > 0);
     NM.reconcile(host, items.map(unsortedRow).join("") || '<div class="empty"><b class="empty-title">Inbox zero</b><p class="meta s-c94d43e">Tasks you capture without a project or a date wait here until you place them.</p></div>');
   }
   if (kind === "inbox") {

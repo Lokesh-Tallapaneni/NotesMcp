@@ -26,7 +26,7 @@
   function renderList() {
     var q = state.q.toLowerCase();
     var list = state.items.filter(function (i) { return !q || haystack(i).indexOf(q) !== -1; });
-    $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
+    $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 && !pager.next ? " note" : " notes");
     // A filter only reads the loaded notes; when more exist it says so and offers the full search.
     var widen = q && pager.next
       ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'

@@ -15,8 +15,10 @@ from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded 
 
 pytestmark = pytest.mark.e2e
 
-# Every visible button or link in the header's action area, by its top edge.
-ACTION_TOPS = """() => [...document.querySelectorAll('.page-head :is(.btn, .seg, select)')]
+# Every visible button or link in the header's action area, by its top edge. The Tree's project
+# picker has a line of its own on a phone ("All projects" never wraps); the rest share one row.
+ACTION_TOPS = """() => [...document.querySelectorAll(
+  '.page-head :is(.btn, .seg, select:not(#graph-project))')]
   .filter(e => e.getBoundingClientRect().height > 0)
   .map(e => Math.round(e.getBoundingClientRect().top))"""
 

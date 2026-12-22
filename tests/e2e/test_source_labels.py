@@ -37,6 +37,6 @@ async def test_s01_source_page_and_chips(seeded: Seeded) -> None:
     await seeded.svc.add_item(title="Only one", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
     local = next(r for r in out["rows"] if "Local" in r)
-    assert "items" in local and " 1 items" not in local and "Live, no sync needed" in local
+    assert "items" in local and " 1 items" not in local and "Live, no sync needed" not in local
     assert "file change" not in local
     assert out["btn_nowrap"] == "nowrap"

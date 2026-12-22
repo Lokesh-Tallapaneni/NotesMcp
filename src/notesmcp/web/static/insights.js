@@ -120,10 +120,14 @@
     firstPaint($("load"));
   }
   // Counted on the server over the whole week (the stats answer carries it), not from a page of the feed.
+  // Bars compare only when both sides changed something; otherwise the two counts say it in one line.
   function paintWho(w) {
     var a = w.agents, y = w.you, max = Math.max(a, y, 1);
-    var row = function (label, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div><b class="num">' + n + "</b></div>"; };
-    $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " applied and waiting for Keep or Revert, " + w.undone + " reverted.</p>";
+    var count = function (who, n) { return '<b class="num" data-who="' + who + '">' + n + "</b>"; };
+    var row = function (label, who, n, color) { return '<div class="s-4552b74"><span>' + label + '</span><div class="bar" aria-hidden="true"><span class="bar-fill"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></span></div>' + count(who, n) + "</div>"; };
+    var counts = a && y ? row("Agents", "agents", a, "var(--agent)") + row("You", "you", y, "var(--ink)") : "<p>You " + count("you", y) + " · Agents " + count("agents", a) + "</p>";
+    var review = w.kept || w.waiting || w.undone ? '<p class="meta u-mt-12">Agent changes: ' + w.kept + " kept, " + w.waiting + " waiting, " + w.undone + " reverted</p>" : "";
+    $("who").innerHTML = counts + review;
     firstPaint($("who"));
   }
 
@@ -162,7 +166,7 @@
     pivotRows = pivot(r.d.rows, r.dim, r.paths); pivotDim = r.dim;
     $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[r.dim], r.dim);
     var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);
-    $("sub").textContent = "Group open work any way you like. Every number comes from the same " + total + " open task" + (total === 1 ? "" : "s") + ".";
+    $("sub").textContent = "From " + total + " open task" + (total === 1 ? "" : "s");
   }
   document.addEventListener("change", function (e) {
     if (e.target.id === "g1") { pivotAll = false; pivotPage.load(); }

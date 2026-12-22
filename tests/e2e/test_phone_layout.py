@@ -261,7 +261,7 @@ VISIBLE_HEADERS = """() => [...document.querySelectorAll('#main thead')]
 STACKED_TABLES = [
     ("/sources", "#list", "State"),
     ("/insights", "#pivot", "Overdue"),
-    ("/map", "#view", "waits on"),
+    ("/map", "#view", "Waits on"),
 ]
 
 

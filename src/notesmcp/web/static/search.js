@@ -68,7 +68,7 @@
     if (d.records.length) chips.push(["records", "Records", d.records_total]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
     $("sub").textContent = everything + (d.next_cursor ? "+" : "") + " result" + (everything === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state.replace("_", " "); }).join(", ") + ", so results may be incomplete" : "");
-    var head = '<div class="s-a38e67e"><div class="tabs s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
+    var head = '<div class="s-a38e67e"><div class="tabs ink s-1169661" role="tablist" aria-label="Search in">' + chips.map(function (ch) {
       return '<button type="button" class="tab" role="tab" data-search-in="' + ch[0] + '" aria-selected="' + (searchIn === ch[0]) + '">' + ch[1] + '<span class="count">' + ch[2] + "</span></button>";
     }).join("") + '</div><label class="meta s-5b2be1d">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="updated"' + (searchSort === "updated" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div class="s-a2f6666" data-search-sources>' + freshness(d.searched_sources) + "</div>";
     // The server sorts (every page in the same order), so the list here is shown as it came.
@@ -80,7 +80,8 @@
       body += '<div class="search-plain">' + shown.map(hitRow).join("") + "</div>";
     } else if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel s-5ebb1a6"><div class="meta">Top result</div><div class="s-8a84800"><div><span class="s-3aab4a2">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title s-448b698" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta s-96ad609">' + [NM.srcTag(top.source), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
+      // The best match is a row like the others under a caption, not a headline; Enter still opens it.
+      body += '<div class="top-hit"><div class="meta">Top result</div>' + hitRow(top) + "</div>";
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       // The item pages step through the results as listed here; records have their own pages and stay out.
       NM.listContext.remember([top].concat(t, n).map(function (i) { return i.id; }));
@@ -104,6 +105,7 @@
     if (found.hidden_matches) none += ' <p class="meta u-mt-8">' + hiddenLine(found.hidden_matches) + "</p>";
     if (NM.quickAdd.offers(found.query)) none += '<p class="u-mt-8"><button type="button" class="btn" data-create-from-search>Create task “' + NM.esc(found.query.trim()) + "”</button></p>";
     host.innerHTML = head + (body || '<div class="panel"><div class="empty s-6be0d8b">' + none + "</div></div>");
+    NM.ink.sync(host);
   }
   /* Search hides what every list hides; an empty answer still says such matches exist (the server stops at 100). */
   function hiddenLine(n) {

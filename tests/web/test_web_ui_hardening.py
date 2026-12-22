@@ -129,10 +129,14 @@ def test_graph_page_controls_wrap_on_narrow_screens() -> None:
     assert '<div style="display:flex;gap:8px">' not in page
 
 
-def test_agents_forbidden_state_replaces_the_loading_subtitle() -> None:
+def test_agents_forbidden_state_says_so_in_its_empty_state() -> None:
+    """No subtitle on Agents; the forbidden state is one empty state naming the admin key."""
     misc = _text(STATIC / "agents.js")
     forbidden = misc[misc.index("e.status !== 403") :]
-    assert '$("sub").textContent = "Managing agents needs an admin key."' in forbidden
+    assert "This page needs an admin key." in forbidden
+    assert '$("sub")' not in misc
+    page = _text(STATIC.parent / "templates" / "agentspage.html")
+    assert "page_head(view_title, sub=none)" in page
 
 
 def test_welcome_grid_cannot_be_wider_than_the_screen() -> None:

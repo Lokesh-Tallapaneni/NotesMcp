@@ -134,6 +134,12 @@
     return inner ? (inner.getAttribute("data-key") || inner.getAttribute("data-id") || inner.getAttribute("data-accept") || inner.getAttribute("data-done") || inner.getAttribute("data-restore")) : null;
   }
   NM.reconcile = function (host, html) {
+    // A newer answer replaces a list still fading to its empty state at once.
+    if (host.__emptyTimer) {
+      clearTimeout(host.__emptyTimer);
+      host.__emptyTimer = null;
+      Array.prototype.slice.call(host.children).forEach(function (n) { if (n.classList.contains("row-out")) host.removeChild(n); });
+    }
     var tpl = document.createElement("template");
     tpl.innerHTML = html;
     var fresh = Array.prototype.slice.call(tpl.content.children);
@@ -146,6 +152,19 @@
     var freshKeys = {};
     fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
     var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
+    // The last rows leaving (Complete on the only task left) fade out like any other before the empty state comes in.
+    var keyed = Object.keys(byKey).length;
+    if (!animate && keyed && keyed <= NM.ROW_ANIM_MAX && !fresh.some(function (n) { return rowKey(n); }) && !NM.reduceMotion()) {
+      current.forEach(function (n) {
+        if (!rowKey(n)) return;
+        n.removeAttribute("data-id");
+        n.removeAttribute("data-key");
+        n.setAttribute("aria-hidden", "true");
+        n.classList.add("row-out");
+      });
+      host.__emptyTimer = setTimeout(function () { host.__emptyTimer = null; host.innerHTML = html; }, NM.ROW_EXIT_MS);
+      return;
+    }
     if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
     var leavingRow = function (n) { var k = rowKey(n); return !!k && !freshKeys[k] && current.indexOf(n) !== -1; };

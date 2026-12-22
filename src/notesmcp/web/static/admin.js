@@ -66,8 +66,11 @@
     // The filter matches the whole path ("Data › API"), ignoring case; matches drop their indent and say where they sit.
     var query = state.projFilter.trim().toLowerCase(), filtering = !!query;
     if (filtering) rows = rows.filter(function (p) { return entryOf[p.id].path.toLowerCase().indexOf(query) >= 0; });
-    var pick = $("create") && $("create").elements.parent;
-    if (pick && document.activeElement !== pick) { var keep = pick.value; pick.innerHTML = '<option value="">Top level</option>' + NM.projectOptions(active, keep); }
+    // The header form (wide screens) and the + sheet (phones) offer the same parents.
+    ["create", "create-sheet"].forEach(function (id) {
+      var pick = $(id) && $(id).elements.parent;
+      if (pick && document.activeElement !== pick) { var keep = pick.value; pick.innerHTML = '<option value="">Top level</option>' + NM.projectOptions(active, keep); }
+    });
     // Per-project open-task figures come from the server, so they count every open task.
     var NONE = { open: 0, overdue: 0, waiting: 0, dated: 0, next_due: null, source: "local" };
     rows.forEach(function (p) { p.source = (open.projects[p.id] || NONE).source; });
@@ -77,8 +80,8 @@
     // Grouping by source means something only with two or more connected sources.
     if ($("proj-group")) $("proj-group").hidden = !NM.sourceNames || NM.sourceNames.length < 2;
     document.querySelectorAll("#proj-group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.projGroup)); });
-    if (!rows.length) return emptyMsg(filtering ? 'No projects match "' + state.projFilter.trim() + '".' : state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
-    host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
+    if (!rows.length) return emptyMsg(filtering ? 'No projects match "' + NM.esc(state.projFilter.trim()) + '"' : state.showArchived ? '<b class="empty-title">Nothing archived</b>' : '<b class="empty-title">No projects yet</b><p class="meta"><span class="phone-hide">Create one above</span><span class="phone-only">Create one with +</span></p>');
+    host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th title="Worked out from overdue and blocked work">Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
       rows.map(function (p) {
         var c = counts[p.id] || { open_all: 0, done: 0, total: 0 };
         var f = open.projects[p.id] || NONE, overdue = f.overdue, waiting = f.waiting, next = f.next_due;
@@ -92,7 +95,7 @@
         var name = state.editing === p.id
           ? '<form data-rename="' + NM.esc(p.id) + '" class="s-49cd092"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
           : state.moving === p.id ? moveForm(p, active)
-          : '<div class="title u-weight-500 proj-title">' + (p.archived ? "" : starButton(p, !!starred[p.id])) + '<a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source) ? NM.srcTag(p.source) + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
+          : '<div class="title u-weight-500 proj-title">' + (p.archived ? "" : starButton(p, !!starred[p.id])) + '<a class="link link-quiet" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source) ? NM.srcTag(p.source) + " · " : "") + where + (p.archived ? "archived · its tasks and notes are hidden until you restore it" : c.total + (c.total === 1 ? " item" : " items") + (figures ? '<span class="proj-figures"> · ' + figures + "</span>" : "")) + "</div>";
         // Archiving asks once, naming the project and its open work; archived rows offer Restore.
         var actions = p.archived ? '<button class="btn" data-restore-project="' + NM.esc(p.id) + '">Restore</button>' : state.confirm === "archive:" + p.id
           ? '<span class="meta s-db2f629">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + NM.esc(p.id) + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
@@ -100,8 +103,12 @@
             '<button type="button" class="btn quiet row-more" data-row-more aria-haspopup="menu" aria-label="Actions for ' + NM.esc(p.name) + '">' + NM.MORE_ICON + "</button>";
         var groupRow = "";
         if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(NM.srcName(p.source)) + "</b></td></tr>"; }
-        // Its items are hidden while archived, so it shows no health, progress or figures.
-        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : '<td><span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + '</span></td><td class="s-c6cca58"><div class="hstack center"><div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? nextDue(next) : '<span class="muted">—</span>') + '';
+        // Its items are hidden while archived, so it shows no health, progress or figures. On track is the
+        // default and an empty bar says nothing, so only a project that needs a look shows health, and a bar
+        // is drawn once something is done.
+        var onTrack = (open.health[p.id] || "on_track") === "on_track";
+        var bar = pct > 0 ? '<div class="bar s-97445a8" role="img" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div>' : "";
+        var cells = p.archived ? '<td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td>' : "<td>" + (onTrack ? "" : '<span class="' + health[2] + ' s-fef0188">' + NM.status(health[0]) + health[1] + "</span>") + '</td><td class="s-c6cca58"><div class="hstack center">' + bar + '<span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? nextDue(next) : '<span class="muted">—</span>') + '';
         return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td>' + cells + '</td><td class="s-4ede699">' + actions + "</td></tr>";
       }).join("") + "</tbody></table>";
   }
@@ -159,7 +166,7 @@
     runTagChange(NM.server.tags.remove(tagId(name)), function () { return "Deleted tag: #" + name + (n ? " from " + itemsLine(n) : ""); });
   }
   function mergeTag(from, into) {
-    runTagChange(NM.server.tags.merge(tagId(from), into.id), function () { return "Merged #" + from + " into #" + into.name; });
+    runTagChange(NM.server.tags.merge(tagId(from), into.name), function () { return "Merged #" + from + " into #" + into.name; });
   }
   function pickMergeTarget(from) {
     NM.paletteChoose({
@@ -208,23 +215,27 @@
     // The server filters by name (q), so every page is searched, not just the loaded one.
     var all = r[0].items, rows = all, q = state.tagFilter.trim();
     var total = r[0].total == null ? all.length : r[0].total;
-    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”." : total + " tags, with labels from synced sources. One task can count under two tags.";
-    var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
+    $("sub").textContent = q ? total + (total === 1 ? " tag matches “" : " tags match “") + q + "”" : total + (total === 1 ? " tag" : " tags");
     // A source chip says something only with two or more connected sources (NM.srcTag decides); otherwise the column goes.
     var fromOf = {};
     rows.forEach(function (t) { fromOf[t.name] = (src[t.name] || []).map(function (x) { return NM.srcTag(x); }).join(" "); });
     var showFrom = rows.some(function (t) { return fromOf[t.name]; });
-    var table = rows.length ? '<table class="grid stack-grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th class="s-c2e49e3">Use</th>' + (showFrom ? "<th>Comes from</th>" : "") + '<th></th></tr></thead><tbody>' + rows.map(function (t) {
+    // A Done column of zeros says nothing, so it is drawn only when some tag has done tasks.
+    var showDone = rows.some(function (t) { return (by[t.name] || {}).done; });
+    var table = rows.length ? '<table class="grid stack-grid tag-grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th>' + (showDone ? '<th class="num">Done</th>' : "") + '<th class="num">Notes</th>' + (showFrom ? "<th>Comes from</th>" : "") + '<th></th></tr></thead><tbody>' + rows.map(function (t) {
       var c = by[t.name] || { open: 0, overdue: 0, done: 0 };
+      var noteCount = notes[t.name] || 0;
+      // The figure columns are hidden on a phone, so the row's meta line says what is open and overdue.
+      var figures = [[c.open, "open"], [c.overdue, "overdue"], [noteCount, noteCount === 1 ? "note" : "notes"]].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + " " + x[1]; }).join(" · ");
       var name = state.editing === t.name
         ? '<form data-tagrename="' + NM.esc(t.name) + '" class="s-49cd092"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-        : '<a class="link" href="/search?q=' + encodeURIComponent("#" + t.name) + '">#' + NM.esc(t.name) + "</a>" + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
+        : '<a class="link link-quiet" href="/search?q=' + encodeURIComponent("#" + t.name) + '">#' + NM.esc(t.name) + "</a>" + (figures ? '<div class="meta tag-figures">' + figures + "</div>" : "") + (function () { var twin = all.filter(function (o) { return similar(o.name, t.name) && o.item_count >= t.item_count; })[0]; return twin && twin.name !== t.name ? '<div><span class="pill s-c515acc">Looks like #' + NM.esc(twin.name) + "</span></div>" : ""; })();
       var used = t.item_count + (t.item_count === 1 ? " item" : " items");
       // One menu per row; its entries click these hidden controls, as on the Inbox.
       var tn = NM.esc(t.name), actions = '<span hidden><button type="button" data-tagedit="' + tn + '"></button><button type="button" data-tagmerge="' + tn + '"></button><button type="button" data-tagdel="' + tn + '"></button></span><button type="button" class="btn quiet row-more tag-more" data-tag-more="' + tn + '" aria-haspopup="menu" aria-label="Actions for #' + tn + ', used by ' + used + '">' + NM.MORE_ICON + "</button>";
       var from = fromOf[t.name];
-      return "<tr><td>" + name + '</td><td class="num">' + NM.cellLabel("Open") + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + NM.cellLabel("Overdue") + c.overdue + '</td><td class="num">' + NM.cellLabel("Done") + c.done + '</td><td class="num">' + NM.cellLabel("Notes") + (notes[t.name] || 0) + '</td><td class="use-col"><div class="bar" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td>' + (showFrom ? "<td>" + (from ? NM.cellLabel("From") + from : "") + "</td>" : "") + '<td class="s-4ede699">' + actions + "</td></tr>";
-    }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match “" + NM.esc(q) + "”." : "No tags yet. Add #tags to items.") + "</div>";
+      return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + "</td>" + (showDone ? '<td class="num">' + c.done + "</td>" : "") + '<td class="num">' + noteCount + "</td>" + (showFrom ? "<td>" + (from ? NM.cellLabel("From") + from : "") + "</td>" : "") + '<td class="s-4ede699">' + actions + "</td></tr>";
+    }).join("") + "</tbody></table>" : q ? '<div class="empty">No tags match “' + NM.esc(q) + "”</div>" : '<div class="empty"><b class="empty-title">No tags yet</b><p class="meta">Add #tags to items</p></div>';
     var tidy = [];
     all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '" aria-label="Merge #' + NM.esc(drop.name) + " into #" + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
     all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row s-4c62985"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '" aria-label="Delete #' + NM.esc(t.name) + '">Delete</button></div>'); });
@@ -271,7 +282,7 @@
     // The template draws the row (both filters and Export); only the action list depends on the data.
     $("act-op").innerHTML = '<option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(opWord(o)) + "</option>"; }).join("");
     $("act-kind").value = state.actKind;
-    $("sub").innerHTML = 'Every change and who made it, newest first. Keep or Revert an agent\'s change on <a class="link" href="/review">Review</a>.';
+    $("sub").textContent = "Every change, newest first";
     if (!shown.length) { host.innerHTML = emptyFeed(); return; }
     var last = null;
     // More than three of the same plain change in a row ("You created" six times) read as one line.
@@ -329,19 +340,22 @@
   function paintSources(r) {
     var d = r[0], rules = r[1], rows = d.items;
     var need = rows.filter(function (s) { return s.is_remote && s.state !== "ok"; });
-    $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
+    $("sub").textContent = "Where your work comes from";
+    // A short code only tells connected sources apart, so it shows only with two or more of them.
+    var codes = rows.filter(function (s) { return s.state !== "not_configured"; }).length > 1;
     var banner = need.length ? '<div class="agent-note s-701bf0f" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + NM.esc(NM.sourcesAttention(need)) + "</div></div>" : "";
     var table = '<table class="grid stack-grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
       var words = NM.sourceState(s), shape = words.shape, state = NM.esc(words.label);
       var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
       var good = s.state === "not_configured" ? "Never" : s.last_sync_age_secs != null ? NM.agoSecs(s.last_sync_age_secs) : s.is_remote ? "Never" : "Live";
-      var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
+      var attempt = s.state === "not_configured" || s.state === "never_synced" ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "—";
       // A source that never synced has no count to report; "0 items (from last sync)" beside "Never" contradicts itself.
       var unsynced = s.is_remote && (s.state === "not_configured" || s.state === "never_synced");
       // The wizard only connects; a source that has a sign-in changes it in its one form in Settings.
       var wizard = "/settings/connect?source=" + encodeURIComponent(s.name), form = NM.sourceSignInUrl(s.name);
       var act = !s.is_remote ? "" : s.state === "not_configured" ? '<a class="btn" href="' + wizard + '">Finish setup</a>' : (s.state === "failing" ? '<a class="btn primary" href="' + form + '">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>') + sourceMenu(s, form);
-      return "<tr><td><div class='src-cell'><span class='src-tag src-badge" + (s.state === "not_configured" ? " src-badge-off" : "") + "'>" + NM.esc(NM.srcCode(s.name)) + "</span><div><div class='u-weight-500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + (unsynced ? "Not synced yet" : s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "")) + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='src-state " + color + "'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
+      var mark = !s.is_remote ? '<span class="nav-glyph" aria-hidden="true">' + NM.navIcon("notes") + "</span>" : codes ? '<span class="src-code" aria-hidden="true">' + NM.esc(NM.srcCode(s.name)) + "</span>" : "";
+      return "<tr><td><div class='src-cell'>" + mark + "<div><div class='u-weight-500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + (unsynced ? "Not synced yet" : s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "")) + "</div></div></div></td><td>" + NM.cellLabel("State") + "<span class='src-state " + color + "'>" + NM.status(shape) + state + "</span></td><td>" + NM.cellLabel("Last good sync") + good + "</td><td>" + NM.cellLabel("Last attempt") + attempt + '</td><td class="s-54c2afb">' + act + "</td></tr>";
     }).join("") + "</tbody></table>";
     var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
     var card = '<section class="panel s-da1bad3" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl class="s-d870e82"><dt class="meta">Sync every</dt><dd class="u-mb-12"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd class="s-1169661"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta u-mt-12">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
@@ -429,7 +443,13 @@
       NM.disconnectSource({ name: a.getAttribute("data-disconnect-ask"), items: Number(a.getAttribute("data-items")) }).then(function (done) { if (done) load(); });
       return;
     }
-    if ((a = t.closest("[data-row-more]"))) { NM.rowMenu(a, "Project actions", [["edit", "Rename"], ["move", "Move"], ["archive-ask", "Archive…"]]); return; }
+    if ((a = t.closest("[data-row-more]"))) {
+      // The star is folded into the menu where the row has no room for it (phones).
+      var star = a.closest("tr").querySelector("[data-star]");
+      var folded = star && !star.offsetParent;
+      NM.rowMenu(a, "Project actions", (folded ? [["star", star.getAttribute("aria-pressed") === "true" ? "Unstar" : "Star"]] : []).concat([["edit", "Rename"], ["move", "Move"], ["archive-ask", "Archive…"]]));
+      return;
+    }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); state.moving = null; state.confirm = null; redrawProjects("form[data-rename] input"); return; }
     if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; redrawProjects("form[data-move-form] select"); return; }
     // The question focuses Keep, the choice that changes nothing.
@@ -467,6 +487,13 @@
       }).catch(fail).then(function () { a.disabled = false; NM.refreshNav(); });
       return;
     }
+    if ((a = t.closest("[data-new-project]"))) {
+      var dlg = $("new-project-dialog");
+      dlg.showModal();
+      dlg.querySelector("input[name=name]").focus();
+      return;
+    }
+    if (t.closest("[data-sheet-cancel]")) { t.closest("dialog").close(); return; }
     if (t.id === "sync-all") {
       t.disabled = true;
       NM.server.sources.sync().then(function (r) {
@@ -507,13 +534,14 @@
   document.addEventListener("submit", function (e) {
     var f = e.target;
     // Other forms (Sign out in the shell) must still submit.
-    if (!(f.id === "create" || f.hasAttribute("data-rename") || f.hasAttribute("data-move-form") || f.hasAttribute("data-tagrename"))) return;
+    if (!(f.id === "create" || f.id === "create-sheet" || f.hasAttribute("data-rename") || f.hasAttribute("data-move-form") || f.hasAttribute("data-tagrename"))) return;
     e.preventDefault();
-    if (f.id === "create") {
+    if (f.id === "create" || f.id === "create-sheet") {
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
       var parent = f.elements.parent && f.elements.parent.value;
-      run(NM.server.projects.create(name, parent || null).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
+      var sheet = f.closest("dialog");
+      run(NM.server.projects.create(name, parent || null).then(function () { f.elements.name.value = ""; if (sheet) sheet.close(); }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
       var renamed = f.elements.name.value.trim();
       if (!renamed) return fail(new Error("Give the project a name."));
@@ -523,8 +551,11 @@
       run(NM.server.projects.update(f.getAttribute("data-move-form"), { parent_id: to.value || null }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
-      runTagChange(NM.server.tags.rename(tagId(from), f.elements.new_name.value.trim()), function (r) {
-        return r.change_id == null ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.name;
+      var fromId = tagId(from);
+      runTagChange(NM.server.tags.rename(fromId, f.elements.new_name.value.trim()), function (r) {
+        if (r.change_id == null) return "Tag names are stored in lowercase, so #" + from + " stays as it is.";
+        // A name another tag already had merges into that tag.
+        return r.id !== fromId ? "Merged #" + from + " into #" + r.name : "Renamed #" + from + " to #" + r.name;
       });
     }
   });

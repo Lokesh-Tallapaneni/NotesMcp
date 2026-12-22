@@ -59,6 +59,6 @@ async def test_projects_filter_and_stars_reach_the_sidebar(seeded: Seeded) -> No
     await seeded.svc.create_project("Gamma")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(seeded))
     assert "Gamma" in out["filtered"] and "Alpha" not in out["filtered"]
-    assert 'No projects match "zzz".' in out["none"]
+    assert 'No projects match "zzz"' in out["none"]
     assert out["star_size"][0] >= 24 and out["star_size"][1] >= 24
     assert out["pressed"] == "true"

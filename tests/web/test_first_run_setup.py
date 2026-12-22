@@ -144,7 +144,7 @@ def test_s02_sign_in_without_a_password_points_at_the_setup_link(
 ) -> None:
     app, _, _token = _app(monkeypatch)
     page = TestClient(app).get("/settings/login")
-    assert 'href="/setup"' in page.text and "No password yet?" in page.text
+    assert 'href="/setup"' in page.text and "Set a password</a>" in page.text
 
 
 def test_s01_the_banner_names_a_settings_tab_that_exists() -> None:

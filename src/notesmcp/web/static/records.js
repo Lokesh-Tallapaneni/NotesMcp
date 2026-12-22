@@ -123,13 +123,13 @@
       var types = projects.reduce(function (n, p) { return n + p.types.length; }, 0);
       sub.textContent = projects.length ? plural(projects.length, "project") + " · " + plural(types, "type") : "";
       // A type belongs to a project: with none there is nothing to pick, so the empty state says where to start.
-      if (!all.length) { actions.innerHTML = ""; empty('No record types yet. A record type belongs to a project, so <a class="link" href="/projects">create a project</a> first.'); return; }
+      if (!all.length) { actions.innerHTML = ""; empty('<b class="empty-title">No record types yet</b><p class="meta">Record types live in a project. <a class="link" href="/projects">Create a project</a> first</p>'); return; }
       var pick = '<select class="field" id="new-type-project" aria-label="Project for a new type">' + NM.projectOptions(all, projects.length ? projects[0].id : "") + "</select>";
       actions.innerHTML = pick + '<a class="btn primary" id="new-type" href="#">New record type</a>';
       var link = function () { $("new-type").setAttribute("href", tableUrl($("new-type-project").value, "_new") + "/schema"); };
       link();
       $("new-type-project").addEventListener("change", link);
-      if (!projects.length) { empty("No record types yet. A record type describes the things you keep, such as companies or jobs, so an agent and you can both read and write them the same way."); return; }
+      if (!projects.length) { empty('<b class="empty-title">No record types yet</b><p class="meta">A record type is a shape for things you track, like companies or jobs</p>'); return; }
       body.innerHTML = projects.map(function (p) {
         return '<div data-project="' + esc(p.id) + '"><h2 class="h2 u-pad-16">' + esc(p.name) + '</h2><table class="grid stack-grid"><thead><tr><th>Type</th><th>What it is</th><th class="num">Records</th><th>Mode</th><th></th></tr></thead><tbody>' +
           p.types.map(function (t) {
@@ -951,7 +951,7 @@
   }
   function historySection() {
     var tab = function (who, label) { return '<button type="button" class="tab" role="tab" data-rec-hist="' + who + '" aria-selected="' + (hist.who === who) + '">' + label + "</button>"; };
-    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
+    return '<div class="u-pad-16" data-section="history"><div class="section-head"><h2 class="h2" id="h-rec-hist">History</h2><div class="tabs ink s-1169661" role="tablist" aria-label="Who">' + tab("all", "All") + tab("people", "People") + tab("agents", "Agents") + '</div></div><div id="rec-hist" aria-labelledby="h-rec-hist"></div><button type="button" class="btn quiet" id="rec-hist-more" hidden>Show older changes</button></div>';
   }
   function subLine(page) {
     var last = hist.items[0], who = last && NM.actorName(last);
@@ -995,6 +995,7 @@
       var fields = $("rec-main"), first = !fields;
       if (first) {
         body.innerHTML = '<div id="rec-main"></div>' + historySection() + '<div class="u-pad-16">' + NM.comments.sectionHtml() + "</div>";
+        NM.ink.sync(body.querySelector('[data-section="history"]'), true);
         fields = $("rec-main");
       }
       fields.innerHTML = out;
@@ -1022,7 +1023,7 @@
   function typeDefOf(page) { return { name: page.type.name, fields: page.type.fields, summary_fields: page.type.summary_fields, shown_fields: page.type.shown_fields }; }
   function archive(flag) {
     var page = rec.page;
-    NM.server.records.archive(recordId, flag).then(function () {
+    NM.server.records.archive(recordId, flag, page.project.id, page.type.name).then(function () {
       NM.toast((flag ? "Archived: " : "Restored: ") + page.title, function () { archive(!flag); });
       showRecord();
     }).catch(function (e) { NM.reportError(e); });

@@ -257,7 +257,7 @@
       return NM.server.records.archiveType(schema.typeId, false).then(function () {
         NM.toast("Restored type: " + human(schema.def.name));
         paint();
-      }).catch(function (err) { NM.toast(err.message || "Could not restore."); });
+      }).catch(function (err) { NM.toast(err.message || "Could not restore"); });
     }
 
     function addOption(input) {

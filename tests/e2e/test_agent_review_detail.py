@@ -114,7 +114,7 @@ def _counts(seeded: Seeded) -> dict[str, Any]:
         page.get_by_role("button", name="Keep 1 change").click()
         page.wait_for_timeout(600)
         page.goto(f"{seeded.base_url}/insights")
-        expect(page.locator("#flow-note")).to_contain_text(" done.")
+        expect(page.locator("#flow-note")).to_contain_text(" done")
         out["note_after_keep"] = page.locator("#flow-note").inner_text()
         browser.close()
     return out
