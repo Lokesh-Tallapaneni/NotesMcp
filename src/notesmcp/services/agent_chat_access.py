@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from notesmcp.agents import chat_routing, messaging
 from notesmcp.core.errors import NotFoundError
 from notesmcp.security.scope import current_actor, has_scope, is_agent
-from notesmcp.services.agent_sessions import STATE_TEXT, waiting_text
+from notesmcp.services.agent_sessions import STATE_TEXT, waiting_texts
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -66,13 +66,8 @@ class Agents:
     @classmethod
     async def load(cls, cache: UnifiedCache) -> Agents:
         managed = await cache.agents.list_managed_agents()
-        waiting = {}
-        now = cache.agents.clock()
-        for row in managed:
-            idle = row.state == "idle"
-            text = await waiting_text(cache, row.key_prefix, now=now) if idle else None
-            if text is not None:
-                waiting[row.key_prefix] = text
+        idle = [row.key_prefix for row in managed if row.state == "idle"]
+        waiting = await waiting_texts(cache, idle, now=cache.agents.clock())
         dead = await messaging.dead_key_prefixes(cache)
         return cls(cache, managed, dead, waiting, await cache.agents.list_agent_cards())
 
@@ -89,30 +84,37 @@ class Agents:
         return self._owner[prefix]
 
     def member(self, prefix: str, name: str) -> MemberView:
+        about = self._cards.get(prefix)
         row = self.managed.get(prefix)
-        if row is None and prefix in self._dead:
-            return MemberView(prefix, name, None, REMOVED, REMOVED_TEXT, None)
-        state = row.state if row is not None else None
+        if row is None:
+            if prefix in self._dead:
+                return MemberView(prefix, name, None, REMOVED, REMOVED_TEXT, None)
+            return MemberView(prefix, name, None, None, None, None, about=about)
+        waiting = self._waiting.get(prefix)  # only idle managed agents wait
         return MemberView(
             prefix=prefix,
-            name=row.name if row is not None else name,
-            agent_id=row.id if row is not None else None,
-            state=state,
-            state_text=self._waiting.get(prefix)
-            or (STATE_TEXT.get(state) if state is not None else None),
-            workdir=row.workdir if row is not None else None,
-            waiting_for=self._waiting.get(prefix),
-            state_since=row.state_since if row is not None else None,
-            resume_at=row.resume_at if row is not None and state == "limited" else None,
-            role=row.role if row is not None else None,
-            about=self._cards.get(prefix),
+            name=row.name,
+            agent_id=row.id,
+            state=row.state,
+            state_text=waiting or STATE_TEXT.get(row.state),
+            workdir=row.workdir,
+            waiting_for=waiting,
+            state_since=row.state_since,
+            resume_at=row.resume_at if row.state == "limited" else None,
+            role=row.role,
+            about=about,
         )
+
+
+def members_title(chat_id: str, members: Sequence[MemberView]) -> str:
+    """What a chat without a name reads as: its members, else its id."""
+    return " and ".join(m.name for m in members) or chat_id
 
 
 def chat_title(chat: StoredChat, members: Sequence[MemberView]) -> str:
     if chat.kind != "pair" and chat.name:
         return chat.name
-    return " and ".join(m.name for m in members) or chat.id
+    return members_title(chat.id, members)
 
 
 async def author(agents: Agents, post: StoredPost, names: dict[str, str]) -> str:
@@ -145,6 +147,7 @@ __all__ = [
     "MemberView",
     "author",
     "chat_title",
+    "members_title",
     "require_sees_chats",
     "sees_agent_chats",
 ]

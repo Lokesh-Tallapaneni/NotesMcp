@@ -284,6 +284,19 @@ class ItemTally:
 
 
 @dataclass(slots=True, frozen=True)
+class ProjectTaskFigures:
+    """One project's task counts over what its page lists, counted in one read."""
+
+    total: int
+    done: int
+    overdue: int
+    waiting: int
+    # Per week end: tasks created at or after it, and done tasks finished at or after it.
+    created_after: tuple[int, ...]
+    done_after: tuple[int, ...]
+
+
+@dataclass(slots=True, frozen=True)
 class IdempotencyRecord:
     """What an earlier create with the same idempotency key made, and the request it carried."""
 

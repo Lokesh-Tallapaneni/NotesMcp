@@ -7,7 +7,7 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from notesmcp.agent_sessions.managed import STOPPED_BY_YOU
 from notesmcp.agents import chat_routing, messaging
@@ -27,6 +27,7 @@ DIRECT_PREFIX: Final = "direct:"
 MAX_GROUP_NAME: Final = 80
 # A conversation named from its first message keeps a title short enough for one row.
 NAME_FROM_MESSAGE: Final = 60
+NEW_CONVERSATION: Final = "New conversation"
 DECLINED_NOTICE: Final = "The person did not send your message to {name}."
 DECLINED_WITH_REASON: Final = "The person did not send your message to {name}: {reason}"
 DECLINE_REASON_MAX: Final = 500
@@ -47,9 +48,17 @@ class StatusView:
 
 async def member_names(cache: UnifiedCache, chat_id: str) -> dict[str, str]:
     """Each agent in the chat, prefix to display name (the prefix when it never registered)."""
-    prefixes = [m.prefix for m in await cache.agents.list_chat_members(chat_id)]
+    return (await member_names_of_chats(cache, [chat_id]))[chat_id]
+
+
+async def member_names_of_chats(
+    cache: UnifiedCache, chat_ids: Sequence[str]
+) -> dict[str, dict[str, str]]:
+    """:func:`member_names` for many chats, in two reads."""
+    members = await cache.agents.list_members_of_chats(chat_ids)
+    prefixes = sorted({p for listed in members.values() for p in listed})
     registered = await cache.agents.list_agent_names(prefixes)
-    return {p: registered.get(p, p) for p in prefixes}
+    return {c: {p: registered.get(p, p) for p in listed} for c, listed in members.items()}
 
 
 async def post_from_owner(
@@ -221,11 +230,24 @@ async def create_group(
     return chat
 
 
+class ChatRef(Protocol):
+    """What naming a conversation needs of a chat: its id and kind."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def kind(self) -> str: ...
+
+
+def is_later_direct(chat: ChatRef) -> bool:
+    """An agent's conversation after its first: its id has a part of its own."""
+    return chat.kind == "direct" and chat.id.count(":") > 1
+
+
 def _named_by_first_message(chat: StoredChat) -> bool:
     """A conversation started without a title (a later direct one, or a group's)."""
-    if chat.kind == "group":
-        return True
-    return chat.kind == "direct" and chat.id.count(":") > 1
+    return chat.kind == "group" or is_later_direct(chat)
 
 
 def name_from_message(body: str) -> str:
@@ -233,7 +255,7 @@ def name_from_message(body: str) -> str:
     line = next((ln for ln in body.splitlines() if ln.strip()), "")
     # An @[Name](person:id) or @Name tag reads as the name alone.
     line = re.sub(r"@\[([^\]]+)\]\([^)]*\)", r"\1", line)
-    line = " ".join(line.split()) or "New conversation"
+    line = " ".join(line.split()) or NEW_CONVERSATION
     return line if len(line) <= NAME_FROM_MESSAGE else line[: NAME_FROM_MESSAGE - 1] + "…"
 
 
@@ -649,6 +671,8 @@ __all__ = [
     "CHAT_MODES",
     "DECLINED_NOTICE",
     "DIRECT_PREFIX",
+    "NEW_CONVERSATION",
+    "ChatRef",
     "StatusView",
     "approve",
     "change_chat",
@@ -656,8 +680,10 @@ __all__ = [
     "decline",
     "edit_and_send",
     "edit_queued",
+    "is_later_direct",
     "mark_read",
     "member_names",
+    "member_names_of_chats",
     "message_status",
     "post_from_owner",
     "remove_queued",

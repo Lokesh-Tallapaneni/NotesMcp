@@ -10,14 +10,16 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from notesmcp.cache._types import (
     SYNCED_ASSIGNEE_SQL,
     ItemTally,
+    ProjectTaskFigures,
     fence_sql,
     instant,
+    search_filters_sql,
     utc_iso,
     visible_items_sql,
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.fence import Fence
-from notesmcp.core.models import SUMMARY_DAY_COLUMNS, SUMMARY_DIMENSIONS
+from notesmcp.core.models import SUMMARY_DAY_COLUMNS, SUMMARY_DIMENSIONS, ItemQuery
 
 if TYPE_CHECKING:
     from notesmcp.cache._protocols import CacheHost
@@ -92,6 +94,47 @@ class AggregatesMixin(CacheHost):
             (*fence_params, utc_iso(overdue_before)),
         ) as cur:
             return [dict(r) async for r in cur]
+
+    async def get_project_task_figures(
+        self, project_id: str, *, overdue_before: datetime, week_ends: Sequence[datetime]
+    ) -> ProjectTaskFigures:
+        """Every count the project page shows, in one read over the tasks its lists show
+        (snoozed tasks count; archived tasks and an archived project's do not). Waiting is open,
+        blocked and not overdue: an overdue task that also waits on a blocker is overdue."""
+        overdue, overdue_params = search_filters_sql(ItemQuery(overdue_before=overdue_before))
+        blocked, _ = search_filters_sql(ItemQuery(blocked=True))
+        sums = [
+            "COUNT(*) AS total",
+            "COALESCE(SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END), 0) AS done",
+            f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 1 ELSE 0 END), 0) AS overdue",
+            f"COALESCE(SUM(CASE WHEN {overdue[0]} THEN 0 "
+            f"WHEN done = 0 AND {blocked[0]} THEN 1 ELSE 0 END), 0) AS waiting",
+        ]
+        params: list[Any] = [*overdue_params, *overdue_params]
+        for n, end in enumerate(week_ends):
+            sums.append(f"COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS c{n}")
+            sums.append(
+                f"COALESCE(SUM(CASE WHEN done = 1 AND done_at >= ? THEN 1 ELSE 0 END), 0) AS d{n}"
+            )
+            params.extend([utc_iso(end), utc_iso(end)])
+        visible, visible_params = visible_items_sql(include_snoozed=True, fence=self._fence)
+        wheres = ["is_placeholder = 0", *visible, "project_id = ?", "is_task = 1"]
+        params.extend([*visible_params, project_id])
+        async with self._db.query(
+            f"SELECT {', '.join(sums)} FROM items WHERE {' AND '.join(wheres)}", params
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:  # an aggregate without GROUP BY always answers one row
+            raise RuntimeError("project task figures returned no row")
+        weeks = range(len(week_ends))
+        return ProjectTaskFigures(
+            total=int(row["total"]),
+            done=int(row["done"]),
+            overdue=int(row["overdue"]),
+            waiting=int(row["waiting"]),
+            created_after=tuple(int(row[f"c{n}"]) for n in weeks),
+            done_after=tuple(int(row[f"d{n}"]) for n in weeks),
+        )
 
     async def count_items(
         self,

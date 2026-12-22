@@ -255,36 +255,46 @@ class AgentChatPostsMixin(AgentChatsMixin):
         async with self._db.query(sql + " ORDER BY o.seq", params) as cur:
             return [_message(r) async for r in cur]
 
-    async def list_open_question_recipients(self, asker: str, *, since: str) -> list[str]:
-        """Who ``asker`` asked something since ``since`` (a new message, not a reply, and not
-        held) and has not written back to it in that chat since (a held or declined answer does
-        not count), first asked first."""
-        async with self._db.query(
-            "SELECT m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
-            "JOIN agent_message_chat c ON c.message_id = m.id "
-            "JOIN agent_message_order o ON o.message_id = m.id "
-            "WHERE m.from_prefix = ? AND m.reply_to IS NULL AND c.held IS NULL "
-            "AND c.notice = 0 AND m.created_at >= ? "
-            "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
-            "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
-            "JOIN agent_message_order o2 ON o2.message_id = m2.id "
-            "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
-            "AND m2.to_prefix = m.from_prefix AND c2.held IS NULL AND o2.seq > o.seq) "
-            "GROUP BY m.to_prefix ORDER BY first",
-            (asker, since),
-        ) as cur:
-            return [str(r["to_prefix"]) async for r in cur]
+    async def list_open_question_recipients(
+        self, askers: Sequence[str], *, since: str
+    ) -> dict[str, list[str]]:
+        """For each of ``askers``, who it asked something since ``since`` (a new message, not a
+        reply, and not held) and has not written back to it in that chat since (a held or
+        declined answer does not count), first asked first; an asker with none is left out."""
+        asked: dict[str, list[str]] = {}
+        for part in chunks(askers):
+            async with self._db.query(
+                "SELECT m.from_prefix, m.to_prefix, MIN(o.seq) AS first FROM agent_messages m "
+                "JOIN agent_message_chat c ON c.message_id = m.id "
+                "JOIN agent_message_order o ON o.message_id = m.id "
+                f"WHERE m.from_prefix IN ({', '.join('?' for _ in part)}) "
+                "AND m.reply_to IS NULL AND c.held IS NULL "
+                "AND c.notice = 0 AND m.created_at >= ? "
+                "AND NOT EXISTS (SELECT 1 FROM agent_messages m2 "
+                "JOIN agent_message_chat c2 ON c2.message_id = m2.id "
+                "JOIN agent_message_order o2 ON o2.message_id = m2.id "
+                "WHERE c2.chat_id = c.chat_id AND m2.from_prefix = m.to_prefix "
+                "AND m2.to_prefix = m.from_prefix AND c2.held IS NULL AND o2.seq > o.seq) "
+                "GROUP BY m.from_prefix, m.to_prefix ORDER BY first",
+                (*part, since),
+            ) as cur:
+                async for r in cur:
+                    asked.setdefault(str(r["from_prefix"]), []).append(str(r["to_prefix"]))
+        return asked
 
-    async def count_held_from(self, prefix: str) -> int:
-        """Messages from ``prefix`` waiting for the owner's approval."""
-        async with self._db.query(
-            "SELECT COUNT(*) AS n FROM agent_message_chat c "
-            "JOIN agent_messages m ON m.id = c.message_id "
-            "WHERE c.held = 'approval' AND m.from_prefix = ?",
-            (prefix,),
-        ) as cur:
-            row = await cur.fetchone()
-        return int(row["n"]) if row is not None else 0
+    async def count_held_from(self, prefixes: Sequence[str]) -> dict[str, int]:
+        """Messages from each of ``prefixes`` waiting for the owner's approval (none: left out)."""
+        held: dict[str, int] = {}
+        for part in chunks(prefixes):
+            async with self._db.query(
+                "SELECT m.from_prefix, COUNT(*) AS n FROM agent_message_chat c "
+                "JOIN agent_messages m ON m.id = c.message_id "
+                f"WHERE c.held = 'approval' AND m.from_prefix IN ({', '.join('?' for _ in part)}) "
+                "GROUP BY m.from_prefix",
+                part,
+            ) as cur:
+                held.update({str(r["from_prefix"]): int(r["n"]) async for r in cur})
+        return held
 
     async def count_held(self) -> int:
         async with self._db.query(

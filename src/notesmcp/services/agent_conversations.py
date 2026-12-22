@@ -14,13 +14,13 @@ from notesmcp.agent_sessions.runtime import RuntimeCapability
 from notesmcp.agents import messaging
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.services.agent_chats import CHAT_MODES, check_members, check_name
+from notesmcp.services.agent_sessions import require_managed_agent
 
 if TYPE_CHECKING:
     from notesmcp.cache import StoredChat, StoredGroup, StoredManagedAgent
     from notesmcp.cache.unified import UnifiedCache
 
 Start = Literal["fresh", "remember"]
-STARTS: Final = ("fresh", "remember")
 MAX_TITLE: Final = 80
 NOTHING_TO_REMEMBER: Final = "{name} has no earlier conversation to remember yet"
 CANNOT_REMEMBER: Final = "{runtime} cannot carry an earlier conversation into a new one"
@@ -50,7 +50,7 @@ async def get_chat_group(cache: UnifiedCache, chat_id: str) -> GroupView:
     group_id = await cache.agents.get_chat_group(chat_id)
     if group_id is None:
         raise NotFoundError(f"conversation {chat_id} is not in a group")
-    return _view(await _group(cache, group_id))
+    return _view(await require_group(cache, group_id))
 
 
 async def list_groups(cache: UnifiedCache, *, archived: bool = False) -> list[GroupView]:
@@ -90,14 +90,8 @@ def _start(start: str) -> Start:
     raise ValidationError(field="start", reason="start is fresh or remember")
 
 
-async def _managed(cache: UnifiedCache, agent_id: str) -> StoredManagedAgent:
-    row = await cache.agents.get_managed_agent(agent_id)
-    if row is None:
-        raise NotFoundError(f"managed agent not found: {agent_id}")
-    return row
-
-
-async def _group(cache: UnifiedCache, group_id: str) -> StoredGroup:
+async def require_group(cache: UnifiedCache, group_id: str) -> StoredGroup:
+    """The agent group with this id; ``NotFoundError`` when there is none."""
     group = await cache.agents.get_agent_group(group_id)
     if group is None:
         raise NotFoundError(f"agent group not found: {group_id}")
@@ -124,19 +118,24 @@ async def start_agent_conversation(
     publish_event: messaging.EventPublisher | None = None,
 ) -> NewConversation:
     """A new conversation between the person and one agent."""
-    row = await _managed(cache, agent_id)
+    row = await require_managed_agent(cache, agent_id)
     how = _start(start)
     cleaned = _title(title)
-    if how == "remember" and not can_remember(row):
-        runtime = runtime_registry.label(row.runtime)
-        raise ValidationError(field="start", reason=CANNOT_REMEMBER.format(runtime=runtime))
-    if how == "remember" and await cache.agents.get_latest_chat_session(row.id) is None:
-        raise ValidationError(field="start", reason=NOTHING_TO_REMEMBER.format(name=row.name))
+    latest = None
+    if how == "remember":
+        if not can_remember(row):
+            runtime = runtime_registry.label(row.runtime)
+            raise ValidationError(field="start", reason=CANNOT_REMEMBER.format(runtime=runtime))
+        latest = await cache.agents.get_latest_chat_session(row.id)
+        if latest is None:
+            raise ValidationError(field="start", reason=NOTHING_TO_REMEMBER.format(name=row.name))
     now = cache.agents.clock().isoformat()
     async with cache.transaction():
         chat = await cache.agents.create_direct_conversation(row.key_prefix, title=cleaned, now=now)
-        if how == "remember":
-            await _remember(cache, row, chat.id, now)
+        if latest is not None:
+            await cache.agents.save_chat_session(
+                row.id, chat.id, latest.session_ref, now=now, fork=True
+            )
         await messaging.announce_chat(cache, publish_event, chat_id=chat.id, change="created")
     return NewConversation(chat=chat, fresh=())
 
@@ -150,7 +149,7 @@ async def start_group_conversation(
     publish_event: messaging.EventPublisher | None = None,
 ) -> NewConversation:
     """A new conversation of the group; remembering copies each member's latest session."""
-    group = await _group(cache, group_id)
+    group = await require_group(cache, group_id)
     if group.archived_at is not None:
         raise ValidationError(field="group", reason="restore the group to start a conversation")
     how = _start(start)
@@ -185,7 +184,7 @@ async def change_group(
     if mode is not None and mode not in CHAT_MODES:
         raise ValidationError(field="mode", reason="mode is approve or auto")
     async with cache.transaction():
-        await _group(cache, group_id)
+        await require_group(cache, group_id)
         checked = await check_members(cache, members) if members is not None else None
         now = cache.agents.clock().isoformat()
         group = await cache.agents.update_agent_group(

@@ -29,6 +29,14 @@ from notesmcp.cache._protocols import writes
 from notesmcp.cache._types import chunks
 from notesmcp.core.ulid import new_ulid
 
+# Rows for the person (the loopback prefix, bound first, or a person key) after their read mark.
+_UNREAD_FOR_PERSON = (
+    "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
+    "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
+    "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
+    "AND revoked_at IS NULL))"
+)
+
 
 class AgentChatsMixin(AgentMessagesMixin):
     """Chat rows in and out; routing and approval rules live in ``services.agent_chats``."""
@@ -90,14 +98,13 @@ class AgentChatsMixin(AgentMessagesMixin):
         *,
         before: tuple[str, str] | None,
         limit: int,
-        include_archived: bool,
+        archived: bool,
     ) -> list[StoredChat]:
-        """Chats by latest activity, newest first, after the ``(last_activity_at, id)`` cursor
-        ``before``."""
+        """The open chats (or the archived ones) by latest activity, newest first, after the
+        ``(last_activity_at, id)`` cursor ``before``."""
         sql = [f"SELECT {_CHAT_COLUMNS} FROM agent_chats WHERE TRUE"]
         params: list[object] = []
-        if not include_archived:
-            sql.append("AND archived_at IS NULL")
+        sql.append("AND archived_at IS NOT NULL" if archived else "AND archived_at IS NULL")
         if before is not None:
             sql.append("AND (last_activity_at < ? OR (last_activity_at = ? AND id < ?))")
             params.extend([before[0], before[0], before[1]])
@@ -113,14 +120,32 @@ class AgentChatsMixin(AgentMessagesMixin):
         Held rows are the Waiting for you queue, not unread messages.
         """
         async with self._db.query(
-            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} "
-            "LEFT JOIN agent_chat_seen s ON s.chat_id = c.chat_id "
-            "WHERE c.held IS NULL AND o.seq > COALESCE(s.seen_seq, 0) AND (m.to_prefix = ? "
-            "OR m.to_prefix IN (SELECT prefix FROM api_keys WHERE kind = 'person' "
-            "AND revoked_at IS NULL)) ORDER BY o.seq ASC",
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} {_UNREAD_FOR_PERSON} ORDER BY o.seq ASC",
             (loopback,),
         ) as cur:
             return {row.chat_id: row async for row in (_message(r) async for r in cur)}
+
+    async def get_newest_unread(self, chat_id: str, loopback: str) -> StoredChatMessage | None:
+        """:meth:`get_newest_unread_by_chat` for one chat, without reading the others."""
+        async with self._db.query(
+            f"SELECT {_ROW_COLUMNS} {_ROW_FROM} {_UNREAD_FOR_PERSON} AND c.chat_id = ? "
+            "ORDER BY o.seq DESC LIMIT 1",
+            (loopback, chat_id),
+        ) as cur:
+            row = await cur.fetchone()
+        return _message(row) if row is not None else None
+
+    async def get_chats(self, chat_ids: Sequence[str]) -> dict[str, StoredChat]:
+        """The chats among ``chat_ids`` that exist, by id, in one read per chunk."""
+        found: dict[str, StoredChat] = {}
+        for part in chunks(chat_ids):
+            async with self._db.query(
+                f"SELECT {_CHAT_COLUMNS} FROM agent_chats "
+                f"WHERE id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                found.update({chat.id: chat async for chat in (_chat(r) async for r in cur)})
+        return found
 
     @writes
     async def mark_chat_seen(self, chat_id: str) -> None:
@@ -132,13 +157,6 @@ class AgentChatsMixin(AgentMessagesMixin):
             "ON CONFLICT (chat_id) DO UPDATE SET seen_seq = excluded.seen_seq",
             (chat_id, chat_id),
         )
-
-    async def count_archived_chats(self) -> int:
-        async with self._db.query(
-            "SELECT COUNT(*) AS n FROM agent_chats WHERE archived_at IS NOT NULL"
-        ) as cur:
-            row = await cur.fetchone()
-        return int(row["n"]) if row is not None else 0
 
     @writes
     async def update_chat(self, chat_id: str, /, **fields: object) -> None:

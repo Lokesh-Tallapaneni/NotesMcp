@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import pytest
 
 from notesmcp.agents import messaging
 from notesmcp.agents.wake_registry import WakeRegistry
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.services import agent_chat_views
+from notesmcp.services import agent_chat_search, agent_chat_views
+from notesmcp.services.agent_chat_access import Agents
 from tests.databases import make_cache
 
 LOCAL = messaging.LOOPBACK_PREFIX
+T = TypeVar("T")
 
 
 @pytest.fixture
@@ -44,7 +46,8 @@ async def _chats(cache: UnifiedCache, count: int, start: int = 0) -> None:
         )  # fmt: skip
 
 
-async def _queries(cache: UnifiedCache) -> tuple[int, agent_chat_views.ChatList]:
+async def _counted(cache: UnifiedCache, read: Callable[[], Awaitable[T]]) -> tuple[int, T]:
+    """How many queries ``read`` runs, and what it answers."""
     real = cache._db.query
     count = 0
 
@@ -55,10 +58,14 @@ async def _queries(cache: UnifiedCache) -> tuple[int, agent_chat_views.ChatList]
 
     cache._db.query = counting  # type: ignore[method-assign]
     try:
-        found = await agent_chat_views.list_chats(cache)
+        found = await read()
     finally:
         cache._db.query = real  # type: ignore[method-assign]
     return count, found
+
+
+async def _queries(cache: UnifiedCache) -> tuple[int, agent_chat_views.ChatList]:
+    return await _counted(cache, lambda: agent_chat_views.list_chats(cache))
 
 
 async def test_the_query_count_does_not_grow_with_the_chats(cache: UnifiedCache) -> None:
@@ -78,9 +85,48 @@ async def test_chats_with_the_same_activity_time_page_without_loss(cache: Unifie
     seen: list[str] = []
     before = None
     while True:
-        [*page] = await cache.agents.list_chats(before=before, limit=1, include_archived=False)
+        [*page] = await cache.agents.list_chats(before=before, limit=1, archived=False)
         if not page:
             break
         seen.append(page[0].id)
         before = (page[0].last_activity_at, page[0].id)
     assert len(seen) == len(set(seen)) == 3
+
+
+async def _idle_askers(cache: UnifiedCache, count: int, start: int = 0) -> None:
+    """Idle managed agents that each asked a helper something it has not answered."""
+    wake = WakeRegistry()
+    await messaging.register(cache, prefix="helper", display_name="Helper")
+    for n in range(start, start + count):
+        prefix = f"asker{n}"
+        await messaging.register(cache, prefix=prefix, display_name=f"Asker {n}")
+        agent = await cache.agents.add_managed_agent(
+            agent_id=f"ag{n}", name=f"Asker {n}", runtime="claude", workdir=".",
+            permission_mode="read-only", key_prefix=prefix, settings={},
+        )  # fmt: skip
+        await cache.agents.update_managed_agent(agent.id, state="idle")
+        await messaging.send_post(
+            cache, wake, from_prefix=prefix, to_prefixes=["helper"], body=f"question {n}"
+        )
+
+
+async def test_loading_the_agents_reads_the_same_for_more_idle_agents(
+    cache: UnifiedCache,
+) -> None:
+    await _idle_askers(cache, 2)
+    few, before = await _counted(cache, lambda: Agents.load(cache))
+    await _idle_askers(cache, 4, start=2)
+    many, after = await _counted(cache, lambda: Agents.load(cache))
+    assert len(after.managed) == len(before.managed) + 4
+    assert after.member("asker5", "Asker 5").waiting_for == "Waiting for Helper"
+    assert many == few
+
+
+async def test_search_reads_the_same_for_more_chats(cache: UnifiedCache) -> None:
+    await _chats(cache, 2)
+    few, before = await _counted(cache, lambda: agent_chat_search.search_posts(cache, "hello"))
+    await _chats(cache, 6, start=2)
+    many, after = await _counted(cache, lambda: agent_chat_search.search_posts(cache, "hello"))
+    assert len(after) == len(before) + 6
+    assert {h.chat_title for h in after} >= {"Agent 7 · First conversation"}
+    assert many == few

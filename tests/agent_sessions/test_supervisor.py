@@ -175,7 +175,7 @@ async def test_an_agent_starting_up_does_not_put_its_empty_chat_above_newer_ones
     direct = await until(lambda: env.cache.agents.get_latest_direct_conversation("nmcp_planner"))
     # The chat the worker makes on start is as old as the agent, not as late as its start.
     assert direct.last_activity_at == made.created_at
-    chats = await env.cache.agents.list_chats(before=None, limit=10, include_archived=False)
+    chats = await env.cache.agents.list_chats(before=None, limit=10, archived=False)
     assert [c.id for c in chats] == [group.id, direct.id]
 
 

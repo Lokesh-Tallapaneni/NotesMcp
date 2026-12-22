@@ -134,13 +134,11 @@ def runtimes_status() -> list[RuntimeStatus]:
 
 
 async def _names(agg: AggregatorService, prefixes: set[str]) -> dict[str, str]:
-    names: dict[str, str] = {}
-    for prefix in prefixes:
-        if prefix == messaging.LOOPBACK_PREFIX:
-            names[prefix] = "You"
-            continue
-        agent = await agg.cache.agents.get_agent(prefix)
-        names[prefix] = str(agent["display_name"]) if agent else prefix
+    keyed = [p for p in prefixes if p != messaging.LOOPBACK_PREFIX]
+    found = await agg.cache.agents.list_agent_names(keyed)
+    names = {p: found.get(p, p) for p in keyed}
+    if messaging.LOOPBACK_PREFIX in prefixes:
+        names[messaging.LOOPBACK_PREFIX] = "You"
     return names
 
 
@@ -149,16 +147,16 @@ def _int_setting(settings: dict[str, Any], name: str) -> int | None:
     return int(value) if isinstance(value, int | float) else None
 
 
-async def _paused_pairs(agg: AggregatorService, prefix: str) -> list[tuple[str, str]]:
-    """``(pair, peer)`` for each paused pair chat of ``prefix``; the pair reads ``a|b``."""
-    paused = []
-    for chat in await agg.cache.agents.list_paused_chats():
-        if chat.kind != "pair":
-            continue
-        sides = sorted(m.prefix for m in await agg.cache.agents.list_chat_members(chat.id))
-        if prefix in sides:
+async def _paused_pairs(agg: AggregatorService) -> dict[str, list[tuple[str, str]]]:
+    """``(pair, peer)`` for each paused pair chat, by member prefix; the pair reads ``a|b``."""
+    chats = [c for c in await agg.cache.agents.list_paused_chats() if c.kind == "pair"]
+    members = await agg.cache.agents.list_members_of_chats([c.id for c in chats])
+    paused: dict[str, list[tuple[str, str]]] = {}
+    for chat in chats:
+        sides = sorted(members[chat.id])
+        for prefix in sides:
             peer = next((s for s in sides if s != prefix), prefix)
-            paused.append(("|".join(sides), peer))
+            paused.setdefault(prefix, []).append(("|".join(sides), peer))
     return paused
 
 
@@ -167,11 +165,43 @@ def _asks_before_commands(runtime: str) -> bool:
     return spec is None or spec.asks_before_commands
 
 
-async def _view(
-    agg: AggregatorService, row: StoredManagedAgent, sup: Supervisor | None, *, local: bool
+async def _views(
+    agg: AggregatorService,
+    rows: Sequence[StoredManagedAgent],
+    sup: Supervisor | None,
+    *,
+    local: bool,
+) -> list[AgentView]:
+    """Every row's view from a fixed number of reads, however many agents there are."""
+    paused = await _paused_pairs(agg)
+    names = await _names(agg, {peer for r in rows for _, peer in paused.get(r.key_prefix, ())})
+    idle = [r.key_prefix for r in rows if r.state == "idle"]
+    waiting = await waiting_texts(agg.cache, idle, now=agg.clock())
+    started = await _working_since(agg, rows)
+    return [
+        _view(
+            r,
+            sup,
+            local=local,
+            paused=paused.get(r.key_prefix, []),
+            names=names,
+            waiting=waiting,
+            started=started,
+        )
+        for r in rows
+    ]
+
+
+def _view(
+    row: StoredManagedAgent,
+    sup: Supervisor | None,
+    *,
+    local: bool,
+    paused: list[tuple[str, str]],
+    names: dict[str, str],
+    waiting: dict[str, str],
+    started: dict[str, str],
 ) -> AgentView:
-    paused = await _paused_pairs(agg, row.key_prefix)
-    names = await _names(agg, {peer for _, peer in paused})
     model = row.settings.get("model")
     models = sup.models_of(row.id) if sup is not None else None
     return AgentView(
@@ -188,12 +218,12 @@ async def _view(
         key_prefix=row.key_prefix,
         enabled=row.enabled,
         state=row.state,
-        state_text=await _state_text(agg, row),
+        state_text=waiting.get(row.key_prefix) or STATE_TEXT.get(row.state, row.state),
         last_error=row.last_error,
         paused=tuple(PausedThread(pair, peer, names[peer]) for pair, peer in paused),
         attach_command=sup.attach_command(row.id) if sup is not None and local else None,
         created_at=row.created_at,
-        working_since=await _working_since(agg, row),
+        working_since=started.get(row.id) if row.state == "working" else None,
         state_since=row.state_since,
         resume_at=row.resume_at if row.state == "limited" else None,
         models=models or (),
@@ -203,41 +233,54 @@ async def _view(
     )
 
 
-async def waiting_text(cache: UnifiedCache, prefix: str, *, now: datetime) -> str | None:
-    """What an idle agent waits for: the person's approval of its messages, else the agents it
-    asked something in the last ANSWER_WINDOW that have not written back; None for nothing."""
-    held = await cache.agents.count_held_from(prefix)
+def _waiting_for(held: int, agents: Sequence[str], names: dict[str, str]) -> str | None:
     if held:
         return f"Waiting for approval of {held} message{'s' if held != 1 else ''}"
-    since = now - ANSWER_WINDOW
-    asked = await cache.agents.list_open_question_recipients(prefix, since=since.isoformat())
-    owners = await chat_routing.owners_among(cache, asked)
-    agents = [p for p in asked if p not in owners]
     if not agents:
         return None
-    names = await cache.agents.list_agent_names(agents)
     named = [names.get(p, p) for p in agents]
     if len(named) > 2:
         return f"Waiting for {named[0]} and {len(named) - 1} others"
     return "Waiting for " + " and ".join(named)
 
 
-async def _state_text(agg: AggregatorService, row: StoredManagedAgent) -> str:
-    if row.state != "idle":
-        return STATE_TEXT.get(row.state, row.state)
-    waiting = await waiting_text(agg.cache, row.key_prefix, now=agg.clock())
-    return waiting or STATE_TEXT.get(row.state, row.state)
+async def waiting_texts(
+    cache: UnifiedCache, prefixes: Sequence[str], *, now: datetime
+) -> dict[str, str]:
+    """What each idle agent among ``prefixes`` waits for: the person's approval of its messages,
+    else the agents it asked something in the last ANSWER_WINDOW that have not written back.
+    Agents waiting for nothing are left out; a fixed number of reads however many agents."""
+    held = await cache.agents.count_held_from(prefixes)
+    asked = await cache.agents.list_open_question_recipients(
+        [p for p in prefixes if not held.get(p)], since=(now - ANSWER_WINDOW).isoformat()
+    )
+    owners = await chat_routing.owners_among(cache, list({p for r in asked.values() for p in r}))
+    agents = {a: [p for p in r if p not in owners] for a, r in asked.items()}
+    names = await cache.agents.list_agent_names(list({p for r in agents.values() for p in r}))
+    texts = {p: _waiting_for(held.get(p, 0), agents.get(p, []), names) for p in prefixes}
+    return {p: t for p, t in texts.items() if t is not None}
 
 
-async def _working_since(agg: AggregatorService, row: StoredManagedAgent) -> str | None:
-    if row.state != "working":
-        return None
-    turns = await agg.cache.agents.list_working_agent_turns()
-    return next((t.started_at for t in turns if t.agent_id == row.id), None)
+async def waiting_text(cache: UnifiedCache, prefix: str, *, now: datetime) -> str | None:
+    """What one idle agent waits for (see :func:`waiting_texts`); None for nothing."""
+    return (await waiting_texts(cache, [prefix], now=now)).get(prefix)
 
 
-async def _row(agg: AggregatorService, agent_id: str) -> StoredManagedAgent:
-    row = await agg.cache.agents.get_managed_agent(agent_id)
+async def _working_since(
+    agg: AggregatorService, rows: Sequence[StoredManagedAgent]
+) -> dict[str, str]:
+    """When each working agent's earliest running turn began, by agent id."""
+    if not any(r.state == "working" for r in rows):
+        return {}
+    started: dict[str, str] = {}
+    for turn in await agg.cache.agents.list_working_agent_turns():
+        started.setdefault(turn.agent_id, turn.started_at)
+    return started
+
+
+async def require_managed_agent(cache: UnifiedCache, agent_id: str) -> StoredManagedAgent:
+    """The managed agent with this id; ``NotFoundError`` when there is none."""
+    row = await cache.agents.get_managed_agent(agent_id)
     if row is None:
         raise NotFoundError(f"managed agent not found: {agent_id}")
     return row
@@ -246,9 +289,7 @@ async def _row(agg: AggregatorService, agent_id: str) -> StoredManagedAgent:
 async def list_agents(
     agg: AggregatorService, sup: Supervisor | None, *, local: bool
 ) -> list[AgentView]:
-    return [
-        await _view(agg, r, sup, local=local) for r in await agg.cache.agents.list_managed_agents()
-    ]
+    return await _views(agg, await agg.cache.agents.list_managed_agents(), sup, local=local)
 
 
 async def recent_workdirs(agg: AggregatorService, *, limit: int = 5) -> list[str]:
@@ -262,7 +303,8 @@ async def recent_workdirs(agg: AggregatorService, *, limit: int = 5) -> list[str
 async def get_agent(
     agg: AggregatorService, sup: Supervisor | None, agent_id: str, *, local: bool
 ) -> AgentView:
-    return await _view(agg, await _row(agg, agent_id), sup, local=local)
+    row = await require_managed_agent(agg.cache, agent_id)
+    return (await _views(agg, [row], sup, local=local))[0]
 
 
 def _checked_role(role: str) -> str:
@@ -417,7 +459,7 @@ async def update_agent(
     session (another provider cannot resume this one) and drops the old provider's model; each
     chat's first turn after it carries a handoff memo of the chat's recent history.
     """
-    row = await _row(agg, agent_id)
+    row = await require_managed_agent(agg.cache, agent_id)
     fields: dict[str, Any] = {}
     if name is not None:
         fields["name"] = _checked_name(name)
@@ -465,7 +507,7 @@ async def update_agent(
         # Read the settings again inside the write: a restart can wait a while, and a change
         # saved meanwhile (a role, say) must not be replaced by the snapshot taken before it.
         async with agg.cache.transaction():
-            current = await _row(agg, agent_id)
+            current = await require_managed_agent(agg.cache, agent_id)
             update = {k: v for k, v in fields.items() if k != "settings"}
             settings = changed(current.settings)
             if settings != current.settings:
@@ -508,7 +550,7 @@ def _needs_restart(row: StoredManagedAgent, fields: dict[str, Any]) -> bool:
 
 async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> None:
     """Stop it, revoke its key and forget it; messages sent to it stay unread."""
-    row = await _row(agg, agent_id)
+    row = await require_managed_agent(agg.cache, agent_id)
     if sup is not None:
         await sup.stop_agent(agent_id)
     # One block: a failure part way leaves the agent whole, so trying again works.
@@ -526,26 +568,26 @@ async def delete_agent(agg: AggregatorService, sup: Supervisor | None, agent_id:
 
 
 async def start_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).start_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def stop_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).stop_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def restart_agent(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).restart_agent(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
 
 async def stop_answer(agg: AggregatorService, sup: Supervisor | None, agent_id: str) -> AgentView:
     """End the answer the agent is writing without trying it again."""
-    await _row(agg, agent_id)
+    await require_managed_agent(agg.cache, agent_id)
     await _running(sup).stop_answer(agent_id)
     return await get_agent(agg, sup, agent_id, local=False)
 
@@ -592,6 +634,7 @@ __all__ = [
     "delete_agent",
     "get_agent",
     "list_agents",
+    "require_managed_agent",
     "restart_agent",
     "resume_chat",
     "resume_pair",
@@ -601,4 +644,5 @@ __all__ = [
     "stop_answer",
     "update_agent",
     "waiting_text",
+    "waiting_texts",
 ]

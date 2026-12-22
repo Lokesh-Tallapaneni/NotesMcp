@@ -93,6 +93,17 @@ class AgentGroupsMixin(AgentChatsMixin):
                 groups.update({str(r["chat_id"]): str(r["group_id"]) async for r in cur})
         return groups
 
+    async def get_agent_group_names(self, group_ids: Sequence[str]) -> dict[str, str]:
+        """Each existing group's name among ``group_ids``, in one read per chunk."""
+        names: dict[str, str] = {}
+        for part in chunks(group_ids):
+            async with self._db.query(
+                f"SELECT id, name FROM agent_groups WHERE id IN ({', '.join('?' for _ in part)})",
+                part,
+            ) as cur:
+                names.update({str(r["id"]): str(r["name"]) async for r in cur})
+        return names
+
     async def get_chat_group(self, chat_id: str) -> str | None:
         async with self._db.query(
             "SELECT group_id FROM agent_chat_groups WHERE chat_id = ?", (chat_id,)

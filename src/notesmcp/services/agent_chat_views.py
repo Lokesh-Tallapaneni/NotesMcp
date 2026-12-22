@@ -22,6 +22,7 @@ from notesmcp.services.agent_chats import (
     DIRECT_PREFIX,
     StatusView,
     member_names,
+    member_names_of_chats,
     message_status,
     unstarted_direct_agent,
 )
@@ -194,11 +195,8 @@ class _ChatRows:
     @classmethod
     async def load(cls, cache: UnifiedCache, chats: Sequence[StoredChat]) -> _ChatRows:
         ids = [c.id for c in chats]
-        members = await cache.agents.list_members_of_chats(ids)
-        prefixes = sorted({p for listed in members.values() for p in listed})
-        registered = await cache.agents.list_agent_names(prefixes)
         return cls(
-            names={c: {p: registered.get(p, p) for p in listed} for c, listed in members.items()},
+            names=await member_names_of_chats(cache, ids),
             last=await cache.agents.get_last_posts(ids),
             paused_by_you=await cache.agents.list_chats_paused_by_you(
                 [c.id for c in chats if c.paused_at is not None]
@@ -291,10 +289,15 @@ async def _summaries(
 ) -> list[ChatSummary]:
     """List rows for ``chats`` alone, as :func:`list_chats` builds them (archived ones never wait
     or count as unread there either)."""
+    if not chats:
+        return []
     rows = await _ChatRows.load(cache, chats)
     await agents.learn_owners([post.from_prefix for post in rows.last.values()])
-    waiting = _held_counts(await cache.agents.list_held(None))
-    unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
+    waiting: dict[str, int] = {}
+    unread: dict[str, StoredChatMessage] = {}
+    if any(c.archived_at is None for c in chats):  # only open chats wait or count as unread
+        waiting = _held_counts(await cache.agents.list_held(None))
+        unread = await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)
     return [
         await _summary(agents, c, rows, 0)
         if c.archived_at is not None
@@ -303,33 +306,51 @@ async def _summaries(
     ]
 
 
+async def _open_and_archived(
+    cache: UnifiedCache,
+    agents: Agents,
+    open_: Sequence[StoredChat],
+    archived: Sequence[StoredChat],
+    sup: Supervisor | None,
+) -> tuple[list[ChatSummary], list[ChatSummary]]:
+    """List rows for both in one pass, so names, held rows and unread are read once."""
+    rows = await _summaries(cache, agents, [*open_, *archived], sup)
+    return rows[: len(open_)], rows[len(open_) :]
+
+
 async def member_conversations(
-    cache: UnifiedCache, sup: Supervisor | None, prefix: str, name: str
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    prefix: str,
+    name: str,
+    *,
+    agents: Agents | None = None,
 ) -> tuple[list[ChatSummary], list[ChatSummary]]:
     """Every direct and pair chat of one agent, (open, archived), the latest activity first;
     its direct chat is shown before anything was said in it, as in the list."""
     require_sees_chats()
-    agents = await Agents.load(cache)
+    agents = agents or await Agents.load(cache)
     open_ = await cache.agents.list_member_conversations(prefix)
     archived = await cache.agents.list_member_conversations(prefix, archived=True)
-    shown = await _summaries(cache, agents, open_, sup)
+    shown, gone = await _open_and_archived(cache, agents, open_, archived, sup)
     if f"{DIRECT_PREFIX}{prefix}" not in {c.id for c in [*open_, *archived]}:
         shown.append(_unstarted_direct(prefix, name, agents))
-    return shown, await _summaries(cache, agents, archived, sup)
+    return shown, gone
 
 
 async def group_conversations(
-    cache: UnifiedCache, sup: Supervisor | None, group_id: str
+    cache: UnifiedCache,
+    sup: Supervisor | None,
+    group_id: str,
+    *,
+    agents: Agents | None = None,
 ) -> tuple[list[ChatSummary], list[ChatSummary]]:
     """Every chat of one group, (open, archived), the latest activity first."""
     require_sees_chats()
-    agents = await Agents.load(cache)
+    agents = agents or await Agents.load(cache)
     open_ = await cache.agents.list_group_conversations(group_id)
     archived = await cache.agents.list_group_conversations(group_id, archived=True)
-    return (
-        await _summaries(cache, agents, open_, sup),
-        await _summaries(cache, agents, archived, sup),
-    )
+    return await _open_and_archived(cache, agents, open_, archived, sup)
 
 
 async def page_chats(
@@ -345,15 +366,7 @@ async def page_chats(
     require_sees_chats()
     query = f"agent_chats:archived={archived}"
     after = read_item_cursor(cursor, query)
-    found: list[StoredChat] = []
-    while len(found) <= limit:
-        batch = await cache.agents.list_chats(
-            before=after, limit=limit + 1, include_archived=archived
-        )
-        found += [c for c in batch if (c.archived_at is not None) == archived]
-        if len(batch) <= limit:
-            break
-        after = (batch[-1].last_activity_at, batch[-1].id)
+    found = await cache.agents.list_chats(before=after, limit=limit + 1, archived=archived)
     page = found[:limit]
     more = len(found) > limit
     agents = await Agents.load(cache)
@@ -362,23 +375,23 @@ async def page_chats(
     return await _summaries(cache, agents, page, sup), following
 
 
-async def _archived(cache: UnifiedCache, agents: Agents) -> list[ChatSummary]:
-    if not await cache.agents.count_archived_chats():
-        return []
-    listed = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=True)
-    chats = [c for c in listed if c.archived_at is not None]
-    rows = await _ChatRows.load(cache, chats)
-    return [await _summary(agents, c, rows, 0) for c in chats]
+async def list_chats(
+    cache: UnifiedCache,
+    sup: Supervisor | None = None,
+    *,
+    agents: Agents | None = None,
+    with_archived: bool = True,
+) -> ChatList:
+    """Every chat, newest activity first; agents with no messages yet have their direct chat.
 
-
-async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> ChatList:
-    """Every chat, newest activity first; agents with no messages yet have their direct chat."""
+    Without ``with_archived`` the archived list is left empty: only archived chats holding a
+    waiting message are summarized, for their titles in the queue."""
     require_sees_chats()
-    agents = await Agents.load(cache)
+    agents = agents or await Agents.load(cache)
     active: dict[str, str] = {m.key_prefix: m.name for m in agents.managed.values()}
     for agent in await messaging.list_agents(cache):
         active.setdefault(agent.prefix, agent.display_name)
-    chats = await cache.agents.list_chats(before=None, limit=MAX_CHATS, include_archived=False)
+    chats = await cache.agents.list_chats(before=None, limit=MAX_CHATS, archived=False)
     rows = await _ChatRows.load(cache, chats)
     await agents.learn_owners([*active, *(post.from_prefix for post in rows.last.values())])
     active = {p: n for p, n in active.items() if not await agents.is_owner(p)}
@@ -395,20 +408,23 @@ async def list_chats(cache: UnifiedCache, sup: Supervisor | None = None) -> Chat
         started.add(chat.id)
         is_recent = any(m.prefix in active for m in summary.members)
         (recent if is_recent else older).append(summary)
-    archived = await _archived(cache, agents)
+    stored = await cache.agents.list_chats(before=None, limit=MAX_CHATS, archived=True)
+    listed = stored if with_archived else [c for c in stored if c.id in waiting]
+    archived = await _summaries(cache, agents, listed, None)
     # An archived direct chat is started too: it must not come back as an empty one.
-    started.update(c.id for c in archived)
+    started.update(c.id for c in stored)
     for prefix, name in active.items():
         if f"{DIRECT_PREFIX}{prefix}" not in started:
             recent.append(_unstarted_direct(prefix, name, agents))
     titles = {c.id: c.title for c in [*recent, *older, *archived]}
     held = await _held_queue(cache, held_rows, titles)
-    return ChatList(recent=recent, older=older, archived=archived, held=held)
+    return ChatList(
+        recent=recent, older=older, archived=archived if with_archived else [], held=held
+    )
 
 
-async def managed_members(cache: UnifiedCache) -> list[MemberView]:
+def managed_members(agents: Agents) -> list[MemberView]:
     """Each agent this server runs, as it shows in a chat's member list, by name."""
-    agents = await Agents.load(cache)
     rows = sorted(agents.managed.values(), key=lambda r: r.name.casefold())
     return [agents.member(r.key_prefix, r.name) for r in rows]
 
@@ -487,6 +503,7 @@ class _PostReader:
         )
 
     async def read(self, cache: UnifiedCache, posts: Sequence[StoredPost]) -> list[PostView]:
+        await self.agents.learn_owners(_post_prefixes(posts))
         ids = [m.id for p in posts for m in p.messages]
         turns = await cache.agents.get_latest_turns(ids)
         replies = await cache.agents.get_reply_turns([p.post_id for p in posts])
@@ -551,6 +568,11 @@ class _PostReader:
         )
 
 
+def _post_prefixes(posts: Iterable[StoredPost]) -> list[str]:
+    """Whose owner check a page of posts needs: each sender and each recipient."""
+    return [p for post in posts for p in (post.from_prefix, *(m.to_prefix for m in post.messages))]
+
+
 def _is_queued(post: PostView) -> bool:
     return (
         post.mine and bool(post.recipients) and all(r.status == "queued" for r in post.recipients)
@@ -586,12 +608,9 @@ async def chat_view(
     agents = await Agents.load(cache)
     newest = None
     if before is None:
-        newest = (await cache.agents.get_newest_unread_by_chat(chat_routing.LOOPBACK_PREFIX)).get(
-            chat_id
-        )
+        newest = await cache.agents.get_newest_unread(chat_id, chat_routing.LOOPBACK_PREFIX)
     held = await cache.agents.list_held(chat_id)
     rows = await _ChatRows.load(cache, [chat])
-    summary = await _summary(agents, chat, rows, len(held), newest, sup)
     if through is not None:
         page, cursor = await _posts_through(cache, chat_id, through)
     else:
@@ -599,7 +618,16 @@ async def chat_view(
         more = len(page) > limit
         page = page[1:] if more else page
         cursor = page[0].post_id if more and page else None
-    reader = await _PostReader.load(cache, chat, agents)
+    # One owner read covers the last post the summary shows and every post of the page.
+    await agents.learn_owners(_post_prefixes([*rows.last.values(), *page]))
+    summary = await _summary(agents, chat, rows, len(held), newest, sup)
+    reader = _PostReader(
+        chat,
+        agents,
+        rows.names[chat.id],
+        await cache.agents.get_last_post_seqs(chat_id),
+        chat.id in rows.paused_by_you,
+    )
     views = await reader.read(cache, page)
     queued = [p for p in views if _is_queued(p)]
     return ChatView(
