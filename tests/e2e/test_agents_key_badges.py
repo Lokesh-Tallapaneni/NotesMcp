@@ -35,7 +35,8 @@ async def test_person_keys_are_not_marked_ai(seeded: Seeded) -> None:
     await ak.mint(seeded.svc.cache, label="My phone", scope="write", kind="person")
     await ak.mint(seeded.svc.cache, label="Claude laptop", scope="write", kind="agent")
     out = await asyncio.to_thread(_in_browser_thread, lambda: _badges(seeded))
-    assert out == {"My phone": "YO", "Claude laptop": "AI"}, out
+    # A person's key has an empty badge slot (no "YO"); only an agent's is marked.
+    assert out == {"My phone": "", "Claude laptop": "AI"}, out
 
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -74,4 +75,4 @@ async def test_a_refused_write_is_marked_by_who_tried(seeded: Seeded) -> None:
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _refusals(seeded, str(item.id), tokens)
     )
-    assert out == {"My tablet": "YO", "Claude reader": "AI"}, out
+    assert out == {"My tablet": "", "Claude reader": "AI"}, out

@@ -99,6 +99,8 @@ class ChangeSentencesTest {
         assertEquals(listOf(ChangeSentence.MovedUnder), of("set_parent", DiffLine("parent_id", null, "i1")))
         // Taking an item out from under its parent is not "moved under" (same words as the web, A-B10).
         assertEquals(listOf(ChangeSentence.NoLongerUnder), of("set_parent", DiffLine("parent_id", "i1", null)))
+        // With no diff the direction is unknown, so it is neither of those (web: "changed the parent").
+        assertEquals(listOf(ChangeSentence.ParentChanged), of("set_parent"))
     }
 
     @Test

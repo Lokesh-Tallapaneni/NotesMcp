@@ -3,7 +3,7 @@
 {% block content %}
 {%- set secret = "Password" if password_set else "Master key" %}
 <h1 class="h2 auth-title">Sign in to NotesMCP</h1>
-<p class="meta auth-lede">{% if password_set %}The password you set for NotesMCP.{% else %}The master key. It also opens the credential vault and access control; you can set your own password after you sign in.{% endif %}</p>
+{% if not password_set %}<p class="meta auth-lede">Enter the master key. You can set a password after signing in.</p>{% endif %}
 {% if agents_here %}<p class="meta auth-note" role="note">Agents run on this computer and can run commands here, so NotesMCP asks you to sign in on this computer too.</p>{% endif %}
 {% if expired %}<p class="meta auth-note" role="status">That sign-in took too long or had too many wrong codes. Start again.</p>{% endif %}
 {% if signed_out %}<p class="meta auth-note" role="status"><b>You are signed out.</b> Other browsers stay signed in.</p>{% endif %}
@@ -21,6 +21,6 @@
 {% if password_set %}
 <p class="meta auth-foot">Forgot it? On the computer that runs NotesMCP, run <span class="mono">notesmcp --reset-password</span>; the master key signs in again.</p>
 {% else %}
-<p class="meta auth-foot">No password yet? <a class="link" href="/setup">Choose one with the setup link</a>. The master key is the value of <span class="mono">NOTESMCP_MASTER_KEY</span> on the server, or the <span class="mono">master.key</span> file in the NotesMCP settings folder on this computer. A new key signs everyone out.</p>
+<p class="meta auth-foot">The key is <span class="mono">NOTESMCP_MASTER_KEY</span> on the server, or the <span class="mono">master.key</span> file in the settings folder. <a class="link" href="/setup">Set a password</a></p>
 {% endif %}
 {% endblock %}

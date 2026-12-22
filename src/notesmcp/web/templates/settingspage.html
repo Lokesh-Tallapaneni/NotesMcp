@@ -2,9 +2,9 @@
 {% block page %}settings{% endblock %}
 {% from "_macros.html" import page_head with context %}
 {% block content %}
-{{ page_head("Settings", sub="Theme and palette apply at once; the other sections have their own Save.", sub_id=none) }}
+{{ page_head("Settings", sub=none) }}
 <div class="settings-layout">
-<div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
+<div class="tabs ink" role="tablist" id="tabs" aria-label="Settings sections">
   {# Headings only group the list on a wide screen; the tab names stand alone for a screen reader and in the phone strip. #}
   <div class="tab-group"><div class="tab-group-h" aria-hidden="true">Account</div>
     <button type="button" class="tab" role="tab" id="tab-profile" data-tab="profile" aria-selected="true" aria-controls="pane" tabindex="0">Profile</button>

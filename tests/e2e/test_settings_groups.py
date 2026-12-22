@@ -63,6 +63,11 @@ def _flow(server: Server) -> dict[str, Any]:
         expect(page.get_by_role("tab", name="MCP server")).to_have_attribute(
             "aria-selected", "true"
         )
+        expect(page.locator("#connect-ai .panel")).to_be_visible()
+        out["mcp_cards_lined_up"] = page.evaluate(
+            """() => Math.abs(document.querySelector('#connect-ai .panel').getBoundingClientRect().left
+                - document.querySelector('#connect-phone').getBoundingClientRect().left) < 1"""
+        )
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         _sign_in(phone, server)
         out["phone_heads_hidden"] = phone.evaluate(
@@ -88,6 +93,7 @@ async def test_settings_opens_on_profile_with_grouped_tabs(locked: Server) -> No
     assert out["after_arrow"] == "Sources"
     assert out["name_in_appearance"] == 0 and out["password_in_signin"] == 0
     assert out["phone_heads_hidden"] and out["phone_one_line"] and out["phone_no_overflow"]
+    assert out["mcp_cards_lined_up"], "Connect an AI tool lines up with Connect a phone"
 
 
 def _agent_limits(server: Server) -> dict[str, Any]:
@@ -103,6 +109,10 @@ def _agent_limits(server: Server) -> dict[str, Any]:
             form.locator("[name=at_once]").input_value(),
             form.locator("[name=idle_minutes]").input_value(),
         ]
+        out["widths"] = [
+            form.locator(f"[name={n}]").evaluate("(el) => el.getBoundingClientRect().width")
+            for n in ("at_once", "idle_minutes")
+        ]
         form.locator("[name=at_once]").fill("5")
         form.locator("[name=idle_minutes]").fill("30")
         form.get_by_role("button", name="Save").click()
@@ -117,5 +127,6 @@ def _agent_limits(server: Server) -> dict[str, Any]:
 async def test_agent_limits_are_set_in_settings(locked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_limits(locked))
     assert out["shown"] == ["3", "15"], "the defaults show first"
+    assert out["widths"][0] == out["widths"][1] < 200, "both numbers get the same small box"
     assert "idle ones stop after 30 min" in out["toast"]
     assert out["kept"]["at_once"] == 5 and out["kept"]["idle_minutes"] == 30

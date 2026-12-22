@@ -95,6 +95,7 @@ private fun ChangeSentence.plainRes(): Int = when (this) {
     ChangeSentence.RemovedFromProject -> R.string.change_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_moved_under
     ChangeSentence.NoLongerUnder -> R.string.change_no_longer_under
+    ChangeSentence.ParentChanged -> R.string.change_parent_changed
     ChangeSentence.Archived -> R.string.change_archived
     ChangeSentence.Restored -> R.string.change_restored
     ChangeSentence.Deleted -> R.string.change_deleted
@@ -130,6 +131,7 @@ internal fun ChangeSentence.groupRes(): Int = when (this) {
     ChangeSentence.RemovedFromProject -> R.string.change_group_removed_from_project
     ChangeSentence.MovedUnder -> R.string.change_group_moved_under
     ChangeSentence.NoLongerUnder -> R.string.change_group_no_longer_under
+    ChangeSentence.ParentChanged -> R.string.change_group_parent_changed
     ChangeSentence.Archived -> R.string.change_group_archived
     ChangeSentence.Restored -> R.string.change_group_restored
     ChangeSentence.Deleted -> R.string.change_group_deleted

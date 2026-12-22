@@ -50,6 +50,9 @@ sealed interface ChangeSentence {
 
     data object NoLongerUnder : ChangeSentence
 
+    /** A parent change with no diff to say which way it went (same words as the web). */
+    data object ParentChanged : ChangeSentence
+
     data object Archived : ChangeSentence
 
     data object Restored : ChangeSentence
@@ -211,7 +214,7 @@ object ChangeSentences {
         "set_due" to ChangeSentence.DueChanged(null),
         "set_priority" to ChangeSentence.PriorityChanged(null),
         "set_project" to ChangeSentence.MovedToProject,
-        "set_parent" to ChangeSentence.MovedUnder,
+        "set_parent" to ChangeSentence.ParentChanged,
         "add_tags" to ChangeSentence.Tagged(emptyList()),
         "remove_tags" to ChangeSentence.Untagged(emptyList()),
         "set_assignee" to ChangeSentence.AssigneeChanged,

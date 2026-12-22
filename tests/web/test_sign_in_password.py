@@ -150,7 +150,8 @@ def test_s07_the_login_page_says_which_secret_it_wants(monkeypatch: pytest.Monke
     assert "Master key" in before and "notesmcp --reset-password" not in before
     client.put(API, json={"new_password": GOOD, "confirm": GOOD})
     after = TestClient(create_app(service=svc)).get("/settings/login").text
-    assert "The password you set" in after and "notesmcp --reset-password" in after
+    assert '<label class="meta" for="passphrase">Password</label>' in after
+    assert "notesmcp --reset-password" in after and "Enter the master key" not in after
     assert _TEST_PASSPHRASE not in after and _TEST_PASSPHRASE not in before
 
 
