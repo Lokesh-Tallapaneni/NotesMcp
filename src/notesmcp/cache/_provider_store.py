@@ -27,6 +27,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType
 from notesmcp.core.sync_changes import (
+    SOURCE_ACTOR_PREFIX,
     SYNC_DELETE,
     SyncChangeRecorder,
     SyncChanges,
@@ -244,8 +245,11 @@ class SourceStore:
         return await self._forget(gone, files)
 
     async def _log(self, changes: list[tuple[str, str, dict[str, Any] | None]]) -> None:
-        await self._cache.record_sync_changes(
-            source=self._name, label=registry.title_of(self._name), changes=changes
+        # Inside the write that made them; the sync tells open pages once, when it has finished.
+        await self._cache.record_changes(
+            actor_prefix=f"{SOURCE_ACTOR_PREFIX}{self._name}",
+            actor_label=registry.title_of(self._name),
+            changes=changes,
         )
 
     async def _forget(self, gone: list[str], files: list[str]) -> list[str]:

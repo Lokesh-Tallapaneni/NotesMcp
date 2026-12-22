@@ -112,12 +112,18 @@ class ChangesMixin(CacheHost):
         return int(row["id"]) if row else 0
 
     @writes
-    async def record_sync_changes(
-        self, *, source: str, label: str, changes: list[tuple[str, str, dict[str, Any] | None]]
+    async def record_changes(
+        self,
+        *,
+        actor_prefix: str,
+        actor_label: str,
+        changes: list[tuple[str, str, dict[str, Any] | None]],
+        request_id: str | None = None,
+        by_agent: bool = False,
     ) -> None:
-        """Log what a sync wrote, as ``(item_id, op, diff)``, inside the write that made it.
+        """Log many changes, as ``(item_id, op, diff)``, by one actor in one statement.
 
-        No live event per row: the sync tells open pages once, when it has finished.
+        No live event per row: the caller tells open pages once, when it has finished.
         """
         if not changes:
             return
@@ -125,15 +131,17 @@ class ChangesMixin(CacheHost):
         await self._db.executemany(
             "INSERT INTO item_changes "
             "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
-            "VALUES (?, ?, ?, ?, NULL, ?, ?, 0)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     item_id,
                     op,
-                    f"{SOURCE_ACTOR_PREFIX}{source}",
-                    label,
+                    actor_prefix,
+                    actor_label,
+                    request_id,
                     at,
                     json.dumps(diff) if diff else None,
+                    int(by_agent),
                 )
                 for item_id, op, diff in changes
             ],
