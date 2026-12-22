@@ -1,0 +1,6 @@
+{% extends "shell.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block content %}
+{{ page_head("Page not found", sub="Nothing lives at " ~ path, sub_id=none) }}
+<a class="btn primary" href="/today">Go to Today</a>
+{% endblock %}
