@@ -154,18 +154,15 @@ fun FreshnessFooter(freshness: Freshness, modifier: Modifier = Modifier) {
         ) {
             AppText(text, style = AppTheme.type.caption, color = AppTheme.colors.ink3)
             AppText("·", style = AppTheme.type.caption, color = AppTheme.colors.ink3)
+            // Ink, not the accent: the pull is the main gesture and the accent belongs to the screen's main action.
             AppText(
                 stringResource(R.string.action_refresh),
-                style = AppTheme.type.caption,
-                color = AppTheme.colors.accent
+                style = AppTheme.type.captionLabel,
+                color = AppTheme.colors.ink
             )
         }
     }
 }
-
-/** "5 items" heading counts with the right plural. */
-@Composable
-fun itemCountText(count: Int): String = pluralStringResource(R.plurals.today_act_count, count, count)
 
 private const val LOADING_ROWS = 6
 private val SKELETON_ICON = Spacing.xl - Spacing.xs

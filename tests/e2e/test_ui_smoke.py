@@ -319,7 +319,7 @@ async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
     assert out["bar_hidden_initially"] is True
     assert out["headers"] == ["", "Item", "Archived by", "When", "Source", "Removed in", ""]
     assert "2 selected" in str(out["bar_text"])
-    assert out["after"] == "Nothing archived."
+    assert out["after"].startswith("Nothing archived") and "." not in out["after"].split("\n")[0]
 
 
 def _calendar(seeded: Seeded) -> dict[str, object]:
@@ -474,7 +474,7 @@ def _search_and_palette(seeded: Seeded) -> dict[str, object]:
                 headers=hdr,
             )
         page.goto(f"{seeded.base_url}/search?q=payment")
-        page.locator(".panel .meta", has_text="Top result").wait_for()
+        page.locator(".top-hit .meta", has_text="Top result").wait_for()
         out["chips"] = [
             c.split("\n")[0] for c in page.locator("[data-search-in]").all_inner_texts()
         ]
@@ -841,6 +841,14 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         toast.get_by_role("button", name="Undo").click()
         expect(page.get_by_role("button", name="Merge #payment into #payments")).to_be_visible()
         out["after_undo"] = names()
+        # Renaming onto a name another tag has merges into it, and the toast says so.
+        page.get_by_role("button", name=re.compile(r"^Actions for #payment,")).click()
+        page.get_by_role("menuitem", name="Rename").click()
+        page.get_by_label("New tag name").fill("payments")
+        page.get_by_role("button", name="Save").click()
+        merged = page.locator(".toast.show", has_text="Merged #payment into #payments")
+        expect(merged).to_be_visible()
+        out["after_rename"] = names()
         browser.close()
     return out
 
@@ -849,6 +857,7 @@ async def test_merging_similar_tags_names_both_and_can_be_undone(seeded: Seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _merge_tags(seeded))
     assert out["after_merge"] == ["payments"]
     assert out["after_undo"] == ["payment", "payments"]
+    assert out["after_rename"] == ["payments"]
 
 
 def _snooze(seeded: Seeded) -> dict[str, object]:
@@ -1613,8 +1622,12 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/v1/dependencies",
-            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            f"{base}/api/v1/links",
+            data={
+                "from_item_id": ids["Contract"],
+                "to_item_id": ids["Rollout"],
+                "link_type": "blocks",
+            },
             headers=hdr,
         )
         page.goto(f"{base}/projects")
@@ -1669,8 +1682,8 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
 
 async def test_projects_page_with_one_source_has_no_source_chip_or_grouping(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
-    # One connected source: no chip, and no grouping by source to offer.
-    assert out["intro"] == 1 and out["tag"] == 0
+    # One connected source: no chip and no grouping by source; no paragraph defines "project".
+    assert out["intro"] == 0 and out["tag"] == 0
     assert out["group_rows"] == 0 and out["grouping_shown"] is False
 
 
@@ -1776,8 +1789,8 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/v1/dependencies",
-                data={"blocker_id": blocker, "blocked_id": blocked},
+                f"{base}/api/v1/links",
+                data={"from_item_id": blocker, "to_item_id": blocked, "link_type": "blocks"},
                 headers=hdr,
             )
         page.goto(f"{base}/map")
@@ -2492,6 +2505,8 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
         keep_all.click()
         page.locator(".toast.show", has_text="Kept").wait_for()
         keep_all.wait_for(state="hidden")
+        # The kept rows fade out first; the empty state takes their place after the fade.
+        page.locator(".empty", has_text="Nothing to review").wait_for()
         out["after"] = page.locator(".empty", has_text="Nothing to review").count()
         out["sub"] = page.locator("#sub").inner_text()
         browser.close()

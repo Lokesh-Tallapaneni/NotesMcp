@@ -39,8 +39,11 @@ class CommentThreadActions(
 
 /** An item's or a record's comments, oldest first; one this key wrote can be edited or deleted (Undo restores it). */
 fun LazyListScope.commentThread(key: String, comments: List<ItemComment>, actions: CommentThreadActions) {
-    item(key = "$key-title", contentType = "section") {
-        SectionHeader(stringResource(R.string.item_comments), count = comments.size.toString())
+    // A heading only over comments: "Comments 0" was a section with nothing in it.
+    if (comments.isNotEmpty()) {
+        item(key = "$key-title", contentType = "section") {
+            SectionHeader(stringResource(R.string.item_comments), count = comments.size.toString())
+        }
     }
     items(comments.size, key = { "$key-${comments[it].id ?: it}" }, contentType = { "comment" }) { index ->
         CommentRow(comments[index], actions)

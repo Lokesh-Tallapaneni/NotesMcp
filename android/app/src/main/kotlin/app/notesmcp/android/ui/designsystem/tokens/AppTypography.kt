@@ -76,18 +76,21 @@ private fun face(
     fontFeatureSettings = if (tabular) TABULAR else null
 )
 
-/** The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp, the web roles in ds.css (tests/web/test_design_tokens.py). */
+/**
+ * The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp, the web roles in ds.css (tests/web/test_design_tokens.py).
+ * Every page title is [pageTitle], on a phone too; a dialog's title is 20 sp in the interface face.
+ */
 data class AppTypography(
     val faces: Faces = Faces(),
     val pageTitle: TextStyle = face(faces.display, 28.sp, 36.sp, FontWeight.Medium),
-    val pageTitleCompact: TextStyle = face(faces.display, 24.sp, 32.sp, FontWeight.Medium),
     val sectionTitle: TextStyle = face(faces.display, 20.sp, 28.sp, FontWeight.Medium),
-    val dialogTitle: TextStyle = face(faces.ui, 18.sp, 24.sp, FontWeight.Medium),
+    val dialogTitle: TextStyle = face(faces.ui, 20.sp, 28.sp, FontWeight.Medium),
     val reading: TextStyle = face(faces.ui, 16.sp, 26.sp, FontWeight.Normal),
     val body: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Normal),
     val bodyStrong: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
     val button: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
-    val tabSelected: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.SemiBold),
+    /** A chosen tab: 500, as the web's; the sliding mark already says which one. */
+    val tabSelected: TextStyle = face(faces.ui, 14.sp, 20.sp, FontWeight.Medium),
     val secondary: TextStyle = face(faces.ui, 13.sp, 20.sp, FontWeight.Normal),
     val caption: TextStyle = face(faces.meta, 12.sp, 16.sp, FontWeight.Normal),
     val captionLabel: TextStyle = face(faces.meta, 12.sp, 16.sp, FontWeight.Medium),

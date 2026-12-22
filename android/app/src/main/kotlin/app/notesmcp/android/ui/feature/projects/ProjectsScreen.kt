@@ -528,7 +528,7 @@ private fun LazyListScope.projectNotes(project: ProjectDetail, onOpenItem: (Stri
         SectionHeader(stringResource(R.string.nav_notes), count = project.notes.size.toString())
     }
     items(project.notes.size, key = { "note:${project.notes[it].id}" }, contentType = { "note" }) { index ->
-        NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) })
+        NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) }, lane = true)
     }
 }
 

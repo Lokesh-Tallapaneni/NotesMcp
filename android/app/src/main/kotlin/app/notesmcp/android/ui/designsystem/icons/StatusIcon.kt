@@ -71,7 +71,7 @@ fun DrawScope.statusGlyph(status: ItemStatus, color: Color, mark: Color) {
             ring(color, unit)
             drawCircle(color, radius = 2.2f * unit, center = center)
         }
-        ItemStatus.OVERDUE -> overdue(color, mark, unit)
+        ItemStatus.OVERDUE -> overdue(color, unit)
         ItemStatus.DONE -> done(color, mark, unit)
         ItemStatus.PLACEHOLDER -> ring(color, unit, dashed = true)
         ItemStatus.NOTE -> note(color, unit)
@@ -90,17 +90,21 @@ private fun DrawScope.ring(color: Color, unit: Float, dashed: Boolean = false) {
     )
 }
 
-private fun DrawScope.overdue(color: Color, mark: Color, unit: Float) {
+/**
+ * An outlined diamond with "!" at the ring's weight: the shape says overdue, and a list of overdue rows stays a list,
+ * not a column of solid red blocks.
+ */
+private fun DrawScope.overdue(color: Color, unit: Float) {
     val diamond = Path().apply {
-        moveTo(9f * unit, 1.5f * unit)
-        lineTo(16.5f * unit, 9f * unit)
-        lineTo(9f * unit, 16.5f * unit)
-        lineTo(1.5f * unit, 9f * unit)
+        moveTo(9f * unit, 2.2f * unit)
+        lineTo(15.8f * unit, 9f * unit)
+        lineTo(9f * unit, 15.8f * unit)
+        lineTo(2.2f * unit, 9f * unit)
         close()
     }
-    drawPath(diamond, color)
-    drawLine(mark, Offset(9f * unit, 5f * unit), Offset(9f * unit, 10f * unit), MARK_STROKE * unit, StrokeCap.Round)
-    drawCircle(mark, radius = 1f * unit, center = Offset(9f * unit, 12.4f * unit))
+    drawPath(diamond, color, style = Stroke(RING_STROKE * unit, join = StrokeJoin.Round))
+    drawLine(color, Offset(9f * unit, 5.6f * unit), Offset(9f * unit, 9.4f * unit), RING_STROKE * unit, StrokeCap.Round)
+    drawCircle(color, radius = 0.9f * unit, center = Offset(9f * unit, 12f * unit))
 }
 
 private fun DrawScope.done(color: Color, mark: Color, unit: Float) {

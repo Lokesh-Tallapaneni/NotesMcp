@@ -52,10 +52,6 @@
 .s-0a98ee4 {
   padding: 0 14px !important;
 }
-.s-0af5b98 {
-  max-width: 640px !important;
-  margin: 0 0 16px !important;
-}
 .s-0e8de29 {
   background: var(--accent) !important;
 }
@@ -201,11 +197,6 @@
 .s-3a8bc58 {
   height: 28px !important;
 }
-.s-3aab4a2 {
-  display: inline-flex !important;
-  vertical-align: middle !important;
-  margin-right: 8px !important;
-}
 .s-3cb92d2 {
   margin: 24px 0 16px !important;
   font: var(--type-heading) !important;
@@ -315,10 +306,6 @@
   align-items: center !important;
   margin-bottom: 8px !important;
 }
-.s-5ebb1a6 {
-  padding: 16px 20px !important;
-  margin-bottom: 8px !important;
-}
 .s-60bde02 {
   padding: 12px 14px !important;
 }
@@ -400,9 +387,6 @@
   margin-top: 16px !important;
   max-width: 760px !important;
 }
-.s-7957486 {
-  fill: var(--surface, #fff) !important;
-}
 .s-7995b8d {
   padding: 16px !important;
   margin-top: 16px !important;
@@ -469,12 +453,6 @@
 .s-87c136d {
   margin-bottom: 16px !important;
 }
-.s-8a84800 {
-  display: flex !important;
-  justify-content: space-between !important;
-  gap: 12px !important;
-  align-items: flex-start !important;
-}
 .s-8fcdd72 {
   padding: 16px !important;
   margin: 0 0 16px !important;
@@ -488,9 +466,6 @@
 .s-95eb79a {
   display: block !important;
   margin-bottom: 4px !important;
-}
-.s-96ad609 {
-  margin-top: 4px !important;
 }
 .s-97445a8 {
   flex: 1 !important;
@@ -632,9 +607,6 @@
 }
 .s-c1fafc2 {
   margin: 6px 0 !important;
-}
-.s-c2e49e3 {
-  width: 22% !important;
 }
 .s-c515acc {
   background: var(--selected) !important;
@@ -906,9 +878,6 @@
 .s-3521b3d {
   max-width: 320px !important;
 }
-.s-448b698 {
-  font: var(--type-heading) !important;
-}
 .s-45dc8a5 {
   margin: 0 6px 6px 0 !important;
 }
@@ -1151,9 +1120,10 @@
   --type-h2: var(--fw-medium) var(--fs-read) / 24px var(--font-display);
   --type-heading: var(--fw-medium) var(--fs-heading) / 28px var(--font-display);
   --type-title: var(--fw-medium) var(--fs-title) / 36px var(--font-display);
-  /* A dialog's heading sits between a section heading and body text; Android's dialogTitle is the same. */
-  --type-dialog-title: var(--fw-medium) 18px / 24px var(--font-ui);
-  --type-title-phone: var(--fw-medium) 24px / 32px var(--font-display);
+  /* A dialog's heading is a section heading's size (20/28) in the UI face; Android's dialogTitle is the same.
+     The phone title is the page title (28/36), as Android's pageTitleCompact. */
+  --type-dialog-title: var(--fw-medium) var(--fs-heading) / 28px var(--font-ui);
+  --type-title-phone: var(--fw-medium) var(--fs-title) / 36px var(--font-display);
   --type-figure: var(--fw-medium) var(--fs-title) / 36px var(--font-num);
   --type-brand: var(--fw-strong) 15px / 20px var(--font-ui);
   --type-glyph: var(--fw-regular) 18px / 1 var(--font-ui);
@@ -2066,6 +2036,18 @@ h2.h2 {
   color: var(--ink);
   text-underline-offset: 3px;
 }
+/* A name in a list (a tag, a project, a tree or map title) is a link that is underlined only under the pointer or the keyboard. */
+a.link.link-quiet {
+  text-decoration: none;
+}
+a.link.link-quiet:focus-visible {
+  text-decoration: underline;
+}
+@media (hover: hover) {
+  a.link.link-quiet:hover {
+    text-decoration: underline;
+  }
+}
 /* A link that stands alone (a section's "All", "See upcoming", a row title) keeps a 24px target; links inside a sentence stay inline. */
 .section-head a.link,
 .see-upcoming a.link,
@@ -2349,6 +2331,10 @@ kbd {
   margin: 0;
   line-height: 22px;
 }
+/* Said only while there is a chip to click; on an empty dialog it pointed at nothing. */
+#ni-chips[hidden] + .ni-chip-hint {
+  display: none;
+}
 .ni-actions {
   display: flex;
   gap: 8px;
@@ -2416,6 +2402,26 @@ body.v3 #palette-input:focus-visible {
 .filter-row select.field {
   flex: 1 1 140px;
   min-width: 120px;
+}
+/* On a phone the two filters share a row half and half, so their words never wrap; Export is a quiet line below. */
+@media (max-width: 599.98px) {
+  .filter-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+    margin: 8px 0;
+  }
+  .filter-row select.field {
+    min-width: 0;
+  }
+  .filter-row .filter-end {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-left: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
 }
 .tab {
   position: relative;
@@ -2556,7 +2562,7 @@ body.v3 #palette-input:focus-visible {
   display: inline-block;
   min-width: 24px;
   white-space: nowrap;
-  padding: 1px 6px;
+  padding: 1px 4px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   font: var(--type-mono-strong);
@@ -2594,6 +2600,11 @@ a.src-tag {
   background: var(--selected);
   font: var(--type-caption-strong);
   color: var(--ink-2);
+}
+/* Your own change: an empty slot the badge's width, so rows stay in line. */
+.who.self {
+  flex: none;
+  background: none;
 }
 .who.agent {
   border-radius: var(--r-sm);
@@ -2688,6 +2699,16 @@ a.title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* On a phone one line cuts a title at about 25 characters: it takes two lines before it is cut. */
+@media (max-width: 599.98px) {
+  .row .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 @media (hover: hover) {
   .row:hover {
@@ -3803,7 +3824,8 @@ svg.chart text {
 }
 .tabbar,
 .fab,
-.phone-search {
+.phone-search,
+.phone-only {
   display: none;
 }
 /* What the bottom chrome covers: nothing on wider screens; on a phone the tab bar and the home-indicator strip.
@@ -4000,9 +4022,25 @@ svg.chart text {
     row-gap: 12px;
     margin-bottom: 12px;
   }
+  /* A project's only phone action is its ⋯ menu, which stays on the title's line at the right. */
+  .page-head:has(> #project-actions) {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .page-head:has(> #project-actions) > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .page-head > #project-actions {
+    flex: none;
+  }
   /* Help text and links the Menu already offers; on a phone the list comes first. */
   .phone-hide {
     display: none !important;
+  }
+  /* The phone's own wording of something .phone-hide says on a wide screen. */
+  .phone-only {
+    display: revert !important;
   }
   /* Figures above a list read as one line ("3 of 12 Done · 2 Overdue") instead of stacked cards. */
   .tile-strip {
@@ -4247,6 +4285,23 @@ dialog[open] {
 .welcome-steps i.on {
   background: var(--ink);
 }
+.welcome-step .step-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* On a phone a step's buttons go under its text, so the text keeps the row's width. */
+@media (max-width: 599.98px) {
+  .welcome-step {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .welcome-step .step-end {
+    grid-column: 2;
+  }
+}
 /* Welcome when every step is done or skipped: one panel in place of the checklist. */
 .welcome-done {
   display: grid;
@@ -4388,8 +4443,24 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   display: none;
 }
 
-@media (max-width: 599.98px) {
-  #inbox-keys {
+/* The key strip is for a keyboard: it shows while the pointer or focus is in the list, or once ? asks for it.
+   It keeps its line while hidden, so showing it never moves the list. */
+#inbox-keys {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+#inbox-keys[data-pinned],
+#inbox-keys:has(+ section:focus-within) {
+  opacity: 1;
+}
+@media (hover: hover) {
+  #inbox-keys:has(+ section:hover) {
+    opacity: 1;
+  }
+}
+@media (max-width: 599.98px), (hover: none) and (pointer: coarse) {
+  #inbox-keys,
+  #keys-toggle {
     display: none;
   }
 }
@@ -4420,9 +4491,28 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   .tree-grid td {
     padding-inline: 8px;
   }
-  .tree-grid td:first-child > div {
-    flex-wrap: wrap;
+  .tree-grid td:not(:first-child) {
+    display: none;
   }
+  .tree-line {
+    align-items: flex-start !important;
+  }
+  .tree-text {
+    min-width: 0;
+  }
+  .tree-grid .tree-ref {
+    display: none;
+  }
+  .tree-grid .tree-meta {
+    display: block;
+  }
+}
+.tree-meta {
+  display: none;
+}
+/* The title is a 24 px target in its text column, as it was as a flex item of the row. */
+.tree-text > a.title {
+  display: inline-block;
 }
 
 @media (max-width: 599.98px) {
@@ -4516,6 +4606,36 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     color: var(--ink-3);
   }
 }
+/* Tags: the figures live in the meta line under the name on a phone, where the ⋯ button sits at the row's right. */
+.tag-figures {
+  display: none;
+}
+@media (max-width: 599.98px) {
+  .tag-figures {
+    display: block;
+  }
+  table.tag-grid tbody tr {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  table.tag-grid td:first-child {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  table.tag-grid td:not(:first-child):not(:last-child) {
+    display: none;
+  }
+  /* Beats the generic phone rule that hides a table's fifth column, which is this one when Done is left out. */
+  #list table.grid.tag-grid td:last-child {
+    display: block;
+    flex: none;
+  }
+  table.tag-grid .tag-more {
+    min-width: 48px;
+    min-height: 48px;
+    justify-content: center;
+  }
+}
 /* Projects on a phone: name and health on one line, the actions under it, the open figures in the meta line. */
 @media (max-width: 599.98px) {
   .proj-figures {
@@ -4539,10 +4659,23 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     flex: 1 1 0;
     min-width: 0;
   }
+  /* The row's actions fold into its ⋯ button at the right, star included, so no band of buttons sits under each row. */
   #list[data-kind="projects"] table.grid td:last-child {
+    flex: none;
+  }
+  #list[data-kind="projects"] table.grid td:last-child:has([data-archive], [data-restore-project]) {
     flex: 1 1 100%;
     text-align: left !important;
     padding-top: 0;
+  }
+  #list[data-kind="projects"] .row-actions,
+  #list[data-kind="projects"] .star-btn {
+    display: none;
+  }
+  #list[data-kind="projects"] .row-more {
+    display: inline-flex;
+    min-height: 48px;
+    min-width: 48px;
   }
   #list[data-kind="projects"] table.grid tr.group-row td {
     flex: 1 1 100%;
@@ -4791,6 +4924,12 @@ tr.kb-cursor .row-actions,
 }
 .tabs.has-ink .tab[aria-selected="true"]::after {
   display: none;
+}
+/* A vertical strip's ink is the chosen row's tint with its accent edge, sliding from row to row. */
+.tab-ink.tab-ink-v {
+  background: var(--selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+  border-radius: var(--r-ctl);
 }
 .seg-thumb {
   position: absolute;
@@ -5331,6 +5470,25 @@ h2.palette-head {
     display: none;
   }
 }
+/* Search's best match: a caption over an ordinary row. */
+.top-hit {
+  margin-bottom: 8px;
+}
+/* Map's list: the status icon and the title share a line. */
+.map-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.map-line > a {
+  min-width: 0;
+}
+/* Tree on a phone: the project picker takes a line of its own, so "All projects" never wraps. */
+@media (max-width: 599.98px) {
+  .page-head:has(#tree-q) .graph-project.hstack {
+    flex: 1 0 100%;
+  }
+}
 /* Find in tree sits before the view controls; on a phone it takes a row of its own above them. */
 .tree-q {
   flex: 0 1 220px;
@@ -5540,14 +5698,24 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
 .u-mt-8 {
   margin-top: 8px;
 }
-.src-badge {
-  min-width: 36px;
-  padding: 8px 6px;
-  font: var(--type-caption);
-  border-style: solid;
+/* A page's sidebar icon standing in a row (Welcome's preview, the local source), in the row's quiet ink. */
+.nav-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: var(--ink-3);
 }
-.src-badge-off {
-  border-style: dashed;
+.nav-glyph svg {
+  width: 16px;
+  height: 16px;
+}
+/* A remote source's short code beside its name, as caption text: it only tells two sources apart. */
+.src-code {
+  min-width: 24px;
+  font: var(--type-caption);
+  color: var(--ink-3);
 }
 /* Sources table: the badge beside the name, and the state word beside its shape. */
 .src-cell {
@@ -5694,6 +5862,11 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
 .board-more {
   margin: 0 8px 8px;
 }
+/* A short form in a sheet (New project on a phone): one field a line. */
+.sheet-form {
+  display: grid;
+  gap: 12px;
+}
 .board-sheet-list {
   display: flex;
   flex-direction: column;
@@ -5721,7 +5894,8 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
   #head-actions #rec-q {
     flex: 1 0 100%;
   }
-  dialog.board-sheet[open] {
+  dialog.board-sheet[open],
+  dialog.phone-sheet[open] {
     position: fixed;
     inset: auto 0 0 0;
     margin: 0;
@@ -5963,6 +6137,14 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* A search hit's author is medium weight and the match a tint, never bold: one line, two weights at most. */
+.ac-hit-text b {
+  font-weight: var(--fw-medium);
+}
+.ac-hit-text mark {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
 @media (prefers-reduced-motion: reduce) {
   .ac-list [data-ac-body] {
     transition: none;
@@ -6004,9 +6186,6 @@ table.schema-grid input[type="checkbox"]:disabled + .cell-label {
   flex: 1;
   flex-direction: column;
   gap: 2px;
-}
-.ac-row.unread .ac-row-title {
-  font-weight: var(--fw-strong);
 }
 .ac-unread {
   flex-shrink: 0;
@@ -6765,6 +6944,11 @@ body[data-page="tasks"] .sheet-opts {
     border-radius: var(--r-dialog) var(--r-dialog) 0 0;
     animation: sheet-in var(--t-base) var(--ease-sheet);
   }
+  /* The open rule out-specifies dialog.closing, so a sheet's exit is named here or it never plays. */
+  body[data-page="tasks"] dialog.sheet.closing,
+  body[data-page="tasks"] dialog.peek-sheet.closing {
+    animation: sheet-out var(--t-fast) var(--ease) forwards;
+  }
 }
 @media (min-width: 600px) {
   body[data-page="tasks"] dialog.sheet:not(.peek-sheet) {
@@ -6785,6 +6969,10 @@ body[data-page="tasks"] .sheet-opts {
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
     border-radius: var(--r-dialog) var(--r-dialog) 0 0;
     animation: sheet-in var(--t-base) var(--ease-sheet);
+  }
+  body[data-page="tasks"] dialog.sheet.closing,
+  body[data-page="tasks"] dialog.peek-sheet.closing {
+    animation: sheet-out var(--t-fast) var(--ease) forwards;
   }
 }
 .peek-head {
@@ -6807,8 +6995,16 @@ body[data-page="tasks"] .peek-sheet .peek-head {
     transform: none;
   }
 }
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  body[data-page="tasks"] dialog.sheet[open] {
+  body[data-page="tasks"] dialog.sheet[open],
+  body[data-page="tasks"] dialog.peek-sheet[open],
+  body[data-page="tasks"] dialog.sheet.closing,
+  body[data-page="tasks"] dialog.peek-sheet.closing {
     animation: none;
   }
 }
@@ -6968,9 +7164,6 @@ body[data-page="item"] .rel-body {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-}
-body[data-page="item"] .rel .pill {
-  white-space: nowrap;
 }
 body[data-page="item"] .rel-title {
   max-width: 100%;
@@ -7546,6 +7739,18 @@ body[data-page="notes"] .note-tools {
 .star-btn[aria-pressed="true"] path {
   fill: currentColor;
 }
+/* In the projects list an unstarred star waits for the pointer or the keyboard; a starred one always shows. */
+@media (hover: hover) {
+  #list[data-kind="projects"] tr:not(:hover, :focus-within) .star-btn[aria-pressed="false"] {
+    opacity: 0;
+  }
+}
+#list[data-kind="projects"] .star-btn {
+  transition:
+    color var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
 @media (hover: hover) {
   .star-btn:hover {
     background: var(--hover);
@@ -7591,6 +7796,10 @@ body[data-page="notes"] .note-tools {
 .auth-title {
   margin: 0 0 4px;
   font: var(--type-heading);
+}
+/* Sign-in with a password has no line under the title, so the form keeps its distance. */
+.auth-title + form {
+  margin-top: 12px;
 }
 .auth-lede {
   margin: 0 0 16px;
@@ -7638,18 +7847,10 @@ body[data-page="notes"] .note-tools {
   padding: 0;
   margin: 12px 0 0;
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 .auth-choices legend {
   padding: 0;
-}
-.auth-choice {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-}
-.auth-choice input {
-  margin-top: 3px;
 }
 /* First-run setup's place among its steps: the current step is ink, the rest muted. */
 .setup-steps {
@@ -7717,6 +7918,12 @@ html[data-auto-key-hidden] .auto-key-banner {
 }
 .auto-key-banner b {
   font-weight: var(--fw-medium);
+}
+.auto-key-short {
+  padding-right: 8px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
 }
 /* Agent chats: the mode chip opens a menu whose choices say what each does. */
 .ac-mode-chip > span {
@@ -7921,11 +8128,22 @@ body[data-page="upcoming"] .cal-side .title {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-/* No dragging on a phone, and the overdue banner keeps to its count: the list comes first. */
+/* No dragging on a phone, and the overdue banner becomes the slim chip beside the view switch. */
+.od-chip {
+  display: none;
+}
 @media (max-width: 599.98px) {
   body[data-page="upcoming"] .drag-hint,
-  body[data-page="upcoming"] .od-chips {
+  body[data-page="upcoming"] .od-banner {
     display: none;
+  }
+  .od-chip:not([hidden]) {
+    display: inline-flex;
+    margin: 0;
+    padding-right: 12px;
+    border-color: var(--signal);
+    background: var(--signal-soft);
+    text-decoration: none;
   }
 }
 @media (max-width: 599.98px) {
@@ -7979,9 +8197,31 @@ body[data-page="settings"] .wh-head {
 body[data-page="settings"] .wh-url {
   overflow-wrap: anywhere;
 }
-body[data-page="settings"] .wh-top {
-  align-items: flex-start;
-  margin-bottom: 12px;
+body[data-page="settings"] .wh-lede {
+  margin: var(--sp-sm) 0 var(--sp-md);
+}
+/* Connect an AI tool: reach.js draws its own padded panel, so the slot only spaces it like the panel below. */
+body[data-page="settings"] .connect-ai-slot {
+  margin-bottom: 20px;
+}
+/* A toolset row: its name, and "In use" at the far end of the one in use. */
+body[data-page="settings"] .info-card dt {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-sm);
+}
+/* A checkbox's footnote sits on its own line under the label. */
+body[data-page="settings"] .check-note {
+  margin: var(--sp-xxs) 0 var(--sp-md);
+}
+/* A command to type stays on one line. */
+body[data-page="settings"] .cmd {
+  white-space: nowrap;
+}
+/* A small whole number (limits, minutes) gets a box its size, the same on every field. */
+body[data-page="settings"] .number-field {
+  width: 96px;
 }
 body[data-page="settings"] .wh-events {
   display: grid;
@@ -8052,9 +8292,11 @@ body[data-page="settings"] .settings-layout .tab-group-h {
   body[data-page="settings"] .settings-layout .tab {
     transition:
       background-color var(--t-fast) var(--ease),
-      color var(--t-fast) var(--ease);
+      color var(--t-fast) var(--ease),
+      transform var(--t-fast) var(--ease);
   }
-  body[data-page="settings"] .settings-layout .tab[aria-selected="true"] {
+  /* The chosen row is marked by the sliding ink (.tab-ink-v); this is only the mark before NM.ink runs. */
+  body[data-page="settings"] .settings-layout .tabs:not(.has-ink) .tab[aria-selected="true"] {
     background: var(--selected);
     box-shadow: inset 2px 0 0 var(--accent);
   }
@@ -8077,6 +8319,12 @@ body[data-page="settings"] .settings-layout .tab-group-h {
   .tab-ink {
     forced-color-adjust: none;
     background: Highlight;
+  }
+  .tab-ink.tab-ink-v {
+    background: Canvas;
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
   .seg-thumb {
     forced-color-adjust: none;

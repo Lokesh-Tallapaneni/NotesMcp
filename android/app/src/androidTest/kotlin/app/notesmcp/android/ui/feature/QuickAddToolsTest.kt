@@ -27,11 +27,11 @@ class QuickAddToolsTest {
     private val sent = mutableListOf<QuickAddEvent>()
     private val opened = mutableListOf<QuickAddPicker>()
 
-    private fun show(isTask: Boolean = true) = rule.setContent {
+    private fun show(isTask: Boolean = true, text: String = "Pay rent") = rule.setContent {
         val state = QuickAddUiState(
-            text = "Pay rent",
+            text = text,
             isTask = isTask,
-            parsed = QuickAddParser.parse("Pay rent", LocalDate.of(2026, 11, 24))
+            parsed = QuickAddParser.parse(text, LocalDate.of(2026, 11, 24))
         )
         AppTheme(dark = false, reduceMotion = true) {
             Column { QuickAddContent(state, { sent += it }) { opened += it } }
@@ -69,5 +69,17 @@ class QuickAddToolsTest {
         show()
         rule.onNodeWithText("Add another").performClick()
         assertEquals(listOf<QuickAddEvent>(QuickAddEvent.SaveAndAddAnother), sent)
+    }
+
+    @Test
+    fun theChipHintWaitsForAChip() {
+        show()
+        rule.onNodeWithText("Tap a chip to keep its words as text.").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRecognisedWordBringsItsChipAndTheHint() {
+        show(text = "Pay rent #home")
+        rule.onNodeWithText("Tap a chip to keep its words as text.").assertIsDisplayed()
     }
 }

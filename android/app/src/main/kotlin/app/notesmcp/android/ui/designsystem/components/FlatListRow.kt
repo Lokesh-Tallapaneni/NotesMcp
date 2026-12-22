@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -53,7 +54,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
  * up. Thread-safe; the measurer keeps no cache of its own.
  */
 class RowTextCache(private val measurer: TextMeasurer, private val capacity: Int = ROW_TEXT_CACHE) {
-    private data class Key(val text: String, val style: TextStyle, val maxLines: Int, val width: Int)
+    private data class Key(val text: AnnotatedString, val style: TextStyle, val maxLines: Int, val width: Int)
 
     private val layouts = object : LinkedHashMap<Key, TextLayoutResult>(capacity, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, TextLayoutResult>?) = size > capacity
@@ -63,7 +64,11 @@ class RowTextCache(private val measurer: TextMeasurer, private val capacity: Int
     @Volatile
     var rowWidth: Int = 0
 
-    fun measure(text: String, style: TextStyle, maxLines: Int, width: Int): TextLayoutResult {
+    fun measure(text: String, style: TextStyle, maxLines: Int, width: Int): TextLayoutResult =
+        measure(AnnotatedString(text), style, maxLines, width)
+
+    /** The same for text with spans (the meta line's id in the mono face). */
+    fun measure(text: AnnotatedString, style: TextStyle, maxLines: Int, width: Int): TextLayoutResult {
         val key = Key(text, style, maxLines, width)
         synchronized(layouts) { layouts[key] }?.let { return it }
         val layout = measurer.measure(
@@ -101,7 +106,7 @@ fun rememberRowTextCache(): RowTextCache {
 }
 
 private const val SEPARATOR = " · "
-private val TAG_PADDING_X = 5.dp
+private val TAG_PADDING_X = Spacing.xs
 private val BADGE_PADDING_X = 6.dp
 private val TAG_PADDING_Y = 1.dp
 
@@ -136,12 +141,24 @@ fun rowText(
     sourceShown: Boolean,
     pendingLabel: String,
     sources: Map<String, SourceLabel>
-): RowText = RowText(
-    content.title,
-    (listOfNotNull(content.due) + metaParts(content).map { it.text }).joinToString(SEPARATOR),
-    pendingLabel.takeIf { content.pending },
-    content.source?.takeIf { sourceShown }?.let { sourceCode(it, sources) }
-)
+): RowText {
+    val parts = listOfNotNull(content.due).map { MetaPart(it) } + metaParts(content)
+    val meta = parts.joinToString(SEPARATOR) { it.text }
+    // The id is set in the mono face, as the composed row sets it, so it never reads as one more "#tag".
+    var start = 0
+    val mono = parts.mapNotNull { part ->
+        val range = (start until start + part.text.length).takeIf { part.mono }
+        start += part.text.length + SEPARATOR.length
+        range
+    }
+    return RowText(
+        content.title,
+        meta,
+        mono,
+        pendingLabel.takeIf { content.pending },
+        content.source?.takeIf { sourceShown }?.let { sourceCode(it, sources) }
+    )
+}
 
 /**
  * Measures [content]'s row into [cache] at the list's last row width, off the main thread, so the frame that shows it
@@ -156,6 +173,8 @@ fun warmRow(cache: RowTextCache, text: RowText, styles: RowStyles, density: Dens
 class RowText internal constructor(
     internal val title: String,
     internal val meta: String,
+    /** The parts of [meta] drawn in the mono face (the item's id). */
+    internal val monoRanges: List<IntRange>,
     internal val pending: String?,
     internal val source: String?
 ) {
@@ -274,8 +293,10 @@ private class RowParts(
     private val textLeft = if (circle) lane + inset else inset + icon + gap
     private val textWidth = (size.width - textLeft - inset - trailing).toInt().coerceAtLeast(1)
     val title: TextLayoutResult = cache.measure(text.title, styles.title, styles.titleLines, textWidth)
-    val meta: TextLayoutResult? = text.meta.takeIf { it.isNotEmpty() }?.let {
-        cache.measure(it, styles.meta, 1, textWidth)
+    val meta: TextLayoutResult? = text.meta.takeIf { it.isNotEmpty() }?.let { meta ->
+        val mono = SpanStyle(fontFamily = styles.mono.fontFamily)
+        val spans = text.monoRanges.map { AnnotatedString.Range(mono, it.first, it.last + 1) }
+        cache.measure(AnnotatedString(meta, spans), styles.meta, 1, textWidth)
     }
     private val textTop = (size.height - title.size.height - (meta?.size?.height ?: 0)) / 2f
     private val rowHeight = size.height

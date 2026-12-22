@@ -124,6 +124,7 @@ def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: s
         "/archive",
         "/welcome",
         "/notes",
+        "/tags",
         "/records",
         "/records/some-project/Job",
         "/record/some-record",

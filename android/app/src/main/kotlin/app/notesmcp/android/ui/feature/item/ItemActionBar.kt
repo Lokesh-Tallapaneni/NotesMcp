@@ -85,13 +85,16 @@ fun ItemActionBar(
                     onOpenSheet(ItemSheet.SNOOZE)
                 }
             }
-            Guarded(localAvailable, explainLocal) {
-                val (label, action) = if (detail.archived) {
-                    R.string.action_restore to ItemAction.Restore
-                } else {
-                    R.string.action_archive to ItemAction.Archive
+            // An open task's Archive lives in More, so Complete, Due, Snooze and More fit one line.
+            if (archiveIsAButton(detail)) {
+                Guarded(localAvailable, explainLocal) {
+                    val (label, action) = if (detail.archived) {
+                        R.string.action_restore to ItemAction.Restore
+                    } else {
+                        R.string.action_archive to ItemAction.Archive
+                    }
+                    AppButton(stringResource(label), { run(action) }, enabled = localAvailable)
                 }
-                AppButton(stringResource(label), { run(action) }, enabled = localAvailable)
             }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 AppButton(stringResource(R.string.action_more), { onOpenSheet(ItemSheet.MORE) }, enabled = available)
@@ -205,7 +208,15 @@ private fun ActionSheets(
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
         MoreEdit(detail, open, openLocal)
-        MoreOrganise(detail, state, open, openLocal, choose)
+        MoreOrganise(detail, state, open, openLocal, choose) {
+            // Refused for a provider's item, as the button is: the choice explains instead.
+            if (state.providerItem) {
+                close()
+                explainReadOnly()
+            } else {
+                choose(ItemAction.Archive)
+            }
+        }
         if (detail.isTask) MoreSchedule(open)
     }
     BottomSheet(visible = sheet == ItemSheet.PRIORITY, onDismiss = close) {
@@ -265,7 +276,8 @@ private fun MoreOrganise(
     state: ItemActionsUiState,
     open: (ItemSheet) -> Unit,
     openLocal: (ItemSheet) -> Unit,
-    choose: (ItemAction) -> Unit
+    choose: (ItemAction) -> Unit,
+    archive: () -> Unit
 ) {
     MenuGroupTitle(stringResource(R.string.more_group_organise))
     MenuItem(stringResource(R.string.item_move), R.drawable.ic_projects, { openLocal(ItemSheet.MOVE) })
@@ -278,7 +290,13 @@ private fun MoreOrganise(
     if (detail.isTask) {
         MenuItem(stringResource(R.string.more_priority), R.drawable.ic_priority, { open(ItemSheet.PRIORITY) })
     }
+    if (!archiveIsAButton(detail)) {
+        MenuItem(stringResource(R.string.action_archive), R.drawable.ic_archive, { archive() })
+    }
 }
+
+/** Archive (or Restore) is a button beside More except on an open task, whose row is already full. */
+internal fun archiveIsAButton(detail: ItemDetail): Boolean = !detail.isTask || detail.done || detail.archived
 
 /** Schedule: due date, the plan for a day, and repeating. One place for every "when". */
 @Composable

@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.WhileVisible
@@ -76,7 +77,7 @@ fun PagedTreeRoute(
         }
         is TreeUiState.Paged -> PullToRefreshBox(refreshing, viewModel::refresh, modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = listContentPadding()) {
-                item(key = "title", contentType = "title") { TreeTitle(refreshing, viewModel::refresh) }
+                item(key = "title", contentType = "title") { TreeTitle() }
                 current.error?.let { error ->
                     item(key = "error", contentType = "banner") {
                         Banner(error.message(), tone = BannerTone.ERROR, modifier = Modifier.padding(Spacing.lg))
@@ -84,13 +85,15 @@ fun PagedTreeRoute(
                 }
                 if (current.lines.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
                 treeLines(current, viewModel, onOpen)
+                // Refresh sits where every other list has it, under the rows, not as a link in the header.
+                item(key = "footer", contentType = "footer") { FreshnessFooter(current.freshness) }
             }
         }
     }
 }
 
 @Composable
-private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = null) {
+private fun TreeTitle() {
     Row(
         Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.md, top = Spacing.lg, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
@@ -98,16 +101,8 @@ private fun TreeTitle(refreshing: Boolean = false, onRefresh: (() -> Unit)? = nu
         AppText(
             stringResource(R.string.tree_title),
             Modifier.weight(1f).asHeading(),
-            style = AppTheme.type.pageTitleCompact
+            style = AppTheme.type.pageTitle
         )
-        if (onRefresh != null) {
-            AppButton(
-                stringResource(R.string.action_refresh),
-                onRefresh,
-                style = ButtonStyle.LINK,
-                loading = refreshing
-            )
-        }
     }
 }
 

@@ -35,6 +35,12 @@ class AddButtonTest {
     }
 
     @Test
+    fun `projects and tags have their own New button so the plus that adds a task is not drawn there`() {
+        listOf(Destination.PROJECTS, Destination.TAGS)
+            .forEach { assertFalse(it.name, Destination.showsAddButton(it, null)) }
+    }
+
+    @Test
     fun `an item page hides it whatever is underneath`() {
         assertFalse(Destination.showsAddButton(Destination.TODAY, DetailRoute.Item("a")))
     }

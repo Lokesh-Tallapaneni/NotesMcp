@@ -1,6 +1,5 @@
 package app.notesmcp.android.ui.feature.today
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,14 +35,13 @@ import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.PageHeader
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
-import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.refreshErrorBanner
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.StatusChip
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.components.listBottomPadding
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -172,13 +170,16 @@ fun TodayScreen(
     }
 }
 
-/** Shown while the saved lists are an earlier day's: they are not today's until a refresh succeeds. */
+/**
+ * Shown while the saved lists are an earlier day's: they are not today's until a refresh succeeds.
+ * A lasting status, so a slim one-line chip rather than a banner.
+ */
 @Composable
 private fun EarlierDayNotice() {
-    Banner(
+    StatusChip(
         message = stringResource(R.string.today_earlier_day),
-        tone = BannerTone.WARNING,
-        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        tone = BannerTone.WARNING
     )
 }
 
@@ -254,7 +255,7 @@ private fun LazyListScope.section(
     if (tasks.isEmpty()) return
     // The count includes rows the server left out, so "Act now" never reads smaller than the work there is.
     item(key = "$key-title", contentType = "section") {
-        SectionHeader(stringResource(title), count = if (showCount) itemCountText(tasks.size + hidden) else null)
+        SectionHeader(stringResource(title), count = if (showCount) (tasks.size + hidden).toString() else null)
     }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         SelectableTaskRow(tasks[index], selection, onOpenItem, rowMotion(), showTags = false)
@@ -291,6 +292,6 @@ private fun Header(date: LocalDate?) {
     PageHeader(stringResource(R.string.today_title), subtitle = date?.let { todayDate(it, locale) })
 }
 
-/** "Thursday, December 17" or "Thursday 17 December": the weekday and the date in the order of [locale], no year. */
+/** "Thursday 17 December": the weekday, then the day before the month as every date in the app, no year. */
 internal fun todayDate(date: LocalDate, locale: Locale): String =
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale).format(date)
+    DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date)

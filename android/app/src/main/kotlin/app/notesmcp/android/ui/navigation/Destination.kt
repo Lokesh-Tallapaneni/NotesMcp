@@ -107,9 +107,12 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
          */
         fun backFrom(destination: Destination): Destination? = TODAY.takeIf { destination != TODAY }
 
-        /** Screens where adding an item is not the natural action, so the + button is not drawn over them. */
+        /**
+         * Screens where adding an item is not the natural action, so the + button is not drawn over them. Projects
+         * and Tags have their own New button; a + there would add a task, a different kind.
+         */
         val WITHOUT_ADD_BUTTON =
-            setOf(REVIEW, SEARCH, RECORDS, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
+            setOf(REVIEW, SEARCH, RECORDS, PROJECTS, MAP, INSIGHTS, TAGS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
 
         /** The kind the + button adds on [destination]: a note on Notes, otherwise whichever the sheet last offered. */
         fun addsAsTask(destination: Destination): Boolean? = if (destination == NOTES) false else null

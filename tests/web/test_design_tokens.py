@@ -410,12 +410,13 @@ _WEIGHT = {"Normal": 400, "Medium": 500, "SemiBold": 600}
 # own conventions and are not paired.
 _TYPE_PAIRS = {
     "pageTitle": "--type-title",
-    "pageTitleCompact": "--type-title-phone",
     "sectionTitle": "--type-heading",
     "dialogTitle": "--type-dialog-title",
     "reading": "--type-read",
     "body": "--type-body",
     "bodyStrong": "--type-body-strong",
+    # A chosen tab is 500, as the web's .tab[aria-selected]; 600 put weight on every screen.
+    "tabSelected": "--type-body-strong",
     "secondary": "--type-small",
     "caption": "--type-caption",
     "captionLabel": "--type-caption-strong",
@@ -444,6 +445,11 @@ def test_android_type_roles_match_the_web(android: str, web: str) -> None:
     assert face, android
     size, line, weight = face.groups()
     assert (_WEIGHT[weight], int(size), int(line)) == _web_role(web)
+
+
+def test_the_phone_title_is_the_page_title() -> None:
+    """A phone page title is the 28 px title, as on Android; 24 px sat off the type scale."""
+    assert _web_role("--type-title-phone") == _web_role("--type-title")
 
 
 @pytest.mark.parametrize(

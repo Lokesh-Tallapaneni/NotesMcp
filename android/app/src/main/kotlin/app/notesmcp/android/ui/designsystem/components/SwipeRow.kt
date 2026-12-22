@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +109,7 @@ fun SwipeRow(
         derivedStateOf { abs(offset) >= maxOf(width[0] * TRIGGER_FRACTION, minTrigger) }
     }
     val chosen = if (side >= 0f) start else end
+    val pageColor = AppTheme.colors.bg
     val reduce = AppTheme.reduceMotion
     val haptic = LocalHapticFeedback.current
     // One tick as the trigger point is crossed, so the person knows letting go will act.
@@ -154,7 +156,8 @@ fun SwipeRow(
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offset.roundToInt(), 0) }
-                .background(AppTheme.colors.surface)
+                // Covers the action only while the row slides, in the page colour, so a resting row is not a band.
+                .drawBehind { if (offset != 0f) drawRect(pageColor) }
                 .onSizeChanged { width[0] = it.width.toFloat() }
         ) { content() }
     }

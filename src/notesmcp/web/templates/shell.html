@@ -31,7 +31,7 @@
 {% block head %}{% endblock %}
 </head>
 {#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
-{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'review', 'agents', 'activity', 'archive', 'notes', 'records') %}
+{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'review', 'agents', 'activity', 'archive', 'notes', 'records', 'tags') %}
 <body class="v3{% if show_fab %} has-fab{% endif %}" data-page="{% block page %}{% endblock %}" data-sources="{{ (source_names or [])|join(',') }}">
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -121,7 +121,7 @@
     {#- A page reached through Menu marks Menu current; Search is a header icon, not a Menu page. Hold the bar to choose its tabs. #}
     <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side"{% if nav and nav not in phone_tabs and nav not in ('search', 'welcome') %} aria-current="true"{% endif %}>{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" data-menu-review aria-hidden="true"{% if 'review' in phone_tabs %} hidden{% endif %}></span><span class="sr-only" data-count-label="review"{% if 'review' in phone_tabs %} hidden{% endif %}></span></button>
   </nav>
-  {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
+  {% block fab %}{% if show_fab %}{% if fab_new == 'project' %}<button type="button" class="fab" data-new-project aria-label="New project" aria-haspopup="dialog">{{ icon('plus') }}</button>{% else %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">
     <a class="phone-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
     <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul class="s-623b208" data-whats-list hidden></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
@@ -143,8 +143,9 @@
       </fieldset>
     </div>
     <input class="field s-0466783" name="title" aria-label="Title" aria-describedby="ni-hint" placeholder="Call Sam tomorrow 4pm p1 #calls" autocomplete="off" maxlength="200">
-    <p class="meta ni-hint" id="ni-hint">Reads <kbd>tomorrow</kbd> <kbd>fri 4pm</kbd> <kbd>p1</kbd>–<kbd>p4</kbd> <kbd>#tag</kbd> <kbd>project:Home</kbd> <kbd>every week</kbd>. Click a chip to keep its words as text.</p>
+    <p class="meta ni-hint" id="ni-hint">Reads <kbd>tomorrow</kbd> <kbd>fri 4pm</kbd> <kbd>p1</kbd>–<kbd>p4</kbd> <kbd>#tag</kbd> <kbd>project:Home</kbd> <kbd>every week</kbd>.</p>
     <div id="ni-chips" class="chips" hidden></div>
+    <p class="meta ni-hint ni-chip-hint">Click a chip to keep its words as text.</p>
     <button type="button" class="link ni-more" aria-expanded="false" aria-controls="ni-details">Add details</button>
     <div id="ni-details" class="s-6788b49" hidden>
       <label>Notes<textarea class="field s-dec0bf2" name="body" rows="3"></textarea></label>

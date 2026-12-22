@@ -38,12 +38,14 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         out["placeholder"] = title.get_attribute("placeholder")
         out["hint"] = dlg.locator("#ni-hint").inner_text()
         out["described"] = title.get_attribute("aria-describedby")
+        out["chip_hint_empty"] = dlg.locator(".ni-chip-hint").is_visible()
         title.fill("Call Sam tomorrow 4pm p1 project:Home")
         chips = dlg.locator("#ni-chips")
         expect(chips).to_contain_text("Project Home")
         # The time shows in the browser's zone, which on a test box may differ from the server's.
         expect(chips).to_contain_text(re.compile(r"Due Tomorrow \d{1,2}:\d\d"))
         out["chips"] = chips.inner_text()
+        out["chip_hint_with_chips"] = dlg.locator(".ni-chip-hint").is_visible()
         # Ctrl+Enter creates and keeps the dialog open for the next one.
         page.keyboard.press("Control+Enter")
         page.wait_for_selector(".toast.show")
@@ -73,6 +75,9 @@ async def test_the_dialog_shows_its_syntax_reads_it_and_adds_another(seeded: See
     assert "4pm" in out["placeholder"] and "p1" in out["placeholder"], out
     assert "project:" in out["hint"] and "p1" in out["hint"] and "#tag" in out["hint"], out
     assert out["described"] == "ni-hint"
+    # "Click a chip" pointed at nothing on an empty dialog; it shows once there is a chip.
+    assert "chip" not in out["hint"], out
+    assert out["chip_hint_empty"] is False and out["chip_hint_with_chips"] is True, out
     assert "Priority urgent" in out["chips"], out
     assert out["open_after"] is True and out["focused"] == "title" and out["chips_after"] is True
     assert len(out["sam"]) == 1, out

@@ -26,9 +26,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.CountText
+import app.notesmcp.android.ui.designsystem.components.FoldedText
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -115,7 +117,12 @@ private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Un
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppIcon(entry.iconRes, tint = if (nested) colors.ink3 else colors.ink2)
-            AppText(entry.label, modifier = Modifier.weight(1f), maxLines = 1)
+            if (nested) {
+                // A project's full path: a long one folds its middle so its own name stays on the line.
+                FoldedText(entry.label, ProjectTree.SEPARATOR, Modifier.weight(1f))
+            } else {
+                AppText(entry.label, modifier = Modifier.weight(1f), maxLines = 1)
+            }
             if (entry.count > 0) CountText(entry)
         }
     }

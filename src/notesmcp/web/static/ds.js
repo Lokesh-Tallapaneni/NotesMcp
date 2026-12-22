@@ -19,6 +19,32 @@
     el.style.height = (max ? Math.min(h, max) : h) + "px";
   };
 
+  /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; these decide when. Here, not in chrome.js,
+     so pages without the shell (the first-run steps) use them too. */
+  NM.reduceMotion = function () {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  };
+  /* A list that changes because the user picked another tab enters from that tab's side. Never used
+     for reloads or typing in a filter: those must not move the page. */
+  NM.swapIn = function (el, direction) {
+    if (!el || NM.reduceMotion()) return;
+    // The swap fades as it slides; a fill-in still running would override it.
+    el.classList.remove("swap-l", "swap-r", "fill-in");
+    void el.offsetWidth;
+    el.classList.add(direction < 0 ? "swap-l" : "swap-r");
+    clearTimeout(el.__swap);
+    el.__swap = setTimeout(function () { el.classList.remove("swap-l", "swap-r"); }, 260);
+  };
+  /* Something that just appeared (a revealed panel, a list over its skeleton) fades in once. */
+  NM.fillIn = function (el) {
+    if (!el || NM.reduceMotion()) return;
+    el.classList.remove("fill-in");
+    void el.offsetWidth;
+    el.classList.add("fill-in");
+    clearTimeout(el.__fill);
+    el.__fill = setTimeout(function () { el.classList.remove("fill-in"); }, 400);
+  };
+
   /* Show or hide a selection bar; the page makes room for it through a class on <body>. */
   NM.showBulkbar = function (bar, shown) {
     bar.hidden = !shown;
@@ -159,7 +185,7 @@
   NM.showError = function (err) { NM.toast((err && err.message) || String(err)); };
 
   NM.reportError = function (err, retry) {
-    NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
+    NM.toast(err && err.message ? err.message : "Something went wrong", retry && NM.isRetryable(err) ? retry : null, "Retry");
   };
 
   /* Headers every request carries. The same-origin marker lets a cookie-signed-in browser make changes (a
@@ -313,7 +339,7 @@
     var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
     if (hasUnsaved()) {
       // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
-      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it.", function () { window.location.assign(to); }, "Sign in");
+      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it", function () { window.location.assign(to); }, "Sign in");
       return;
     }
     try {
@@ -537,7 +563,7 @@
     var created = 0, done = 0;
     Object.keys(createdPerDay).forEach(function (k) { created += createdPerDay[k]; });
     Object.keys(donePerDay).forEach(function (k) { done += donePerDay[k]; });
-    var text = (created > done ? "More is coming in than going out: " : "") + created + " created and " + done + " done.";
+    var text = created + " created, " + done + " done";
     return { created: created, done: done, text: text };
   };
 
@@ -550,7 +576,7 @@
     waiting:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>',
     overdue:
-      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path class="s-707f1d0" d="M9 5v5" stroke-width="1.8" stroke-linecap="round"/><circle class="s-7957486" cx="9" cy="12.4" r="1"/>',
+      '<path d="M9 2.2 15.8 9 9 15.8 2.2 9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 5.6v3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="12" r="0.9" fill="currentColor"/>',
     done:
       '<circle cx="9" cy="9" r="8" fill="currentColor"/><path class="s-707f1d0" d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     placeholder:
@@ -768,15 +794,22 @@
     if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
   };
-  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you, the
-   * provider's first letters for a change a sync brought in. */
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, the provider's first
+   * letters for a change a sync brought in. Your own change gets an empty slot of the same width, so
+   * the text stays in line and a change that was not yours is the one that stands out. */
   NM.actorBadge = function (c) {
     var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
-    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : name === "NotesMCP" ? "NM" : "YO";
+    if (!agent && name === "You") return '<span class="who self" aria-hidden="true"></span>';
+    var code = agent ? "AI" : c.actor_kind === "source" ? NM.esc(String(c.actor || "").slice(0, 2).toUpperCase()) : "NM";
     return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + code + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
+  };
+  /* The sidebar's own icon for a page ("agents", "sources", "notes"), so a list can show it without a second copy. */
+  NM.navIcon = function (page) {
+    var svg = document.querySelector('#side .nav-link[href="/' + page + '"] svg');
+    return svg ? svg.outerHTML : "";
   };
   NM.srcCode = function (name) {
     var p = NM.provider(name);
@@ -825,7 +858,7 @@
   };
 
   /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
-  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of", sync: "changed", sync_create: "created", sync_update: "changed", sync_complete: "completed", sync_reopen: "reopened", sync_delete: "deleted" };
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from", set_parent: "changed the parent of", pin_item: "pinned", unpin_item: "unpinned", set_priority: "changed the priority of", set_plan: "planned", set_repeat: "changed the repeat of", set_remote_repeat: "changed the repeat of", sync: "changed", sync_create: "created", sync_update: "changed", sync_complete: "completed", sync_reopen: "reopened", sync_delete: "deleted" };
   NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
 
   /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
@@ -1010,7 +1043,9 @@
     el.appendChild(x);
     toastStack.appendChild(el);
     void el.offsetWidth; // start from the hidden state so the entry animates
-    while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
+    // Past the cap the oldest still showing leaves the normal way; toasts already leaving do not count.
+    var staying = Array.prototype.filter.call(toastStack.children, function (t) { return !t.nmLeaving; });
+    for (var k = 0; k < staying.length - TOAST_MAX; k++) staying[k].nmRemove();
     el.classList.add("show");
     reserveToastRoom();
     // The timer never closes a toast that holds focus, or the pointer where there is one; it looks again a second later.

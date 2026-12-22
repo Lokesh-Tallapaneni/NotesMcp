@@ -26,6 +26,7 @@ import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.MapCluster
 import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.GraphLayouts
 import app.notesmcp.android.domain.task.GraphViews
 import app.notesmcp.android.ui.common.MutedText
@@ -152,7 +153,13 @@ internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenClu
             if (cluster.overdue > 0) add(stringResource(R.string.map_cluster_overdue, cluster.overdue))
         }
         ListRow(
-            RowContent(cluster.path, ItemStatus.OPEN, meta = meta, iconRes = R.drawable.ic_projects),
+            RowContent(
+                cluster.path,
+                ItemStatus.OPEN,
+                meta = meta,
+                iconRes = R.drawable.ic_projects,
+                titleSeparator = ProjectTree.SEPARATOR
+            ),
             { onOpenCluster(cluster) },
             Modifier.padding(horizontal = Spacing.md)
         )

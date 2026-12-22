@@ -11,8 +11,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Insights
 import app.notesmcp.android.domain.model.ProjectStat
@@ -20,14 +25,15 @@ import app.notesmcp.android.ui.common.ActivityChart
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.AppRichText
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import java.util.Locale
 
-/** Totals, open work per project, and created versus done over the last two weeks. */
+/** Totals as one line, open work per project, and created versus done over the last two weeks. */
 @Composable
 fun InsightsRoute(
     viewModel: ResourceViewModel<Insights>,
@@ -40,16 +46,7 @@ fun InsightsRoute(
 }
 
 internal fun LazyListScope.insightsRows(insights: Insights, onOpenProject: (String) -> Unit = {}) {
-    item(key = "tiles") {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            Tile(stringResource(R.string.insights_total), insights.total, Modifier.weight(1f))
-            Tile(stringResource(R.string.insights_open), insights.open, Modifier.weight(1f))
-            Tile(stringResource(R.string.insights_done), insights.done, Modifier.weight(1f))
-        }
-    }
+    item(key = "counts") { CountsLine(insights) }
     if (insights.days.isNotEmpty()) {
         item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
         item(key = "chart") { ActivityChart(insights.days) }
@@ -79,20 +76,51 @@ private fun ProjectStatRow(stat: ProjectStat, onOpenProject: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppText(stat.projectName, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
             AppText(
-                stringResource(R.string.insights_project_counts, stat.open, stat.done),
+                projectCounts(stat),
                 style = AppTheme.type.number,
                 color = AppTheme.colors.ink3
             )
         }
-        ProgressBar(if (stat.total > 0) stat.done.toFloat() / stat.total else 0f)
+        // A bar with nothing done is an empty track on every row; it shows once there is progress to show.
+        if (stat.done > 0) ProgressBar(if (stat.total > 0) stat.done.toFloat() / stat.total else 0f)
     }
 }
 
+/** "8 open", or "7 open · 3 done" once something is done: a done count of 0 is the default, not news. */
 @Composable
-private fun Tile(label: String, value: Int, modifier: Modifier = Modifier) {
-    // One TalkBack stop per tile: "12, Total", not the number and its label apart.
-    Panel(modifier.semantics(mergeDescendants = true) {}) {
-        AppText(value.toString(), style = AppTheme.type.stat)
-        AppText(label, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+private fun projectCounts(stat: ProjectStat): String = if (stat.done > 0) {
+    stringResource(R.string.insights_project_counts, stat.open, stat.done)
+} else {
+    stringResource(R.string.insights_project_open, stat.open)
+}
+
+/**
+ * The three totals as one line, "550 total · 244 open · 306 done": figures in ink, words in ink3,
+ * read by TalkBack as one stop.
+ */
+@Composable
+private fun CountsLine(insights: Insights) {
+    val figures = listOf(insights.total, insights.open, insights.done)
+    val text = stringResource(R.string.insights_counts, figures[0], figures[1], figures[2])
+    val spoken = stringResource(R.string.insights_counts_description, figures[0], figures[1], figures[2])
+    AppRichText(
+        figuresInk(text, figures.map { String.format(Locale.getDefault(), "%d", it) }, AppTheme.colors.ink),
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+            .clearAndSetSemantics { contentDescription = spoken },
+        style = AppTheme.type.number,
+        color = AppTheme.colors.ink3
+    )
+}
+
+/** [text] with each of [figures], found in order, drawn in [ink]; the rest keeps the line's colour. */
+internal fun figuresInk(text: String, figures: List<String>, ink: Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    var from = 0
+    for (figure in figures) {
+        val at = text.indexOf(figure, from)
+        if (at < 0) break
+        addStyle(SpanStyle(color = ink), at, at + figure.length)
+        from = at + figure.length
     }
 }

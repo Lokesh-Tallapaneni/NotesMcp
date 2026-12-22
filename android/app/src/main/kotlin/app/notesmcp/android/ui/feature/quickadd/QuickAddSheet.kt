@@ -190,6 +190,8 @@ private fun SaveButtons(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit
 @Composable
 private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
     if (state.parsed.recognised.isEmpty()) return
+    // Said only once there is a chip to tap; on an empty sheet it pointed at nothing.
+    AppText(stringResource(R.string.quick_add_chip_hint), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)

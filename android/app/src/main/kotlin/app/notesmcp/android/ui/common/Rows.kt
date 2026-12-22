@@ -45,7 +45,6 @@ import java.time.DateTimeException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -63,15 +62,18 @@ fun clockFormat(): DateTimeFormatter {
     }
 }
 
-/** "Nov 13" for a server timestamp, on the server's calendar day. Unreadable text is shown as it came. */
+/** "13 Nov" for a server timestamp, on the server's calendar day. Unreadable text is shown as it came. */
 @Composable
 fun shortDate(iso: String?): String = shortDay(iso, LocalServerZone.current ?: ZoneId.systemDefault(), currentLocale())
 
-/** "Nov 13" for [iso] as a day in [zone]; the server decides days in its own zone, whatever offset it wrote. */
+/**
+ * "13 Nov" for [iso] as a day in [zone]; the server decides days in its own zone, whatever offset it wrote. Day
+ * first, as every date in the app and on the web ("Due Fri 18 Dec").
+ */
 internal fun shortDay(iso: String?, zone: ZoneId, locale: Locale): String {
     if (iso.isNullOrBlank()) return ""
     return try {
-        DateTimeFormatter.ofPattern("MMM d", locale).format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
+        DateTimeFormatter.ofPattern("d MMM", locale).format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
     } catch (_: DateTimeException) {
         iso
     }
@@ -90,18 +92,20 @@ fun shortTime(iso: String?): String {
     }
 }
 
-/** "13 Nov 2026, 18:38" for a server timestamp, in the server's zone like the row dates. */
+/** "13 Nov 2026, 18:38" (or "6:38 PM") for a server timestamp, in the server's zone like the row dates. */
 @Composable
 fun dateTime(iso: String?): String {
     if (iso.isNullOrBlank()) return ""
     val zone = LocalServerZone.current ?: ZoneId.systemDefault()
-    val locale = currentLocale()
-    return try {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale)
-            .format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
-    } catch (_: DateTimeException) {
-        iso
-    }
+    return dayAndTime(iso, zone, currentLocale(), clockFormat())
+}
+
+/** The day first, as every other date in the app, then the time in the phone's 12- or 24-hour [clock]. */
+internal fun dayAndTime(iso: String, zone: ZoneId, locale: Locale, clock: DateTimeFormatter): String = try {
+    val at = OffsetDateTime.parse(iso).atZoneSameInstant(zone)
+    DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(at) + ", " + clock.format(at)
+} catch (_: DateTimeException) {
+    iso
 }
 
 /** A heading above a group of rows, with an optional muted count. */
@@ -151,7 +155,13 @@ private fun openTaskDue(note: NoteSummary): String? {
 }
 
 @Composable
-fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NoteRow(
+    note: NoteSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** True where notes follow task rows: the glyph takes the tasks' 48 dp lane so the titles line up. */
+    lane: Boolean = false
+) {
     // An open task says when it is due, first and never cut, as task rows and the web's search do; else its edit date.
     val due = openTaskDue(note)
     val date = if (due != null) "" else shortDate(note.updatedAt)
@@ -182,7 +192,8 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
         ),
         onClick,
         modifier.padding(horizontal = Spacing.md),
-        selected = note.id == LocalOpenItem.current
+        selected = note.id == LocalOpenItem.current,
+        completeLane = lane
     )
 }
 
@@ -297,7 +308,7 @@ private fun kindOf(entry: ChangeEntry): Boolean? = entry.isTask ?: ChangeSentenc
 
 /** At most two tags then "+n", the same limit a task row has; a longer list never fills the line. */
 internal fun noteTagLine(tags: List<String>, more: String?): String =
-    (visibleTags(tags, ROW_MAX_TAGS).map { "#$it" } + listOfNotNull(more)).joinToString(" ")
+    (visibleTags(tags, ROW_MAX_TAGS).map { "#$it" } + listOfNotNull(more)).joinToString(" · ")
 
 /** The glyph for a change row: a task's ring (filled once the change completed it), else the note page. */
 internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry)) {
@@ -305,7 +316,11 @@ internal fun changeStatus(entry: ChangeEntry): ItemStatus = when (kindOf(entry))
     else -> ItemStatus.NOTE
 }
 
-/** A label with its value on one line, for the item page's details; [problem] says a rule the value breaks. */
+/**
+ * A label with its value on one line, for the item page's details; [problem] says a rule the value breaks. With
+ * [onClick] the whole row is the 48 dp target and ends in a chevron, so a value that can change keeps the table's
+ * columns instead of a link button under it.
+ */
 @Composable
 fun FieldRow(
     label: String,
@@ -313,22 +328,32 @@ fun FieldRow(
     modifier: Modifier = Modifier,
     problem: String? = null,
     /** The row's own side margin: a page's on a page, none inside a dialog, sheet or card (see [LocalRowInset]). */
-    inset: Dp = LocalRowInset.current
+    inset: Dp = LocalRowInset.current,
+    onClick: (() -> Unit)? = null
 ) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = inset, vertical = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-    ) {
-        AppText(
-            label,
-            modifier = Modifier.weight(FIELD_LABEL_WEIGHT),
-            style = AppTheme.type.secondary,
-            color = AppTheme.colors.ink3
-        )
-        Column(Modifier.weight(FIELD_VALUE_WEIGHT)) {
-            if (value.isNotEmpty()) AppText(value)
-            problem?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
+    val row: @Composable (Modifier) -> Unit = { rowModifier ->
+        Row(
+            rowModifier.fillMaxWidth().padding(horizontal = inset, vertical = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = if (onClick != null) Alignment.CenterVertically else Alignment.Top
+        ) {
+            AppText(
+                label,
+                modifier = Modifier.weight(FIELD_LABEL_WEIGHT),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+            Column(Modifier.weight(FIELD_VALUE_WEIGHT)) {
+                if (value.isNotEmpty()) AppText(value)
+                problem?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
+            }
+            if (onClick != null) AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
         }
+    }
+    if (onClick == null) {
+        row(modifier)
+    } else {
+        TouchTarget(onClick, modifier.fillMaxWidth()) { row(Modifier) }
     }
 }
 

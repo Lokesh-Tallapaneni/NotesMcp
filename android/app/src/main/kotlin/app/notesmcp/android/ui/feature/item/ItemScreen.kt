@@ -213,6 +213,8 @@ fun ItemRoute(
             viewModel = viewModel,
             title = headerTitle(detail),
             onBack = onBack,
+            // The item's own title below is the page's one 28 sp heading; "Task" or "Note" only labels it.
+            titleStyle = AppTheme.type.sectionTitle,
             subtitle = { null },
             headerEnd = headerEnd,
             // The list ends at the keyboard, so bringing an open editor into view lifts Cancel and Save above it.
@@ -262,10 +264,10 @@ fun LazyListScope.itemContent(
     related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
     links("links", R.string.item_links, detail.links, onOpenItem, extras, extras.onRemoveLink)
     links("backlinks", R.string.item_linked_from, detail.backlinks, onOpenItem)
-    attachmentsSection(extras)
-    commentsSection(extras)
+    filesAndComments(extras)
     historySection(extras.history)
-    detail.lastChange?.let { change ->
+    // History already starts with the last change; the line stands in only when History is not there.
+    detail.lastChange?.takeIf { extras.history.isEmpty() }?.let { change ->
         item(key = "last-change") {
             MutedText(
                 stringResource(
@@ -425,7 +427,12 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
         detail.repeatLabel?.let { FieldRow(stringResource(R.string.repeat_title), it) }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
-        FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
+        // An item never changed would say the same time twice.
+        if (detail.updatedAt !=
+            detail.createdAt
+        ) {
+            FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
+        }
         SourceLink(detail)
     }
 }
@@ -452,17 +459,15 @@ private fun SourceLink(detail: ItemDetail) {
 @Composable
 private fun AssigneeRow(assignee: String?, projectId: String?, extras: ItemExtras) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    FieldRow(stringResource(R.string.item_assignee), assignee ?: stringResource(R.string.item_assignee_nobody))
-    val assign = extras.onAssign ?: return
-    Guarded(extras.canEdit, extras.checklist.onExplain) {
-        AppButton(
-            stringResource(R.string.item_assignee_change),
-            { editing = true },
-            Modifier.padding(horizontal = Spacing.sm),
-            style = ButtonStyle.LINK,
-            enabled = extras.canEdit
-        )
+    val label = stringResource(R.string.item_assignee)
+    val value = assignee ?: stringResource(R.string.item_assignee_nobody)
+    val assign = extras.onAssign
+    if (assign == null) {
+        FieldRow(label, value)
+        return
     }
+    // The row itself changes the assignee, so the details keep their two columns.
+    Guarded(extras.canEdit, extras.checklist.onExplain) { FieldRow(label, value, onClick = { editing = true }) }
     if (editing) {
         AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, projectId, { name ->
             editing = false
@@ -518,7 +523,7 @@ private fun LazyListScope.links(
             link.title,
             linkStatus(link),
             source = link.source,
-            kicker = link.type.replace('_', ' ').ifBlank { null },
+            kicker = link.type.takeIf { it != DEFAULT_LINK_TYPE }?.replace('_', ' ')?.ifBlank { null },
             titleLines = LINK_TITLE_LINES
         )
         if (extras != null && onRemove != null) {

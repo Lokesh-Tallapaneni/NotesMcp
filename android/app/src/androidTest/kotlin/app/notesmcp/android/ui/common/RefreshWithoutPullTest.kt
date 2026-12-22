@@ -1,6 +1,8 @@
 package app.notesmcp.android.ui.common
 
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +33,27 @@ class RefreshWithoutPullTest {
         }
         rule.onNodeWithText("Refresh").performClick()
         assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun refreshIsInkNotTheAccentKeptForTheScreensMainAction() {
+        var accent = androidx.compose.ui.graphics.Color.Unspecified
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                accent = AppTheme.colors.accent
+                PullToRefreshBox(refreshing = false, onRefresh = {}) { FreshnessFooter(Freshness.JustNow) }
+            }
+        }
+        val pixels = rule.onNodeWithText("Refresh").captureToImage().toPixelMap()
+        val blue = (0 until pixels.width).any { x ->
+            (0 until pixels.height).any { y ->
+                val c = pixels[x, y]
+                kotlin.math.abs(c.red - accent.red) < 0.08f &&
+                    kotlin.math.abs(c.green - accent.green) < 0.08f &&
+                    kotlin.math.abs(c.blue - accent.blue) < 0.08f
+            }
+        }
+        assertEquals(false, blue)
     }
 
     @Test

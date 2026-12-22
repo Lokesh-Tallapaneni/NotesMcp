@@ -66,19 +66,23 @@
     var soon = d.rest_of_week.length;
     $("see-upcoming").hidden = !soon;
     $("see-upcoming").textContent = soon ? "See upcoming: " + soon + " due in the next 7 days" : "";
-    $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }); // day first, as every date here
     // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
     var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
     // An empty Act now is one sentence, not a heading with "0 items" over it.
-    $("act-n").textContent = actTotal ? actTotal + " item" + (actTotal === 1 ? "" : "s") : "";
+    $("act-n").textContent = actTotal ? String(actTotal) : "";
     $("h-act").hidden = !actTotal;
     var act = capturedFirst(d.act_now), actRows = act.slice(0, actShown);
     NM.reconcile($("act"), act.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (act.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (act.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : "No open tasks. Type one in the box at the top."));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
-      $(g[0] + "-sec").hidden = !g[1].length;
-      $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
+      var sec = $(g[0] + "-sec"), had = !sec.hidden && !!$(g[0]).querySelector("[data-key]");
+      if (g[1].length) $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
       NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
+      // A section emptied by Complete hides once its last row has faded out, not under it.
+      if (g[1].length) sec.hidden = false;
+      else if (had) setTimeout(function () { if (!$(g[0]).querySelector("[data-key]")) sec.hidden = true; }, NM.ROW_EXIT_MS);
+      else sec.hidden = true;
     });
 
     // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.

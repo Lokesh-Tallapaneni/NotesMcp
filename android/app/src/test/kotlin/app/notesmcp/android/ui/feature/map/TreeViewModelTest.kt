@@ -7,6 +7,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.repository.TreeRepository
+import app.notesmcp.android.domain.freshness.Freshness
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -78,6 +79,12 @@ class TreeViewModelTest {
             Thread.sleep(10)
         }
         error("no page: ${vm.state.value}")
+    }
+
+    @Test
+    fun theTreeSaysHowOldItIsForTheFooterItsRefreshLivesIn() {
+        answers["/api/ui/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        assertEquals(Freshness.JustNow, awaitPaged(viewModel()).freshness)
     }
 
     @Test

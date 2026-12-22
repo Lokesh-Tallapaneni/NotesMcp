@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.core.result.AppError
@@ -55,7 +56,9 @@ fun PageHeader(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
-    end: (@Composable () -> Unit)? = null
+    end: (@Composable () -> Unit)? = null,
+    /** A page whose content opens with its own 28 sp title (an item) gives its header word a smaller size. */
+    titleStyle: TextStyle = AppTheme.type.pageTitle
 ) {
     val back = stringResource(R.string.a11y_back)
     Row(
@@ -73,7 +76,7 @@ fun PageHeader(
         }
         Column(Modifier.weight(1f)) {
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
-            AppText(title, Modifier.asHeading(), style = AppTheme.type.pageTitleCompact, maxLines = 2)
+            AppText(title, Modifier.asHeading(), style = titleStyle, maxLines = 2)
         }
         end?.invoke()
         // Search is a header icon on top-level pages (it left the bottom bar); a page opened from another has Back.
@@ -105,25 +108,26 @@ fun <D> ResourceScreen(
     headerEnd: (@Composable () -> Unit)? = null,
     /** Wraps the loaded screen's header, as a selection bar drawn over it does. */
     headerFrame: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    titleStyle: TextStyle = AppTheme.type.pageTitle,
     content: LazyListScope.(D) -> Unit
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
                 ResourceState.Loading -> {
-                    PageHeader(title, onBack = onBack, end = headerEnd)
+                    PageHeader(title, onBack = onBack, end = headerEnd, titleStyle = titleStyle)
                     above?.invoke()
                     LoadingRows(Modifier.padding(top = Spacing.lg))
                 }
                 is ResourceState.Error -> {
-                    PageHeader(title, onBack = onBack, end = headerEnd)
+                    PageHeader(title, onBack = onBack, end = headerEnd, titleStyle = titleStyle)
                     above?.invoke()
                     ErrorState(state.error, onRefresh)
                 }
                 is ResourceState.Content -> FadeIn {
                     val heading = subtitle?.invoke(state.value)
                     val plain: @Composable () -> Unit = {
-                        PageHeader(title, onBack = onBack, subtitle = heading, end = headerEnd)
+                        PageHeader(title, onBack = onBack, subtitle = heading, end = headerEnd, titleStyle = titleStyle)
                     }
                     val header: @Composable () -> Unit = { headerFrame?.invoke(plain) ?: plain() }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
@@ -180,6 +184,7 @@ fun <D> ResourceRoute(
     above: (@Composable () -> Unit)? = null,
     headerEnd: (@Composable () -> Unit)? = null,
     headerFrame: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    titleStyle: TextStyle = AppTheme.type.pageTitle,
     content: LazyListScope.(D) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -194,6 +199,7 @@ fun <D> ResourceRoute(
         above,
         headerEnd,
         headerFrame,
+        titleStyle,
         content
     )
 }

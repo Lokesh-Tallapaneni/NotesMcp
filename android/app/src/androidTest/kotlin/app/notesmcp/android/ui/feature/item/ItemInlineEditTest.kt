@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -208,5 +211,30 @@ class ItemInlineEditTest {
         }
         rule.onNodeWithText("Untagged #urgent: Pay rent").assertIsDisplayed()
         rule.onNodeWithText("Undo").assertIsDisplayed()
+    }
+
+    @Test
+    fun withNoFilesOrCommentsThereAreTwoButtonsNotTwoEmptyHeadings() {
+        show()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Add a comment"))
+        rule.onAllNodesWithText("Attachments").assertCountEquals(0)
+        rule.onAllNodesWithText("Comments").assertCountEquals(0)
+        val attach = rule.onNodeWithText("Attach a file").getBoundsInRoot()
+        assertEquals(attach.top, rule.onNodeWithText("Add a comment").getBoundsInRoot().top)
+    }
+
+    @Test
+    fun anItemNeverChangedSaysWhenItWasCreatedOnlyOnce() {
+        show()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Created"))
+        rule.onNodeWithText("Created").assertIsDisplayed()
+        rule.onAllNodesWithText("Updated").assertCountEquals(0)
+    }
+
+    @Test
+    fun anItemChangedLaterSaysBoth() {
+        show(task.copy(updatedAt = "2026-12-03T09:00:00Z"))
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Updated"))
+        rule.onNodeWithText("Updated").assertIsDisplayed()
     }
 }

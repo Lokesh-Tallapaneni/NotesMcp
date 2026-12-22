@@ -188,7 +188,7 @@ The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of th
 - **Titles are plain text.** Row titles and their spoken text come from `Markdown.plainTitle()` (done in the mappers), never the raw title.
 - **Change history is sentences.** Use `ChangeSentences` (never field names, `__created__`, ISO timestamps or `old -> new`). A new field gets a sentence and a unit test.
 - **Toasts name the action and the item** ("Completed: <title>", "Added to Inbox") and keep Undo; a new toast replaces the previous one. No "1 item updated".
-- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
+- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, projects and tags (they have their own New button), map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
 - **First screen:** the first list row starts in the top third on a phone; tab strips are one line (scroll sideways, never wrap); a screen header carries at most search plus one filter control.
 - **Phone navigation** is up to four chosen tabs + Menu, the same choice as the web phone bar (`/settings/phone-tabs`, kept in the Menu's order; Today, Inbox, Tasks, Notes until changed). Hold the bar or use Settings to choose; Menu lists every screen not on the bar; Search is a header icon.
 - **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.

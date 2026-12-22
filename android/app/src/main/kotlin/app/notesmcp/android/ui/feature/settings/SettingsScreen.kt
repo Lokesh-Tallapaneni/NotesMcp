@@ -162,7 +162,7 @@ fun SettingsScreen(
             AppText(
                 stringResource(R.string.settings_title),
                 Modifier.asHeading(),
-                style = AppTheme.type.pageTitleCompact
+                style = AppTheme.type.pageTitle
             )
             // What people change comes first, one topic per section; the server details people rarely touch are last.
             if (local != null) PhoneSections(local, onLocal, remindersDenied) { swipeSheet = it }
@@ -424,17 +424,7 @@ private fun AppearancePanel(
 /** The phone bar's tabs, saved on the server so the web's phone bar follows. */
 @Composable
 private fun BottomBarPanel(tabs: TabsChoice) {
-    Panel {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            AppText(stringResource(R.string.phone_tabs_title), style = AppTheme.type.bodyStrong)
-            AppText(
-                stringResource(R.string.phone_tabs_about),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
-            PhoneTabsPicker(tabs)
-        }
-    }
+    SettingsSection(stringResource(R.string.phone_tabs_title)) { PhoneTabsPicker(tabs) }
 }
 
 private fun Palette.label(): Int = when (this) {
@@ -524,7 +514,7 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
 private fun ServerZone(zone: String, source: String?) {
     val how = when (source) {
         "setting" -> stringResource(R.string.settings_zone_setting)
-        "detected" -> stringResource(R.string.settings_zone_detected)
+        // The detected zone is the default, so it needs no note.
         "fallback" -> stringResource(R.string.settings_zone_fallback)
         else -> null
     }

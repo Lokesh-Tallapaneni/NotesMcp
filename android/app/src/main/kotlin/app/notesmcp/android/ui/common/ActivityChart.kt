@@ -26,7 +26,8 @@ fun ActivityChart(days: List<DayCount>, modifier: Modifier = Modifier) {
     val done = span.sumOf { it.done }
     Column(modifier.padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         AppText(
-            stringResource(R.string.insights_chart_summary, created, done, ChartDays.SPAN),
+            // The heading above already names the span ("last 14 days").
+            stringResource(R.string.insights_chart_summary, created, done),
             style = AppTheme.type.secondary,
             color = AppTheme.colors.ink2
         )

@@ -8,6 +8,7 @@ import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.data.sync.FRESH_ENOUGH_MS
+import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TreeLevel
 import app.notesmcp.android.domain.model.TreeNode
 import kotlinx.coroutines.async
@@ -41,7 +42,13 @@ sealed interface TreeUiState {
     /** The first level could not be read (and no saved tree stands in): say why, and let the reader retry. */
     data class Failed(val error: AppError) : TreeUiState
 
-    data class Paged(val lines: List<TreeLine>, val loading: Set<String>, val error: AppError?) : TreeUiState
+    data class Paged(
+        val lines: List<TreeLine>,
+        val loading: Set<String>,
+        val error: AppError?,
+        /** How old the first level is, for the footer every list ends with. */
+        val freshness: Freshness = Freshness.Never
+    ) : TreeUiState
 }
 
 /** Top-level items with children first; each opens on demand, a page at a time. */
@@ -164,7 +171,7 @@ class TreeViewModel(private val repository: TreeRepository, private val clock: A
             lines += TreeLine.Loose(count, open)
             levels.value[LOOSE]?.takeIf { open }?.let { addLevel(lines, LOOSE, it, depth = 1, path = LOOSE) }
         }
-        mode.value = TreeUiState.Paged(lines, loading.value, lastError)
+        mode.value = TreeUiState.Paged(lines, loading.value, lastError, Freshness.of(readAt, clock.now()))
     }
 
     private fun addLevel(lines: MutableList<TreeLine>, key: String, level: TreeLevel, depth: Int, path: String) {

@@ -72,6 +72,8 @@ data class RowContent(
     val metaLines: Int = META_MAX_LINES,
     /** A source's own two-letter mark ("GH"), drawn instead of the status glyph on the Sources list. */
     val mark: String? = null,
+    /** Set when the title is a path joined by this: a path too long for the line folds its middle, not its end. */
+    val titleSeparator: String? = null,
     /** Further muted lines under [meta], each its own line in the text column (a change's other sentences). */
     val notes: List<String> = emptyList()
 )
@@ -154,19 +156,25 @@ fun ListRow(
                     label = "titleColor"
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppText(
-                        content.title,
-                        modifier = Modifier.weight(1f),
-                        style = AppTheme.type.bodyStrong.copy(
-                            textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
-                        ),
-                        color = titleColor,
-                        maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
-                            maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
-                        } else {
-                            content.titleLines
-                        }
+                    val titleStyle = AppTheme.type.bodyStrong.copy(
+                        textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
                     )
+                    val separator = content.titleSeparator
+                    if (separator != null) {
+                        FoldedText(content.title, separator, Modifier.weight(1f), titleStyle, titleColor)
+                    } else {
+                        AppText(
+                            content.title,
+                            modifier = Modifier.weight(1f),
+                            style = titleStyle,
+                            color = titleColor,
+                            maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) {
+                                maxOf(LARGE_FONT_TITLE_LINES, content.titleLines)
+                            } else {
+                                content.titleLines
+                            }
+                        )
+                    }
                     content.aside?.let { aside ->
                         AppText(
                             aside,

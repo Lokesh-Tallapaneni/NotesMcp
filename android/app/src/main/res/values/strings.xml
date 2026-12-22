@@ -28,7 +28,7 @@
     <!-- Today -->
     <string name="today_title">Today</string>
     <string name="today_act_now">Act now</string>
-    <string name="today_holding">What\'s holding things up</string>
+    <string name="today_holding">Holding things up</string>
     <plurals name="today_see_upcoming">
         <item quantity="one">See upcoming: %1$d due in the next 7 days</item>
         <item quantity="other">See upcoming: %1$d due in the next 7 days</item>
@@ -40,14 +40,10 @@
     <string name="today_back_from_snooze">Back from snooze</string>
     <string name="today_empty_all_title">Nothing to do today</string>
     <string name="today_empty_all_body">Tasks that are due or overdue show up here.</string>
-    <plurals name="today_act_count">
-        <item quantity="one">%1$d item</item>
-        <item quantity="other">%1$d items</item>
-    </plurals>
 
     <!-- Tasks -->
-    <string name="today_earlier_day">These lists are from an earlier day and have not been updated since. Pull down to get today\'s.</string>
-    <string name="notice_sync_running">Sync started. It is still running on the server; the list updates when it is done.</string>
+    <string name="today_earlier_day">From an earlier day. Pull down to refresh</string>
+    <string name="notice_sync_running">Syncing on the server. The list updates when it finishes</string>
     <string name="tasks_title">Tasks</string>
     <string name="tasks_tab_all_open">All open</string>
     <string name="tasks_tab_overdue">Overdue</string>
@@ -57,7 +53,7 @@
     <string name="tasks_totals">%1$d open · %2$d done</string>
     <string name="tasks_totals_at_least">%1$d+ open · %2$d done</string>
     <string name="tasks_searching_all">Searching all tasks</string>
-    <string name="tasks_truncated">The server sent only part of your tasks, so not every task is listed here. The done total still counts all of them.</string>
+    <string name="tasks_truncated">Showing part of your tasks. The done total counts all of them.</string>
     <plurals name="review_accept_all">
         <item quantity="one">Keep %d change</item>
         <item quantity="other">Keep %d changes</item>
@@ -183,8 +179,8 @@
     <string name="settings_keys_revoke_go">Revoke</string>
     <string name="settings_keys_revoked">Revoked: %1$s</string>
     <string name="settings_keys_none">No other keys can reach this server.</string>
-    <string name="settings_browsers_note">Signs out every browser signed in with the master key or the password, and every phone that signed in with the password. Use it after losing a device. Other API keys keep working.</string>
-    <string name="settings_browsers_sign_out">Sign out everywhere…</string>
+    <string name="settings_browsers_note">Use it after losing a device. API keys keep working.</string>
+    <string name="settings_browsers_sign_out">Sign out every browser…</string>
     <string name="settings_browsers_title">Sign out every browser?</string>
     <string name="settings_browsers_message">Each one, and every phone that signed in with the password, has to sign in again. Other API keys, such as a phone paired with the QR code, keep working.</string>
     <string name="settings_browsers_this_phone">This phone signed in with the password, so it is signed out too.</string>
@@ -193,7 +189,6 @@
     <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Revert them in the Inbox.</string>
     <string name="settings_server_zone">Server time zone</string>
     <string name="settings_zone_setting">set on the server</string>
-    <string name="settings_zone_detected">the server computer\'s zone</string>
     <string name="settings_zone_fallback">UTC, as a fallback</string>
     <string name="settings_zone_fallback_notice">The server could not find its own time zone and uses UTC, so a day can start at the wrong hour. Set NOTESMCP_TIMEZONE on the server.</string>
     <string name="settings_timezone_notice">The server\'s time zone is %1$s, this phone\'s is %2$s. Dates follow the server.</string>
@@ -264,7 +259,7 @@
     <string name="notes_title">Notes</string>
     <string name="notes_filter_placeholder">Filter notes</string>
     <string name="notes_filter_open">Filter notes</string>
-    <string name="notes_empty">No notes yet.</string>
+    <string name="notes_empty">No notes yet</string>
     <string name="notes_no_match">No notes match.</string>
     <string name="notes_searched_loaded">Searched the %1$d loaded notes.</string>
     <string name="notes_search_all">Search all notes</string>
@@ -282,7 +277,6 @@
     <string name="actor_system">NotesMCP</string>
     <string name="item_assignee">Assignee</string>
     <string name="item_assignee_nobody">Nobody</string>
-    <string name="item_assignee_change">Change assignee</string>
     <string name="item_assignee_title">Assign to</string>
     <string name="assignee_find">Find a person</string>
     <string name="assignee_add">Add %s</string>
@@ -323,7 +317,7 @@
 
     <!-- Projects -->
     <string name="projects_title">Projects</string>
-    <string name="projects_empty">No projects yet.</string>
+    <string name="projects_empty">No projects yet</string>
     <string name="project_title">Project</string>
     <string name="project_add_task">Add task</string>
     <string name="project_actions">Project actions</string>
@@ -349,11 +343,12 @@
 
     <!-- Tags, sources, archive, activity, inbox, agents -->
     <string name="tags_title">Tags</string>
-    <string name="tags_empty">No tags yet.</string>
+    <string name="tags_empty">No tags yet</string>
     <string name="records_title">Records</string>
-    <string name="records_empty">No record types yet. Define one from the web app or an agent.</string>
-    <string name="records_type_empty">No records of this type yet.</string>
-    <string name="records_filtered_empty">No records match these filters.</string>
+    <string name="records_empty">No record types yet</string>
+    <string name="records_empty_body">Define one on the web or through an agent.</string>
+    <string name="records_type_empty">No records of this type yet</string>
+    <string name="records_filtered_empty">No records match these filters</string>
     <string name="record_views_all">All</string>
     <plurals name="record_view_dropped">
         <item quantity="one">%1$d saved setting no longer applies</item>
@@ -437,9 +432,9 @@
     <string name="sources_needs_setup">Needs setup</string>
     <string name="sources_not_synced_yet">Not synced yet</string>
     <string name="archive_title">Archive</string>
-    <string name="archive_empty">Nothing archived.</string>
+    <string name="archive_empty">Nothing archived</string>
     <string name="activity_title">Activity</string>
-    <string name="activity_empty">No changes yet.</string>
+    <string name="activity_empty">No changes yet</string>
     <string name="change_group_created">%1$d items created</string>
     <string name="change_group_edited">%1$d items edited</string>
     <string name="change_group_marked_done">%1$d items marked done</string>
@@ -456,6 +451,7 @@
     <string name="change_group_removed_from_project">%1$d items removed from their project</string>
     <string name="change_group_moved_under">%1$d items moved under another item</string>
     <string name="change_group_no_longer_under">%1$d items no longer under another item</string>
+    <string name="change_group_parent_changed">Parent changed on %1$d items</string>
     <string name="change_group_archived">%1$d items archived</string>
     <string name="change_group_deleted">%1$d items deleted</string>
     <string name="change_group_restored">%1$d items restored</string>
@@ -498,6 +494,7 @@
     <string name="change_removed_from_project">Removed from its project</string>
     <string name="change_moved_under">Moved under another item</string>
     <string name="change_no_longer_under">No longer under another item</string>
+    <string name="change_parent_changed">Changed the parent</string>
     <string name="change_archived">Archived</string>
     <string name="change_deleted">Deleted</string>
     <string name="change_restored">Restored</string>
@@ -713,7 +710,7 @@
     <string name="agents_toast_sent_now">Stopped and sent now: %1$s</string>
     <string name="agents_chat_send_now">Stop and send now</string>
     <string name="agents_toast_renamed">Renamed: %1$s</string>
-    <string name="agents_new_group_note">Several agents in one conversation. Tag one with @ to ask only that one; the others still read along. A group can have many conversations.</string>
+    <string name="agents_new_group_note">Tag an agent with @ to ask only that one; the others still read along.</string>
     <string name="agents_new_group_name">Name</string>
     <string name="agents_new_group_name_hint">Launch plan</string>
     <string name="agents_new_group_agents">Agents</string>
@@ -776,7 +773,7 @@
     <string name="agents_conversation_none_remember">None of these agents can copy a conversation yet.</string>
     <string name="agents_conversation_go">Start conversation</string>
     <string name="settings_agents_title">Agent conversations</string>
-    <string name="settings_agents_note">Each conversation with an agent runs its own copy of the agent, so it keeps its own memory. These limits apply to every agent at once, here and on the web.</string>
+    <string name="settings_agents_note">Limits for every agent, here and on the web. Each conversation runs its own copy of the agent.</string>
     <string name="settings_agents_at_once">Conversations at once</string>
     <string name="settings_agents_at_once_note">Per agent, 1 to 10. A message in another conversation waits until one finishes.</string>
     <string name="settings_agents_idle">Stop an idle conversation after (minutes)</string>
@@ -785,15 +782,16 @@
 
     <!-- Insights, map, tree, upcoming -->
     <string name="insights_title">Insights</string>
-    <string name="insights_total">Total</string>
-    <string name="insights_open">Open</string>
+    <string name="insights_counts">%1$d total · %2$d open · %3$d done</string>
+    <string name="insights_counts_description">%1$d total, %2$d open, %3$d done</string>
     <string name="insights_done">Done</string>
     <string name="insights_created">Created</string>
     <string name="insights_chart">Created vs done · last 14 days</string>
-    <string name="insights_chart_summary">%1$d created, %2$d done in %3$d days</string>
+    <string name="insights_chart_summary">%1$d created, %2$d done</string>
     <string name="insights_chart_description">Created versus done per day: %1$d created and %2$d done in the last 14 days.</string>
     <string name="insights_by_project">Open work by project</string>
     <string name="insights_project_counts">%1$d open · %2$d done</string>
+    <string name="insights_project_open">%1$d open</string>
     <string name="map_title">Map</string>
     <string name="map_view_list">List</string>
     <string name="map_view_graph">Graph</string>
@@ -805,8 +803,8 @@
         <item quantity="other">Dependency graph with %1$d tasks. Drag to move, pinch to zoom, tap a task to open it.</item>
     </plurals>
     <plurals name="map_clusters_note">
-        <item quantity="one">%1$d task with dependencies, by project. Open one to see its map.</item>
-        <item quantity="other">%1$d tasks with dependencies, by project. Open one to see its map.</item>
+        <item quantity="one">%1$d task with dependencies, by project.</item>
+        <item quantity="other">%1$d tasks with dependencies, by project.</item>
     </plurals>
     <plurals name="map_cluster_items">
         <item quantity="one">%1$d task</item>
@@ -815,7 +813,7 @@
     <string name="map_other_project">In another project</string>
     <string name="map_cluster_blocked">%1$d blocked</string>
     <string name="map_cluster_overdue">%1$d overdue</string>
-    <string name="map_empty">No task is waiting on another.</string>
+    <string name="map_empty">No task is waiting on another</string>
     <string name="map_empty_body">The map shows tasks that hold others up. Open a task, then More and Add a dependency, to make one wait on another.</string>
     <string name="map_holds_up">holds up %1$d</string>
     <string name="tree_title">Tree</string>
@@ -844,7 +842,7 @@
         <item quantity="other">Hide %1$d children</item>
     </plurals>
     <string name="tree_done_below">%1$d of %2$d done</string>
-    <string name="tree_empty">No tasks yet.</string>
+    <string name="tree_empty">No tasks yet</string>
     <string name="upcoming_title">Upcoming</string>
     <string name="upcoming_empty">Nothing scheduled</string>
     <string name="upcoming_empty_body">Tasks with a due date show here, day by day.</string>
@@ -877,9 +875,10 @@
     <string name="quick_add_added">Added: %1$s</string>
     <string name="quick_add_added_to">Added to %1$s: %2$s</string>
     <string name="quick_add_added_offline">Added, not sent yet: %1$s</string>
-    <string name="quick_add_offline_hint">You\'re offline. This will be sent when you\'re back.</string>
+    <string name="quick_add_offline_hint">Offline. Saved on this phone when you add it, and sent when you\'re back online.</string>
     <string name="quick_add_placeholder">Call Sam tomorrow 4pm p1 #calls</string>
-    <string name="quick_add_hint">Or type them: tomorrow, fri 4pm, p1–p4, #tag, project:Home, every week. Tap a chip to keep its words as text.</string>
+    <string name="quick_add_hint">Or type them: tomorrow, fri 4pm, p1–p4, #tag, project:Home, every week.</string>
+    <string name="quick_add_chip_hint">Tap a chip to keep its words as text.</string>
     <string name="quick_add_placeholder_note">Meeting notes #payments</string>
     <string name="quick_add_task">Task</string>
     <string name="quick_add_note">Note</string>
@@ -903,7 +902,7 @@
     <string name="quick_add_view_only">This key is view-only, so new items can\'t be added.</string>
     <string name="action_ok">OK</string>
     <string name="queue_title">Waiting to send</string>
-    <string name="queue_empty">Everything has been sent.</string>
+    <string name="queue_empty">Everything has been sent</string>
     <string name="queue_open_label">Waiting to send</string>
     <string name="queue_waiting">Waiting for a connection. It will be sent as soon as there is one.</string>
     <string name="queue_sending">Sending…</string>
@@ -1027,10 +1026,10 @@
     <string name="force_complete_title">Complete anyway?</string>
     <string name="force_complete_message">This still waits on other items. Completing it will not finish them.</string>
     <string name="force_complete_confirm">Complete anyway</string>
-    <string name="notice_queued">Saved on this phone. It is sent when you are back online.</string>
-    <string name="notice_done_archive">Archived.</string>
-    <string name="notice_done_saved">Saved.</string>
-    <string name="notice_done_comment">Comment added.</string>
+    <string name="notice_queued">Saved on this phone. Sent when you\'re back online</string>
+    <string name="notice_done_archive">Archived</string>
+    <string name="notice_done_saved">Saved</string>
+    <string name="notice_done_comment">Comment added</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
     <string name="review_revert">Revert</string>
@@ -1104,7 +1103,7 @@
     <string name="toast_untagged">Untagged #%1$s: %2$s</string>
     <string name="toast_unassigned">Unassigned: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
-    <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
+    <string name="toast_not_sent_yet">%1$s. Not sent yet</string>
     <!-- The board: Tasks by To do, Doing and Done, records by an enum field; the same words as the web. -->
     <string name="toast_doing">Doing: %1$s</string>
     <string name="toast_back_to_todo">Back to To do: %1$s</string>
@@ -1190,7 +1189,7 @@
     <string name="batch_priority">Priority</string>
     <string name="notes_group_pinned">Pinned</string>
     <string name="action_rename">Rename</string>
-    <string name="notice_done_renamed">Renamed.</string>
+    <string name="notice_done_renamed">Renamed</string>
     <string name="notice_restored">Restored: %1$s</string>
     <string name="notice_created_named">Created: %1$s</string>
     <string name="notice_created_tag">Created #%1$s</string>
@@ -1223,7 +1222,7 @@
     <string name="project_restore">Restore</string>
     <string name="project_restore_a11y">Restore %1$s</string>
     <string name="project_archived_hidden">Archived. Its tasks and notes are hidden until you restore it.</string>
-    <string name="notice_done_moved">Moved.</string>
+    <string name="notice_done_moved">Moved</string>
     <string name="name_too_long">Use at most %1$d characters (now %2$d).</string>
     <string name="project_picker_search">Search projects</string>
     <string name="project_picker_none">No project matches.</string>
@@ -1240,7 +1239,7 @@
     <string name="projects_new_where">Create the project inside</string>
     <string name="projects_new_inside">New project in %1$s</string>
     <string name="project_new_inside">New sub-project</string>
-    <string name="notice_done_created">Created.</string>
+    <string name="notice_done_created">Created</string>
     <string name="empty_add_task">Add a task</string>
     <string name="empty_add_note">Add a note</string>
     <string name="projects_new">New project</string>
@@ -1248,8 +1247,8 @@
     <string name="tags_new">New tag</string>
     <string name="tags_new_title">New tag</string>
     <string name="tag_name_label">Tag name</string>
-    <string name="notice_done_merged">Merged.</string>
-    <string name="notice_done_deleted">Deleted.</string>
+    <string name="notice_done_merged">Merged</string>
+    <string name="notice_done_deleted">Deleted</string>
     <string name="project_rename_title">Rename project</string>
     <string name="project_name_label">Name</string>
     <string name="project_archive_named">Archive %1$s?</string>
@@ -1321,7 +1320,7 @@
     <string name="settings_app_pin">App PIN</string>
     <string name="settings_app_pin_set">Set</string>
     <string name="settings_app_pin_unset">Not set</string>
-    <string name="settings_app_pin_hint">This phone has no screen lock, so NotesMCP can ask for a PIN of its own when it opens.</string>
+    <string name="settings_app_pin_hint">Asked when the app opens, since this phone has no screen lock.</string>
     <string name="settings_app_pin_remove">Remove the PIN</string>
     <string name="pin_label">PIN</string>
     <string name="pin_new">New PIN</string>
@@ -1358,8 +1357,8 @@
     <string name="tasks_due_this_week">This week</string>
     <string name="tasks_due_later">Later</string>
     <string name="tasks_due_none">No date</string>
-    <string name="notice_done_added">Added.</string>
-    <string name="notice_done_removed">Removed.</string>
+    <string name="notice_done_added">Added</string>
+    <string name="notice_done_removed">Removed</string>
     <string name="action_remove">Remove</string>
     <string name="item_history">History</string>
     <string name="item_comments">Comments</string>
@@ -1376,7 +1375,7 @@
     <string name="a11y_select">Select</string>
     <!-- The circle that starts a task row; the same words as the web's button. -->
     <string name="row_complete">Complete: %1$s</string>
-    <string name="notice_done_synced">Sync finished.</string>
+    <string name="notice_done_synced">Sync finished</string>
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
     <string name="sources_not_set_up">Not set up</string>
@@ -1465,7 +1464,7 @@
     <string name="swipe_due_tomorrow">Due tomorrow</string>
     <string name="swipe_archive">Archive</string>
     <string name="settings_swipe">Swipe actions</string>
-    <string name="settings_swipe_hint">Swipe a task in a list. The toast that follows has Undo. TalkBack lists the same actions on each row.</string>
+    <string name="settings_swipe_hint">Each swipe can be undone. TalkBack lists the same actions on each row.</string>
     <string name="settings_swipe_right_label">Swipe right</string>
     <string name="settings_swipe_left_label">Swipe left</string>
     <string name="shortcut_today">Today</string>
@@ -1488,7 +1487,6 @@
     <string name="settings_palette_not_saved">Not saved: %1$s</string>
     <string name="phone_tabs_title">Bottom bar</string>
     <string name="phone_tabs_hint">Pick up to four. Menu holds the rest.</string>
-    <string name="phone_tabs_about">The tabs along the bottom of the screen, here and in the browser on a phone. You can also hold the bar to change them.</string>
     <string name="nav_choose_tabs">Choose tabs</string>
     <string name="palette_graphite">Graphite</string>
     <string name="palette_graphite_hint">Grey with one blue accent.</string>
@@ -1497,10 +1495,10 @@
     <string name="palette_console">Console</string>
     <string name="palette_console_hint">Stone grey with a rose-red accent, serif titles and mono labels.</string>
     <string name="settings_wallpaper">Wallpaper colours</string>
-    <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
+    <string name="settings_wallpaper_hint">Tints the app with your wallpaper\'s accent. Status colours stay the same.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>
     <string name="settings_black">Black when dark</string>
-    <string name="settings_black_hint">Light or dark follows this phone\'s setting. On: dark mode uses a black page, which uses less power on OLED screens.</string>
+    <string name="settings_black_hint">Dark mode uses a black page, which saves power on OLED screens.</string>
     <string name="plan_title">Plan</string>
     <string name="repeat_title">Repeat</string>
     <string name="plan_today">Plan for today</string>
@@ -1526,7 +1524,7 @@
     <string name="connect_error_code_empty">Type the code your authenticator app shows.</string>
     <string name="connect_run_agents">Let this phone run agents</string>
     <string name="connect_run_agents_help">The app then always asks for your screen lock or an app PIN.</string>
-    <string name="connect_password_help">The password you sign in with on the web. It needs sign-in codes turned on in Settings › Profile on the web. A recovery code works in place of the app\'s code.</string>
+    <string name="connect_password_help">Your web sign-in password. Needs sign-in codes on (web: Settings › Profile). A recovery code also works.</string>
     <string name="connect_error_sign_in_refused">Wrong password or code. A code changes every 30 seconds, so type the one showing now.</string>
     <string name="connect_error_sign_in_not_set_up">This server cannot sign a phone in with a password yet. On the web, set a sign-in password and turn on sign-in codes in Settings › Profile, or connect with a key.</string>
 </resources>
